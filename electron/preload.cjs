@@ -46,6 +46,15 @@ const api = {
   },
   // Utilitários
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
+  // Auto-update
+  getAppVersion: () => ipcRenderer.invoke("update:get-version"),
+  checkForUpdates: () => ipcRenderer.invoke("update:check"),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
+  onUpdateStatus: (callback) => {
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on("update:status", handler);
+    return () => ipcRenderer.removeListener("update:status", handler);
+  },
   // Controles de Janela do Windows 11
   minimize: () => ipcRenderer.send("window-minimize"),
   maximize: () => ipcRenderer.send("window-maximize"),

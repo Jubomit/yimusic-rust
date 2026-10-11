@@ -10,11 +10,15 @@ const {
   looksLikeAuthenticatedSession
 } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
+const { registerUpdater } = require("./updater.cjs");
 
 ytmusic.init({ sessionProvider: () => loadSecureSession() });
 
 // Diretório e arquivo persistente de Dev Error Logs
-const LOGS_DIR = path.join(__dirname, "../logs");
+// Empacotado (asar) é somente leitura: usa userData
+const LOGS_DIR = app.isPackaged
+  ? path.join(app.getPath("userData"), "logs")
+  : path.join(__dirname, "../logs");
 const DEV_LOG_FILE = path.join(LOGS_DIR, "dev-errors.log");
 
 function ensureLogsDir() {
@@ -864,6 +868,14 @@ app.whenReady().then(() => {
   });
 
   createMainWindow();
+
+  // Auto-update (só app instalado)
+  registerUpdater({
+    secureHandle,
+    getWindow: () => mainWindow,
+    enabled: app.isPackaged && !IS_DEV,
+    onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "UpdaterError", message: err?.message || String(err) })
+  });
 
   // Controles de Janela
   ipcMain.on("window-minimize", () => {

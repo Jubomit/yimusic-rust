@@ -12,6 +12,7 @@ import { MiniPlayer } from "./components/MiniPlayer";
 import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider } from "./context/DevErrorContext";
+import { UpdateProvider } from "./context/UpdateContext";
 import { 
   DevErrorToast, 
   DevErrorFloatingBadge, 
@@ -197,7 +198,9 @@ export default function App() {
     <ErrorBoundary>
       <DevErrorProvider>
         <AudioPlayerProvider>
-          <MainApp />
+          <UpdateProvider>
+            <MainApp />
+          </UpdateProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
           <DevErrorToast />
           <DevErrorFloatingBadge />

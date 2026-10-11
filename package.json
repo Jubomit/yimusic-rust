@@ -13,9 +13,42 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "electron:dev": "electron electron/main.cjs --dev",
-    "start:desktop": "electron electron/main.cjs"
+    "start:desktop": "electron electron/main.cjs",
+    "dist": "vite build && electron-builder --win --publish never",
+    "release": "vite build && electron-builder --win --publish always"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jubomit/YiMusic.git"
+  },
+  "build": {
+    "appId": "com.junior.yimusic",
+    "productName": "YiMusic",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Jubomit",
+      "repo": "YiMusic-releases"
+    }
   },
   "dependencies": {
+    "electron-updater": "^6.6.2",
     "lucide-react": "^1.50.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -26,6 +59,7 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "electron": "^44.5.1",
+    "electron-builder": "^26.0.12",
     "oxlint": "^1.81.0",
     "vite": "^8.3.0"
   }

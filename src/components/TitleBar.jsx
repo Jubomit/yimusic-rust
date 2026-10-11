@@ -12,10 +12,12 @@ import {
   Flame,
   ShieldCheck,
   Bug,
-  AlertTriangle
+  AlertTriangle,
+  Download
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useDevError } from "../context/DevErrorContext";
+import { useUpdate } from "../context/UpdateContext";
 
 export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTab = "home", setActiveTab = () => {}, isLogin = false }) => {
   const { 
@@ -29,6 +31,7 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
   } = useAudioPlayer();
 
   const { errors, openDevModal } = useDevError();
+  const { status, installUpdate } = useUpdate();
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -111,6 +114,18 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
               <SlidersHorizontal size={16} />
             </button>
           </>
+        )}
+
+        {/* Atualização pronta: reinicia e instala */}
+        {!isLogin && status.state === "downloaded" && (
+          <button
+            className="titlebar-update-btn"
+            onClick={installUpdate}
+            title="Reiniciar o YiMusic para instalar a atualização"
+          >
+            <Download size={13} />
+            <span>Atualizar para v{status.version} — Reiniciar</span>
+          </button>
         )}
 
         {/* Botão Dev Error Log */}

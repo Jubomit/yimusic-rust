@@ -12,11 +12,26 @@ import {
   Sliders
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useUpdate } from "../context/UpdateContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
 
+const updateLabel = (status) => {
+  switch (status.state) {
+    case "checking": return "Verificando...";
+    case "available": return `Baixando v${status.version}`;
+    case "downloading": return `Baixando ${status.percent ?? 0}%`;
+    case "downloaded": return "Pronta para instalar";
+    case "not-available": return "Atualizado";
+    case "error": return "Erro ao verificar";
+    case "disabled": return "Atualização automática inativa";
+    default: return "Verificar atualizações";
+  }
+};
+
 export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
   const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
+  const { version, status, checkForUpdates } = useUpdate();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   const playlists = data?.playlists || [];
 
@@ -117,6 +132,18 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
           <span className="bullet-sep">•</span>
           <span>por Junior</span>
         </div>
+
+        {/* Versão e status de atualização */}
+        {version && (
+          <button
+            className="sidebar-version-btn"
+            onClick={checkForUpdates}
+            disabled={status.state === "disabled" || status.state === "checking" || status.state === "downloading"}
+            title="Verificar atualizações"
+          >
+            v{version} · {updateLabel(status)}
+          </button>
+        )}
       </div>
     </aside>
   );
