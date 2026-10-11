@@ -1,0 +1,123 @@
+import React from "react";
+import { 
+  Home, 
+  Compass, 
+  Library, 
+  Heart, 
+  DownloadCloud, 
+  Radio, 
+  Music2, 
+  Activity,
+  Sparkles,
+  Sliders
+} from "lucide-react";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { ytm, isYtmAvailable } from "../services/ytm";
+import { useYtm } from "../hooks/useYtm";
+
+export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
+  const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
+  const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
+  const playlists = data?.playlists || [];
+
+  return (
+    <aside className="sidebar">
+      {/* Navegação Primária */}
+      <nav className="nav-group">
+        <button
+          className={`nav-item ${activeTab === "home" ? "active" : ""}`}
+          onClick={() => setActiveTab("home")}
+        >
+          <Home size={20} className="nav-icon" />
+          <span>Início</span>
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === "explore" ? "active" : ""}`}
+          onClick={() => setActiveTab("explore")}
+        >
+          <Compass size={20} className="nav-icon" />
+          <span>Explorar</span>
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === "library" ? "active" : ""}`}
+          onClick={() => setActiveTab("library")}
+        >
+          <Library size={20} className="nav-icon" />
+          <span>Biblioteca</span>
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === "liked" ? "active" : ""}`}
+          onClick={() => setActiveTab("liked")}
+        >
+          <Heart size={20} className="nav-icon text-rose-500" />
+          <span>Músicas Curtidas</span>
+          <span className="nav-badge">{likedTrackIds.length}</span>
+        </button>
+
+        <button
+          className={`nav-item ${activeTab === "downloads" ? "active" : ""}`}
+          onClick={() => setActiveTab("downloads")}
+        >
+          <DownloadCloud size={20} className="nav-icon" />
+          <span>Downloads Offline</span>
+        </button>
+      </nav>
+
+      <div className="sidebar-divider"></div>
+
+      {/* Seção de Playlists */}
+      <div className="sidebar-section-header">
+        <span>SUAS PLAYLISTS</span>
+      </div>
+
+      <div className="playlists-list custom-scrollbar">
+        {playlists.map((pl) => (
+          <div
+            key={pl.browseId}
+            className={`playlist-item ${activeTab === `pl-${pl.id}` ? "active" : ""}`}
+            onClick={() => {
+              setActiveTab(`pl-${pl.id}`);
+              if (onSelectPlaylist) onSelectPlaylist(pl);
+            }}
+          >
+            <div className="playlist-thumb">
+              <img src={pl.cover} alt={pl.title} loading="lazy" />
+            </div>
+            <div className="playlist-info">
+              <span className="playlist-title">{pl.title}</span>
+              <span className="playlist-count">{pl.subtitle}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Rodapé da Sidebar: Recursos Desktop */}
+      <div className="sidebar-footer">
+        <div 
+          className="audio-engine-card"
+          onClick={() => setShowEqualizer(true)}
+          title="Clique para abrir o Equalizador"
+        >
+          <div className="engine-status">
+            <span className="status-indicator live"></span>
+            <span className="engine-name">Hi-Res Audio Engine</span>
+          </div>
+          <div className="engine-desc">
+            <span>24-bit / 48kHz • DSP Ativo</span>
+            <Sliders size={14} className="engine-icon" />
+          </div>
+        </div>
+
+        {/* Assinatura do Desenvolvedor */}
+        <div className="sidebar-author-badge">
+          <span>YiMusic Pro</span>
+          <span className="bullet-sep">•</span>
+          <span>por Junior</span>
+        </div>
+      </div>
+    </aside>
+  );
+};

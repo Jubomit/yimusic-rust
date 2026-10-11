@@ -1,0 +1,304 @@
+import React, { useState, useEffect } from "react";
+import {
+  Play,
+  Lock,
+  AlertCircle,
+  Info,
+  ExternalLink,
+  Clipboard,
+  Check,
+  RefreshCw,
+  KeyRound,
+  ChevronDown
+} from "lucide-react";
+import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
+import { CookieImportForm } from "./CookieImportForm";
+import "./GoogleLoginScreen.css";
+
+const GoogleLogo = ({ size = 22 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"/>
+    <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.6h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.9z"/>
+    <path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15.1c0 2.8.7 5.4 1.9 7.8l3.7-2.9z"/>
+    <path fill="#34A853" d="M12 23.5c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.4-6.4-5.2L1.9 16.5C3.7 20.2 7.5 23.5 12 23.5z"/>
+  </svg>
+);
+
+export const GoogleLoginScreen = () => {
+  const { connectAccount, sessionNotice, setSessionNotice } = useAudioPlayer();
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState("");
+  const [loginError, setLoginError] = useState("");
+
+  // Fluxo Google Device Code: { userCode, verificationUrl, expiresIn }
+  const [deviceAuthData, setDeviceAuthData] = useState(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+
+  const [showAdvancedMode, setShowAdvancedMode] = useState(false);
+
+  const isElectron = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
+  const hasDevCookieMethod = typeof window !== "undefined" && typeof window.electronAPI?.devLoginWithCookie === "function";
+
+  // Eventos do Device Code vindos do processo principal
+  useEffect(() => {
+    if (!isElectron || !window.electronAPI) return;
+
+    const unDeviceCode = window.electronAPI.onDeviceCode?.((data) => {
+      setDeviceAuthData(data);
+      setIsLoading(false);
+      setLoadingStep("");
+    });
+
+    const unDeviceSuccess = window.electronAPI.onDeviceLoginSuccess?.((account) => {
+      setDeviceAuthData(null);
+      setIsLoading(true);
+      setLoadingStep("Autorização confirmada! Sincronizando biblioteca...");
+      setTimeout(() => {
+        connectAccount(account);
+        setIsLoading(false);
+      }, 500);
+    });
+
+    const unDeviceError = window.electronAPI.onDeviceLoginError?.((err) => {
+      setDeviceAuthData(null);
+      setIsLoading(false);
+      setLoginError(err || "Erro na autorização do dispositivo.");
+    });
+
+    return () => {
+      if (unDeviceCode) unDeviceCode();
+      if (unDeviceSuccess) unDeviceSuccess();
+      if (unDeviceError) unDeviceError();
+    };
+  }, [isElectron, connectAccount]);
+
+  const handleCancelDeviceAuth = async () => {
+    if (isElectron && window.electronAPI?.cancelDeviceLogin) {
+      try {
+        await window.electronAPI.cancelDeviceLogin();
+      } catch (_) {}
+    }
+    setDeviceAuthData(null);
+    setIsLoading(false);
+    setLoadingStep("");
+  };
+
+  const handleCopyCode = async () => {
+    if (!deviceAuthData?.userCode) return;
+    try {
+      await navigator.clipboard.writeText(deviceAuthData.userCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2500);
+    } catch (_) {}
+  };
+
+  const handleOpenAuthUrl = () => {
+    const url = deviceAuthData?.verificationUrl || "https://www.google.com/device";
+    if (isElectron && window.electronAPI?.openExternal) {
+      window.electronAPI.openExternal(url);
+    } else {
+      window.open(url, "_blank");
+    }
+  };
+
+  // Login principal: janela segura do Google (sessão por cookie, libera biblioteca e curtidas)
+  const handleSandboxLogin = async () => {
+    setIsLoading(true);
+    setLoginError("");
+    setDeviceAuthData(null);
+    if (sessionNotice && setSessionNotice) setSessionNotice("");
+
+    if (!isElectron || !window.electronAPI?.loginGoogleSandbox) {
+      setIsLoading(false);
+      setLoginError("O login pela janela do Google só está disponível no app desktop.");
+      return;
+    }
+
+    setLoadingStep("Aguardando login na janela do Google...");
+    try {
+      const result = await window.electronAPI.loginGoogleSandbox();
+      if (result?.success && result?.account && isAccountValid(result.account)) {
+        setLoadingStep("Sessão autenticada! Sincronizando biblioteca...");
+        setTimeout(() => connectAccount(result.account), 400);
+        return;
+      }
+      if (!result?.cancelled && result?.error) setLoginError(result.error);
+    } catch (err) {
+      setLoginError(err?.message || "Não foi possível comunicar com o serviço de autenticação.");
+    } finally {
+      setIsLoading(false);
+      setLoadingStep("");
+    }
+  };
+
+  // Alternativa: código em google.com/device (busca e reprodução; sem biblioteca/curtidas da conta)
+  const handleDeviceLogin = async () => {
+    setIsLoading(true);
+    setLoginError("");
+    setDeviceAuthData(null);
+    if (sessionNotice && setSessionNotice) setSessionNotice("");
+
+    // [DESKTOP - ELECTRON]
+    if (isElectron && window.electronAPI?.startDeviceLogin) {
+      setLoadingStep("Iniciando conexão segura...");
+      try {
+        const result = await window.electronAPI.startDeviceLogin();
+
+        if (result?.success && result?.account && isAccountValid(result.account)) {
+          setLoadingStep("Sessão autenticada! Sincronizando biblioteca...");
+          setTimeout(() => {
+            connectAccount(result.account);
+          }, 400);
+        } else if (result?.cancelled) {
+          setDeviceAuthData(null);
+          setLoadingStep("");
+        } else if (result?.error) {
+          setDeviceAuthData(null);
+          setLoginError(result.error);
+        }
+      } catch (err) {
+        const errorMsg = err?.message || "Não foi possível comunicar com o serviço de autenticação.";
+        console.warn("[Auth] Comunicação com Electron:", errorMsg);
+        setLoginError(errorMsg);
+      } finally {
+        setIsLoading(false);
+        setLoadingStep("");
+      }
+      return;
+    }
+
+    // [WEB - DESENVOLVIMENTO] simula recepção de código
+    setLoadingStep("Iniciando conexão...");
+    setTimeout(() => {
+      setDeviceAuthData({
+        userCode: "YTMU-2026",
+        verificationUrl: "https://www.google.com/device",
+        expiresIn: 1800
+      });
+      setIsLoading(false);
+      setLoadingStep("");
+    }, 600);
+  };
+
+  return (
+    <div className="google-login-viewport">
+      <div className="lg-bg" aria-hidden="true">
+        <div className="lg-orb lg-orb-a"></div>
+        <div className="lg-orb lg-orb-b"></div>
+      </div>
+
+      <main className="lg-card animate-fade-in">
+        <div className="lg-brand">
+          <div className="lg-logo">
+            <Play size={26} fill="currentColor" strokeWidth={0} />
+          </div>
+          <h1>YiMusic</h1>
+          <p>Seu YouTube Music, no desktop.</p>
+        </div>
+
+        {sessionNotice && (
+          <div className="lg-alert warn animate-slide-down" role="status">
+            <Info size={17} />
+            <span>{sessionNotice}</span>
+          </div>
+        )}
+
+        {loginError && (
+          <div className="lg-alert error animate-slide-down" role="alert">
+            <AlertCircle size={17} />
+            <span>{loginError}</span>
+          </div>
+        )}
+
+        {deviceAuthData ? (
+          <section className="lg-device animate-fade-in" id="device-auth-active-card">
+            <p className="lg-device-text">
+              Abrimos <strong>google.com/device</strong> no seu navegador. Digite este código e clique em <strong>Permitir</strong>:
+            </p>
+
+            <div className="lg-code-box">
+              <span className="lg-code" id="device-auth-code">{deviceAuthData.userCode}</span>
+              <button
+                type="button"
+                className={`lg-copy-btn ${codeCopied ? "copied" : ""}`}
+                onClick={handleCopyCode}
+                id="btn-copy-device-code"
+              >
+                {codeCopied ? <Check size={15} /> : <Clipboard size={15} />}
+                <span>{codeCopied ? "Copiado" : "Copiar"}</span>
+              </button>
+            </div>
+
+            <div className="lg-waiting">
+              <span className="lg-dot"></span>
+              Aguardando autorização...
+            </div>
+
+            <div className="lg-device-actions">
+              <button type="button" className="lg-secondary-btn" onClick={handleOpenAuthUrl}>
+                <ExternalLink size={15} />
+                <span>Abrir navegador</span>
+              </button>
+              <button type="button" className="lg-ghost-btn" onClick={handleCancelDeviceAuth}>
+                Cancelar
+              </button>
+            </div>
+          </section>
+        ) : (
+          <button
+            type="button"
+            className="google-btn-official"
+            onClick={handleSandboxLogin}
+            disabled={isLoading}
+            id="btn-google-login-native"
+          >
+            {isLoading ? <RefreshCw size={20} className="animate-spin" /> : <GoogleLogo />}
+            <span>{isLoading ? (loadingStep || "Autenticando...") : "Entrar com o Google"}</span>
+          </button>
+        )}
+
+        {!deviceAuthData && !isLoading && isElectron && (
+          <button type="button" className="lg-ghost-btn" onClick={handleDeviceLogin} id="btn-google-login-device">
+            Entrar com código (sem biblioteca da conta)
+          </button>
+        )}
+
+        <p className="lg-security">
+          <Lock size={12} />
+          Sua senha nunca passa pelo app. Sessão criptografada neste computador.
+        </p>
+
+        {(!isElectron || hasDevCookieMethod) && !deviceAuthData && (
+          <div className="lg-advanced">
+            <button
+              type="button"
+              className={`lg-advanced-toggle ${showAdvancedMode ? "open" : ""}`}
+              onClick={() => setShowAdvancedMode((v) => !v)}
+              aria-expanded={showAdvancedMode}
+            >
+              <KeyRound size={13} />
+              <span>Opções avançadas</span>
+              <ChevronDown size={14} />
+            </button>
+
+            {showAdvancedMode && (
+              <CookieImportForm
+                isElectron={isElectron}
+                hasDevCookieMethod={hasDevCookieMethod}
+                isLoading={isLoading}
+                loadingStep={loadingStep}
+                setIsLoading={setIsLoading}
+                setLoadingStep={setLoadingStep}
+                setLoginError={setLoginError}
+                connectAccount={connectAccount}
+              />
+            )}
+          </div>
+        )}
+      </main>
+
+      <footer className="lg-footer">YiMusic • por Junior</footer>
+    </div>
+  );
+};

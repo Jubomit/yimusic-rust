@@ -1,0 +1,101 @@
+import React, { useEffect, useRef } from "react";
+import { X, Activity, Waves, Disc } from "lucide-react";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+
+export const VisualizerOverlay = () => {
+  const { showVisualizer, setShowVisualizer, currentTrack, isPlaying, frequencyData } = useAudioPlayer();
+  const canvasRef = useRef(null);
+
+  useEffect(() => {
+    if (!showVisualizer || !canvasRef.current) return;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    let animationId;
+
+    const render = () => {
+      const width = canvas.width;
+      const height = canvas.height;
+
+      ctx.clearRect(0, 0, width, height);
+
+      // Desenhar espectro de frequências
+      const barCount = 32;
+      const barWidth = (width / barCount) * 0.7;
+      const spacing = (width / barCount) * 0.3;
+
+      for (let i = 0; i < barCount; i++) {
+        // Obter valor de magnitude ou simular um mínimo se pausado
+        const value = frequencyData[i] || 0;
+        const percent = value / 255;
+        const barHeight = Math.max(6, percent * (height - 60));
+
+        const x = i * (barWidth + spacing) + spacing / 2;
+        const y = height - barHeight - 20;
+
+        // Gradiente vibrante baseado na cor da faixa
+        const gradient = ctx.createLinearGradient(0, y, 0, height);
+        gradient.addColorStop(0, currentTrack.color || "#ff0055");
+        gradient.addColorStop(1, currentTrack.secondaryColor || "#ffaa00");
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        // Barra com cantos arredondados no topo
+        ctx.roundRect(x, y, barWidth, barHeight, [4, 4, 0, 0]);
+        ctx.fill();
+
+        // Ponto de pico brilhante no topo de cada barra
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(x + barWidth / 2, y - 4, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      animationId = requestAnimationFrame(render);
+    };
+
+    render();
+
+    return () => {
+      cancelAnimationFrame(animationId);
+    };
+  }, [showVisualizer, frequencyData, currentTrack]);
+
+  if (!showVisualizer) return null;
+
+  return (
+    <div className="visualizer-overlay-modal animate-fade-in" onClick={() => setShowVisualizer(false)}>
+      <div className="visualizer-card glass-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="visualizer-header">
+          <div className="visualizer-title">
+            <Activity size={18} className="text-red-500 mr-2" />
+            <span>Espectro de Frequência em Tempo Real</span>
+          </div>
+          <button 
+            className="visualizer-close-btn"
+            onClick={() => setShowVisualizer(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="visualizer-canvas-wrap">
+          <canvas 
+            ref={canvasRef} 
+            width={640} 
+            height={220} 
+            className="visualizer-canvas"
+          />
+        </div>
+
+        <div className="visualizer-footer">
+          <div className="track-pill">
+            <span className="pill-dot"></span>
+            <span>{currentTrack.title} — {currentTrack.artist}</span>
+          </div>
+          <span className="visualizer-hint">Processamento FFT Web Audio a 60 FPS</span>
+        </div>
+      </div>
+    </div>
+  );
+};

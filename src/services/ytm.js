@@ -1,0 +1,32 @@
+// Ponte com o YouTube Music (processo principal via window.electronAPI.ytm).
+// Os dados já chegam normalizados: faixas { id, title, artist, album, duration, audioUrl, cover, ... }.
+
+export const isYtmAvailable = () => typeof window !== "undefined" && !!window.electronAPI?.ytm;
+
+async function call(method, ...args) {
+  if (!isYtmAvailable()) {
+    throw new Error("O YouTube Music só está disponível no app desktop (Electron).");
+  }
+  const res = await window.electronAPI.ytm[method](...args);
+  if (!res?.success) {
+    const err = new Error(res?.error || "Falha ao carregar dados do YouTube Music.");
+    err.offline = !!res?.offline;
+    err.revoked = !!res?.revoked;
+    err.needsCookie = !!res?.needsCookie;
+    throw err;
+  }
+  return res.data;
+}
+
+export const ytm = {
+  search: (q) => call("search", q),
+  home: () => call("home"),
+  library: () => call("library"),
+  liked: () => call("liked"),
+  playlist: (id) => call("playlist", id),
+  album: (id) => call("album", id),
+  related: (id) => call("related", id),
+  like: (id, like) => call("like", id, like),
+  lyrics: (track) =>
+    call("lyrics", { id: track.id, title: track.title, artist: track.artist, duration: track.duration })
+};

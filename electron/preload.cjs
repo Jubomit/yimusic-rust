@@ -1,0 +1,73 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+// Ferramentas de desenvolvimento só existem quando o processo principal roda com --dev
+const IS_DEV = Array.isArray(process?.argv) && process.argv.includes("--yimusic-dev");
+
+// Expõe APIs seguras e de alto nível para o frontend React.
+// Nenhum método retorna cookies, tokens ou chaves: o React só recebe o perfil público.
+const api = {
+  isElectron: true,
+  // Autenticação Segura
+  loginGoogle: () => ipcRenderer.invoke("auth:google-login"),
+  loginGoogleSandbox: () => ipcRenderer.invoke("auth:google-sandbox-login"),
+  startDeviceLogin: () => ipcRenderer.invoke("auth:start-device-login"),
+  cancelDeviceLogin: () => ipcRenderer.invoke("auth:cancel-device-login"),
+  onDeviceCode: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on("auth:device-code-received", handler);
+    return () => ipcRenderer.removeListener("auth:device-code-received", handler);
+  },
+  onDeviceLoginSuccess: (callback) => {
+    const handler = (_event, account) => callback(account);
+    ipcRenderer.on("auth:device-login-success", handler);
+    return () => ipcRenderer.removeListener("auth:device-login-success", handler);
+  },
+  onDeviceLoginError: (callback) => {
+    const handler = (_event, error) => callback(error);
+    ipcRenderer.on("auth:device-login-error", handler);
+    return () => ipcRenderer.removeListener("auth:device-login-error", handler);
+  },
+  logout: () => ipcRenderer.invoke("auth:logout"),
+  panicPurge: () => ipcRenderer.invoke("auth:panic-purge"),
+  getAccount: () => ipcRenderer.invoke("auth:get-account"),
+  syncLibrary: () => ipcRenderer.invoke("auth:sync-library"),
+  getSecurityStatus: () => ipcRenderer.invoke("auth:security-status"),
+  // YouTube Music (dados públicos já normalizados; sem tokens)
+  ytm: {
+    search: (q) => ipcRenderer.invoke("ytm:search", q),
+    home: () => ipcRenderer.invoke("ytm:home"),
+    library: () => ipcRenderer.invoke("ytm:library"),
+    liked: () => ipcRenderer.invoke("ytm:liked"),
+    playlist: (id) => ipcRenderer.invoke("ytm:playlist", id),
+    album: (id) => ipcRenderer.invoke("ytm:album", id),
+    related: (id) => ipcRenderer.invoke("ytm:related", id),
+    like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
+    lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track)
+  },
+  // Utilitários
+  openExternal: (url) => ipcRenderer.invoke("open-external", url),
+  // Controles de Janela do Windows 11
+  minimize: () => ipcRenderer.send("window-minimize"),
+  maximize: () => ipcRenderer.send("window-maximize"),
+  close: () => ipcRenderer.send("window-close")
+};
+
+// [SOMENTE DESENVOLVIMENTO] Dev Error Log e importação manual de cookie (React → Main).
+// Ausentes no build de produção (o main também não registra esses canais).
+if (IS_DEV) {
+  Object.assign(api, {
+    onDevError: (callback) => {
+      const handler = (_event, error) => callback(error);
+      ipcRenderer.on("dev-error-event", handler);
+      return () => ipcRenderer.removeListener("dev-error-event", handler);
+    },
+    sendDevError: (error) => ipcRenderer.send("dev-error-from-frontend", error),
+    testBackendError: (msg) => ipcRenderer.invoke("dev-error-test-backend", msg),
+    clearDevErrors: () => ipcRenderer.invoke("dev-error-clear"),
+    openDevLogFile: () => ipcRenderer.invoke("dev-error-open-log"),
+    getDevLogInfo: () => ipcRenderer.invoke("dev-error-get-info"),
+    devLoginWithCookie: (cookie) => ipcRenderer.invoke("auth:dev-login-with-cookie", cookie)
+  });
+}
+
+contextBridge.exposeInMainWorld("electronAPI", Object.freeze(api));

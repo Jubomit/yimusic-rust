@@ -1,0 +1,113 @@
+import React, { useEffect, useRef } from "react";
+import { X, Play, Music, Sparkles, Volume2 } from "lucide-react";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+
+export const LyricsModal = () => {
+  const { currentTrack, currentTime, seekTo, isPlaying, showLyrics, setShowLyrics, lyrics, lyricsSynced, lyricsLoading } = useAudioPlayer();
+  const activeLineRef = useRef(null);
+  const scrollContainerRef = useRef(null);
+
+  // Encontrar o índice da linha ativa baseado no tempo atual
+  // Letra sem tempos (texto simples) não tem linha ativa
+  const activeIndex = !lyricsSynced
+    ? -1
+    : lyrics.reduce((latestIdx, line, idx) => (currentTime >= line.time ? idx : latestIdx), 0);
+
+  // Rolagem automática suave para manter a estrofe ativa centralizada
+  useEffect(() => {
+    if (activeLineRef.current && scrollContainerRef.current) {
+      const container = scrollContainerRef.current;
+      const element = activeLineRef.current;
+      
+      const elementTop = element.offsetTop;
+      const elementHeight = element.offsetHeight;
+      const containerHeight = container.offsetHeight;
+
+      const targetScroll = elementTop - containerHeight / 2 + elementHeight / 2;
+
+      container.scrollTo({
+        top: Math.max(0, targetScroll),
+        behavior: "smooth"
+      });
+    }
+  }, [activeIndex]);
+
+  if (!showLyrics) return null;
+
+  return (
+    <div className="lyrics-modal-backdrop animate-fade-in">
+      {/* Fundo dinâmico com arte do álbum desfocada e iluminação ambiente */}
+      <div 
+        className="lyrics-ambient-bg" 
+        style={{
+          backgroundImage: `url(${currentTrack.cover})`,
+          "--ambient-color": currentTrack.color || "#ff0055"
+        }}
+      ></div>
+      <div className="lyrics-ambient-overlay"></div>
+
+      {/* Cabeçalho das Letras */}
+      <header className="lyrics-header">
+        <div className="lyrics-track-info">
+          <img src={currentTrack.cover} alt={currentTrack.title} className="lyrics-thumb" />
+          <div className="lyrics-info-text">
+            <span className="lyrics-title">{currentTrack.title}</span>
+            <span className="lyrics-artist">{currentTrack.artist} • {currentTrack.album}</span>
+          </div>
+        </div>
+
+        <div className="lyrics-header-actions">
+          <div className="karaoke-badge">
+            <Sparkles size={14} className="sparkle-icon" />
+            <span>{lyricsSynced ? "SINCRONIZAÇÃO EM TEMPO REAL" : "LETRA"}</span>
+          </div>
+
+          <button 
+            className="lyrics-close-btn"
+            onClick={() => setShowLyrics(false)}
+            title="Fechar Letras"
+          >
+            <X size={20} />
+          </button>
+        </div>
+      </header>
+
+      {/* Conteúdo Principal com Rolagem das Letras */}
+      <main className="lyrics-body custom-scrollbar" ref={scrollContainerRef}>
+        <div className="lyrics-content-wrapper">
+          {lyrics.length > 0 ? (
+            lyrics.map((line, idx) => {
+              const isActive = idx === activeIndex;
+              const isPast = idx < activeIndex;
+
+              return (
+                <p
+                  key={idx}
+                  ref={isActive ? activeLineRef : null}
+                  onClick={lyricsSynced ? () => seekTo(line.time) : undefined}
+                  className={`lyrics-line ${!lyricsSynced ? "upcoming-line" : isActive ? "active-line" : isPast ? "past-line" : "upcoming-line"}`}
+                  title={lyricsSynced ? "Clique para pular para esta estrofe" : undefined}
+                >
+                  <span className="line-text">{line.text}</span>
+                  {isActive && isPlaying && (
+                    <span className="singing-indicator">
+                      <span className="singing-dot dot-1"></span>
+                      <span className="singing-dot dot-2"></span>
+                      <span className="singing-dot dot-3"></span>
+                    </span>
+                  )}
+                </p>
+              );
+            })
+          ) : (
+            <div className="no-lyrics-state">
+              <Music size={48} className="text-gray-500 mb-4 opacity-50" />
+              <p>{lyricsLoading ? "Buscando letra..." : currentTrack.id ? "Nenhuma letra disponível para esta faixa." : "Nenhuma faixa em reprodução."}</p>
+              {!lyricsLoading && currentTrack.id && <span className="text-sm text-gray-400">Aproveite a melodia instrumental!</span>}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};

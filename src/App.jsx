@@ -1,0 +1,209 @@
+import React, { useState, useEffect } from "react";
+import { AudioPlayerProvider, useAudioPlayer, isAccountValid } from "./context/AudioPlayerContext";
+import { TitleBar } from "./components/TitleBar";
+import { Sidebar } from "./components/Sidebar";
+import { Header } from "./components/Header";
+import { PlayerBar } from "./components/PlayerBar";
+import { LyricsModal } from "./components/LyricsModal";
+import { EqualizerModal } from "./components/EqualizerModal";
+import { VisualizerOverlay } from "./components/VisualizerOverlay";
+import { QueueDrawer } from "./components/QueueDrawer";
+import { MiniPlayer } from "./components/MiniPlayer";
+import { AccountModal } from "./components/AccountModal";
+import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
+import { DevErrorProvider } from "./context/DevErrorContext";
+import { 
+  DevErrorToast, 
+  DevErrorFloatingBadge, 
+  DevErrorModal, 
+  ErrorBoundary 
+} from "./components/DevErrorLog";
+
+// Vistas Principais
+import { HomeView } from "./components/MainViews/HomeView";
+import { ExploreView } from "./components/MainViews/ExploreView";
+import { LibraryView } from "./components/MainViews/LibraryView";
+import { LikedView } from "./components/MainViews/LikedView";
+import { SearchView } from "./components/MainViews/SearchView";
+import { DownloadsView } from "./components/MainViews/DownloadsView";
+import { PlaylistDetailView } from "./components/MainViews/PlaylistDetailView";
+
+const MainApp = () => {
+  const { 
+    currentTrack, 
+    togglePlay, 
+    nextTrack, 
+    prevTrack, 
+    toggleMute, 
+    showLyrics, 
+    setShowLyrics,
+    isMiniPlayer,
+    userAccount
+  } = useAudioPlayer();
+
+  const [activeTab, setActiveTab] = useState("home");
+  const [selectedMood, setSelectedMood] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedPlaylist, setSelectedPlaylist] = useState(null);
+
+  // Atalhos de teclado globais desktop (Bloqueados se não autenticado)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Bloqueio Total: se não estiver autenticado, nenhum comando de mídia é executado
+      if (!isAccountValid(userAccount)) return;
+
+      // Ignorar se estiver digitando em inputs
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "ArrowRight" && e.ctrlKey) {
+        e.preventDefault();
+        nextTrack();
+      } else if (e.key === "ArrowLeft" && e.ctrlKey) {
+        e.preventDefault();
+        prevTrack();
+      } else if (e.key.toLowerCase() === "m") {
+        toggleMute();
+      } else if (e.key.toLowerCase() === "l") {
+        setShowLyrics(!showLyrics);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, setShowLyrics]);
+
+  const handleSelectPlaylist = (playlist) => {
+    setSelectedPlaylist(playlist);
+    setActiveTab("playlist-detail");
+  };
+
+  const renderActiveView = () => {
+    if (activeTab === "search") {
+      return <SearchView searchQuery={searchQuery} setSearchQuery={setSearchQuery} onSelectPlaylist={handleSelectPlaylist} />;
+    }
+    if (activeTab === "explore") {
+      return <ExploreView onSelectPlaylist={handleSelectPlaylist} />;
+    }
+    if (activeTab === "library") {
+      return (
+        <LibraryView 
+          onSelectPlaylist={handleSelectPlaylist} 
+          setActiveTab={setActiveTab} 
+        />
+      );
+    }
+    if (activeTab === "liked") {
+      return <LikedView />;
+    }
+    if (activeTab === "downloads") {
+      return <DownloadsView />;
+    }
+    if (activeTab === "playlist-detail" && selectedPlaylist) {
+      return <PlaylistDetailView playlist={selectedPlaylist} />;
+    }
+    return (
+      <HomeView 
+        selectedMood={selectedMood} 
+        onSelectPlaylist={handleSelectPlaylist} 
+      />
+    );
+  };
+
+  // Barreira Obrigatória e Rigorosa de Autenticação com a Conta Google
+  if (!isAccountValid(userAccount)) {
+    return (
+      <div 
+        className="app-container login-mode"
+        style={{
+          "--theme-ambient": "#ff0033",
+          "--theme-secondary": "#7928ca"
+        }}
+      >
+        <div className="ambient-background">
+          <div className="ambient-glow glow-1"></div>
+          <div className="ambient-glow glow-2"></div>
+        </div>
+
+        {/* Barra de Título Windows 11 com controles de janela nativos */}
+        <TitleBar isLogin={true} />
+
+        {/* Tela Oficial Obrigatória de Login do Google */}
+        <GoogleLoginScreen />
+      </div>
+    );
+  }
+
+  return (
+    <div 
+      className={`app-container ${isMiniPlayer ? "mini-mode" : ""}`}
+      style={{
+        "--theme-ambient": currentTrack?.color || "#ff0033",
+        "--theme-secondary": currentTrack?.secondaryColor || "#ff007f"
+      }}
+    >
+      {/* Luz ambiente dinâmica global que reage à capa do álbum atual */}
+      <div className="ambient-background">
+        <div className="ambient-glow glow-1"></div>
+        <div className="ambient-glow glow-2"></div>
+      </div>
+
+      {/* Barra de Título Windows 11 */}
+      <TitleBar 
+        searchQuery={searchQuery} 
+        setSearchQuery={setSearchQuery} 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab} 
+      />
+
+      {/* Estrutura Principal Desktop */}
+      <div className="app-workspace">
+        <Sidebar 
+          activeTab={activeTab} 
+          setActiveTab={setActiveTab} 
+          onSelectPlaylist={handleSelectPlaylist} 
+        />
+
+        <div className="main-scroll-area custom-scrollbar">
+          <Header 
+            selectedMood={selectedMood} 
+            setSelectedMood={setSelectedMood} 
+          />
+
+          <main className="content-container">
+            {renderActiveView()}
+          </main>
+        </div>
+      </div>
+
+      {/* Barra de Reprodução Inferior */}
+      <PlayerBar />
+
+      {/* Modais & Recursos Especiais */}
+      <LyricsModal />
+      <EqualizerModal />
+      <VisualizerOverlay />
+      <QueueDrawer />
+      <MiniPlayer />
+      <AccountModal />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <DevErrorProvider>
+        <AudioPlayerProvider>
+          <MainApp />
+          {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
+          <DevErrorToast />
+          <DevErrorFloatingBadge />
+          <DevErrorModal />
+        </AudioPlayerProvider>
+      </DevErrorProvider>
+    </ErrorBoundary>
+  );
+}

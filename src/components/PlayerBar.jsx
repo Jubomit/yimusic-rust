@@ -1,0 +1,340 @@
+import React, { useState } from "react";
+import { 
+  Play, 
+  Pause, 
+  SkipBack, 
+  SkipForward, 
+  Shuffle, 
+  Repeat, 
+  Repeat1, 
+  Volume2, 
+  Volume1, 
+  VolumeX, 
+  Heart, 
+  Mic2, 
+  ListMusic, 
+  SlidersHorizontal, 
+  Activity,
+  Maximize2,
+  PictureInPicture2
+} from "lucide-react";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+
+export const PlayerBar = () => {
+  const {
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    isMuted,
+    repeatMode,
+    setRepeatMode,
+    isShuffle,
+    setIsShuffle,
+    togglePlay,
+    nextTrack,
+    prevTrack,
+    seekTo,
+    changeVolume,
+    toggleMute,
+    toggleLike,
+    isLiked,
+    showLyrics,
+    setShowLyrics,
+    showVisualizer,
+    setShowVisualizer,
+    showEqualizer,
+    setShowEqualizer,
+    showQueue,
+    setShowQueue,
+    isMiniPlayer,
+    setIsMiniPlayer,
+    frequencyData
+  } = useAudioPlayer();
+
+  const [hoverTime, setHoverTime] = useState(null);
+  const [isHoveringTimeline, setIsHoveringTimeline] = useState(false);
+
+  // Formatar segundos em mm:ss
+  const formatTime = (secs) => {
+    if (isNaN(secs) || secs < 0) return "0:00";
+    const minutes = Math.floor(secs / 60);
+    const seconds = Math.floor(secs % 60);
+    return `${minutes}:${seconds < 10 ? "0" : ""}${seconds}`;
+  };
+
+  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+  // Lógica do botão de repetição: all -> one -> off
+  const handleRepeatCycle = () => {
+    if (repeatMode === "all") setRepeatMode("one");
+    else if (repeatMode === "one") setRepeatMode("off");
+    else setRepeatMode("all");
+  };
+
+  const handleTimelineClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickRatio = Math.max(0, Math.min(1, clickX / rect.width));
+    seekTo(clickRatio * duration);
+  };
+
+  const handleTimelineMouseMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const ratio = Math.max(0, Math.min(1, clickX / rect.width));
+    setHoverTime(ratio * duration);
+  };
+
+  const getVolumeIcon = () => {
+    if (isMuted || volume === 0) return <VolumeX size={19} />;
+    if (volume < 0.5) return <Volume1 size={19} />;
+    return <Volume2 size={19} />;
+  };
+
+  // Calcular média das frequências para mini-pulso
+  const avgFreq = frequencyData.length 
+    ? frequencyData.slice(0, 8).reduce((a, b) => a + b, 0) / 8 
+    : 0;
+
+  return (
+    <footer 
+      className="playerbar"
+      style={{
+        "--track-accent": currentTrack.color || "#ff0033",
+        "--track-glow": `${currentTrack.color || "#ff0033"}25`
+      }}
+    >
+      {/* Luz ambiente reflexiva inferior */}
+      <div className="playerbar-ambient-glow"></div>
+
+      {/* SEÇÃO ESQUERDA: Faixa Atual */}
+      <div className="player-track-info">
+        <div className="player-thumb-wrapper">
+          <img 
+            src={currentTrack.cover} 
+            alt={currentTrack.title} 
+            className={`player-thumb ${isPlaying ? "playing" : ""}`} 
+          />
+          <button 
+            className="thumb-expand-btn"
+            title="Abrir em Tela Cheia / Letras"
+            onClick={() => setShowLyrics(!showLyrics)}
+          >
+            <Maximize2 size={13} />
+          </button>
+        </div>
+
+        <div className="player-meta">
+          <div className="track-title-row">
+            <span className="player-title" title={currentTrack.title}>
+              {currentTrack.title}
+            </span>
+          </div>
+          <div className="track-artist-row">
+            <span className="player-artist" title={currentTrack.artist}>
+              {currentTrack.artist}
+            </span>
+            <span className="bullet-sep">•</span>
+            <span className="player-album">{currentTrack.album}</span>
+          </div>
+        </div>
+
+        <div className="track-fav-actions">
+          <button 
+            className={`like-btn ${isLiked(currentTrack.id) ? "liked" : ""}`}
+            title={isLiked(currentTrack.id) ? "Remover dos favoritos" : "Marcar como favorito"}
+            onClick={() => toggleLike(currentTrack.id)}
+          >
+            <Heart 
+              size={19} 
+              fill={isLiked(currentTrack.id) ? "currentColor" : "none"} 
+            />
+          </button>
+
+          <button
+            className="quick-pip-btn"
+            title="Alternar Mini-Player"
+            onClick={() => setIsMiniPlayer(!isMiniPlayer)}
+          >
+            <PictureInPicture2 size={17} />
+          </button>
+        </div>
+      </div>
+
+      {/* SEÇÃO CENTRAL: Controles & Linha do Tempo */}
+      <div className="player-controls-container">
+        <div className="player-buttons-row">
+          {/* Shuffle */}
+          <button 
+            className={`ctrl-btn ${isShuffle ? "active" : ""}`}
+            title={isShuffle ? "Ordem Aleatória: Ativa" : "Ativar Ordem Aleatória"}
+            onClick={() => setIsShuffle(!isShuffle)}
+          >
+            <Shuffle size={17} />
+          </button>
+
+          {/* Anterior */}
+          <button 
+            className="ctrl-btn" 
+            title="Faixa Anterior"
+            onClick={prevTrack}
+          >
+            <SkipBack size={20} />
+          </button>
+
+          {/* Play / Pause Principal com Brilho Pulsante */}
+          <button 
+            className={`main-play-btn ${isPlaying ? "is-playing" : ""}`}
+            title={isPlaying ? "Pausar (Espaço)" : "Reproduzir (Espaço)"}
+            onClick={togglePlay}
+            style={{
+              boxShadow: isPlaying 
+                ? `0 0 ${12 + (avgFreq / 15)}px ${currentTrack.color || "#ff0033"}` 
+                : "none"
+            }}
+          >
+            {isPlaying ? (
+              <Pause size={22} fill="currentColor" />
+            ) : (
+              <Play size={22} fill="currentColor" className="ml-0.5" />
+            )}
+          </button>
+
+          {/* Próxima */}
+          <button 
+            className="ctrl-btn" 
+            title="Próxima Faixa"
+            onClick={nextTrack}
+          >
+            <SkipForward size={20} />
+          </button>
+
+          {/* Repeat */}
+          <button 
+            className={`ctrl-btn ${repeatMode !== "off" ? "active" : ""}`}
+            title={
+              repeatMode === "one" 
+                ? "Repetir Faixa Atual" 
+                : repeatMode === "all" 
+                ? "Repetir Todas" 
+                : "Repetição Desativada"
+            }
+            onClick={handleRepeatCycle}
+          >
+            {repeatMode === "one" ? <Repeat1 size={18} /> : <Repeat size={18} />}
+          </button>
+        </div>
+
+        {/* Linha do Tempo e Barra de Progresso */}
+        <div className="player-timeline-row">
+          <span className="time-display">{formatTime(currentTime)}</span>
+
+          <div 
+            className="timeline-track-wrapper"
+            onClick={handleTimelineClick}
+            onMouseEnter={() => setIsHoveringTimeline(true)}
+            onMouseLeave={() => {
+              setIsHoveringTimeline(false);
+              setHoverTime(null);
+            }}
+            onMouseMove={handleTimelineMouseMove}
+          >
+            <div className="timeline-track-bg">
+              {/* Progresso de Reprodução */}
+              <div 
+                className="timeline-progress-fill"
+                style={{ width: `${progressPercent}%` }}
+              >
+                <div className="timeline-scrubber-handle"></div>
+              </div>
+
+              {/* Tooltip de Pré-visualização de Tempo */}
+              {isHoveringTimeline && hoverTime !== null && (
+                <div 
+                  className="timeline-tooltip"
+                  style={{ left: `${(hoverTime / duration) * 100}%` }}
+                >
+                  {formatTime(hoverTime)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <span className="time-display duration">{formatTime(duration)}</span>
+        </div>
+      </div>
+
+      {/* SEÇÃO DIREITA: Ferramentas, Áudio e Volume */}
+      <div className="player-tools-group">
+        {/* Visualizador de Áudio em Tempo Real */}
+        <button 
+          className={`tool-icon-btn ${showVisualizer ? "active" : ""}`}
+          title="Espectro Visualizador de Áudio"
+          onClick={() => setShowVisualizer(!showVisualizer)}
+        >
+          <Activity size={18} />
+          {isPlaying && (
+            <span className="mini-bars-indicator">
+              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[2] || 0) / 2.5))}%` }}></span>
+              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[6] || 0) / 2.2))}%` }}></span>
+              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[12] || 0) / 2.8))}%` }}></span>
+            </span>
+          )}
+        </button>
+
+        {/* Letras Sincronizadas */}
+        <button 
+          className={`tool-icon-btn ${showLyrics ? "active" : ""}`}
+          title="Letras Sincronizadas (Karaokê)"
+          onClick={() => setShowLyrics(!showLyrics)}
+        >
+          <Mic2 size={18} />
+        </button>
+
+        {/* Equalizador de Áudio */}
+        <button 
+          className={`tool-icon-btn ${showEqualizer ? "active" : ""}`}
+          title="Equalizador DSP"
+          onClick={() => setShowEqualizer(!showEqualizer)}
+        >
+          <SlidersHorizontal size={18} />
+        </button>
+
+        {/* Fila de Espera */}
+        <button 
+          className={`tool-icon-btn ${showQueue ? "active" : ""}`}
+          title="Fila de Reprodução"
+          onClick={() => setShowQueue(!showQueue)}
+        >
+          <ListMusic size={18} />
+        </button>
+
+        {/* Controle Deslizante de Volume */}
+        <div className="volume-slider-box">
+          <button 
+            className="volume-mute-btn" 
+            title={isMuted ? "Desmutar" : "Mutar"}
+            onClick={toggleMute}
+          >
+            {getVolumeIcon()}
+          </button>
+          
+          <input 
+            type="range" 
+            min="0" 
+            max="1" 
+            step="0.01"
+            value={isMuted ? 0 : volume}
+            onChange={(e) => changeVolume(parseFloat(e.target.value))}
+            className="volume-slider"
+            style={{
+              "--volume-percent": `${(isMuted ? 0 : volume) * 100}%`
+            }}
+          />
+        </div>
+      </div>
+    </footer>
+  );
+};
