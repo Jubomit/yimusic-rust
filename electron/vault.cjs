@@ -19,6 +19,9 @@ const crypto = require("crypto");
 // Nomes de cookies que comprovam uma sessão autenticada do Google/YouTube
 const AUTH_COOKIE_MARKERS = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID", "SID", "LOGIN_INFO"];
 
+// Última sessão decifrada, válida enquanto mtime+tamanho de vault.enc não mudarem (só em memória do main)
+let cached = null;
+
 // Caminhos resolvidos sob demanda (app.getPath só é chamado quando necessário)
 function getVaultFile() {
   return path.join(app.getPath("userData"), "vault.enc");
@@ -110,6 +113,7 @@ function saveSecureSession(sessionPayload) {
     throw new Error("A API de proteção de credenciais do Windows (DPAPI) não está disponível.");
   }
 
+  cached = null;
   const vaultFile = getVaultFile();
   const encryptedBuffer = safeStorage.encryptString(serialized);
 
@@ -170,6 +174,11 @@ function loadSecureSession() {
   }
 
   try {
+    // Cache em memória (DPAPI + leitura síncrona rodam a cada chamada ytm:*): vale enquanto o arquivo não mudar
+    const stat = fs.statSync(vaultFile);
+    const stamp = `${stat.mtimeMs}:${stat.size}`;
+    if (cached && cached.stamp === stamp) return cached.session;
+
     const encryptedData = fs.readFileSync(vaultFile);
     const decrypted = safeStorage.decryptString(encryptedData);
 
@@ -177,12 +186,14 @@ function loadSecureSession() {
     try {
       const parsed = JSON.parse(decrypted);
       if (parsed && typeof parsed === "object" && looksLikeAuthenticatedSession(parsed)) {
+        cached = { stamp, session: parsed };
         return parsed;
       }
     } catch (_) {}
 
     // Interpreta como string tradicional de cookies
     if (looksLikeAuthenticatedSession(decrypted)) {
+      cached = { stamp, session: decrypted };
       return decrypted;
     }
 
@@ -190,8 +201,9 @@ function loadSecureSession() {
     clearSecureSession();
     return null;
   } catch (err) {
-    console.error("[Vault] Falha ao descriptografar sessão (chave do usuário alterada ou arquivo corrompido):", err?.message);
-    clearSecureSession();
+    // NÃO apaga o cofre: o erro pode ser transitório (DPAPI/disco). Um novo login sobrescreve o arquivo.
+    cached = null;
+    console.error("[Vault] Falha ao abrir a sessão (erro transitório, chave alterada ou arquivo corrompido):", err?.message);
     return null;
   }
 }
@@ -211,6 +223,7 @@ function hasSecureSession() {
  * Purga completa de credenciais locais (Destruição Segura)
  */
 function clearSecureSession() {
+  cached = null;
   let ok = true;
   for (const file of [getVaultFile(), getLegacyFile(), ...orphanTempFiles()]) {
     try {

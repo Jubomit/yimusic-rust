@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, session, shell, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { pathToFileURL } = require("url");
@@ -26,7 +26,9 @@ const {
   redactSecrets,
   redactDeep,
   createRateLimiter,
-  isPlayerHost
+  isPlayerHost,
+  isExternalOpenAllowed,
+  isLoginNavHost
 } = require("./security-utils.cjs");
 
 ytmusic.init({
@@ -245,8 +247,10 @@ function buildFallbackProfile() {
 // ==========================================
 // Innertube (executado SOMENTE no processo principal)
 // ==========================================
-const NETWORK_ERROR_RE = /(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|socket hang up|network)/i;
-const AUTH_ERROR_RE = /(status code (401|403)|\b401\b|\b403\b|must be signed in|not logged in|login required|unauthenticated|unauthorized)/i;
+const NETWORK_ERROR_RE = /(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_\w+|ERR_TIMED_OUT|socket hang up|network)/i;
+// Só sinais inequívocos de sessão inválida. 403 NÃO entra: o YouTube devolve 403 por rate limit,
+// verificação de bot e restrição regional sem a sessão ter sido revogada (e "revoked" apaga o cofre).
+const AUTH_ERROR_RE = /(status code 401|must be signed in|not logged in|login required|unauthenticated|unauthorized)/i;
 
 // Classifica a falha para diferenciar "sem internet" de "sessão revogada pelo Google"
 function classifyInnertubeError(err) {
@@ -395,26 +399,16 @@ function isDevOrigin(url) {
   }
 }
 
-// Só abre no navegador do sistema links https de hosts Google/YouTube
+// Só abre no navegador do sistema links https de hostnames exatos do Google/YouTube (ver security-utils)
 function openExternalSafe(url) {
-  if (!isGoogleOrYouTubeHost(url)) return false;
-  shell.openExternal(url).catch(() => {});
+  if (!isExternalOpenAllowed(url)) return false;
+  shell.openExternal(new URL(url).href).catch(() => {});
   return true;
 }
 
-// Lista fechada de domínios: o hostname precisa TERMINAR exatamente num deles
-// (evita "google.evil.com" ou "google.com.attacker.io" passarem no filtro)
-const TRUSTED_HOST_RE = /^(?:[a-z0-9-]+\.)*(?:google\.com|google\.com\.br|youtube\.com|gstatic\.com)$/i;
-
-function isGoogleOrYouTubeHost(url) {
-  try {
-    const { hostname, protocol } = new URL(url);
-    if (protocol !== "https:") return false;
-    return TRUSTED_HOST_RE.test(hostname);
-  } catch (_) {
-    return false;
-  }
-}
+// Navegação da janela de login: lista fechada de domínios (o hostname precisa TERMINAR exatamente num deles,
+// evita "google.evil.com"), sem subdomínios de conteúdo de terceiros (sites./docs./script.google.com...)
+const isGoogleOrYouTubeHost = isLoginNavHost;
 
 let pendingLogin = null;
 let activeAuthWindow = null;
@@ -779,12 +773,17 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   // Fecha uma janela de login aberta, se houver
   if (activeAuthWindow && !activeAuthWindow.isDestroyed()) activeAuthWindow.destroy();
 
-  // Antes de destruir o cofre, encerra a sessão no Google (só em logout/pânico pedidos pelo usuário)
-  if (revoke) {
-    report.remoteRevoked = await revokeRemoteSession(loadSecureSession());
+  // Login por código em andamento não pode regravar o cofre depois da purga
+  if (activeDeviceAuth) {
+    try { activeDeviceAuth.cancel(); } catch (_) {}
+    activeDeviceAuth = null;
   }
 
+  // Guarda a sessão em memória para revogar no Google DEPOIS da purga local (a revogação pode levar 5 s)
+  const sessionToRevoke = revoke ? loadSecureSession() : null;
+
   report.vault = clearSecureSession();
+  ytmusic.reset(); // descarta o cliente Innertube (guarda os cookies em memória)
   report.authPartition = await wipeAuthSession();
   await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
 
@@ -811,6 +810,9 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   }
 
   report.vaultRemoved = !hasSecureSession();
+
+  // Só em logout/pânico pedidos pelo usuário; melhor esforço, não bloqueia nem desfaz a purga local
+  if (sessionToRevoke) report.remoteRevoked = await revokeRemoteSession(sessionToRevoke);
   return report;
 }
 
@@ -850,7 +852,16 @@ const RATE_LIMITS = {
   "auth:google-sandbox-login": [6, 60_000],
   "auth:start-device-login": [6, 60_000],
   "auth:sync-library": [6, 60_000],
-  "open-external": [10, 10_000]
+  "open-external": [10, 10_000],
+  "auth:get-account": [10, 10_000],
+  "auth:logout": [6, 60_000],
+  "auth:panic-purge": [6, 60_000],
+  "update:check": [6, 60_000],
+  "security:unlock": [10, 10_000],
+  "security:set-pin": [6, 60_000],
+  "security:remove-pin": [6, 60_000],
+  "security:set-autolock": [10, 10_000],
+  "security:set-lyrics-external": [10, 10_000]
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];
 
@@ -895,6 +906,8 @@ function createMainWindow() {
       contextIsolation: true,
       sandbox: true,
       webSecurity: true,
+      // DevTools só em dev: no app instalado permitiria contornar o bloqueio por PIN pelo console
+      devTools: IS_DEV,
       // Sinaliza ao preload que ferramentas de desenvolvimento podem ser expostas
       additionalArguments: IS_DEV ? ["--yimusic-dev"] : []
     }
@@ -957,6 +970,9 @@ app.on("web-contents-created", (_event, contents) => {
 app.whenReady().then(() => {
   if (!HAS_INSTANCE_LOCK) return;
 
+  // App instalado sem menu padrão (atalhos de DevTools/reload do menu do Electron)
+  if (!IS_DEV) Menu.setApplicationMenu(null);
+
   // Janela principal (sessão padrão): nenhuma permissão de dispositivo/página é concedida
   // (câmera, microfone, geolocalização, notificações, USB/HID/serial...) e nada é baixado em disco.
   const mainSession = session.defaultSession;
@@ -1008,22 +1024,21 @@ app.whenReady().then(() => {
   });
 
   // Controles de Janela
-  ipcMain.on("window-minimize", () => {
-    if (mainWindow) mainWindow.minimize();
+  ipcMain.on("window-minimize", (event) => {
+    if (isTrustedSender(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
   });
 
-  ipcMain.on("window-maximize", () => {
-    if (mainWindow) {
-      if (mainWindow.isMaximized()) {
-        mainWindow.unmaximize();
-      } else {
-        mainWindow.maximize();
-      }
+  ipcMain.on("window-maximize", (event) => {
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
     }
   });
 
-  ipcMain.on("window-close", () => {
-    if (mainWindow) mainWindow.close();
+  ipcMain.on("window-close", (event) => {
+    if (isTrustedSender(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
   });
 
   // ==========================================
@@ -1053,7 +1068,6 @@ app.whenReady().then(() => {
     return { isConnected: false, reason: result.status };
   };
   secureHandle("auth:get-account", handleGetAccount);
-  secureHandle("get-account", handleGetAccount);
 
   // Status de segurança exibido na interface (somente booleanos/rótulos — nada sensível)
   secureHandle("auth:security-status", async () => {
@@ -1071,10 +1085,9 @@ app.whenReady().then(() => {
   // Logout (desconexão normal)
   const handleLogoutAction = async () => {
     const report = await purgeCredentials({ full: false, revoke: true });
-    return { success: true, report };
+    return { success: report.vaultRemoved, report };
   };
   secureHandle("auth:logout", handleLogoutAction);
-  secureHandle("logout", handleLogoutAction);
 
   // Purga de Emergência (Panic Purge)
   secureHandle("auth:panic-purge", async () => {
@@ -1108,7 +1121,6 @@ app.whenReady().then(() => {
     return { success: false, error: "Não foi possível sincronizar agora." };
   };
   secureHandle("auth:sync-library", handleSyncAction);
-  secureHandle("sync-library", handleSyncAction);
 
   // Fluxo de Login Oficial da Google via Navegador Padrão do Sistema (RFC 8252 / Google Device Flow)
   secureHandle("auth:start-device-login", async () => startGoogleDeviceLogin());
@@ -1122,7 +1134,6 @@ app.whenReady().then(() => {
 
   // Redireciona auth:google-login para o Device Flow oficial
   secureHandle("auth:google-login", async () => startGoogleDeviceLogin());
-  secureHandle("google-login", async () => startGoogleDeviceLogin());
   secureHandle("auth:google-sandbox-login", async () => startSecureGoogleLogin());
 
   // [SOMENTE DESENVOLVIMENTO] Importação manual de cookie — indisponível no app de produção
@@ -1342,6 +1353,10 @@ app.whenReady().then(() => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
+}).catch((err) => {
+  // Falha na inicialização: sem isso o app ficaria vivo, sem janela
+  console.error("[Boot] Falha ao iniciar o app:", err?.message);
+  app.exit(1);
 });
 
 app.on("before-quit", () => {

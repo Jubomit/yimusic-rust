@@ -2,16 +2,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const TTL_MS = 5 * 60 * 1000;
 const cache = new Map(); // key -> { data, at }
+const inflight = new Map(); // key -> Promise (consultas iguais em andamento dividem a mesma requisição)
+let epoch = 0; // sobe a cada invalidação: respostas de antes dela não entram no cache
 
 const listeners = new Set();
 
-// Limpa o cache e recarrega todas as consultas ativas (ex.: após trocar de sessão)
-export const invalidateYtmCache = (prefix = "") => {
+// Esquece o cache sem recarregar nada (ex.: após curtir/descurtir, para a próxima visita buscar dados novos)
+export const dropYtmCache = (prefix = "") => {
   for (const key of cache.keys()) {
     if (key.startsWith(prefix)) cache.delete(key);
   }
+};
+
+// Limpa o cache e recarrega todas as consultas ativas (ex.: após trocar de sessão)
+export const invalidateYtmCache = (prefix = "") => {
+  epoch += 1;
+  dropYtmCache(prefix);
+  for (const key of inflight.keys()) {
+    if (key.startsWith(prefix)) inflight.delete(key);
+  }
   listeners.forEach((fn) => fn());
 };
+
+function fetchShared(key, loader) {
+  const running = inflight.get(key);
+  if (running) return running;
+  const startedAt = epoch;
+  const promise = loader().then((data) => {
+    if (startedAt === epoch) cache.set(key, { data, at: Date.now() });
+    return data;
+  });
+  const clear = () => {
+    if (inflight.get(key) === promise) inflight.delete(key);
+  };
+  promise.then(clear, clear);
+  inflight.set(key, promise);
+  return promise;
+}
 
 /**
  * Carrega dados do YouTube Music com cache de 5 min.
@@ -40,20 +67,20 @@ export function useYtm(key, loader) {
       return undefined;
     }
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < TTL_MS && nonce === 0) {
-      setState({ data: cached.data, error: null, loading: false });
+    if (cached && Date.now() - cached.at < TTL_MS) {
+      setState({ data: cached.data, key, error: null, loading: false });
       return undefined;
     }
 
     let cancelled = false;
-    setState((prev) => ({ data: prev.data, error: null, loading: true }));
-    loaderRef.current()
+    // Trocar de chave não mostra os dados da chave anterior como se fossem desta
+    setState((prev) => ({ data: prev.key === key ? prev.data : null, key, error: null, loading: true }));
+    fetchShared(key, () => loaderRef.current())
       .then((data) => {
-        cache.set(key, { data, at: Date.now() });
-        if (!cancelled) setState({ data, error: null, loading: false });
+        if (!cancelled) setState({ data, key, error: null, loading: false });
       })
       .catch((error) => {
-        if (!cancelled) setState({ data: null, error, loading: false });
+        if (!cancelled) setState({ data: null, key, error, loading: false });
       });
     return () => {
       cancelled = true;
@@ -61,9 +88,13 @@ export function useYtm(key, loader) {
   }, [key, nonce]);
 
   const reload = useCallback(() => {
-    if (key) cache.delete(key);
+    if (key) {
+      cache.delete(key);
+      inflight.delete(key);
+    }
     setNonce((n) => n + 1);
   }, [key]);
 
-  return { ...state, reload };
+  const { key: _stateKey, ...rest } = state;
+  return { ...rest, reload };
 }

@@ -9,6 +9,11 @@ const WATCH_URL = "https://music.youtube.com/watch?v=";
 const VIDEO_ID_RE = /^[\w-]{11}$/;
 
 let win = null;
+let winPromise = null; // criação em andamento (evita duas janelas em cargas concorrentes)
+let syncChain = Promise.resolve(); // sincronização de cookies serializada
+let sessionReady = false;
+let epoch = 0; // incrementa em destroy(): descarta criação que ficou para trás
+let loadGen = 0; // último pedido de load vence
 let deps = null;
 let cookieSig = null;
 let autoplay = true;
@@ -55,48 +60,69 @@ function sanitizeState(s = {}) {
   };
 }
 
-// Copia a sessão por cookie do cofre para a partição em memória do player
-async function syncCookies(ses) {
+// Copia a sessão por cookie do cofre para a partição em memória do player.
+// Serializada: duas chamadas concorrentes não pulam a escrita nem a deixam pela metade.
+function syncCookies(ses) {
+  const run = syncChain.then(() => doSyncCookies(ses));
+  syncChain = run.catch(() => {});
+  return run;
+}
+
+async function doSyncCookies(ses) {
   const raw = deps.sessionProvider();
   const cookie = typeof raw === "string" ? raw : "";
   const sig = cookie ? `${cookie.length}:${cookie.slice(-24)}` : "anon";
   if (sig === cookieSig) return;
 
+  cookieSig = null; // só vale de novo depois de todos os cookies escritos
   await ses.clearStorageData({ storages: ["cookies"] });
-  cookieSig = sig;
-  if (!cookie) return; // sem cookie (ex.: login por código): toca anônimo
-
-  // Só pares nome/valor bem formados (descarta tentativa de injetar atributos no cookie)
-  for (const { name, value } of parseCookieString(cookie)) {
-    const hostOnly = name.startsWith("__Host-");
-    try {
-      await ses.cookies.set({
-        url: "https://music.youtube.com",
-        name,
-        value,
-        ...(hostOnly ? {} : { domain: ".youtube.com" }),
-        path: "/",
-        secure: true,
-        sameSite: "no_restriction"
-      });
-    } catch (err) {
-      deps.onError(new Error(`Cookie "${name}" recusado no player: ${err?.message}`));
+  if (cookie) {
+    // Só pares nome/valor bem formados (descarta tentativa de injetar atributos no cookie)
+    for (const { name, value } of parseCookieString(cookie)) {
+      const hostOnly = name.startsWith("__Host-");
+      try {
+        await ses.cookies.set({
+          url: "https://music.youtube.com",
+          name,
+          value,
+          ...(hostOnly ? {} : { domain: ".youtube.com" }),
+          path: "/",
+          secure: true,
+          sameSite: "no_restriction"
+        });
+      } catch (err) {
+        deps.onError(new Error(`Cookie "${name}" recusado no player: ${err?.message}`));
+      }
     }
   }
+  cookieSig = sig; // sem cookie (ex.: login por código): toca anônimo
 }
 
-async function ensureWindow() {
-  if (win && !win.isDestroyed()) return win;
+function ensureWindow() {
+  if (win && !win.isDestroyed()) return Promise.resolve(win);
+  if (!winPromise) {
+    winPromise = createWindow().finally(() => {
+      winPromise = null;
+    });
+  }
+  return winPromise;
+}
 
+async function createWindow() {
+  const myEpoch = epoch;
   const ses = session.fromPartition(PARTITION);
-  ses.setUserAgent(deps.userAgent);
-  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
-  ses.setDevicePermissionHandler(() => false);
-  ses.on("will-download", (event) => event.preventDefault());
+  if (!sessionReady) {
+    sessionReady = true;
+    ses.setUserAgent(deps.userAgent);
+    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    ses.setPermissionCheckHandler(() => false);
+    ses.setDevicePermissionHandler(() => false);
+    ses.on("will-download", (event) => event.preventDefault());
+  }
   await syncCookies(ses);
+  if (myEpoch !== epoch) throw new Error("Player encerrado antes de iniciar.");
 
-  win = new BrowserWindow({
+  const w = new BrowserWindow({
     show: deps.showWindow,
     width: 1100,
     height: 720,
@@ -115,35 +141,44 @@ async function ensureWindow() {
       devTools: deps.isDev
     }
   });
-  win.webContents.setUserAgent(deps.userAgent);
+  win = w;
+  w.webContents.setUserAgent(deps.userAgent);
 
   // A janela só navega em hosts Google/YouTube; pop-ups negados
   const guard = (event, url) => {
     if (!deps.isAllowedUrl(url)) event.preventDefault();
   };
-  win.webContents.on("will-navigate", guard);
-  win.webContents.on("will-redirect", guard);
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("render-process-gone", (_e, details) => {
+  w.webContents.on("will-navigate", guard);
+  w.webContents.on("will-redirect", guard);
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  w.webContents.on("render-process-gone", (_e, details) => {
     deps.onError(new Error(`Player encerrado: ${details?.reason || "motivo desconhecido"}`));
     sendToApp("player:state", sanitizeState({ error: "O player do YouTube Music foi encerrado." }));
   });
-  win.on("closed", () => {
-    win = null;
+  // Uma janela antiga fechando não pode zerar a referência da janela nova
+  w.on("closed", () => {
+    if (win === w) win = null;
   });
-  return win;
+  return w;
 }
 
 async function load(videoId, shouldAutoplay) {
   if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
-  autoplay = shouldAutoplay !== false;
+  const gen = ++loadGen;
   const w = await ensureWindow();
   await syncCookies(session.fromPartition(PARTITION)); // troca de conta entre faixas
+  if (gen !== loadGen) return; // pedido mais novo assumiu: o último vence
+  if (w.isDestroyed()) throw new Error("O player foi encerrado.");
+  autoplay = shouldAutoplay !== false;
   try {
     await w.loadURL(WATCH_URL + videoId);
   } catch (err) {
-    // ERR_ABORTED = outra faixa foi pedida antes desta terminar de carregar
     if (!String(err?.message).includes("ERR_ABORTED")) throw err;
+    // ERR_ABORTED legítimo = pedido mais novo interrompeu este. Se este ainda é o último, a navegação
+    // foi bloqueada (ex.: redirecionamento para host fora da lista) e a faixa antiga segue tocando.
+    if (gen === loadGen && !w.isDestroyed() && !w.webContents.getURL().includes(`v=${videoId}`)) {
+      throw new Error("Não foi possível carregar a faixa no player.");
+    }
   }
 }
 
@@ -155,6 +190,8 @@ function command(type, value) {
 
 // Logout/pânico/saída: fecha a janela e esquece os cookies copiados
 async function destroy({ wipe = false } = {}) {
+  epoch += 1;
+  loadGen += 1;
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
   if (wipe) {

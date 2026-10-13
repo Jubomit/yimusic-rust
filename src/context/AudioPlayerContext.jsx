@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useMemo 
 import { EQUALIZER_PRESETS } from "../data/mockData";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { player, isPlayerAvailable } from "../services/player";
-import { invalidateYtmCache } from "../hooks/useYtm";
+import { invalidateYtmCache, dropYtmCache } from "../hooks/useYtm";
 import { useToast } from "./ToastContext";
 
 // Faixa "vazia" exibida enquanto nada foi escolhido para tocar
@@ -119,7 +119,9 @@ export const AudioPlayerProvider = ({ children }) => {
   const [likedTrackIds, setLikedTrackIds] = useState(() => {
     try {
       const saved = localStorage.getItem("ytm_liked_tracks");
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      // Valor adulterado (objeto, números...) derrubaria `.includes`: aceita só array de strings
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
     } catch {
       return [];
     }
@@ -205,8 +207,17 @@ export const AudioPlayerProvider = ({ children }) => {
     if (isPlayerAvailable()) player.pause();
     setUserAccount(null);
     setShowAccountModal(false);
+    // Nada da conta anterior pode aparecer para a próxima: consultas em cache, fila e letras
+    invalidateYtmCache();
+    setQueue([]);
+    setCurrentTrackIndex(0);
+    setCurrentTime(0);
+    setDuration(0);
+    restoredRef.current = null;
+    pendingSeekRef.current = null;
     try {
       localStorage.removeItem("ytm_user_account");
+      localStorage.removeItem(SESSION_KEY);
     } catch (e) {
       console.warn("Erro ao remover conta:", e);
     }
@@ -318,6 +329,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const currentIdRef = useRef("");
   const isPlayingRef = useRef(false);
   const handleEndedRef = useRef(() => {});
+  const lastCmdRef = useRef(0); // instante do último comando de reprodução enviado ao player
   currentIdRef.current = currentTrack.id;
   isPlayingRef.current = isPlaying;
 
@@ -379,6 +391,19 @@ export const AudioPlayerProvider = ({ children }) => {
       }
       if (s.duration > 0) setDuration(s.duration);
       setCurrentTime(s.currentTime);
+      // O YouTube pausou sozinho (inatividade, etc.): sincroniza o botão. Ignora o vai-e-vem logo
+      // depois de um comando nosso e o início da faixa (carregando).
+      if (
+        s.playing === false &&
+        !s.ended &&
+        !s.buffering &&
+        s.currentTime > 0.5 &&
+        isPlayingRef.current &&
+        !restoredRef.current &&
+        Date.now() - lastCmdRef.current > 2000
+      ) {
+        setIsPlaying(false);
+      }
       if (s.ended) handleEndedRef.current();
     });
   }, []);
@@ -449,11 +474,14 @@ export const AudioPlayerProvider = ({ children }) => {
     };
   }, [queue, currentTrackIndex, userAccount]);
 
-  // Carrega a faixa quando ela muda (com trava de autenticação estrita)
+  // Carrega a faixa quando ela muda (com trava de autenticação estrita).
+  // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
+  const accountOk = isAccountValid(userAccount);
   useEffect(() => {
     if (!isPlayerAvailable()) return;
+    lastCmdRef.current = Date.now();
 
-    if (!isAccountValid(userAccount) || !currentTrack.id) {
+    if (!accountOk || !currentTrack.id) {
       player.pause();
       setIsPlaying(false);
       return;
@@ -479,11 +507,12 @@ export const AudioPlayerProvider = ({ children }) => {
       console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${err?.message}`);
       setIsPlaying(false);
     });
-  }, [currentTrack.id, userAccount]);
+  }, [currentTrack.id, accountOk]);
 
   // Primeiro Play depois de restaurar a sessão: carrega a faixa e volta para onde parou
   const resumeRestored = () => {
     const r = restoredRef.current;
+    lastCmdRef.current = Date.now();
     restoredRef.current = null;
     pendingSeekRef.current = r.time > 1 ? r.time : null;
     setCurrentTime(r.time);
@@ -501,8 +530,9 @@ export const AudioPlayerProvider = ({ children }) => {
       if (isPlayerAvailable()) player.pause();
       return;
     }
-    if (!isPlayerAvailable()) return;
+    if (!isPlayerAvailable() || !currentTrack.id) return;
 
+    lastCmdRef.current = Date.now();
     if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
       resumeRestored();
       return;
@@ -525,6 +555,7 @@ export const AudioPlayerProvider = ({ children }) => {
 
     // Mesma faixa já carregada: o efeito de troca não roda, então retoma direto
     if (isPlayerAvailable() && track.id === currentTrack.id) {
+      lastCmdRef.current = Date.now();
       if (restoredRef.current && restoredRef.current.id === track.id) {
         resumeRestored();
       } else {
@@ -554,22 +585,37 @@ export const AudioPlayerProvider = ({ children }) => {
       resumeRestored();
       return;
     }
-    player.seek(0);
-    player.play();
+    // Recarrega a página do player: no fim da faixa o YouTube emenda outra no mesmo <video>
+    // e o preload fica travado (hijacked); seek(0) na mesma página não recupera.
+    pendingSeekRef.current = null;
+    lastCmdRef.current = Date.now();
     setCurrentTime(0);
     setIsPlaying(true);
+    player.load(currentTrack.id, true).catch((err) => {
+      console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${err?.message}`);
+      setIsPlaying(false);
+    });
   };
 
-  const nextTrack = () => {
+  // Botão "Próxima" (auto = fim natural da faixa): com repeat desligado, a última faixa não volta ao início
+  const nextTrack = (auto = false) => {
     if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
 
-    if (repeatMode === "one") {
-      restartCurrent();
+    if (auto === true && repeatMode === "off" && !isShuffle && currentTrackIndex >= queue.length - 1) {
+      player.pause();
+      setIsPlaying(false);
       return;
     }
 
-    const nextIdx = isShuffle ? Math.floor(Math.random() * queue.length) : (currentTrackIndex + 1) % queue.length;
-    // Fila de uma faixa só (ou sorteio repetido): o efeito de troca não roda, então recomeça daqui
+    let nextIdx;
+    if (isShuffle && queue.length > 1) {
+      // Sorteia entre as outras faixas (não repete a atual)
+      nextIdx = Math.floor(Math.random() * (queue.length - 1));
+      if (nextIdx >= currentTrackIndex) nextIdx += 1;
+    } else {
+      nextIdx = (currentTrackIndex + 1) % queue.length;
+    }
+    // Fila de uma faixa só (ou id repetido): o efeito de troca não roda, então recomeça daqui
     if (queue[nextIdx]?.id === currentTrack.id) {
       restartCurrent();
       return;
@@ -586,8 +632,24 @@ export const AudioPlayerProvider = ({ children }) => {
       setCurrentTime(0);
       return;
     }
-    setCurrentTrackIndex((prev) => (prev - 1 + queue.length) % queue.length);
+    const prevIdx = (currentTrackIndex - 1 + queue.length) % queue.length;
+    if (queue[prevIdx]?.id === currentTrack.id) {
+      restartCurrent();
+      return;
+    }
+    setCurrentTrackIndex(prevIdx);
     setIsPlaying(true);
+  };
+
+  // Remove uma faixa da fila mantendo o índice da faixa atual coerente
+  const removeFromQueue = (indexToRemove) => {
+    if (queue.length <= 1 || indexToRemove < 0 || indexToRemove >= queue.length) return;
+    const nextQueue = queue.filter((_, idx) => idx !== indexToRemove);
+    let nextIndex = currentTrackIndex;
+    if (indexToRemove < currentTrackIndex) nextIndex -= 1;
+    else if (indexToRemove === currentTrackIndex) nextIndex = Math.min(currentTrackIndex, nextQueue.length - 1);
+    setQueue(nextQueue);
+    setCurrentTrackIndex(nextIndex);
   };
 
   const seekTo = (seconds) => {
@@ -616,7 +678,8 @@ export const AudioPlayerProvider = ({ children }) => {
         : queue.find((t) => t.id === id) || likedTracksData[id] || history.find((t) => t.id === id);
     const willLike = !likedTrackIds.includes(id);
 
-    setLikedTrackIds((prev) => (willLike ? [...prev, id] : prev.filter((x) => x !== id)));
+    setLikedTrackIds((prev) => (willLike ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
+    dropYtmCache("liked"); // a lista em cache não reflete mais a conta: a tela de curtidas busca de novo
     toastRef.current(willLike ? "Adicionado às curtidas" : "Removido das curtidas", "success");
     if (track) {
       setLikedTracksData((prev) => {
@@ -663,7 +726,7 @@ export const AudioPlayerProvider = ({ children }) => {
     if (repeatMode === "one") {
       restartCurrent();
     } else {
-      nextTrack();
+      nextTrack(true);
     }
   };
   handleEndedRef.current = handleEnded;
@@ -673,6 +736,7 @@ export const AudioPlayerProvider = ({ children }) => {
       value={{
         queue,
         setQueue,
+        removeFromQueue,
         currentTrack,
         currentTrackIndex,
         isPlaying,

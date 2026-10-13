@@ -12,7 +12,7 @@ export const QueueDrawer = () => {
     currentTrackIndex, 
     currentTrack, 
     playTrack, 
-    setQueue,
+    removeFromQueue,
     isPlaying
   } = useAudioPlayer();
 
@@ -28,8 +28,7 @@ export const QueueDrawer = () => {
 
   const handleRemoveTrack = (indexToRemove, e) => {
     e.stopPropagation();
-    if (queue.length <= 1) return;
-    setQueue((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    removeFromQueue(indexToRemove);
   };
 
   return (

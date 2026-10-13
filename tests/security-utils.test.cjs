@@ -12,6 +12,8 @@ const {
   redactDeep,
   createRateLimiter,
   isPlayerHost,
+  isExternalOpenAllowed,
+  isLoginNavHost,
   parseCookieString
 } = require("../electron/security-utils.cjs");
 const { PROD_CSP, PROD_CSP_HEADER, DEV_CSP } = require("../electron/csp.cjs");
@@ -121,4 +123,32 @@ test("CSP de produção tem as diretivas essenciais", () => {
   assert.ok(!/script-src[^;]*'unsafe-(inline|eval)'/.test(PROD_CSP));
   assert.ok(PROD_CSP_HEADER.includes("frame-ancestors 'none'"));
   assert.ok(DEV_CSP.includes("object-src 'none'"));
+});
+
+test("isExternalOpenAllowed: hostnames exatos, sem redirecionadores nem conteúdo de terceiros", () => {
+  assert.equal(isExternalOpenAllowed("https://www.google.com/device"), true);
+  assert.equal(isExternalOpenAllowed("https://music.youtube.com/"), true);
+  assert.equal(isExternalOpenAllowed("http://www.google.com/device"), false);
+  assert.equal(isExternalOpenAllowed("https://www.google.com/url?q=https://evil.io"), false);
+  assert.equal(isExternalOpenAllowed("https://sites.google.com/view/x"), false);
+  assert.equal(isExternalOpenAllowed("https://docs.google.com/x"), false);
+  assert.equal(isExternalOpenAllowed("https://google.com.evil.io/"), false);
+  assert.equal(isExternalOpenAllowed("https://user:pw@www.google.com/"), false);
+  assert.equal(isExternalOpenAllowed("javascript:alert(1)"), false);
+  assert.equal(isExternalOpenAllowed(null), false);
+});
+
+test("isLoginNavHost: subdomínios do login sim, conteúdo de terceiros não", () => {
+  assert.equal(isLoginNavHost("https://accounts.google.com/signin"), true);
+  assert.equal(isLoginNavHost("https://ssl.gstatic.com/x.js"), true);
+  assert.equal(isLoginNavHost("https://music.youtube.com/"), true);
+  assert.equal(isLoginNavHost("https://sites.google.com/x"), false);
+  assert.equal(isLoginNavHost("https://script.google.com/x"), false);
+  assert.equal(isLoginNavHost("https://google.evil.com/"), false);
+  assert.equal(isLoginNavHost("http://accounts.google.com/"), false);
+});
+
+test("redactSecrets cobre cookies extras (SIDCC, NID, OSID, __Secure-1PSIDRTS) e chaves camelCase", () => {
+  const out = redactSecrets("SIDCC=abc123; NID=xyz789; OSID=o1; __Secure-1PSIDRTS=r1 {\"accessToken\":\"tok\"}");
+  for (const secret of ["abc123", "xyz789", "o1;", "r1 ", "tok"]) assert.equal(out.includes(secret), false, secret);
 });

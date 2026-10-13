@@ -47,9 +47,9 @@ function sanitizeSeek(v) {
 // Redação de segredos (logs)
 // ==========================================
 const SENSITIVE_COOKIE_NAMES =
-  "SAPISID|APISID|SSID|HSID|SID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS)?|__Secure-[13]PSIDTS|__Secure-[13]PSIDCC|__Secure-YEC|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF";
+  "SAPISID|APISID|SSID|HSID|SIDCC|SID|OSID|LSID|NID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS|RTS)?|__Secure-[13]PSIDTS|__Secure-[13]PSIDCC|__Secure-[13]PSIDRTS|__Secure-ENID|__Secure-YEC|__Host-[\\w-]+|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF";
 const SENSITIVE_KEYS =
-  "access_token|refresh_token|id_token|token|authorization|password|passwd|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret";
+  "access_token|accessToken|refresh_token|refreshToken|id_token|idToken|token|authorization|password|passwd|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret";
 
 const REDACTIONS = [
   // Cabeçalhos
@@ -126,6 +126,50 @@ function isPlayerHost(url) {
   }
 }
 
+// Abrir no navegador do sistema: hostnames exatos (nada de sites.google.com, docs.google.com etc.,
+// que hospedam conteúdo de terceiros) e sem redirecionadores do google.com (/url?q=, /amp, /translate)
+const EXTERNAL_HOSTS = new Set([
+  "google.com",
+  "www.google.com",
+  "accounts.google.com",
+  "myaccount.google.com",
+  "support.google.com",
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com"
+]);
+const GOOGLE_REDIRECT_PATH_RE = /^\/(?:url|amp|translate|search)(?:\/|$)/i;
+
+function isExternalOpenAllowed(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    const host = u.hostname.toLowerCase();
+    if (!EXTERNAL_HOSTS.has(host)) return false;
+    if (host.endsWith("google.com") && GOOGLE_REDIRECT_PATH_RE.test(u.pathname)) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Navegação da janela de login: Google/YouTube/gstatic (qualquer subdomínio, o login usa vários),
+// exceto subdomínios que servem conteúdo de terceiros
+const LOGIN_NAV_HOST_RE = /^(?:[a-z0-9-]+\.)*(?:google\.com|google\.com\.br|youtube\.com|gstatic\.com)$/i;
+const USER_CONTENT_HOST_RE = /^(?:sites|script|docs|drive|translate|groups|blogger|storage|firebase|appspot)\./i;
+
+function isLoginNavHost(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    return LOGIN_NAV_HOST_RE.test(host) && !USER_CONTENT_HOST_RE.test(host);
+  } catch (_) {
+    return false;
+  }
+}
+
 // ==========================================
 // Cookies da sessão (cópia para o player)
 // ==========================================
@@ -159,5 +203,7 @@ module.exports = {
   redactDeep,
   createRateLimiter,
   isPlayerHost,
+  isExternalOpenAllowed,
+  isLoginNavHost,
   parseCookieString
 };

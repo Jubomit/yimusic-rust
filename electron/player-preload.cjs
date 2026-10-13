@@ -11,6 +11,7 @@ let filters = [];
 let gainNode = null;
 let analyser = null;
 let video = null;
+let graphOk = false; // cadeia Web Audio montada com sucesso
 let endedSent = false;
 let hijacked = false; // a página pulou sozinha para outra faixa da fila do YouTube
 let songDuration = 0; // duração da faixa pedida; o <video> cresce quando o YouTube anexa a próxima (gapless)
@@ -21,7 +22,8 @@ const isAd = () => !!document.querySelector("#movie_player.ad-showing");
 const currentId = () => new URLSearchParams(location.search).get("v") || "";
 
 function lockDuration() {
-  if (songDuration || !video || currentId() !== expectedId) return;
+  // Durante anúncio o <video> tem a duração do anúncio: travar agora cortaria a faixa real
+  if (songDuration || !video || currentId() !== expectedId || isAd()) return;
   if (Number.isFinite(video.duration) && video.duration > 0) songDuration = video.duration;
 }
 
@@ -41,7 +43,9 @@ function emit(extra = {}) {
 }
 
 function applySettings() {
-  if (gainNode) gainNode.gain.value = Math.max(0, Math.min(1, settings.volume));
+  const vol = Math.max(0, Math.min(1, settings.volume));
+  if (graphOk && gainNode) gainNode.gain.value = vol;
+  else if (video) video.volume = vol; // Web Audio indisponível: volume direto no <video> (sem EQ)
   filters.forEach((f, i) => {
     f.gain.value = Number(settings.eq[i]) || 0;
   });
@@ -72,6 +76,7 @@ function buildGraph(el) {
   }
   const source = ctx.createMediaElementSource(el);
   source.connect(filters[0]);
+  graphOk = true;
   el.volume = 1; // o volume real é o GainNode; evita brigar com o slider do YouTube
   applySettings();
   ctx.resume().catch(() => {});
@@ -83,10 +88,16 @@ function attach(el) {
     buildGraph(el);
   } catch (err) {
     console.warn("[YiMusic player] Web Audio indisponível:", err?.message);
+    applySettings();
   }
 
   el.addEventListener("volumechange", () => {
-    if (el.volume !== 1) el.volume = 1;
+    if (graphOk) {
+      if (el.volume !== 1) el.volume = 1;
+    } else {
+      const want = Math.max(0, Math.min(1, settings.volume));
+      if (Math.abs(el.volume - want) > 0.001) el.volume = want;
+    }
     if (el.muted) el.muted = false;
   });
   el.addEventListener("play", () => {
@@ -126,10 +137,11 @@ setInterval(() => {
   if (!video) return;
   if (currentId() !== expectedId) {
     if (!hijacked) {
-      hijacked = true;
       finishTrack();
+      // Com anúncio ativo finishTrack adia o aviso: só para de emitir depois de avisar de fato
+      hijacked = endedSent;
     }
-    video.pause();
+    if (!isAd()) video.pause();
     return;
   }
   if (endedSent || isAd() || video.paused) return;

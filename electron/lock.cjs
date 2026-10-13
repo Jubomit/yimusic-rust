@@ -14,12 +14,12 @@ const PIN_MAX = 32;
 const MAX_FREE_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
-const defaults = () => ({ autoLockMinutes: 0, pin: null, lyricsExternal: true });
+const defaults = () => ({ autoLockMinutes: 0, pin: null, lyricsExternal: true, failedAttempts: 0, blockedUntil: 0 });
 
 let settings = defaults();
 let locked = false;
-let failedAttempts = 0;
-let blockedUntil = 0;
+// Arquivo existe mas não pôde ser lido: não regravar (senão o PIN some de vez)
+let prefsUnreadable = false;
 let onChange = () => {};
 let idleTimer = null;
 
@@ -35,18 +35,27 @@ function encryptionAvailable() {
 
 function load() {
   settings = defaults();
+  prefsUnreadable = false;
   try {
-    if (!fs.existsSync(filePath()) || !encryptionAvailable()) return;
+    if (!fs.existsSync(filePath())) return;
+    if (!encryptionAvailable()) {
+      prefsUnreadable = true;
+      return;
+    }
     const parsed = JSON.parse(safeStorage.decryptString(fs.readFileSync(filePath())));
     if (AUTO_LOCK_OPTIONS.includes(parsed?.autoLockMinutes)) settings.autoLockMinutes = parsed.autoLockMinutes;
     if (typeof parsed?.lyricsExternal === "boolean") settings.lyricsExternal = parsed.lyricsExternal;
     if (typeof parsed?.pin?.salt === "string" && typeof parsed?.pin?.hash === "string") settings.pin = parsed.pin;
+    if (Number.isInteger(parsed?.failedAttempts) && parsed.failedAttempts > 0) settings.failedAttempts = Math.min(parsed.failedAttempts, 1000);
+    if (Number.isFinite(parsed?.blockedUntil) && parsed.blockedUntil > 0) settings.blockedUntil = parsed.blockedUntil;
   } catch (err) {
-    console.warn("[Lock] Preferências ilegíveis; usando padrões:", err?.message);
+    prefsUnreadable = true;
+    console.warn("[Lock] Preferências ilegíveis; arquivo preservado:", err?.message);
   }
 }
 
 function save() {
+  if (prefsUnreadable) throw new Error("As preferências de segurança não puderam ser lidas. Reinicie o app ou use a purga de pânico.");
   if (!encryptionAvailable()) throw new Error("A proteção de credenciais do Windows (DPAPI) não está disponível.");
   const file = filePath();
   const tmp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
@@ -59,14 +68,42 @@ function hashPin(pin, saltHex) {
   return crypto.scryptSync(pin, Buffer.from(saltHex, "hex"), 32, { N: 16384, r: 8, p: 1 }).toString("hex");
 }
 
-function verifyPin(pin) {
-  if (!settings.pin || typeof pin !== "string") return false;
+const validPinFormat = (pin) => typeof pin === "string" && pin.length >= PIN_MIN && pin.length <= PIN_MAX;
+
+function comparePin(pin) {
+  if (!settings.pin || !validPinFormat(pin)) return false;
   const expected = Buffer.from(settings.pin.hash, "hex");
   const actual = Buffer.from(hashPin(pin, settings.pin.salt), "hex");
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
-const validPinFormat = (pin) => typeof pin === "string" && pin.length >= PIN_MIN && pin.length <= PIN_MAX;
+function persistAttempts() {
+  try {
+    save();
+  } catch (_) {}
+}
+
+// Única porta para checar o PIN (unlock, setPin, removePin): backoff persistente contra força bruta
+function checkPin(pin) {
+  const now = Date.now();
+  if (now < settings.blockedUntil) return { ok: false, retryAfterMs: settings.blockedUntil - now };
+  if (comparePin(pin)) {
+    if (settings.failedAttempts || settings.blockedUntil) {
+      settings.failedAttempts = 0;
+      settings.blockedUntil = 0;
+      persistAttempts();
+    }
+    return { ok: true };
+  }
+  settings.failedAttempts += 1;
+  let retryAfterMs;
+  if (settings.failedAttempts >= MAX_FREE_ATTEMPTS) {
+    retryAfterMs = Math.min(1000 * 2 ** Math.min(settings.failedAttempts - MAX_FREE_ATTEMPTS, 20), MAX_BACKOFF_MS);
+    settings.blockedUntil = Date.now() + retryAfterMs;
+  }
+  persistAttempts();
+  return { ok: false, error: "PIN incorreto.", retryAfterMs };
+}
 
 function setLocked(next) {
   if (locked === next) return;
@@ -117,59 +154,69 @@ function lock() {
   return { success: true };
 }
 
+const LOCKED_ERROR = "Desbloqueie o app antes de alterar as preferências de segurança.";
+
 function unlock(pin) {
-  const now = Date.now();
-  if (now < blockedUntil) return { success: false, retryAfterMs: blockedUntil - now };
-  if (verifyPin(pin)) {
-    failedAttempts = 0;
-    blockedUntil = 0;
+  const res = checkPin(pin);
+  if (res.ok) {
     setLocked(false);
     return { success: true };
   }
-  failedAttempts += 1;
-  if (failedAttempts >= MAX_FREE_ATTEMPTS) {
-    const wait = Math.min(1000 * 2 ** (failedAttempts - MAX_FREE_ATTEMPTS), MAX_BACKOFF_MS);
-    blockedUntil = Date.now() + wait;
-    return { success: false, error: "PIN incorreto.", retryAfterMs: wait };
-  }
-  return { success: false, error: "PIN incorreto." };
+  return { success: false, error: res.error, retryAfterMs: res.retryAfterMs };
 }
 
-function setPin({ pin, currentPin }) {
-  if (!validPinFormat(pin)) return { success: false, error: `O PIN deve ter de ${PIN_MIN} a ${PIN_MAX} caracteres.` };
-  if (settings.pin && !verifyPin(currentPin)) return { success: false, error: "PIN atual incorreto." };
-  const salt = crypto.randomBytes(16).toString("hex");
-  settings.pin = { salt, hash: hashPin(pin, salt) };
+// Aplica a mudança, grava e desfaz em memória se a gravação falhar
+function commit(mutate) {
+  const snapshot = { ...settings };
+  mutate();
   try {
     save();
   } catch (err) {
-    settings.pin = null;
+    settings = snapshot;
     return { success: false, error: err.message };
   }
   return { success: true, state: getState() };
 }
 
+function setPin({ pin, currentPin }) {
+  if (locked) return { success: false, error: LOCKED_ERROR };
+  if (!validPinFormat(pin)) return { success: false, error: `O PIN deve ter de ${PIN_MIN} a ${PIN_MAX} caracteres.` };
+  if (settings.pin) {
+    const res = checkPin(currentPin);
+    if (!res.ok) return { success: false, error: res.error || "PIN atual incorreto.", retryAfterMs: res.retryAfterMs };
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  return commit(() => {
+    settings.pin = { salt, hash: hashPin(pin, salt) };
+  });
+}
+
 function removePin({ currentPin }) {
   if (!settings.pin) return { success: true, state: getState() };
-  if (!verifyPin(currentPin)) return { success: false, error: "PIN atual incorreto." };
-  settings.pin = null;
-  settings.autoLockMinutes = 0;
-  save();
-  return { success: true, state: getState() };
+  const res = checkPin(currentPin);
+  if (!res.ok) return { success: false, error: res.error || "PIN atual incorreto.", retryAfterMs: res.retryAfterMs };
+  const out = commit(() => {
+    settings.pin = null;
+    settings.autoLockMinutes = 0;
+  });
+  if (out.success) setLocked(false);
+  return out;
 }
 
 function setAutoLock(minutes) {
+  if (locked) return { success: false, error: LOCKED_ERROR };
   if (!AUTO_LOCK_OPTIONS.includes(minutes)) return { success: false, error: "Valor inválido." };
   if (minutes > 0 && !settings.pin) return { success: false, error: "Defina um PIN antes de ativar o bloqueio automático." };
-  settings.autoLockMinutes = minutes;
-  save();
-  return { success: true, state: getState() };
+  return commit(() => {
+    settings.autoLockMinutes = minutes;
+  });
 }
 
 function setLyricsExternal(enabled) {
-  settings.lyricsExternal = enabled === true;
-  save();
-  return { success: true, state: getState() };
+  if (locked) return { success: false, error: LOCKED_ERROR };
+  return commit(() => {
+    settings.lyricsExternal = enabled === true;
+  });
 }
 
 const lyricsExternalEnabled = () => settings.lyricsExternal;
@@ -177,22 +224,35 @@ const lyricsExternalEnabled = () => settings.lyricsExternal;
 // Pânico: esquece PIN e preferências (sobrescreve o arquivo antes de remover)
 function wipe() {
   settings = defaults();
+  prefsUnreadable = false;
   locked = false;
-  failedAttempts = 0;
-  blockedUntil = 0;
-  const file = filePath();
+  const dir = path.dirname(filePath());
+  let ok = true;
+  // Arquivo principal e resíduos `security.enc.*.tmp`: sobrescreve in-place (r+) antes de remover
+  let names = [];
   try {
-    if (fs.existsSync(file)) {
+    names = fs.readdirSync(dir).filter((n) => n === FILE_NAME || (n.startsWith(`${FILE_NAME}.`) && n.endsWith(".tmp")));
+  } catch (_) {}
+  for (const name of names) {
+    const file = path.join(dir, name);
+    try {
       const size = fs.statSync(file).size;
-      fs.writeFileSync(file, crypto.randomBytes(size));
-      fs.writeFileSync(file, Buffer.alloc(size, 0));
+      const fd = fs.openSync(file, "r+");
+      try {
+        fs.writeSync(fd, crypto.randomBytes(size), 0, size, 0);
+        fs.fsyncSync(fd);
+        fs.writeSync(fd, Buffer.alloc(size, 0), 0, size, 0);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.unlinkSync(file);
+    } catch (_) {
+      ok = false;
     }
-    onChange(false);
-    return true;
-  } catch (_) {
-    return false;
   }
+  onChange(false);
+  return ok;
 }
 
 module.exports = {

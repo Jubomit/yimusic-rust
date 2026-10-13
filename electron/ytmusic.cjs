@@ -35,8 +35,9 @@ function cookieSession() {
   return typeof session === "string" && session ? session : null;
 }
 
+// Hash da sessão inteira (length + final do cookie colidia entre logins diferentes)
 function sessionKey(session) {
-  return session ? `c:${session.length}:${session.slice(-24)}` : "anon";
+  return session ? `c:${crypto.createHash("sha256").update(session).digest("hex")}` : "anon";
 }
 
 async function getClient() {
@@ -46,24 +47,36 @@ async function getClient() {
   if (ytPromise && ytKey === key) return ytPromise;
 
   ytKey = key;
-  ytPromise = (async () => {
+  yt = null;
+  const promise = (async () => {
     const { Innertube, UniversalCache, Platform } = require("youtubei.js");
     setupPlatform(Platform);
     const opts = { cache: new UniversalCache(false), lang: "pt", location: "BR" };
-    const client = await Innertube.create({ ...opts, cookie: session || undefined });
-    yt = client;
-    return client;
+    return Innertube.create({ ...opts, cookie: session || undefined });
   })();
+  ytPromise = promise;
 
+  // Uma criação antiga (sessão trocada no meio) só grava o cache se ainda for a vigente
   try {
-    return await ytPromise;
+    const client = await promise;
+    if (ytPromise === promise) yt = client;
+    return client;
   } catch (err) {
-    yt = null;
-    ytKey = null;
+    if (ytPromise === promise) {
+      yt = null;
+      ytKey = null;
+    }
     throw err;
   } finally {
-    ytPromise = null;
+    if (ytPromise === promise) ytPromise = null;
   }
+}
+
+// Logout/pânico: esquece o cliente (e os cookies que ele guarda em memória)
+function reset() {
+  yt = null;
+  ytKey = null;
+  ytPromise = null;
 }
 
 // Dados pessoais (biblioteca, curtidas) exigem sessão por cookie
@@ -108,7 +121,9 @@ function parseClock(s) {
 function toTrack(item, fallback = {}) {
   const id = item?.id || item?.video_id || item?.endpoint?.payload?.videoId;
   if (!id || typeof id !== "string" || id.length !== 11) return null;
-  const artistList = item.artists || item.authors || (item.author ? [item.author] : []);
+  // `[]` é truthy: escolhe a primeira lista que de fato tem nomes
+  const nonEmpty = (l) => (Array.isArray(l) && l.length ? l : null);
+  const artistList = nonEmpty(item.artists) || nonEmpty(item.authors) || (item.author ? [item.author] : []);
   const artist =
     artistList.map((a) => a?.name || txt(a)).filter(Boolean).join(", ") || fallback.artist || "Artista desconhecido";
   const [color, secondaryColor] = colorFromId(id);
@@ -157,10 +172,18 @@ async function search(query) {
   const q = String(query || "").trim().slice(0, 200);
   if (!q) return { tracks: [], playlists: [] };
   const client = await getClient();
+  const failures = [];
+  const settle = (p) =>
+    p.catch((err) => {
+      failures.push(err);
+      return null;
+    });
   const [songs, playlists] = await Promise.all([
-    client.music.search(q, { type: "song" }).catch(() => null),
-    client.music.search(q, { type: "playlist" }).catch(() => null)
+    settle(client.music.search(q, { type: "song" })),
+    settle(client.music.search(q, { type: "playlist" }))
   ]);
+  // As duas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
+  if (failures.length === 2) throw failures[0];
   const songItems = songs?.songs?.contents || songs?.contents?.[0]?.contents || [];
   const plItems = playlists?.contents?.[0]?.contents || [];
   return {
@@ -193,6 +216,7 @@ function playlistHeader(pl) {
 }
 
 const PLAYLIST_MAX_TRACKS = 500;
+const PLAYLIST_MAX_PAGES = 10;
 
 // Segue as continuações da playlist (cada página traz ~100 faixas)
 async function playlist(id) {
@@ -201,12 +225,17 @@ async function playlist(id) {
   const client = await getClient();
   let pl = await client.music.getPlaylist(pid);
   const header = playlistHeader(pl);
-  const items = [...(pl.items || [])];
-  while (pl.has_continuation && items.length < PLAYLIST_MAX_TRACKS) {
-    pl = await pl.getContinuation();
-    items.push(...(pl.items || []));
+  let tracks = dedupeTracks((pl.items || []).map((i) => toTrack(i, { cover: header.cover })));
+  // Teto de páginas + tolerância: falha numa continuação devolve o que já foi lido
+  for (let page = 0; pl.has_continuation && tracks.length < PLAYLIST_MAX_TRACKS && page < PLAYLIST_MAX_PAGES; page++) {
+    try {
+      pl = await pl.getContinuation();
+    } catch (err) {
+      console.warn("[YTM] Continuação da playlist falhou:", err?.message);
+      break;
+    }
+    tracks = dedupeTracks([...tracks, ...(pl.items || []).map((i) => toTrack(i, { cover: header.cover }))]);
   }
-  const tracks = dedupeTracks(items.map((i) => toTrack(i, { cover: header.cover })));
   return { id: pid, ...header, tracks };
 }
 
@@ -250,17 +279,23 @@ async function related(videoId) {
   if (!/^[\w-]{11}$/.test(String(videoId))) return { tracks: [] };
   const client = await getClient();
   const up = await client.music.getUpNext(String(videoId));
-  return { tracks: dedupeTracks((up.contents || []).map((i) => toTrack(i))) };
+  // O primeiro item do "A seguir" é a própria faixa que está tocando
+  return { tracks: dedupeTracks((up.contents || []).map((i) => toTrack(i))).filter((t) => t.id !== String(videoId)) };
 }
 
 // Letras: tenta sincronizada (LRCLIB), cai para texto simples do YouTube Music
 function parseLrc(lrc) {
   const lines = [];
   for (const raw of String(lrc || "").split(/\r?\n/)) {
-    const m = raw.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);
-    if (m) lines.push({ time: Math.round(Number(m[1]) * 60 + Number(m[2])), text: m[3].trim() || "♪" });
+    // Uma linha pode ter vários carimbos: "[00:10.00][00:50.00]refrão"
+    const m = raw.match(/^((?:\[\d+:\d+(?:\.\d+)?\])+)(.*)$/);
+    if (!m) continue;
+    const text = m[2].trim() || "♪";
+    for (const [, min, sec] of m[1].matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)) {
+      lines.push({ time: Math.round((Number(min) * 60 + Number(sec)) * 100) / 100, text });
+    }
   }
-  return lines;
+  return lines.sort((a, b) => a.time - b.time);
 }
 
 async function lyrics({ id, title, artist, duration }) {
@@ -298,6 +333,7 @@ async function lyrics({ id, title, artist, duration }) {
 
 module.exports = {
   init,
+  reset,
   search,
   home,
   playlist,

@@ -18,6 +18,7 @@ import Avatar from "./Avatar";
 import "./AccountModal.css";
 import { useSecurity } from "../context/SecurityContext";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { useToast } from "../context/ToastContext";
 
 const GoogleLogo = ({ size = 24 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24">
@@ -41,6 +42,7 @@ export const AccountModal = () => {
   } = useAudioPlayer();
 
   const security = useSecurity();
+  const { showToast } = useToast();
   const [cookieInput, setCookieInput] = useState("");
   const [cookieError, setCookieError] = useState("");
   const [isSimulatingLogin, setIsSimulatingLogin] = useState(false);
@@ -107,7 +109,12 @@ export const AccountModal = () => {
   const handleLogout = async () => {
     if (isElectron && window.electronAPI?.logout) {
       try {
-        await window.electronAPI.logout();
+        const res = await window.electronAPI.logout();
+        // Cofre não removido (arquivo travado): não finge que deslogou, senão a sessão volta no próximo boot
+        if (res && res.success === false) {
+          showToast("Não foi possível apagar a sessão salva. Tente de novo.", "error");
+          return;
+        }
       } catch (e) {
         console.warn("Aviso ao deslogar no Electron:", e);
       }
@@ -120,40 +127,28 @@ export const AccountModal = () => {
   // Purga de Emergência (Panic Purge): sobrescreve o cofre com zeros e limpa todos os dados
   const handlePanicPurge = async () => {
     setIsPurging(true);
+    let purgeFailed = false;
     try {
       if (isElectron && window.electronAPI?.panicPurge) {
-        await window.electronAPI.panicPurge();
+        const res = await window.electronAPI.panicPurge();
+        purgeFailed = res?.success === false;
       }
     } catch (e) {
       console.error("Erro na purga de credenciais:", e);
+      purgeFailed = true;
     } finally {
       setIsPurging(false);
       setConfirmPanic(false);
+      // Os dados locais são apagados de qualquer forma; só o aviso muda se o cofre resistiu
       clearLocalUserData();
       disconnectAccount();
       setShowAccountModal(false);
       security.refresh(); // o pânico também apaga o PIN e as preferências
+      if (purgeFailed) showToast("A purga não conseguiu apagar o cofre. Feche o app e apague vault.enc manualmente.", "error");
     }
   };
 
-  const handleSync = async () => {
-    if (isElectron && window.electronAPI?.syncLibrary) {
-      try {
-        const res = await window.electronAPI.syncLibrary();
-        if (res?.success && res?.account) {
-          connectAccount(res.account);
-          return;
-        } else if (res?.revoked) {
-          disconnectAccount();
-          setShowAccountModal(false);
-          return;
-        }
-      } catch (e) {
-        console.warn("Aviso ao sincronizar via Electron:", e);
-      }
-    }
-    syncLibrary();
-  };
+  const handleSync = () => syncLibrary();
 
   // Login via Cookies (Apenas modo dev ou web)
   const handleConnectWithCookie = async (e) => {
