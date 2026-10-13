@@ -3,7 +3,7 @@ import { Play, Shuffle, Clock } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackRow } from "./shared";
+import { AsyncState, CoverImage, TrackRow } from "./shared";
 
 export const PlaylistDetailView = ({ playlist }) => {
   const { playTrack } = useAudioPlayer();
@@ -24,7 +24,7 @@ export const PlaylistDetailView = ({ playlist }) => {
   return (
     <div className="playlist-detail-view animate-fade-in">
       <div className="playlist-detail-hero">
-        <div className="detail-cover-box">{cover && <img src={cover} alt={title} />}</div>
+        <div className="detail-cover-box">{cover && <CoverImage src={cover} alt={title} />}</div>
         <div className="detail-meta">
           <span className="detail-type">{isAlbum ? "ÁLBUM" : "PLAYLIST"}</span>
           <h1 className="detail-title">{title}</h1>
@@ -43,7 +43,11 @@ export const PlaylistDetailView = ({ playlist }) => {
                 <button
                   className="hero-shuffle-btn"
                   onClick={() => {
-                    const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+                    const shuffled = [...tracks];
+                    for (let i = shuffled.length - 1; i > 0; i--) {
+                      const j = Math.floor(Math.random() * (i + 1));
+                      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                    }
                     playTrack(shuffled[0], shuffled);
                   }}
                 >
@@ -62,6 +66,7 @@ export const PlaylistDetailView = ({ playlist }) => {
           <div className="top-tracks-table">
             <div className="tracks-table-header">
               <span className="th-num">#</span>
+              <span className="th-cover"></span>
               <span className="th-title">TÍTULO</span>
               <span className="th-album">ÁLBUM</span>
               <span className="th-time">

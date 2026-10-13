@@ -20,14 +20,10 @@ import { useDevError } from "../context/DevErrorContext";
 import { useUpdate } from "../context/UpdateContext";
 
 export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTab = "home", setActiveTab = () => {}, isLogin = false }) => {
-  const { 
-    currentTrack, 
-    isPlaying, 
-    isMiniPlayer, 
-    setIsMiniPlayer, 
-    setShowEqualizer, 
-    discordRpcEnabled, 
-    setDiscordRpcEnabled 
+  const {
+    isMiniPlayer,
+    setIsMiniPlayer,
+    setShowEqualizer
   } = useAudioPlayer();
 
   const { errors, openDevModal } = useDevError();
@@ -51,20 +47,6 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
           <span className="desktop-tag">PRO</span>
         </div>
 
-        {/* Status do Discord RPC (ativo após o login) */}
-        {!isLogin && (
-          <div 
-            className={`discord-badge ${discordRpcEnabled ? "active" : ""}`}
-            title={discordRpcEnabled ? "Discord Rich Presence ativo" : "Discord RPC desativado"}
-            onClick={() => setDiscordRpcEnabled(!discordRpcEnabled)}
-            style={{ cursor: "pointer" }}
-          >
-            <span className="discord-dot"></span>
-            <span className="discord-text">
-              {isPlaying ? `Discord: ${currentTrack?.title || "Tocando"}` : "Discord RPC Pronto"}
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Centro: Barra de Pesquisa Rápida Desktop */}

@@ -54,7 +54,7 @@
 
 .eq-curve-container {
   position: relative;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
   padding: 12px;
@@ -194,7 +194,7 @@
 
 .eq-done-btn {
   background: var(--c-white);
-  color: black;
+  color: var(--c-black);
   border: none;
   padding: 8px 20px;
   border-radius: var(--radius-full);

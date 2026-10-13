@@ -1,19 +1,39 @@
 const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { pathToFileURL } = require("url");
 const {
   saveSecureSession,
   loadSecureSession,
   clearSecureSession,
   hasSecureSession,
   isEncryptionAvailable,
-  looksLikeAuthenticatedSession
+  looksLikeAuthenticatedSession,
+  shredFile
 } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
+const lock = require("./lock.cjs");
 const { registerUpdater } = require("./updater.cjs");
+const { PROD_CSP_HEADER, DEV_CSP } = require("./csp.cjs");
+const {
+  isVideoId,
+  isBrowseId,
+  cleanText,
+  sanitizeEq,
+  sanitizeVolume,
+  sanitizeSeek,
+  redactSecrets,
+  redactDeep,
+  createRateLimiter,
+  isPlayerHost
+} = require("./security-utils.cjs");
 
-ytmusic.init({ sessionProvider: () => loadSecureSession() });
+ytmusic.init({
+  sessionProvider: () => loadSecureSession(),
+  // Letras sincronizadas vêm do LRCLIB (serviço externo): o usuário pode desligar
+  allowExternalLyrics: () => lock.lyricsExternalEnabled()
+});
 
 // Diretório e arquivo persistente de Dev Error Logs
 // Empacotado (asar) é somente leitura: usa userData
@@ -25,16 +45,34 @@ const DEV_LOG_FILE = path.join(LOGS_DIR, "dev-errors.log");
 function ensureLogsDir() {
   try {
     if (!fs.existsSync(LOGS_DIR)) {
-      fs.mkdirSync(LOGS_DIR, { recursive: true });
+      fs.mkdirSync(LOGS_DIR, { recursive: true, mode: 0o700 });
     }
   } catch (e) {
     console.error("Falha ao criar diretório de logs:", e);
   }
 }
 
-// Grava o erro no arquivo de log, exibe no terminal com formatação e notifica o frontend
-function writeDevErrorLog({ source = "BACKEND", type = "Error", message = "", stack = "", extra = null }) {
+// Rotação: passando de 1 MB o log atual vira .1 (o .1 anterior é destruído)
+const LOG_MAX_BYTES = 1024 * 1024;
+function rotateLogIfNeeded() {
+  try {
+    if (!fs.existsSync(DEV_LOG_FILE) || fs.statSync(DEV_LOG_FILE).size < LOG_MAX_BYTES) return;
+    const old = `${DEV_LOG_FILE}.1`;
+    if (fs.existsSync(old)) fs.unlinkSync(old);
+    fs.renameSync(DEV_LOG_FILE, old);
+  } catch (_) {}
+}
+
+// Grava o erro no arquivo de log, exibe no terminal com formatação e notifica o frontend.
+// Todo texto passa por redactSecrets: cookies, tokens e query strings nunca chegam ao disco.
+function writeDevErrorLog(entry) {
+  const source = entry.source || "BACKEND";
+  const type = entry.type || "Error";
+  const message = redactSecrets(entry.message || "");
+  const stack = redactSecrets(entry.stack || "");
+  const extra = entry.extra ? redactDeep(entry.extra) : null;
   ensureLogsDir();
+  rotateLogIfNeeded();
   const timestamp = new Date().toISOString();
   const formattedDate = new Date().toLocaleTimeString("pt-BR", { hour12: false });
   const logEntry = `[${timestamp}] [${source.toUpperCase()}] [${type}]\n` +
@@ -68,7 +106,7 @@ function writeDevErrorLog({ source = "BACKEND", type = "Error", message = "", st
   }
 
   // Notificar janela principal (frontend) para que o dev fique ligado na tela
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+  if (IS_DEV && mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
     try {
       mainWindow.webContents.send("dev-error-event", {
         id: "err-" + Date.now() + "-" + Math.random().toString(36).substring(2, 8),
@@ -110,6 +148,31 @@ process.on("unhandledRejection", (reason) => {
 // Dev só com a flag explícita --dev E app não empacotado (variável de ambiente sozinha não ativa dev)
 const IS_DEV = process.argv.includes("--dev") && !app.isPackaged;
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
+
+// Produção: sem depuração remota/inspetor (qualquer processo local poderia ler memória e sessão do app)
+if (app.isPackaged) {
+  const debugFlag = process.argv.some((a) => /^--(remote-debugging-(port|pipe)|inspect(-brk|-port)?|js-flags)\b/i.test(a));
+  if (debugFlag || app.commandLine.hasSwitch("remote-debugging-port")) {
+    console.error("[Segurança] Flags de depuração são recusadas no app instalado.");
+    app.exit(1);
+  }
+}
+
+// Instância única: um segundo processo não pode abrir outra janela sobre o mesmo cofre (só em produção)
+const HAS_INSTANCE_LOCK = IS_DEV || app.requestSingleInstanceLock();
+if (!HAS_INSTANCE_LOCK) app.quit();
+app.on("second-instance", () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+// Só o build do app (dist/) é "página do app": file:// fora dele nunca recebe a electronAPI
+const DIST_URL_PREFIX = pathToFileURL(path.join(__dirname, "../dist")).href.toLowerCase();
+function isAppFileUrl(url) {
+  return typeof url === "string" && url.toLowerCase().startsWith(`${DIST_URL_PREFIX}/`);
+}
 
 // User-Agent padrão do Google Chrome para a janela principal do app
 const CHROME_USER_AGENT =
@@ -293,6 +356,9 @@ function getAuthSession() {
 
     // Nenhuma permissão sensível (câmera, microfone, notificações, geolocalização...) para páginas da janela de login
     authSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+    authSession.setPermissionCheckHandler(() => false);
+    authSession.setDevicePermissionHandler(() => false);
+    authSession.on("will-download", (event) => event.preventDefault());
 
     authSession.on("select-webauthn-account", (event, _details, callback) => {
       event.preventDefault();
@@ -735,8 +801,24 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
     console.warn("[Auth] Falha ao limpar sessão principal:", err?.message);
   }
 
+  if (full) {
+    // Pânico: PIN/preferências e logs (podem conter nomes de faixas e erros) também são destruídos
+    report.lockSettings = lock.wipe();
+    report.logs = wipeLogs();
+  }
+
   report.vaultRemoved = !hasSecureSession();
   return report;
+}
+
+// Sobrescreve e remove os arquivos de log (dev-errors.log e a rotação .1)
+function wipeLogs() {
+  try {
+    for (const file of [DEV_LOG_FILE, `${DEV_LOG_FILE}.1`]) shredFile(file);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 // ==========================================
@@ -747,11 +829,35 @@ function isTrustedSender(event) {
   if (event.sender !== mainWindow.webContents) return false;
 
   const frameUrl = event.senderFrame?.url || "";
-  if (frameUrl.startsWith("file://")) return true;
+  if (isAppFileUrl(frameUrl)) return true;
   return isDevOrigin(frameUrl);
 }
 
+// Canais que continuam respondendo com o app bloqueado (PIN)
+const LOCK_EXEMPT = new Set(["auth:get-account", "auth:security-status", "update:get-version"]);
+const isLockExempt = (channel) => channel.startsWith("security:") || LOCK_EXEMPT.has(channel);
+
+// Limites de taxa por canal [máximo, janela em ms]
+const RATE_LIMITS = {
+  "ytm:search": [15, 10_000],
+  "ytm:like": [10, 10_000],
+  "ytm:lyrics": [20, 10_000],
+  "player:load": [20, 10_000],
+  "auth:google-login": [6, 60_000],
+  "auth:google-sandbox-login": [6, 60_000],
+  "auth:start-device-login": [6, 60_000],
+  "auth:sync-library": [6, 60_000],
+  "open-external": [10, 10_000]
+};
+const DEFAULT_YTM_LIMIT = [40, 10_000];
+
+function limiterFor(channel) {
+  const cfg = RATE_LIMITS[channel] || (channel.startsWith("ytm:") ? DEFAULT_YTM_LIMIT : null);
+  return cfg ? createRateLimiter({ max: cfg[0], windowMs: cfg[1] }) : null;
+}
+
 function secureHandle(channel, handler) {
+  const limiter = limiterFor(channel);
   ipcMain.handle(channel, async (event, ...args) => {
     if (!isTrustedSender(event)) {
       writeDevErrorLog({
@@ -762,6 +868,8 @@ function secureHandle(channel, handler) {
       });
       throw new Error("Remetente IPC não autorizado.");
     }
+    if (lock.isLocked() && !isLockExempt(channel)) throw new Error("O app está bloqueado.");
+    if (limiter && !limiter()) throw new Error("Muitas requisições. Aguarde um instante.");
     return handler(event, ...args);
   });
 }
@@ -816,7 +924,7 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    const isAppUrl = url.startsWith("file://") || isDevOrigin(url);
+    const isAppUrl = isAppFileUrl(url) || isDevOrigin(url);
     if (!isAppUrl) {
       event.preventDefault();
       openExternalSafe(url);
@@ -844,6 +952,23 @@ app.on("web-contents-created", (_event, contents) => {
 
 // Handlers IPC para Controles de Janela e Autenticação
 app.whenReady().then(() => {
+  if (!HAS_INSTANCE_LOCK) return;
+
+  // Janela principal (sessão padrão): nenhuma permissão de dispositivo/página é concedida
+  // (câmera, microfone, geolocalização, notificações, USB/HID/serial...) e nada é baixado em disco.
+  const mainSession = session.defaultSession;
+  mainSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  mainSession.setPermissionCheckHandler(() => false);
+  mainSession.setDevicePermissionHandler(() => false);
+  mainSession.on("will-download", (event) => event.preventDefault());
+
+  // CSP também por cabeçalho (cobre o dev server e adiciona frame-ancestors, que <meta> ignora)
+  mainSession.webRequest.onHeadersReceived((details, callback) => {
+    const csp = isDevOrigin(details.url) ? DEV_CSP : isAppFileUrl(details.url) ? PROD_CSP_HEADER : null;
+    if (!csp || details.resourceType !== "mainFrame") return callback({});
+    callback({ responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [csp] } });
+  });
+
   // Mascarar cabeçalhos Sec-Ch-Ua para evitar o bloqueio "Navegador ou app não seguro" da Google
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
@@ -861,6 +986,12 @@ app.whenReady().then(() => {
   session.defaultSession.on("select-webauthn-account", (event, _details, callback) => {
     event.preventDefault();
     if (typeof callback === "function") callback();
+  });
+
+  lock.init({
+    onLockChange: (locked) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("security:locked", locked);
+    }
   });
 
   createMainWindow();
@@ -1026,7 +1157,7 @@ app.whenReady().then(() => {
         return { success: true, data: await fn(arg) };
       } catch (err) {
         const status = classifyInnertubeError(err);
-        console.warn(`[YTM] ${channel}:`, err?.message);
+        console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
         writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}` });
         return {
@@ -1043,22 +1174,30 @@ app.whenReady().then(() => {
       }
     });
   };
-  const str = (v, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
+  // Validação estrita de entrada: o renderer é tratado como não confiável
+  const invalid = () => {
+    throw new Error("Parâmetro inválido.");
+  };
+  const needBrowseId = (id) => (isBrowseId(id) ? id : invalid());
+  const needVideoId = (id) => (isVideoId(id) ? id : invalid());
 
-  ytmHandle("ytm:search", (q) => ytmusic.search(str(q)));
+  ytmHandle("ytm:search", (q) => {
+    const query = cleanText(q);
+    return query ? ytmusic.search(query) : invalid();
+  });
   ytmHandle("ytm:home", () => ytmusic.home());
   ytmHandle("ytm:library", () => ytmusic.library());
   ytmHandle("ytm:liked", () => ytmusic.likedSongs());
-  ytmHandle("ytm:playlist", (id) => ytmusic.playlist(str(id, 64)));
-  ytmHandle("ytm:album", (id) => ytmusic.album(str(id, 64)));
-  ytmHandle("ytm:related", (id) => ytmusic.related(str(id, 16)));
-  ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: str(a?.id, 16), like: a?.like === true }));
+  ytmHandle("ytm:playlist", (id) => ytmusic.playlist(needBrowseId(id)));
+  ytmHandle("ytm:album", (id) => ytmusic.album(needBrowseId(id)));
+  ytmHandle("ytm:related", (id) => ytmusic.related(needVideoId(id)));
+  ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: needVideoId(a?.id), like: a?.like === true }));
   ytmHandle("ytm:lyrics", (t) =>
     ytmusic.lyrics({
-      id: str(t?.id, 16),
-      title: str(t?.title),
-      artist: str(t?.artist),
-      duration: Number(t?.duration) || 0
+      id: isVideoId(t?.id) ? t.id : "",
+      title: cleanText(t?.title),
+      artist: cleanText(t?.artist),
+      duration: Math.max(0, Math.min(Number(t?.duration) || 0, 24 * 3600))
     })
   );
 
@@ -1068,7 +1207,7 @@ app.whenReady().then(() => {
   player.init({
     sessionProvider: () => loadSecureSession(),
     getMainWindow: () => mainWindow,
-    isAllowedUrl: isGoogleOrYouTubeHost,
+    isAllowedUrl: isPlayerHost,
     userAgent: CHROME_USER_AGENT,
     isDev: IS_DEV,
     // Só em dev: YIMUSIC_SHOW_PLAYER=1 mostra a janela do player para depurar
@@ -1078,22 +1217,48 @@ app.whenReady().then(() => {
 
   secureHandle("player:load", async (_event, arg) => {
     try {
-      await player.load(str(arg?.id, 16), arg?.autoplay !== false);
+      if (!isVideoId(arg?.id)) throw new Error("Faixa inválida.");
+      await player.load(arg.id, arg?.autoplay !== false);
       return { success: true };
     } catch (err) {
       writeDevErrorLog({ source: "BACKEND", type: "PlayerError", message: `player:load: ${err?.message || String(err)}` });
       return { success: false, error: "Não foi possível iniciar o player do YouTube Music." };
     }
   });
-  const playerSend = (channel, fn) =>
+  // Comandos sem resposta: remetente confiável, app desbloqueado, taxa limitada e valor validado
+  const playerSend = (channel, fn) => {
+    const allow = createRateLimiter({ max: 200, windowMs: 1000 });
     ipcMain.on(channel, (event, arg) => {
-      if (isTrustedSender(event)) fn(arg);
+      if (!isTrustedSender(event) || lock.isLocked() || !allow()) return;
+      fn(arg);
     });
+  };
   playerSend("player:play", () => player.command("play"));
   playerSend("player:pause", () => player.command("pause"));
-  playerSend("player:seek", (s) => player.command("seek", Number(s)));
-  playerSend("player:volume", (v) => player.command("volume", Number(v)));
-  playerSend("player:eq", (gains) => player.command("eq", Array.isArray(gains) ? gains : []));
+  playerSend("player:seek", (s) => {
+    const seconds = sanitizeSeek(s);
+    if (seconds !== null) player.command("seek", seconds);
+  });
+  playerSend("player:volume", (v) => {
+    const volume = sanitizeVolume(v);
+    if (volume !== null) player.command("volume", volume);
+  });
+  playerSend("player:eq", (gains) => {
+    const eq = sanitizeEq(gains);
+    if (eq) player.command("eq", eq);
+  });
+
+  // ==========================================
+  // IPC Handlers - Segurança local (PIN, bloqueio automático, privacidade)
+  // ==========================================
+  const secHandle = (channel, fn) => secureHandle(channel, (_event, arg) => fn(arg));
+  secHandle("security:get-state", () => lock.getState());
+  secHandle("security:lock", () => lock.lock());
+  secHandle("security:unlock", (pin) => lock.unlock(typeof pin === "string" ? pin : ""));
+  secHandle("security:set-pin", (a) => lock.setPin({ pin: a?.pin, currentPin: a?.currentPin }));
+  secHandle("security:remove-pin", (a) => lock.removePin({ currentPin: a?.currentPin }));
+  secHandle("security:set-autolock", (minutes) => lock.setAutoLock(Number(minutes)));
+  secHandle("security:set-lyrics-external", (enabled) => lock.setLyricsExternal(enabled === true));
 
   // Abrir links externos no navegador padrão do sistema (Chrome, Edge, etc.)
   secureHandle("open-external", async (_event, url) => {

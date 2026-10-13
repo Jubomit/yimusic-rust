@@ -81,8 +81,8 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  background: linear-gradient(135deg, rgba(255, 0, 51, 0.12) 0%, rgba(66, 133, 244, 0.12) 100%), rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, rgba(255, 0, 51, 0.12) 0%, rgba(66, 133, 244, 0.12) 100%), var(--ov-03);
+  border: 1px solid var(--border-glass);
   padding: 20px;
   border-radius: var(--radius-md);
   margin-bottom: 20px;
@@ -194,7 +194,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--ov-05);
   border: 1px solid var(--border-glass);
   padding: 12px 16px;
   border-radius: var(--radius-md);
@@ -288,7 +288,7 @@
 }
 
 .electron-hint-box code {
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--ov-05);
   padding: 2px 6px;
   border-radius: 4px;
   color: var(--c-white);
@@ -445,7 +445,7 @@
 }
 
 .cookie-input-wrap textarea {
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-sm);
   padding: 10px;

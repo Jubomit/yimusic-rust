@@ -64,6 +64,9 @@ function shredFile(filePath) {
     if (size > 0) {
       const fd = fs.openSync(filePath, "r+");
       try {
+        // Duas passagens: dados aleatórios e depois zeros
+        fs.writeSync(fd, crypto.randomBytes(size), 0, size, 0);
+        fs.fsyncSync(fd);
         fs.writeSync(fd, Buffer.alloc(size, 0), 0, size, 0);
         fs.fsyncSync(fd);
       } finally {
@@ -74,6 +77,19 @@ function shredFile(filePath) {
     // Mesmo que a sobrescrita falhe, ainda tentamos excluir o arquivo
   }
   fs.unlinkSync(filePath);
+}
+
+// Resíduos de escrita atômica interrompida (vault.enc.<hex>.tmp) também carregam a sessão cifrada
+function orphanTempFiles() {
+  try {
+    const dir = path.dirname(getVaultFile());
+    return fs
+      .readdirSync(dir)
+      .filter((name) => /^vault\.enc\.[0-9a-f]+\.tmp$/.test(name))
+      .map((name) => path.join(dir, name));
+  } catch (_) {
+    return [];
+  }
 }
 
 /**
@@ -196,7 +212,7 @@ function hasSecureSession() {
  */
 function clearSecureSession() {
   let ok = true;
-  for (const file of [getVaultFile(), getLegacyFile()]) {
+  for (const file of [getVaultFile(), getLegacyFile(), ...orphanTempFiles()]) {
     try {
       shredFile(file);
     } catch (e) {
@@ -213,5 +229,6 @@ module.exports = {
   clearSecureSession,
   hasSecureSession,
   isEncryptionAvailable,
-  looksLikeAuthenticatedSession
+  looksLikeAuthenticatedSession,
+  shredFile
 };

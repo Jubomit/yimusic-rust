@@ -25,3 +25,14 @@ dist-ssr
 
 # Saída do electron-builder
 release
+
+# Segredos e credenciais (nunca versionar)
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+vault.enc
+security.enc
+*.enc

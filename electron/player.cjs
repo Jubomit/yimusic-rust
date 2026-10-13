@@ -2,6 +2,7 @@
 // O renderer comanda por IPC e recebe estado/espectro; cookies nunca saem do processo principal.
 const { BrowserWindow, session, ipcMain } = require("electron");
 const path = require("path");
+const { parseCookieString, isVideoId } = require("./security-utils.cjs");
 
 const PARTITION = "ytm_player"; // sem "persist:" → cookies só em memória (Zero-Plaintext)
 const WATCH_URL = "https://music.youtube.com/watch?v=";
@@ -65,11 +66,8 @@ async function syncCookies(ses) {
   cookieSig = sig;
   if (!cookie) return; // sem cookie (ex.: login por código): toca anônimo
 
-  for (const part of cookie.split(/;\s*/)) {
-    const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    const name = part.slice(0, eq);
-    const value = part.slice(eq + 1);
+  // Só pares nome/valor bem formados (descarta tentativa de injetar atributos no cookie)
+  for (const { name, value } of parseCookieString(cookie)) {
     const hostOnly = name.startsWith("__Host-");
     try {
       await ses.cookies.set({
@@ -93,6 +91,9 @@ async function ensureWindow() {
   const ses = session.fromPartition(PARTITION);
   ses.setUserAgent(deps.userAgent);
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.setDevicePermissionHandler(() => false);
+  ses.on("will-download", (event) => event.preventDefault());
   await syncCookies(ses);
 
   win = new BrowserWindow({
@@ -134,7 +135,7 @@ async function ensureWindow() {
 }
 
 async function load(videoId, shouldAutoplay) {
-  if (!VIDEO_ID_RE.test(String(videoId))) throw new Error("Faixa inválida.");
+  if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
   autoplay = shouldAutoplay !== false;
   const w = await ensureWindow();
   await syncCookies(session.fromPartition(PARTITION)); // troca de conta entre faixas

@@ -72,7 +72,22 @@ export const AudioPlayerProvider = ({ children }) => {
   const [history, setHistory] = useState([]);
 
   // Notificação no Discord RPC
-  const [discordRpcEnabled, setDiscordRpcEnabled] = useState(true);
+  // Só preferência salva (sem integração ainda); desativado por padrão
+  const [discordRpcEnabled, setDiscordRpcState] = useState(() => {
+    try {
+      return localStorage.getItem("ytm_discord_rpc") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const setDiscordRpcEnabled = (enabled) => {
+    setDiscordRpcState(!!enabled);
+    try {
+      localStorage.setItem("ytm_discord_rpc", enabled ? "true" : "false");
+    } catch {
+      /* sem armazenamento: vale só nesta sessão */
+    }
+  };
 
   // Conta do YouTube / Google vinculada (Obrigatória e Validada para acesso)
   const [userAccount, setUserAccount] = useState(() => {
@@ -111,7 +126,10 @@ export const AudioPlayerProvider = ({ children }) => {
     }
     setUserAccount(accountData);
     try {
-      localStorage.setItem("ytm_user_account", JSON.stringify(accountData));
+      // Persiste só o mínimo para abrir offline. A autorização real vive no processo principal
+      // (cofre + canais IPC): este cache é só UX e é revalidado com o main a cada abertura.
+      const { isConnected, name, email, avatar, isPremium } = accountData;
+      localStorage.setItem("ytm_user_account", JSON.stringify({ isConnected, name, email, avatar, isPremium: !!isPremium }));
     } catch (e) {
       console.warn("Erro ao salvar conta:", e);
     }
@@ -127,6 +145,21 @@ export const AudioPlayerProvider = ({ children }) => {
       localStorage.removeItem("ytm_user_account");
     } catch (e) {
       console.warn("Erro ao remover conta:", e);
+    }
+  };
+
+  // Logout/pânico: esquece também os dados locais do usuário (curtidas e histórico) para não vazar para a próxima conta
+  const clearLocalUserData = () => {
+    setLikedTrackIds([]);
+    setLikedTracksData({});
+    setHistory([]);
+    setDiscordRpcState(false);
+    try {
+      localStorage.removeItem("ytm_discord_rpc");
+      localStorage.removeItem("ytm_liked_tracks");
+      localStorage.removeItem("ytm_user_account");
+    } catch (e) {
+      console.warn("Erro ao limpar dados locais:", e);
     }
   };
 
@@ -553,6 +586,7 @@ export const AudioPlayerProvider = ({ children }) => {
         setShowAccountModal,
         connectAccount,
         disconnectAccount,
+        clearLocalUserData,
         syncLibrary,
         reconnectWithCookies,
         isSyncingLibrary,

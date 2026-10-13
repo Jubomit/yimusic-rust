@@ -16,7 +16,7 @@
 
   --text-primary: #ffffff;
   --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-muted: #9a9aa6; /* AA (>= 4.5:1) sobre fundos escuros */
 
   --font-main: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-heading: "Outfit", sans-serif;

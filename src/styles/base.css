@@ -81,6 +81,7 @@ body {
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   position: relative;
   scroll-behavior: smooth;
 }

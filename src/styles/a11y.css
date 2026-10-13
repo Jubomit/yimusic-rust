@@ -1,17 +1,13 @@
 /* Acessibilidade: foco visível, movimento reduzido, contraste */
-:root {
-  --text-muted: #9a9aa6; /* AA (>= 4.5:1) sobre fundos escuros */
-}
-
 :focus-visible {
-  outline: 2px solid #ff0033 !important;
+  outline: 2px solid var(--accent-red) !important;
   outline-offset: 2px;
 }
 
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #ff0033 !important;
+  outline: 2px solid var(--accent-red) !important;
   outline-offset: 1px;
   box-shadow: 0 0 0 3px rgba(255, 0, 51, 0.25);
 }

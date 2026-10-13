@@ -1,0 +1,124 @@
+// Testes das funções puras de segurança. Rodar: npm run test:security
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  isVideoId,
+  isBrowseId,
+  cleanText,
+  sanitizeEq,
+  sanitizeVolume,
+  sanitizeSeek,
+  redactSecrets,
+  redactDeep,
+  createRateLimiter,
+  isPlayerHost,
+  parseCookieString
+} = require("../electron/security-utils.cjs");
+const { PROD_CSP, PROD_CSP_HEADER, DEV_CSP } = require("../electron/csp.cjs");
+
+test("isVideoId aceita só 11 caracteres [\\w-]", () => {
+  assert.equal(isVideoId("dQw4w9WgXcQ"), true);
+  assert.equal(isVideoId("dQw4w9WgXc"), false);
+  assert.equal(isVideoId("dQw4w9WgXcQ0"), false);
+  assert.equal(isVideoId("dQw4w9Wg/cQ"), false);
+  assert.equal(isVideoId(null), false);
+  assert.equal(isVideoId({ toString: () => "dQw4w9WgXcQ" }), false);
+});
+
+test("isBrowseId rejeita separadores e tamanho absurdo", () => {
+  assert.equal(isBrowseId("VLPLabc_123-x"), true);
+  assert.equal(isBrowseId("a"), false);
+  assert.equal(isBrowseId("../etc/passwd"), false);
+  assert.equal(isBrowseId("x".repeat(65)), false);
+});
+
+test("cleanText remove controles e limita tamanho", () => {
+  assert.equal(cleanText("  oi\u0000\nmundo "), "oi  mundo");
+  assert.equal(cleanText("a".repeat(500), 10).length, 10);
+  assert.equal(cleanText(42), "");
+});
+
+test("sanitizeEq exige 5 números e limita a ±24 dB", () => {
+  assert.deepEqual(sanitizeEq([0, 1, 2, 3, 4]), [0, 1, 2, 3, 4]);
+  assert.deepEqual(sanitizeEq([99, -99, 0, 0, 0]), [24, -24, 0, 0, 0]);
+  assert.equal(sanitizeEq([0, 0, 0, 0]), null);
+  assert.equal(sanitizeEq([0, 0, 0, 0, NaN]), null);
+  assert.equal(sanitizeEq([0, 0, 0, 0, "1"]), null);
+  assert.equal(sanitizeEq("x"), null);
+});
+
+test("sanitizeVolume e sanitizeSeek", () => {
+  assert.equal(sanitizeVolume(0.5), 0.5);
+  assert.equal(sanitizeVolume(7), 1);
+  assert.equal(sanitizeVolume(-1), 0);
+  assert.equal(sanitizeVolume(Infinity), null);
+  assert.equal(sanitizeVolume("0.5"), null);
+  assert.equal(sanitizeSeek(30), 30);
+  assert.equal(sanitizeSeek(-1), null);
+  assert.equal(sanitizeSeek(NaN), null);
+  assert.equal(sanitizeSeek(1e9), 24 * 3600);
+});
+
+test("redactSecrets esconde cookies, tokens e query strings", () => {
+  const out = redactSecrets(
+    "Cookie: SAPISID=abcDEF123/xyz; SID=g.a000abc\n" +
+      "Authorization: Bearer ya29.A0AfH6SMBxxxxxxxxxxxx\n" +
+      "GET https://rr1.googlevideo.com/videoplayback?sig=AAA&pot=BBB&id=1 falhou\n" +
+      '{"refresh_token":"1//0gabcdefghijklmnopqrstuv","name":"ok"}'
+  );
+  for (const secret of ["abcDEF123", "g.a000abc", "ya29.A0AfH6SMBxxxxxxxxxxxx", "sig=AAA", "pot=BBB", "0gabcdefghijklmnopqrstuv"]) {
+    assert.ok(!out.includes(secret), `vazou: ${secret}`);
+  }
+  assert.ok(out.includes("https://rr1.googlevideo.com/videoplayback?[REDACTED]"));
+  assert.ok(out.includes('"name":"ok"'));
+});
+
+test("redactSecrets não altera mensagens comuns", () => {
+  const msg = "Falha ao carregar playlist PLabc: ECONNRESET";
+  assert.equal(redactSecrets(msg), msg);
+});
+
+test("redactDeep redige chaves sensíveis e strings aninhadas", () => {
+  const out = redactDeep({ token: "x", nested: { note: "SAPISID=abc123456789" }, list: ["Cookie: a=b"] });
+  assert.equal(out.token, "[REDACTED]");
+  assert.ok(!JSON.stringify(out).includes("abc123456789"));
+  assert.ok(!JSON.stringify(out).includes("a=b"));
+});
+
+test("createRateLimiter usa janela deslizante", () => {
+  let t = 0;
+  const allow = createRateLimiter({ max: 2, windowMs: 1000, now: () => t });
+  assert.equal(allow(), true);
+  assert.equal(allow(), true);
+  assert.equal(allow(), false);
+  t = 1001;
+  assert.equal(allow(), true);
+});
+
+test("isPlayerHost aceita só hosts do player, em https", () => {
+  assert.equal(isPlayerHost("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+  assert.equal(isPlayerHost("https://accounts.google.com/x"), true);
+  assert.equal(isPlayerHost("http://music.youtube.com/"), false);
+  assert.equal(isPlayerHost("https://music.youtube.com.evil.io/"), false);
+  assert.equal(isPlayerHost("https://www.google.com/"), false);
+  assert.equal(isPlayerHost("file:///C:/x"), false);
+  assert.equal(isPlayerHost("lixo"), false);
+});
+
+test("parseCookieString descarta pares malformados", () => {
+  const out = parseCookieString("A=1; B=2; C; =3; D=x y; E=v\"q; F=ok");
+  assert.deepEqual(
+    out.map((c) => c.name),
+    ["A", "B", "F"]
+  );
+  assert.deepEqual(parseCookieString(undefined), []);
+});
+
+test("CSP de produção tem as diretivas essenciais", () => {
+  for (const d of ["default-src 'self'", "script-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-src 'none'"]) {
+    assert.ok(PROD_CSP.includes(d), `faltou ${d}`);
+  }
+  assert.ok(!/script-src[^;]*'unsafe-(inline|eval)'/.test(PROD_CSP));
+  assert.ok(PROD_CSP_HEADER.includes("frame-ancestors 'none'"));
+  assert.ok(DEV_CSP.includes("object-src 'none'"));
+});

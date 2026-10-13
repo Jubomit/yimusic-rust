@@ -7,10 +7,12 @@ let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
 let ytPromise = null;
 let getSession = () => null;
+let externalLyricsAllowed = () => true;
 let platformReady = false;
 
-function init({ sessionProvider }) {
+function init({ sessionProvider, allowExternalLyrics }) {
   getSession = sessionProvider;
+  if (typeof allowExternalLyrics === "function") externalLyricsAllowed = allowExternalLyrics;
 }
 
 // ==========================================
@@ -97,6 +99,12 @@ function colorFromId(id) {
   return [`hsl(${hue}, 85%, 55%)`, `hsl(${(hue + 40) % 360}, 75%, 45%)`];
 }
 
+// "3:45" ou "1:02:03" → segundos (0 se não for um relógio)
+function parseClock(s) {
+  if (typeof s !== "string" || !/^\d+(:\d{1,2}){1,2}$/.test(s.trim())) return 0;
+  return s.trim().split(":").reduce((acc, n) => acc * 60 + Number(n), 0);
+}
+
 function toTrack(item, fallback = {}) {
   const id = item?.id || item?.video_id || item?.endpoint?.payload?.videoId;
   if (!id || typeof id !== "string" || id.length !== 11) return null;
@@ -109,7 +117,10 @@ function toTrack(item, fallback = {}) {
     title: txt(item.title) || fallback.title || "Sem título",
     artist,
     album: txt(item.album?.name) || fallback.album || "",
-    duration: item.duration?.seconds || (typeof item.duration === "number" ? item.duration : 0),
+    duration:
+      item.duration?.seconds ||
+      (typeof item.duration === "number" ? item.duration : 0) ||
+      parseClock(txt(item.duration?.text) || txt(item.fixed_columns?.[0]?.title)),
     cover: pickThumb(item) || fallback.cover || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
     color,
     secondaryColor,
@@ -253,7 +264,9 @@ function parseLrc(lrc) {
 }
 
 async function lyrics({ id, title, artist, duration }) {
+  // O LRCLIB é um serviço de terceiros: recebe título/artista (revela o que o usuário ouve). Opt-out nas preferências.
   try {
+    if (!externalLyricsAllowed()) throw new Error("LRCLIB desativado pelo usuário");
     const url = new URL("https://lrclib.net/api/get");
     url.searchParams.set("track_name", String(title || "").slice(0, 200));
     url.searchParams.set("artist_name", String(artist || "").split(",")[0].slice(0, 200));

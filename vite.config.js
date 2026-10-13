@@ -4,6 +4,7 @@ import electron from 'electron'
 import { spawn } from 'child_process'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -78,21 +79,8 @@ function electronPlugin() {
 
 // Content-Security-Policy do build de produção. Só no build: o dev server do Vite
 // injeta scripts inline (React Refresh) que uma CSP estrita bloquearia.
-// - script-src 'self': nenhum script inline/remoto (XSS não alcança window.electronAPI)
-// - media/connect só para o proxy local de streaming (127.0.0.1)
-const PROD_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
-  "img-src 'self' data: blob: https:",
-  "media-src 'self' blob:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'"
-].join('; ')
+// Fonte única em electron/csp.cjs (o main aplica a mesma política também por cabeçalho).
+const { PROD_CSP } = createRequire(import.meta.url)('./electron/csp.cjs')
 
 function cspPlugin() {
   return {

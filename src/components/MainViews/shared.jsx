@@ -141,19 +141,17 @@ export const TrackRow = ({ track, queue, index }) => {
   const liked = isLiked(track.id);
   return (
     <div className={`top-track-row ${active ? "is-active" : ""}`} onClick={() => playTrack(track, queue)}>
-      {index !== undefined && (
-        <span className="rank-num">
-          {active && isPlaying ? (
-            <div className="mini-bars-playing">
-              <span></span>
-              <span></span>
-              <span></span>
-            </div>
-          ) : (
-            index + 1
-          )}
-        </span>
-      )}
+      <span className="rank-num">
+        {active && isPlaying ? (
+          <div className="mini-bars-playing">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+        ) : (
+          index !== undefined && index + 1
+        )}
+      </span>
       <CoverImage src={track.cover} alt={track.title} className="track-row-thumb" />
       <div className="track-row-meta">
         <span className="track-row-title">{track.title}</span>

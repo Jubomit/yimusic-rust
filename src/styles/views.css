@@ -116,16 +116,29 @@
 
 .detail-title {
   font-family: var(--font-heading);
-  font-size: 42px;
+  font-size: clamp(26px, 4vw, 42px);
   font-weight: 800;
   letter-spacing: -0.02em;
   margin: 6px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.detail-meta {
+  min-width: 0;
 }
 
 .detail-desc {
   font-size: 13px;
   color: var(--text-secondary);
   margin-bottom: 8px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .detail-stats {
@@ -198,7 +211,7 @@
   height: 44px;
   border-radius: 50%;
   background: var(--c-white);
-  color: black;
+  color: var(--c-black);
   border: none;
   display: flex;
   align-items: center;

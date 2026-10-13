@@ -15,7 +15,14 @@
     "electron:dev": "electron electron/main.cjs --dev",
     "start:desktop": "electron electron/main.cjs",
     "dist": "vite build && electron-builder --win --publish never",
-    "release": "vite build && electron-builder --win --publish always"
+    "prerelease": "npm run audit:prod && npm run test:security && node scripts/security-check.mjs --strict",
+    "release": "vite build && electron-builder --win --publish always",
+    "postrelease": "npm run sbom && npm run hashes",
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "test:security": "node --test \"tests/*.test.cjs\"",
+    "security:check": "node scripts/security-check.mjs",
+    "sbom": "npx --yes @cyclonedx/cyclonedx-npm@1 --omit dev --output-format JSON --output-file release/sbom.json",
+    "hashes": "node scripts/release-hashes.mjs"
   },
   "repository": {
     "type": "git",
@@ -28,11 +35,20 @@
       "output": "release",
       "buildResources": "build"
     },
+    "asar": true,
     "files": [
       "dist/**",
       "electron/**",
       "package.json"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableCookieEncryption": true,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "win": {
       "target": "nsis",
       "icon": "build/icon.png"

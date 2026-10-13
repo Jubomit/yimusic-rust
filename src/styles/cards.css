@@ -43,7 +43,7 @@
   justify-content: space-between;
   padding: 36px 42px;
   background: linear-gradient(135deg, rgba(255, 0, 51, 0.12) 0%, rgba(121, 40, 202, 0.15) 100%), var(--bg-card-tint);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border-glass);
   position: relative;
   overflow: hidden;
 }
@@ -67,7 +67,7 @@
   line-height: 1.15;
   letter-spacing: -0.02em;
   margin-bottom: 12px;
-  background: linear-gradient(180deg, #ffffff 30%, #d4d4d8 100%);
+  background: linear-gradient(180deg, var(--c-white) 30%, var(--text-secondary) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -194,13 +194,12 @@
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
   position: relative;
 }
 
 .quick-pick-item:hover {
   background: var(--ov-07);
-  transform: translateY(-2px);
   border-color: var(--ov-15);
 }
 
@@ -232,7 +231,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--c-white);
+  color: #fff;
   opacity: 0;
   transition: opacity var(--transition-fast);
 }
@@ -294,15 +293,13 @@
 .playlist-card {
   padding: 14px;
   cursor: pointer;
-  transition: all var(--transition-smooth);
+  transition: background var(--transition-smooth), border-color var(--transition-smooth);
   position: relative;
 }
 
 .playlist-card:hover {
-  transform: translateY(-6px);
   background: var(--ov-06);
   border-color: var(--ov-20);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
 }
 
 .card-thumb-wrap {
@@ -442,7 +439,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--c-white);
+  color: #fff;
   opacity: 0;
   transition: opacity var(--transition-fast);
 }

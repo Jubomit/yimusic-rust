@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
 import "./AccountModal.css";
+import { useSecurity } from "../context/SecurityContext";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 const GoogleLogo = ({ size = 24 }) => (
@@ -31,12 +32,14 @@ export const AccountModal = () => {
     showAccountModal, 
     setShowAccountModal, 
     userAccount, 
-    connectAccount, 
+    connectAccount,
     disconnectAccount,
+    clearLocalUserData,
     syncLibrary,
     isSyncingLibrary
   } = useAudioPlayer();
 
+  const security = useSecurity();
   const [cookieInput, setCookieInput] = useState("");
   const [cookieError, setCookieError] = useState("");
   const [isSimulatingLogin, setIsSimulatingLogin] = useState(false);
@@ -108,6 +111,7 @@ export const AccountModal = () => {
         console.warn("Aviso ao deslogar no Electron:", e);
       }
     }
+    clearLocalUserData();
     disconnectAccount();
     setShowAccountModal(false);
   };
@@ -124,8 +128,10 @@ export const AccountModal = () => {
     } finally {
       setIsPurging(false);
       setConfirmPanic(false);
+      clearLocalUserData();
       disconnectAccount();
       setShowAccountModal(false);
+      security.refresh(); // o pânico também apaga o PIN e as preferências
     }
   };
 

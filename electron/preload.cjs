@@ -63,6 +63,21 @@ const api = {
       return () => ipcRenderer.removeListener("player:spectrum", handler);
     }
   },
+  // Segurança local: PIN, bloqueio automático e privacidade (o PIN nunca é guardado no renderer)
+  security: {
+    getState: () => ipcRenderer.invoke("security:get-state"),
+    lock: () => ipcRenderer.invoke("security:lock"),
+    unlock: (pin) => ipcRenderer.invoke("security:unlock", pin),
+    setPin: (pin, currentPin) => ipcRenderer.invoke("security:set-pin", { pin, currentPin }),
+    removePin: (currentPin) => ipcRenderer.invoke("security:remove-pin", { currentPin }),
+    setAutoLock: (minutes) => ipcRenderer.invoke("security:set-autolock", minutes),
+    setLyricsExternal: (enabled) => ipcRenderer.invoke("security:set-lyrics-external", enabled),
+    onLockChange: (callback) => {
+      const handler = (_event, locked) => callback(locked === true);
+      ipcRenderer.on("security:locked", handler);
+      return () => ipcRenderer.removeListener("security:locked", handler);
+    }
+  },
   // Utilitários
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
   // Auto-update

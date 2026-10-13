@@ -1,0 +1,163 @@
+// Utilitários de segurança PUROS (sem dependência do Electron) — testáveis com `node --test`.
+// Validação de payloads IPC, redação de segredos em logs, limitador de taxa e allowlists de host.
+
+// ==========================================
+// Validação de payloads IPC
+// ==========================================
+const VIDEO_ID_RE = /^[\w-]{11}$/;
+const BROWSE_ID_RE = /^[\w-]{2,64}$/;
+
+const isVideoId = (v) => typeof v === "string" && VIDEO_ID_RE.test(v);
+const isBrowseId = (v) => typeof v === "string" && BROWSE_ID_RE.test(v);
+
+// Texto curto sem caracteres de controle; vazio se não for string
+function cleanText(v, max = 200) {
+  if (typeof v !== "string") return "";
+  // eslint-disable-next-line no-control-regex
+  return v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+}
+
+const EQ_BANDS = 5;
+const EQ_LIMIT_DB = 24;
+
+// Retorna 5 ganhos em dB (−24..24) ou null se o formato for inválido
+function sanitizeEq(gains) {
+  if (!Array.isArray(gains) || gains.length !== EQ_BANDS) return null;
+  const out = [];
+  for (const g of gains) {
+    if (typeof g !== "number" || !Number.isFinite(g)) return null;
+    out.push(Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, g)));
+  }
+  return out;
+}
+
+// Volume 0..1 ou null
+function sanitizeVolume(v) {
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return Math.max(0, Math.min(1, v));
+}
+
+// Posição em segundos (0..24 h) ou null
+function sanitizeSeek(v) {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return null;
+  return Math.min(v, 24 * 3600);
+}
+
+// ==========================================
+// Redação de segredos (logs)
+// ==========================================
+const SENSITIVE_COOKIE_NAMES =
+  "SAPISID|APISID|SSID|HSID|SID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS)?|__Secure-[13]PSIDTS|__Secure-[13]PSIDCC|__Secure-YEC|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF";
+const SENSITIVE_KEYS =
+  "access_token|refresh_token|id_token|token|authorization|password|passwd|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret";
+
+const REDACTIONS = [
+  // Cabeçalhos
+  [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]+)\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
+  [/\b(SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+[\w-]+/gi, "$1 [REDACTED]"],
+  [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, "$1 [REDACTED]"],
+  // Cookies conhecidos: NOME=valor
+  [new RegExp(`\\b(${SENSITIVE_COOKIE_NAMES})=[^;\\s"',}]+`, "gi"), "$1=[REDACTED]"],
+  // JSON / pares chave: valor
+  [new RegExp(`("(?:${SENSITIVE_KEYS})"\\s*:\\s*)"[^"]*"`, "gi"), '$1"[REDACTED]"'],
+  [new RegExp(`\\b((?:${SENSITIVE_KEYS})=)[^&\\s"',;]+`, "gi"), "$1[REDACTED]"],
+  // Tokens com formato conhecido (Google OAuth access/refresh)
+  [/\bya29\.[\w-]{10,}/g, "[REDACTED]"],
+  [/\b1\/\/[\w-]{20,}/g, "[REDACTED]"],
+  // Query string de qualquer URL (pode carregar assinatura/token)
+  [/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[REDACTED]"]
+];
+
+function redactSecrets(input) {
+  if (input == null) return input;
+  let text = typeof input === "string" ? input : String(input);
+  for (const [re, repl] of REDACTIONS) text = text.replace(re, repl);
+  return text;
+}
+
+// Redige recursivamente strings dentro de um objeto (para o campo `extra` dos logs)
+function redactDeep(value, depth = 0) {
+  if (value == null || depth > 6) return value;
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map((v) => redactDeep(v, depth + 1));
+  if (typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = new RegExp(`^(?:${SENSITIVE_KEYS})$`, "i").test(k) ? "[REDACTED]" : redactDeep(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+// ==========================================
+// Limitador de taxa (janela deslizante)
+// ==========================================
+function createRateLimiter({ max, windowMs, now = Date.now }) {
+  const hits = [];
+  return function allow() {
+    const t = now();
+    while (hits.length && t - hits[0] > windowMs) hits.shift();
+    if (hits.length >= max) return false;
+    hits.push(t);
+    return true;
+  };
+}
+
+// ==========================================
+// Hosts
+// ==========================================
+// Player oculto: só o que o YouTube Music precisa para tocar (sem google.com genérico)
+const PLAYER_HOSTS = new Set([
+  "music.youtube.com",
+  "www.youtube.com",
+  "youtube.com",
+  "accounts.youtube.com",
+  "consent.youtube.com",
+  "accounts.google.com"
+]);
+
+function isPlayerHost(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && PLAYER_HOSTS.has(u.hostname.toLowerCase());
+  } catch (_) {
+    return false;
+  }
+}
+
+// ==========================================
+// Cookies da sessão (cópia para o player)
+// ==========================================
+const COOKIE_NAME_RE = /^[\w.!#$%&'*+^`|~-]{1,128}$/;
+const COOKIE_VALUE_RE = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{0,4096}$/;
+
+// Divide "a=b; c=d" em pares válidos; descarta nomes/valores malformados (injeção de atributos)
+function parseCookieString(cookie) {
+  const out = [];
+  if (typeof cookie !== "string") return out;
+  for (const part of cookie.split(/;\s*/)) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq);
+    const value = part.slice(eq + 1);
+    if (!COOKIE_NAME_RE.test(name) || !COOKIE_VALUE_RE.test(value)) continue;
+    out.push({ name, value });
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+
+module.exports = {
+  isVideoId,
+  isBrowseId,
+  cleanText,
+  sanitizeEq,
+  sanitizeVolume,
+  sanitizeSeek,
+  redactSecrets,
+  redactDeep,
+  createRateLimiter,
+  isPlayerHost,
+  parseCookieString
+};

@@ -16,6 +16,8 @@ import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider } from "./context/DevErrorContext";
 import { UpdateProvider } from "./context/UpdateContext";
 import { ToastProvider } from "./context/ToastContext";
+import { SecurityProvider, useSecurity } from "./context/SecurityContext";
+import { LockScreen } from "./components/LockScreen";
 import { ThemeProvider } from "./context/ThemeContext";
 import { 
   DevErrorToast, 
@@ -31,6 +33,7 @@ import { LibraryView } from "./components/MainViews/LibraryView";
 import { LikedView } from "./components/MainViews/LikedView";
 import { SearchView } from "./components/MainViews/SearchView";
 import { DownloadsView } from "./components/MainViews/DownloadsView";
+import { SettingsView } from "./components/MainViews/SettingsView";
 import { PlaylistDetailView } from "./components/MainViews/PlaylistDetailView";
 
 const MainApp = () => {
@@ -45,6 +48,7 @@ const MainApp = () => {
     isMiniPlayer,
     userAccount
   } = useAudioPlayer();
+  const { locked } = useSecurity();
 
   const [activeTab, setActiveTab] = useState("home");
   const [selectedMood, setSelectedMood] = useState("all");
@@ -64,7 +68,7 @@ const MainApp = () => {
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Bloqueio Total: se não estiver autenticado, nenhum comando de mídia é executado
-      if (!isAccountValid(userAccount)) return;
+      if (!isAccountValid(userAccount) || locked) return;
 
       // Ignorar se estiver digitando em inputs
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
@@ -87,7 +91,7 @@ const MainApp = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, setShowLyrics]);
+  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, setShowLyrics, userAccount, locked]);
 
   const handleSelectPlaylist = (playlist) => {
     setSelectedPlaylist(playlist);
@@ -111,6 +115,9 @@ const MainApp = () => {
     }
     if (activeTab === "liked") {
       return <LikedView />;
+    }
+    if (activeTab === "settings") {
+      return <SettingsView />;
     }
     if (activeTab === "downloads") {
       return <DownloadsView />;
@@ -217,6 +224,7 @@ export default function App() {
       <ThemeProvider>
       <DevErrorProvider>
         <ToastProvider>
+        <SecurityProvider>
         <AudioPlayerProvider>
           <UpdateProvider>
             <MainApp />
@@ -226,6 +234,8 @@ export default function App() {
           <DevErrorFloatingBadge />
           <DevErrorModal />
         </AudioPlayerProvider>
+        <LockScreen />
+        </SecurityProvider>
         </ToastProvider>
       </DevErrorProvider>
       </ThemeProvider>

@@ -11,15 +11,14 @@ import {
   Sparkles,
   Sliders,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Settings
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
-import { useUpdate } from "../context/UpdateContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
-import { ThemeToggle } from "./ThemeToggle";
 
-const updateLabel = (status) => {
+export const updateLabel =(status) => {
   switch (status.state) {
     case "checking": return "Verificando...";
     case "available": return `Baixando v${status.version}`;
@@ -34,7 +33,6 @@ const updateLabel = (status) => {
 
 export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
   const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
-  const { version, status, checkForUpdates } = useUpdate();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   const playlists = data?.playlists || [];
 
@@ -98,6 +96,15 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed =
           <DownloadCloud size={20} className="nav-icon" />
           <span>Downloads Offline</span>
         </button>
+
+        <button
+          className={`nav-item ${activeTab === "settings" ? "active" : ""}`}
+          onClick={() => setActiveTab("settings")}
+          title="Configurações"
+        >
+          <Settings size={20} className="nav-icon" />
+          <span>Configurações</span>
+        </button>
       </nav>
 
       <div className="sidebar-divider"></div>
@@ -130,8 +137,6 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed =
 
       {/* Rodapé da Sidebar: Recursos Desktop */}
       <div className="sidebar-footer">
-        <ThemeToggle className="theme-toggle-sidebar" />
-
         <div 
           className="audio-engine-card"
           onClick={() => setShowEqualizer(true)}
@@ -153,18 +158,6 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed =
           <span className="bullet-sep">•</span>
           <span>por Junior</span>
         </div>
-
-        {/* Versão e status de atualização */}
-        {version && (
-          <button
-            className="sidebar-version-btn"
-            onClick={checkForUpdates}
-            disabled={status.state === "disabled" || status.state === "checking" || status.state === "downloading"}
-            title="Verificar atualizações"
-          >
-            v{version} · {updateLabel(status)}
-          </button>
-        )}
       </div>
     </aside>
   );
