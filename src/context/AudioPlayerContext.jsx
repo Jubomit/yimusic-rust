@@ -33,17 +33,75 @@ export const isAccountValid = (acc) => {
 
 const AudioPlayerContext = createContext(null);
 
+// Preferências do player (volume, mudo, repeat, shuffle, EQ) e última sessão (fila, faixa, tempo)
+const PREFS_KEY = "ytm_player_prefs";
+const SESSION_KEY = "ytm_player_session";
+const MAX_SAVED_QUEUE = 100;
+const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
+
+const readJson = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeJson = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* sem armazenamento: vale só nesta sessão */
+  }
+};
+
+const loadPrefs = () => {
+  const p = readJson(PREFS_KEY);
+  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
+  if (!p || typeof p !== "object") return prefs;
+  if (typeof p.volume === "number" && p.volume >= 0 && p.volume <= 1) prefs.volume = p.volume;
+  if (typeof p.muted === "boolean") prefs.muted = p.muted;
+  if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
+  if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
+  if (Array.isArray(p.eqGains) && p.eqGains.length === 5 && p.eqGains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) {
+    prefs.eqGains = p.eqGains;
+    prefs.eqPreset = p.eqPreset === "custom" || EQUALIZER_PRESETS[p.eqPreset] ? p.eqPreset : "custom";
+  }
+  return prefs;
+};
+
+const loadSession = () => {
+  const s = readJson(SESSION_KEY);
+  if (!s || !Array.isArray(s.queue)) return null;
+  const queue = s.queue
+    .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
+    .slice(0, MAX_SAVED_QUEUE)
+    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([, v]) => v !== undefined)) }));
+  if (!queue.length) return null;
+  const index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
+  const time = Number.isFinite(s.time) && s.time > 0 ? s.time : 0;
+  return { queue, index, time };
+};
+
 export const AudioPlayerProvider = ({ children }) => {
-  // Estado da faixa atual e fila
-  const [queue, setQueue] = useState([]);
-  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  const [initialPrefs] = useState(loadPrefs);
+  const [initialSession] = useState(loadSession);
+
+  // Estado da faixa atual e fila (restaurados da última sessão, sempre pausados)
+  const [queue, setQueue] = useState(initialSession?.queue ?? []);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(initialSession?.index ?? 0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.8);
-  const [isMuted, setIsMuted] = useState(false);
-  const [repeatMode, setRepeatMode] = useState("all"); // 'off' | 'all' | 'one'
-  const [isShuffle, setIsShuffle] = useState(false);
+  const [currentTime, setCurrentTime] = useState(initialSession?.time ?? 0);
+  const [duration, setDuration] = useState(initialSession?.queue[initialSession.index].duration || 0);
+  const [volume, setVolume] = useState(initialPrefs.volume);
+  const [isMuted, setIsMuted] = useState(initialPrefs.muted);
+  const [repeatMode, setRepeatMode] = useState(initialPrefs.repeat); // 'off' | 'all' | 'one'
+  const [isShuffle, setIsShuffle] = useState(initialPrefs.shuffle);
+  // Faixa restaurada que o player oculto ainda não carregou: carrega só no primeiro Play
+  const restoredRef = useRef(initialSession ? { id: initialSession.queue[initialSession.index].id, time: initialSession.time } : null);
+  // Posição a retomar assim que a faixa restaurada começar a tocar
+  const pendingSeekRef = useRef(null);
 
   // Modos de exibição da UI
   const [showLyrics, setShowLyrics] = useState(false);
@@ -54,8 +112,8 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isMiniPlayer, setIsMiniPlayer] = useState(false);
 
   // Equalizador (5 bandas: 60Hz, 250Hz, 1kHz, 4kHz, 16kHz)
-  const [eqPreset, setEqPreset] = useState("flat");
-  const [eqGains, setEqGains] = useState([0, 0, 0, 0, 0]);
+  const [eqPreset, setEqPreset] = useState(initialPrefs.eqPreset);
+  const [eqGains, setEqGains] = useState(initialPrefs.eqGains);
 
   // Curtidas & Histórico
   const [likedTrackIds, setLikedTrackIds] = useState(() => {
@@ -164,6 +222,7 @@ export const AudioPlayerProvider = ({ children }) => {
       localStorage.removeItem("ytm_discord_rpc");
       localStorage.removeItem("ytm_liked_tracks");
       localStorage.removeItem("ytm_user_account");
+      localStorage.removeItem(SESSION_KEY);
     } catch (e) {
       console.warn("Erro ao limpar dados locais:", e);
     }
@@ -308,6 +367,16 @@ export const AudioPlayerProvider = ({ children }) => {
         return;
       }
       if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
+      // Faixa restaurada da última sessão: volta para onde parou assim que o vídeo estiver pronto
+      if (pendingSeekRef.current && s.duration > 0) {
+        const t = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        if (t < s.duration - 1) {
+          player.seek(t);
+          setCurrentTime(t);
+          return;
+        }
+      }
       if (s.duration > 0) setDuration(s.duration);
       setCurrentTime(s.currentTime);
       if (s.ended) handleEndedRef.current();
@@ -346,6 +415,40 @@ export const AudioPlayerProvider = ({ children }) => {
     if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume);
   }, [volume, isMuted]);
 
+  // Renderer recarregado (Ctrl+R/HMR) com a janela oculta ainda tocando: a UI nasce pausada, então pausa o áudio também
+  useEffect(() => {
+    if (isPlayerAvailable()) player.pause();
+  }, []);
+
+  // Salva preferências do player
+  useEffect(() => {
+    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, eqPreset, eqGains });
+  }, [volume, isMuted, repeatMode, isShuffle, eqPreset, eqGains]);
+
+  // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida
+  const sessionRef = useRef({});
+  sessionRef.current = { queue, index: currentTrackIndex, time: currentTime, valid: isAccountValid(userAccount) };
+  useEffect(() => {
+    const save = () => {
+      const s = sessionRef.current;
+      if (!s.valid || !s.queue.length) return;
+      // Faixa restaurada e ainda não tocada: mantém o tempo salvo
+      const time = restoredRef.current ? restoredRef.current.time : s.time;
+      writeJson(SESSION_KEY, {
+        queue: s.queue.slice(0, MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
+        index: Math.min(s.index, MAX_SAVED_QUEUE - 1),
+        time: Math.floor(time)
+      });
+    };
+    save();
+    const timer = setInterval(save, 5000);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("beforeunload", save);
+    };
+  }, [queue, currentTrackIndex, userAccount]);
+
   // Carrega a faixa quando ela muda (com trava de autenticação estrita)
   useEffect(() => {
     if (!isPlayerAvailable()) return;
@@ -355,6 +458,13 @@ export const AudioPlayerProvider = ({ children }) => {
       setIsPlaying(false);
       return;
     }
+
+    // Faixa restaurada da sessão anterior: só carrega no primeiro Play (resumeRestored)
+    if (restoredRef.current) {
+      if (restoredRef.current.id === currentTrack.id) return;
+      restoredRef.current = null;
+    }
+    pendingSeekRef.current = null;
 
     setCurrentTime(0);
     setDuration(currentTrack.duration || 0);
@@ -371,6 +481,19 @@ export const AudioPlayerProvider = ({ children }) => {
     });
   }, [currentTrack.id, userAccount]);
 
+  // Primeiro Play depois de restaurar a sessão: carrega a faixa e volta para onde parou
+  const resumeRestored = () => {
+    const r = restoredRef.current;
+    restoredRef.current = null;
+    pendingSeekRef.current = r.time > 1 ? r.time : null;
+    setCurrentTime(r.time);
+    setIsPlaying(true);
+    player.load(r.id, true).catch((err) => {
+      console.error(`Falha ao reproduzir "${currentTrack.title}" (${r.id}): ${err?.message}`);
+      setIsPlaying(false);
+    });
+  };
+
   // Controle de Play/Pause com Trava de Segurança
   const togglePlay = () => {
     if (!isAccountValid(userAccount)) {
@@ -379,6 +502,11 @@ export const AudioPlayerProvider = ({ children }) => {
       return;
     }
     if (!isPlayerAvailable()) return;
+
+    if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
+      resumeRestored();
+      return;
+    }
 
     if (isPlaying) {
       player.pause();
@@ -396,7 +524,13 @@ export const AudioPlayerProvider = ({ children }) => {
     }
 
     // Mesma faixa já carregada: o efeito de troca não roda, então retoma direto
-    if (isPlayerAvailable() && track.id === currentTrack.id) player.play();
+    if (isPlayerAvailable() && track.id === currentTrack.id) {
+      if (restoredRef.current && restoredRef.current.id === track.id) {
+        resumeRestored();
+      } else {
+        player.play();
+      }
+    }
 
     if (newQueue) {
       setQueue(newQueue);
@@ -415,6 +549,11 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const restartCurrent = () => {
+    if (restoredRef.current) restoredRef.current.time = 0;
+    if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
+      resumeRestored();
+      return;
+    }
     player.seek(0);
     player.play();
     setCurrentTime(0);
