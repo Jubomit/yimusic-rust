@@ -1,6 +1,7 @@
 import React from "react";
 import { X, Play, Trash2, Music, Shuffle, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 export const QueueDrawer = () => {
@@ -55,7 +56,7 @@ export const QueueDrawer = () => {
           <span className="queue-section-label">TOCANDO AGORA</span>
           <div className="queue-item current">
             <div className="queue-item-thumb">
-              <img src={currentTrack.cover} alt={currentTrack.title} />
+              <CoverImage src={currentTrack.cover} alt={currentTrack.title} />
               {isPlaying && (
                 <div className="queue-playing-waves">
                   <span></span><span></span><span></span>

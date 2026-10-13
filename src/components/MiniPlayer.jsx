@@ -11,6 +11,7 @@ import {
   Volume2
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { CoverImage } from "./MainViews/shared";
 
 export const MiniPlayer = () => {
   const {
@@ -74,7 +75,7 @@ export const MiniPlayer = () => {
         {/* Corpo do Mini Player */}
         <div className="mini-body">
           <div className="mini-thumb-wrap">
-            <img src={currentTrack.cover} alt={currentTrack.title} className="mini-thumb" />
+            <CoverImage src={currentTrack.cover} alt={currentTrack.title} className="mini-thumb" />
           </div>
 
           <div className="mini-details">

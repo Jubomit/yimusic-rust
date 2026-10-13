@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { X, Play, Music, Sparkles, Volume2 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 export const LyricsModal = () => {
@@ -52,7 +53,7 @@ export const LyricsModal = () => {
       {/* Cabeçalho das Letras */}
       <header className="lyrics-header">
         <div className="lyrics-track-info">
-          <img src={currentTrack.cover} alt={currentTrack.title} className="lyrics-thumb" />
+          <CoverImage src={currentTrack.cover} alt={currentTrack.title} className="lyrics-thumb" />
           <div className="lyrics-info-text">
             <span className="lyrics-title">{currentTrack.title}</span>
             <span className="lyrics-artist">{currentTrack.artist} • {currentTrack.album}</span>

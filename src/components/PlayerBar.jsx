@@ -19,6 +19,7 @@ import {
   PictureInPicture2
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { CoverImage } from "./MainViews/shared";
 
 export const PlayerBar = () => {
   const {
@@ -115,10 +116,10 @@ export const PlayerBar = () => {
       {/* SEÇÃO ESQUERDA: Faixa Atual */}
       <div className="player-track-info">
         <div className="player-thumb-wrapper">
-          <img 
-            src={currentTrack.cover} 
-            alt={currentTrack.title} 
-            className={`player-thumb ${isPlaying ? "playing" : ""}`} 
+          <CoverImage
+            src={currentTrack.cover}
+            alt={currentTrack.title}
+            className={`player-thumb ${isPlaying ? "playing" : ""}`}
           />
           <button 
             className="thumb-expand-btn"
