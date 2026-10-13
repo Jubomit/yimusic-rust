@@ -21,6 +21,7 @@ export const QueueDrawer = () => {
   if (!showQueue) return null;
 
   const formatDuration = (secs) => {
+    if (!secs) return "";
     const mins = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${mins}:${s < 10 ? "0" : ""}${s}`;
@@ -83,7 +84,7 @@ export const QueueDrawer = () => {
                   onClick={() => playTrack(track, queue)}
                 >
                   <div className="queue-item-thumb">
-                    <img src={track.cover} alt={track.title} />
+                    <CoverImage src={track.cover} alt={track.title} />
                     <button className="queue-play-hover" title="Tocar esta faixa">
                       <Play size={14} fill="currentColor" />
                     </button>

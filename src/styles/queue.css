@@ -133,10 +133,24 @@
 .queue-item-time {
   font-size: 11px;
   color: var(--text-muted);
+  min-width: 36px;
+  text-align: right;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-item {
+  position: relative;
 }
 
 .queue-remove-btn {
-  background: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px;
+  background: var(--bg-card, #1a1a1a);
+  border-radius: 6px;
   border: none;
   color: var(--text-muted);
   cursor: pointer;
