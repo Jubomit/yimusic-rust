@@ -1,329 +1,221 @@
-# 🎧 YouTube Music Desktop Pro
+# 🎧 YiMusic — YouTube Music Desktop Pro
 
 <div align="center">
 
-![Versão](https://img.shields.io/badge/Versão-1.0.0-red?style=for-the-badge&logo=youtube-music&logoColor=white)
-![React 19](https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Vite 8](https://img.shields.io/badge/Vite-8.3-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![Electron](https://img.shields.io/badge/Electron-44.5-47848F?style=for-the-badge&logo=electron&logoColor=white)
-![Platform](https://img.shields.io/badge/Plataforma-Windows_11_%2F_Desktop-0078D4?style=for-the-badge&logo=windows-11&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Ativo-success?style=for-the-badge)
+![Versão](https://img.shields.io/badge/Versão-1.0.0-red?style=for-the-badge)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Electron](https://img.shields.io/badge/Electron-44-47848F?style=for-the-badge&logo=electron&logoColor=white)
+![Plataforma](https://img.shields.io/badge/Plataforma-Windows-0078D4?style=for-the-badge)
 
-<p align="center">
-  <b>Um aplicativo desktop moderno, imersivo e de alta fidelidade para YouTube Music.</b><br>
-  Desenvolvido com <b>React 19</b>, <b>Vite</b> e <b>Electron</b>, apresentando interface <i>Dark Glassmorphism (Windows 11 Mica)</i>, processamento de áudio DSP com equalizador paramétrico de 5 bandas, letras sincronizadas estilo karaokê, modo Mini-Player flutuante, login real oficial da Google via Innertube e um sistema completo de diagnóstico de erros para desenvolvedores (Dev Error Log).
-</p>
+**Player desktop para YouTube Music com visual moderno, equalizador DSP de 5 bandas, letras sincronizadas, visualizador, mini player, bloqueio por PIN e login Google seguro.**
 
-[Como Executar](#-como-executar-o-aplicativo) •
-[Recursos](#-principais-recursos) •
-[Autenticação Google](#-autenticação-oficial-com-a-conta-google) •
-[Atalhos](#-atalhos-de-teclado) •
-[📚 Docs Técnicos (Pasta docs/)](#-documentação-técnica-completa) •
-[Estrutura do Projeto](#-estrutura-do-projeto) •
-[Dev Error Log](#-sistema-dev-error-log-pro)
+[Recursos](#-recursos) • [Como executar](#-como-executar) • [Login e segurança](#-login-e-sessão) • [Atalhos](#️-atalhos-de-teclado) • [Estrutura](#-estrutura-do-projeto) • [Scripts](#-scripts) • [Documentação](#-documentação)
 
 </div>
 
 ---
 
-## 🌟 Visão Geral
+## 🌟 Visão geral
 
-O **YouTube Music Desktop Pro** foi concebido para entregar a melhor experiência de streaming de música no desktop. Combinando o poder do ecossistema moderno do **React 19** com a flexibilidade do **Electron**, ele transforma a web em um aplicativo nativo refinado, com baixa latência, integração com atalhos do sistema operacional e iluminação ambiente dinâmica que reage às cores do álbum em reprodução.
-
----
-
-## ✨ Principais Recursos
-
-### 🎨 Design & Experiência Visual
-- **Windows 11 Mica & Dark Glassmorphism:** Superfícies translúcidas refinadas, bordas suaves, efeitos de reflexo de vidro e tipografia limpa.
-- **Iluminação Ambiente Dinâmica (Ambient Glow):** O plano de fundo do aplicativo detecta a paleta de cores dominante e secundária da capa da música atual, gerando um efeito de luz suave e pulsante.
-- **Barra de Título Customizada do Windows 11:** Barra superior integrada com busca rápida, botões nativos de controle de janela (Minimizar, Maximizar/Restaurar, Fechar) e arrasto suave.
-- **Animações de Alta Resposta:** Transições fluidas entre abas, abertura de gavetas e modais com aceleração por hardware.
-
-### 🔊 Engenharia de Áudio & Reprodução
-- **Processamento DSP com Web Audio API:** Áudio roteado por um pipeline de processamento profissional através de `AudioContext` nativo do navegador.
-- **Equalizador Paramétrico de 5 Bandas:** Ajuste fino de ganho (-12dB a +12dB) nas frequências essenciais:
-  - `60 Hz` (Sub-Bass / Graves profundos)
-  - `250 Hz` (Bass / Corpo)
-  - `1 kHz` (Mid / Vocais e instrumentos médios)
-  - `4 kHz` (Presence / Clareza e brilho)
-  - `16 kHz` (Treble / Agudos cristalinos)
-- **Presets de Equalização de Fábrica:** *Flat*, *Bass Boost*, *Vocal Boost*, *Eletrônica*, *Rock*, *Pop*, *Acústico* e *Treble Boost*.
-- **Visualizador de Áudio em Tempo Real:** Tela de espectro sonoro com analisador de frequências via `AnalyserNode`.
-- **Fila Inteligente de Reprodução (Queue Drawer):** Gerenciamento completo da fila, visualização da próxima música e reordenação instantânea.
-- **Modo Mini-Player (Picture-in-Picture):** Player compacto e flutuante com capa, controles de reprodução e atalho para retorno à tela cheia.
-- **Letras Sincronizadas (Modo Karaokê):** Letras roladas e destacadas linha por linha sincronizadas ao tempo da música.
-
-### 📚 Navegação & Biblioteca
-- **Início (Home):** Filtros rápidos por estado de espírito / atividade (*Energia*, *Relaxar*, *Foco*, *Treino*, *Viagem*, *Festa*) e carrosséis com recomendações personalizadas.
-- **Explorar:** Descoberta de novos lançamentos, paradas de sucesso (*Charts*) e destaques globais.
-- **Biblioteca:** Organização de playlists salvas, álbuns e artistas seguidos.
-- **Músicas Curtidas:** Seção dedicada com persistência local de faixas marcadas com coração.
-- **Busca em Tempo Real:** Pesquisa rápida integrada na barra de título com resultados instantâneos por títulos, artistas e gêneros.
-- **Downloads Offline (Simulação):** Gerenciador de músicas disponíveis offline.
+O YiMusic (`productName`; pacote `yimusic`, autor Junior) usa **dados reais do YouTube Music** (busca, início, biblioteca, curtidas, playlists, álbuns, letras) obtidos via `youtubei.js` no processo principal do Electron. A **reprodução** acontece no player real do YouTube Music, numa janela oculta, o que dispensa o PO Token e permite equalizar o áudio com a Web Audio API. A interface (React 19) nunca vê cookies nem tokens.
 
 ---
 
-## 🔐 Autenticação Oficial com a Conta Google
+## ✨ Recursos
 
-O aplicativo possui uma camada segura de autenticação nativa do Google / YouTube Music utilizando a biblioteca **Innertube (`youtubei.js`)**:
+### Visual
+- Glassmorphism estilo Windows 11, temas **escuro, claro e automático**, luz ambiente que acompanha as cores da capa.
+- Barra de título própria com busca, mini player, equalizador, aviso de atualização e controles de janela.
+- Sidebar recolhível (72 px), layout responsivo (≤ 900 px e ≤ 640 px), skeletons de carregamento, toasts, transições de aba.
+- Acessibilidade: foco visível, `prefers-reduced-motion`, modais com trap de foco e Esc, contraste AA.
+
+### Reprodução e áudio
+- Play/pause, anterior/próxima, seek, volume, mudo, repeat (`off | all | one`), shuffle, fila (`QueueDrawer`).
+- **Equalizador de 5 bandas** (60 Hz, 250 Hz, 1 kHz, 4 kHz, 14 kHz; ±12 dB) com 6 presets: Plano, Bass Boost, Eletrônica/EDM, Realce Vocal, Rock, Acústico.
+- **Visualizador de espectro** (32 barras, ~30 fps) e **tela "Tocando agora"** em tela cheia.
+- **Letras sincronizadas** (LRCLIB, com fallback de texto do YouTube Music); clique na linha para pular.
+- **Mini player** flutuante.
+- **Retomada de sessão:** volume, mudo, repeat, shuffle e EQ persistem; fila, faixa e posição voltam pausadas (≤ 100 faixas).
+- Curtir sincroniza com a conta (sessão por cookie); o histórico da conta é registrado pelo próprio YouTube.
+
+### Navegação
+- **Início** (recomendações reais + humores), **Explorar** (paradas, lançamentos e 8 gêneros), **Biblioteca**, **Músicas Curtidas**, **Busca** (debounce de 400 ms), **Detalhe de playlist/álbum**, **Configurações** (tema, Discord RPC [só preferência], bloqueio/privacidade, atualizações, sobre).
+- **Downloads offline:** ainda não implementado (tela "em breve").
+
+### Segurança e privacidade
+- Sessão em cofre `vault.enc` (DPAPI), PIN com scrypt, auto-bloqueio (ociosidade, tela bloqueada, suspensão), purga de pânico, CSP, fuses, IPC validado, logs com redação. Sem telemetria.
+
+### Atualização automática
+- App instalado checa 10 s após abrir e a cada 4 h (GitHub Releases), baixa em segundo plano e instala ao fechar.
+
+---
+
+## 🔐 Login e sessão
+
+| Fluxo | Dá acesso a |
+|---|---|
+| **"Entrar com o Google"** — janela segura isolada (principal) | tudo: biblioteca, curtidas, home pessoal |
+| **Código no google.com/device** (link secundário) | busca e reprodução; **sem** biblioteca/curtidas |
+| Cookie manual (só web/dev, "Opções avançadas") | igual ao principal |
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Dev/User as Usuário
-    participant React as Frontend (React 19)
-    participant Electron as Processo Principal (Electron)
-    participant Google as Servidores Google (OAuth / ServiceLogin)
-    participant Innertube as Cliente Innertube (youtubei.js)
-
-    Dev/User->>React: Clica em "Fazer Login com Google"
-    React->>Electron: Invoca IPC 'google-login'
-    Electron->>Google: Abre Janela Nativa Segura (User-Agent Chrome Oficial)
-    Dev/User->>Google: Insere E-mail, Senha e 2FA diretamente no Google
-    Google-->>Electron: Redireciona para music.youtube.com autenticado
-    Electron->>Electron: Intercepta cookies de sessão (SID, SAPISID, etc.)
-    Electron->>Electron: Salva sessão criptografada em %APPDATA%/ytm-session.json
-    Electron->>Innertube: Inicializa Innertube.create({ cookie })
-    Innertube-->>Electron: Retorna Nome, Avatar, Status Premium e Playlists
-    Electron-->>React: Retorna dados do perfil autenticado
-    React->>Dev/User: Libera acesso total à interface e reprodução
+    actor U as Usuário
+    participant R as React
+    participant M as Main (Electron)
+    participant W as Janela isolada (ytm_auth_secure)
+    participant G as Google
+    U->>R: Entrar com o Google
+    R->>M: auth:google-sandbox-login
+    M->>W: abre janela (sem preload, hosts Google/YouTube)
+    U->>G: e-mail, senha, 2FA (direto no Google)
+    G-->>W: redireciona a music.youtube.com
+    M->>M: lê cookies, fecha a janela, sela no vault.enc (DPAPI)
+    M->>M: valida via Innertube → perfil público
+    M-->>R: só nome, avatar, contadores
 ```
 
-> [!IMPORTANT]
-> **Privacidade Garantida:** O aplicativo **nunca** armazena ou tem acesso à sua senha. A digitação da senha ocorre diretamente nos servidores oficiais da Google (`accounts.google.com`) dentro de uma janela nativa isolada do Electron. Apenas os cookies de sessão de navegação (`SID`, `SAPISID`) são mantidos localmente na sua máquina (`%APPDATA%/youtube-music-app/ytm-session.json`).
+> **Privacidade:** o app nunca vê sua senha. Cookies ficam só no processo principal, cifrados com DPAPI em `%APPDATA%\YiMusic\vault.enc`. **Aviso:** a janela de login usa User-Agent Firefox para evitar o bloqueio "navegador não seguro" do Google, o que contraria os termos do Google (ver [SECURITY.md](./SECURITY.md)). Detalhes: [docs/AUTH_AND_SECURITY.md](./docs/AUTH_AND_SECURITY.md).
 
 ---
 
-## 🛠️ Sistema Dev Error Log Pro
-
-O projeto conta com uma central de diagnóstico completa em tempo real para desenvolvedores, monitorando tanto o **Front-end (React)** quanto o **Back-end (Electron / Node.js)**.
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                 DEV ERROR LOG ARCHITECTURE                  │
-├───────────────────────────────┬─────────────────────────────┤
-│      FRONT-END (Browser)      │      BACK-END (Node.js)     │
-├───────────────────────────────┼─────────────────────────────┤
-│ • Window unhandled errors     │ • process.uncaughtException │
-│ • Unhandled Promise Rejection │ • unhandledRejection        │
-│ • React ErrorBoundary         │ • IPC Error Handlers        │
-│ • Interceptação console.error │ • Innertube / Auth Errors   │
-└───────────────┬───────────────┴──────────────┬──────────────┘
-                │                              │
-                ▼                              ▼
-     [devLogger.js (Singleton)]     [writeDevErrorLog (main.cjs)]
-                │                              │
-                ├───────── IPC Bridge ─────────┤
-                ▼                              ▼
-     [Toast + Floating Badge]        [logs/dev-errors.log]
-     [Modal com Filtros & Stack]     [Terminal com cores ANSI]
-```
-
-### Recursos do Dev Error Log:
-- **Badge Flutuante:** Contador dinâmico com cores por gravidade e atalho rápido no canto inferior da tela.
-- **Notificação Toast com Alerta Sonoro:** Notificações em tempo real com som sintetizado via Web Audio API.
-- **Modal de Diagnóstico Avançado:**
-  - Filtro por origem: *Todos*, *Front-end* ou *Back-end*.
-  - Busca textual em tempo real por mensagem ou caminho de arquivo.
-  - Exibição de Stack Trace completo formatado com botão de cópia com 1 clique.
-  - Botões para simular erros de teste (tanto no front quanto no backend).
-  - Botão para abrir o arquivo de log diretamente no explorador do sistema (`logs/dev-errors.log`).
-  - Limpeza rápida de histórico.
-
----
-
-## ⌨️ Atalhos de Teclado
-
-Controle suas músicas mesmo enquanto navega pelo aplicativo:
+## ⌨️ Atalhos de teclado
 
 | Atalho | Ação |
 | :--- | :--- |
-| <kbd>Espaço</kbd> | Reproduzir / Pausar faixa |
-| <kbd>Ctrl</kbd> + <kbd>→</kbd> | Próxima música da fila |
-| <kbd>Ctrl</kbd> + <kbd>←</kbd> | Música anterior / Voltar ao início |
-| <kbd>M</kbd> | Alternar Mudo / Desmutar áudio |
-| <kbd>L</kbd> | Abrir / Fechar tela de Letras Sincronizadas (Karaokê) |
+| <kbd>Espaço</kbd> | Play / pause |
+| <kbd>Ctrl</kbd> + <kbd>→</kbd> / <kbd>←</kbd> | Próxima / anterior |
+| <kbd>M</kbd> | Mudo |
+| <kbd>L</kbd> | Letras |
+| <kbd>Esc</kbd> | Fecha modal / "Tocando agora" |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Dev Error Log (só dev) |
+
+Ignorados em campos de texto, sem login e com o app bloqueado.
 
 ---
 
-## 📚 Documentação Técnica Completa
+## 🚀 Como executar
 
-Para detalhes aprofundados sobre a engenharia, consulte a pasta de documentação técnica [`docs/`](./docs/):
+**Pré-requisitos:** Windows 10/11, Node.js atual (Vite 8 e Electron 44 exigem Node recente; use a versão LTS) e npm.
 
-| Documento | Assunto & Escopo |
-| :--- | :--- |
-| 🏗️ [**docs/ARCHITECTURE.md**](./docs/ARCHITECTURE.md) | **Arquitetura do Sistema:** Processos Electron (Main x Renderer), ciclo de vida, canais IPC, Context API e integração de build. |
-| 🎛️ [**docs/AUDIO_DSP_ENGINE.md**](./docs/AUDIO_DSP_ENGINE.md) | **Engenharia de Áudio & DSP:** Pipeline Web Audio API, equalizador de 5 bandas, tabela de presets e visualizador de ondas. |
-| 🔐 [**docs/AUTH_AND_SECURITY.md**](./docs/AUTH_AND_SECURITY.md) | **Autenticação & Segurança:** Janela nativa Google, proteção contra bloqueios de User-Agent, cookies de sessão e Innertube (`youtubei.js`). |
-| 🛠️ [**docs/DEV_ERROR_LOG.md**](./docs/DEV_ERROR_LOG.md) | **Central Dev Error Log:** Monitoramento unificado de erros (Front + Back), arquivo `logs/dev-errors.log`, alertas sonoros e UI. |
-| 🎨 [**docs/UI_UX_DESIGN_SYSTEM.md**](./docs/UI_UX_DESIGN_SYSTEM.md) | **Design System & UI/UX:** Dark Glassmorphism, Windows 11 Mica, luz ambiente reativa aos álbuns e anatomia dos componentes. |
-
----
-
-## 🚀 Como Executar o Aplicativo
-
-### Pré-requisitos
-- **Node.js** versão 18 ou superior instalada ([nodejs.org](https://nodejs.org/)).
-- **npm** (incluso com o Node.js).
-- Sistema Operacional: Windows 10/11 (recomendado para suporte a efeitos Mica/Fluent).
-
----
-
-### Opção A: Inicialização em 1 Clique (Executável .BAT)
-Basta dar um duplo clique no arquivo na raiz do projeto:
-```
-Abrir YouTube Music.bat
-```
-*O script localiza o executável do Electron e inicia o aplicativo desktop imediatamente.*
-
----
-
-### Opção B: Modo Desenvolvimento Unificado (Terminal Único)
 ```bash
-npm run dev
-```
-> 💡 O Vite compila a aplicação e o plugin embutido inicia automaticamente a janela do Electron com Hot Module Replacement (HMR).
-
----
-
-### Opção C: Dois Terminais Separados (Controle Total)
-Caso prefira gerenciar o servidor web e o Electron separadamente:
-```bash
-# Terminal 1: Iniciar o servidor Vite
-npm run dev
-
-# Terminal 2: Abrir a janela desktop do Electron
-npm run electron:dev
+npm install
+npm run dev          # Vite (5173) + abre o Electron automaticamente
 ```
 
----
-
-### Opção D: Executar Apenas no Navegador Web
-```bash
-# Windows PowerShell:
-$env:NO_ELECTRON="1"; npm run dev
-
-# Windows CMD:
-set NO_ELECTRON=1 && npm run dev
-```
-Acesse no seu navegador: `http://localhost:5173/`
+| Modo | Comando |
+|---|---|
+| Dev unificado | `npm run dev` |
+| Dois terminais | `npm run dev` + `npm run electron:dev` |
+| Só navegador (sem Electron; sem login/reprodução) | `$env:NO_ELECTRON="1"; npm run dev` (PowerShell) |
+| Produção local | `npm run build` e `npm run start:desktop` |
+| Atalho de 1 clique | `Abrir YiMusic.bat` ou `Abrir YouTube Music.bat` (rodam `node_modules\electron\dist\electron.exe electron\main.cjs`) |
+| Ver a janela do player (debug) | `YIMUSIC_SHOW_PLAYER=1` com o app em dev |
 
 ---
 
-### Opção E: Build e Execução de Produção
-
-1. Gere o pacote otimizado e minificado:
-   ```bash
-   npm run build
-   ```
-2. Inicie a versão compilada no Electron:
-   ```bash
-   npm run start:desktop
-   ```
-
----
-
-## 📁 Estrutura do Projeto
+## 📁 Estrutura do projeto
 
 ```
 Youtube-Music APP/
-├── 📁 electron/                     # Código do processo principal do Electron (Backend)
-│   ├── main.cjs                    # Ciclo de vida da janela, IPC, sessão Google e logs
-│   └── preload.cjs                 # ContextBridge segura entre Electron e React
-├── 📁 logs/                         # Registros físicos de erros do sistema
-│   └── dev-errors.log              # Arquivo de log persistente do Dev Error Logger
-├── 📁 public/                       # Arquivos estáticos e ícones
-├── 📁 src/                          # Código fonte do Frontend (React 19)
-│   ├── 📁 assets/                  # Ícones, SVGs e imagens estáticas
-│   ├── 📁 components/              # Componentes de interface modulares
-│   │   ├── 📁 DevErrorLog/         # Central do Dev Error Logger
-│   │   │   ├── DevErrorFloatingBadge.jsx # Pílula flutuante com contador
-│   │   │   ├── DevErrorModal.jsx        # Modal com visualizador de Stack Trace
-│   │   │   ├── DevErrorToast.jsx        # Toasts de notificação de erros
-│   │   │   ├── ErrorBoundary.jsx        # Captura de erros de renderização React
-│   │   │   └── devErrorLog.css          # Estilos do sistema de logs
-│   │   ├── 📁 MainViews/           # Telas e visualizações principais
-│   │   │   ├── HomeView.jsx            # Início com humores e carrosséis
-│   │   │   ├── ExploreView.jsx         # Descoberta de tendências e paradas
-│   │   │   ├── LibraryView.jsx         # Biblioteca e playlists salvas
-│   │   │   ├── LikedView.jsx           # Músicas favoritadas
-│   │   │   ├── SearchView.jsx          # Tela de busca interativa
-│   │   │   ├── DownloadsView.jsx       # Faixas salvas para modo offline
-│   │   │   └── PlaylistDetailView.jsx  # Detalhes de álbum/playlist
-│   │   ├── AccountModal.jsx        # Gerenciamento da conta Google conectada
-│   │   ├── EqualizerModal.jsx      # Equalizador paramétrico de 5 bandas
-│   │   ├── GoogleLoginScreen.jsx   # Tela inicial de autenticação Google
-│   │   ├── Header.jsx              # Cabeçalho com filtros rápidos
-│   │   ├── LyricsModal.jsx         # Letras sincronizadas estilo karaokê
-│   │   ├── MiniPlayer.jsx          # Modo flutuante Picture-in-Picture
-│   │   ├── PlayerBar.jsx           # Barra de reprodução persistente inferior
-│   │   ├── QueueDrawer.jsx         # Gaveta lateral da fila de reprodução
-│   │   ├── Sidebar.jsx             # Barra lateral com links e biblioteca
-│   │   ├── TitleBar.jsx            # Barra de título Windows 11 com controles
-│   │   └── VisualizerOverlay.jsx   # Visualizador de ondas e frequências
-│   ├── 📁 context/                 # Contextos globais da aplicação
-│   │   ├── AudioPlayerContext.jsx  # Player, DSP Web Audio, fila, volume e conta
-│   │   └── DevErrorContext.jsx     # Contexto de erros e alertas para devs
-│   ├── 📁 data/                    # Dados e mockups
-│   │   └── mockData.js             # Músicas, playlists, artistas e presets de EQ
-│   ├── 📁 services/                # Serviços utilitários
-│   │   └── devLogger.js            # Capturador global de erros com emissão de som
-│   ├── App.jsx                     # Componente raiz com roteamento e layout
-│   ├── App.css                     # Estilos específicos do aplicativo
-│   ├── index.css                   # Sistema de design tokens e Dark Glassmorphism
-│   └── main.jsx                    # Ponto de entrada do React 19
-├── Abrir YouTube Music.bat         # Inicializador rápido com 1 clique
-├── package.json                    # Dependências e scripts do projeto
-├── vite.config.js                  # Configurações do Vite e plugin do Electron
-└── README.md                       # Documentação completa do projeto
+├─ electron/                  # Processo principal (CommonJS)
+│  ├─ main.cjs                # Janelas, login, IPC (secureHandle), purga, logs, CSP
+│  ├─ preload.cjs             # contextBridge → window.electronAPI (congelado)
+│  ├─ ytmusic.cjs             # Cliente Innertube: busca, home, biblioteca, playlists, letras, curtir
+│  ├─ player.cjs              # Janela OCULTA de reprodução (partição ytm_player)
+│  ├─ player-preload.cjs      # <video>, EQ/volume (Web Audio), espectro, fim de faixa
+│  ├─ vault.cjs               # Cofre criptografado (safeStorage/DPAPI)
+│  ├─ lock.cjs                # PIN (scrypt), auto-lock, preferências (security.enc)
+│  ├─ security-utils.cjs      # Validação, redação, rate limiter, hosts, cookies (puro)
+│  ├─ csp.cjs                 # Fonte única da CSP
+│  └─ updater.cjs             # Auto-update (electron-updater)
+├─ scripts/                   # security-check.mjs, release-hashes.mjs
+├─ tests/                     # security-utils.test.cjs (node --test, 12 testes)
+├─ src/
+│  ├─ main.jsx, App.jsx, index.css
+│  ├─ context/                # AudioPlayer, Security, Theme, Toast, Update, DevError
+│  ├─ components/             # TitleBar, Sidebar, Header, PlayerBar, MiniPlayer, NowPlaying, QueueDrawer,
+│  │                          # LyricsModal, EqualizerModal, VisualizerOverlay, AccountModal, GoogleLoginScreen,
+│  │                          # CookieImportForm, LockScreen, SecurityPanel, Avatar, ThemeToggle, ToastHost
+│  │  ├─ MainViews/           # Home, Explore, Library, Liked, Search, Downloads, PlaylistDetail, Settings, shared
+│  │  └─ DevErrorLog/         # Toast, FloatingBadge, Modal, ErrorBoundary, devErrorLog.css
+│  ├─ services/               # ytm.js, player.js, devLogger.js
+│  ├─ hooks/                  # useYtm.js (cache 5 min), useModalA11y.js
+│  ├─ data/mockData.js        # só MOOD_CATEGORIES e EQUALIZER_PRESETS
+│  ├─ styles/                 # tokens, temas, layout, componentes, responsivo, a11y (24 arquivos)
+│  └─ assets/
+├─ public/ (favicon.svg, icons.svg)   build/icon.png   .github/dependabot.yml
+├─ docs/                      # documentação detalhada
+├─ CLAUDE.md  SECURITY.md  implementation.md  README.md
+├─ Abrir YiMusic.bat  Abrir YouTube Music.bat
+├─ index.html  vite.config.js  package.json  .npmrc  .oxlintrc.json
+└─ dist/ (build)  release/ (instaladores)  logs/ (dev)   — gerados, não editar
 ```
 
 ---
 
-## 📜 Scripts do `package.json`
+## 📜 Scripts
 
 | Comando | Descrição |
 | :--- | :--- |
-| `npm run dev` | Inicia o servidor Vite e abre automaticamente o aplicativo desktop via Electron com recarregamento a quente (HMR). |
-| `npm run build` | Compila os arquivos do React para produção dentro da pasta `dist/`. |
-| `npm run preview` | Executa um servidor local para inspecionar os arquivos da pasta `dist/`. |
-| `npm run lint` | Executa o linter ultra-rápido **Oxlint** para análise estática de código. |
-| `npm run electron:dev` | Inicia o Electron apontando para o servidor Vite de desenvolvimento. |
-| `npm run start:desktop` | Inicia o Electron carregando diretamente o build de produção (`dist/index.html`). |
+| `npm run dev` | Vite + Electron com HMR |
+| `npm run build` | Build do React em `dist/` |
+| `npm run preview` | Servidor local de `dist/` |
+| `npm run lint` | `oxlint` |
+| `npm run electron:dev` | Electron `--dev` (precisa do Vite) |
+| `npm run start:desktop` | Electron em modo produção (`dist/`) |
+| `npm run dist` | Build + instalador NSIS em `release/` (sem publicar) |
+| `npm run release` | Build + publica em `Jubomit/YiMusic-releases` (exige `GH_TOKEN`) |
+| `npm run prerelease` | `audit:prod` + `test:security` + `security:check --strict` (automático antes do release) |
+| `npm run postrelease` | `sbom` + `hashes` (automático depois do release) |
+| `npm run test:security` | 12 testes das funções puras de segurança |
+| `npm run security:check` | Auditoria estática (`--strict` no release) |
+| `npm run audit:prod` | `npm audit --omit=dev --audit-level=high` |
+| `npm run sbom` / `npm run hashes` | `release/sbom.json` / `release/SHA512SUMS.txt` |
+
+Não há testes de UI: verifique mudanças com `npm run lint`, `npm run build` e execução manual.
 
 ---
 
-## 🎛️ Tecnologias Utilizadas
+## 🎛️ Tecnologias
 
-- **Interface & Estrutura:**
-  - [React 19](https://react.dev/) — Biblioteca declarativa moderna para interfaces reativas.
-  - [Vite 8](https://vite.dev/) — Ferramenta de build de nova geração com inicialização instantânea.
-  - [Electron 44](https://www.electronjs.org/) — Plataforma para construção de aplicativos desktop nativos com tecnologias web.
-  - [Lucide React](https://lucide.dev/) — Coleção completa de ícones vetoriais modernos e consistentes.
-- **Processamento de Áudio & API:**
-  - **Web Audio API (AudioContext & BiquadFilterNode):** Processamento de áudio digital no cliente para equalização de alta precisão.
-  - [YouTubei.js (Innertube v18)](https://github.com/LuanRT/YouTube.js) — Cliente completo para interação direta com os serviços do YouTube / YouTube Music.
-- **Qualidade de Código & Estilo:**
-  - [Oxlint](https://oxc.rs/) — Linter de alta performance baseado em Rust.
-  - **Vanilla CSS com Design Tokens:** Máxima velocidade de renderização, flexibilidade total e efeitos de translucidez *Glassmorphism*.
+React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • `electron-updater` / `electron-builder` • fontes locais `@fontsource` (Plus Jakarta Sans, Outfit) • Web Audio API (na janela do player) • `oxlint` • CSS puro com tokens.
 
 ---
 
-## 🛡️ Segurança & Boas Práticas
+## 🛡️ Segurança (resumo)
 
-- **Isolamento de Contexto (`contextIsolation: true`):** A janela de renderização do React não possui acesso direto ao Node.js ou chamadas de sistema, comunicando-se estritamente através do `preload.cjs` via canais IPC seguros e controlados.
-- **Prevenção de Ataques XSS e Adulteração de Sessão:** O estado de autenticação passa por validação estrita (`isAccountValid`) impedindo injeção de perfis falsos.
-- **Contorno Seguro de Bloqueio da Google:** Utilização de `User-Agent` atualizado do Chrome nativo durante a autenticação para cumprir as políticas de navegadores seguros da Google.
+`nodeIntegration:false`, `contextIsolation:true`, `sandbox:true`, `webSecurity:true`; CSP única (`electron/csp.cjs`); fuses do Electron; permissões e downloads negados; IPC com remetente confiável, bloqueio por PIN, limite de taxa e validação; cofre DPAPI; logs redigidos; instância única. Política completa: [SECURITY.md](./SECURITY.md) e [docs/SECURITY_MODEL.md](./docs/SECURITY_MODEL.md). Riscos conhecidos: UA Firefox no login, LRCLIB recebe título/artista (opt-out), instalador sem assinatura.
 
 ---
 
-## 👨‍💻 Desenvolvedor & Licença
+## 📚 Documentação
 
-Projeto desenvolvido para fins educacionais e de produtividade diária no desktop.
+| Documento | Assunto |
+| :--- | :--- |
+| [CLAUDE.md](./CLAUDE.md) | Guia de infraestrutura e registro de funcionalidades |
+| [docs/README.md](./docs/README.md) | Índice da documentação técnica |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Processos, módulos, Vite, camadas |
+| [docs/IPC_REFERENCE.md](./docs/IPC_REFERENCE.md) | Todos os canais IPC |
+| [docs/PLAYER_ENGINE.md](./docs/PLAYER_ENGINE.md) | Motor de reprodução |
+| [docs/AUDIO_DSP_ENGINE.md](./docs/AUDIO_DSP_ENGINE.md) | EQ, presets, espectro |
+| [docs/YTMUSIC_DATA.md](./docs/YTMUSIC_DATA.md) | Dados do YouTube Music e letras |
+| [docs/AUTH_AND_SECURITY.md](./docs/AUTH_AND_SECURITY.md) | Fluxos de login e sessão |
+| [docs/SECURITY_MODEL.md](./docs/SECURITY_MODEL.md) | Modelo de segurança |
+| [docs/FRONTEND_REFERENCE.md](./docs/FRONTEND_REFERENCE.md) | Contextos, telas, textos |
+| [docs/UI_UX_DESIGN_SYSTEM.md](./docs/UI_UX_DESIGN_SYSTEM.md) | Tokens, temas, CSS |
+| [docs/DEV_ERROR_LOG.md](./docs/DEV_ERROR_LOG.md) | Dev Error Log |
+| [docs/RELEASE_AND_UPDATES.md](./docs/RELEASE_AND_UPDATES.md) | Release e auto-update |
+| [docs/GLOSSARY_AND_TROUBLESHOOTING.md](./docs/GLOSSARY_AND_TROUBLESHOOTING.md) | Glossário e problemas comuns |
+| [implementation.md](./implementation.md) | Desenho inicial do login seguro (histórico) |
 
-Distribuído sob a licença **MIT**. Consulte o arquivo de licença para mais detalhes.
+---
 
-<div align="center">
-  <sub>Desenvolvido com 🎧 paixão por música e código limpo.</sub>
-</div>
+## ⚠️ Limitações conhecidas
+
+Downloads offline não existem; Discord Rich Presence é só preferência; troca de faixa leva ~1–2 s (sem gapless); anúncios podem aparecer em contas sem Premium; login por código não acessa biblioteca; setas do Header e sino ainda sem função.
+
+## 👨‍💻 Autor
+
+Junior. Projeto pessoal; não há arquivo `LICENSE` no repositório.
