@@ -4,6 +4,7 @@ const { ipcRenderer } = require("electron");
 
 const FREQS = [60, 250, 1000, 4000, 14000];
 const END_MARGIN_S = 0.15; // pausa um pouco antes do fim da faixa (o YouTube emenda a próxima no mesmo <video>)
+const END_FADE_S = 0.08; // rampa curta até o silêncio no fim exato da faixa (sem estalo)
 
 let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, autoplay: true };
 let ctx = null;
@@ -13,9 +14,11 @@ let analyser = null;
 let video = null;
 let graphOk = false; // cadeia Web Audio montada com sucesso
 let endedSent = false;
+let silenced = false; // faixa acabou: volume 0 e play() bloqueado até a página recarregar (autoplay do YouTube)
 let hijacked = false; // a página pulou sozinha para outra faixa da fila do YouTube
 let songDuration = 0; // duração da faixa pedida; o <video> cresce quando o YouTube anexa a próxima (gapless)
 let firstPlayHandled = false;
+let lastTime = 0; // última posição conhecida (no loadstart o currentTime já voltou a 0)
 const expectedId = new URLSearchParams(location.search).get("v") || "";
 
 const isAd = () => !!document.querySelector("#movie_player.ad-showing");
@@ -43,12 +46,44 @@ function emit(extra = {}) {
 }
 
 function applySettings() {
-  const vol = Math.max(0, Math.min(1, settings.volume));
-  if (graphOk && gainNode) gainNode.gain.value = vol;
+  const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
+  if (graphOk && gainNode) scheduleEndMute(true);
   else if (video) video.volume = vol; // Web Audio indisponível: volume direto no <video> (sem EQ)
   filters.forEach((f, i) => {
     f.gain.value = Number(settings.eq[i]) || 0;
   });
+}
+
+// Silêncio no fim da faixa agendado na thread de áudio. Perto do fim a página do YouTube trava a
+// thread principal por ~0,5 s preparando a próxima faixa: os timers do preload não rodam e o áudio
+// seguia para a faixa emendada. A automação do GainNode corta no instante certo mesmo assim.
+let scheduledEnd = 0; // ctx.currentTime em que o ganho chega a 0 (0 = nada agendado)
+function scheduleEndMute(force = false) {
+  if (!graphOk || !gainNode || !ctx) return;
+  const g = gainNode.gain;
+  const now = ctx.currentTime;
+  const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
+  lockDuration();
+  const active = !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
+  const left = active ? (songDuration - video.currentTime) / (video.playbackRate || 1) : 0;
+  const end = active ? now + Math.max(0, left) : 0;
+  // timeupdate a cada ~250 ms: só reagenda se o fim previsto mudou (evita estalo no meio da rampa)
+  if (!force && active && scheduledEnd && Math.abs(end - scheduledEnd) < 0.05) return;
+  g.cancelScheduledValues(now);
+  if (!active) {
+    scheduledEnd = 0;
+    g.setValueAtTime(vol, now);
+    return;
+  }
+  scheduledEnd = end;
+  if (left <= END_FADE_S) {
+    g.setValueAtTime(left <= 0 ? 0 : vol, now);
+    if (left > 0) g.linearRampToValueAtTime(0, end);
+    return;
+  }
+  g.setValueAtTime(vol, now);
+  g.setValueAtTime(vol, end - END_FADE_S);
+  g.linearRampToValueAtTime(0, end);
 }
 
 // source -> 5 biquads -> gain (volume) -> analyser -> saída
@@ -95,26 +130,49 @@ function attach(el) {
     if (graphOk) {
       if (el.volume !== 1) el.volume = 1;
     } else {
-      const want = Math.max(0, Math.min(1, settings.volume));
+      const want = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
       if (Math.abs(el.volume - want) > 0.001) el.volume = want;
     }
     if (el.muted) el.muted = false;
   });
   el.addEventListener("play", () => {
+    // Depois do fim, o autoplay do YouTube tenta tocar a próxima faixa dele: corta na hora
+    if (silenced) {
+      el.pause();
+      return;
+    }
     if (!firstPlayHandled) {
       firstPlayHandled = true;
       if (!settings.autoplay) el.pause();
     }
     emit();
+    scheduleEndMute(true);
   });
-  for (const type of ["playing", "pause", "waiting", "durationchange", "loadedmetadata", "seeked"]) {
-    el.addEventListener(type, () => emit());
+  for (const type of ["playing", "pause", "waiting", "durationchange", "loadedmetadata", "seeked", "ratechange"]) {
+    el.addEventListener(type, () => {
+      emit();
+      scheduleEndMute(type !== "durationchange" && type !== "waiting");
+    });
   }
-  el.addEventListener("timeupdate", () => emit());
+  el.addEventListener("timeupdate", () => {
+    if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
+    emit();
+    scheduleEndMute();
+  });
   el.addEventListener("seeking", () => {
     if ((songDuration || el.duration) - el.currentTime > 1) endedSent = false;
   });
   el.addEventListener("ended", () => finishTrack());
+  // Novo src com a faixa já iniciada = o YouTube emendou outra faixa (às vezes antes de trocar o v= da URL)
+  // (só perto do fim: no meio da faixa um novo src é recarga/qualidade do próprio YouTube)
+  el.addEventListener("loadstart", () => {
+    if (!songDuration || isAd()) return;
+    if (!endedSent && songDuration - lastTime > 5) return;
+    finishTrack();
+    if (!endedSent) return;
+    hijacked = true; // o <video> agora é de outra faixa: para de emitir estado
+    el.pause();
+  });
   el.addEventListener("error", () => {
     emit({ playing: false, error: `Erro de mídia (${el.error?.code ?? "?"})` });
   });
@@ -125,6 +183,8 @@ function attach(el) {
 function finishTrack() {
   if (endedSent || isAd() || !video) return;
   endedSent = true;
+  silenced = true;
+  applySettings();
   video.pause();
   const wasHijacked = hijacked;
   hijacked = false; // libera o envio deste último estado
@@ -161,6 +221,7 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
   if (!cmd || typeof cmd.type !== "string") return;
   switch (cmd.type) {
     case "play":
+      if (silenced) break; // faixa acabou: o app recarrega a página para recomeçar
       if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
       video?.play().catch(() => {});
       break;
@@ -171,6 +232,11 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
       if (video && Number.isFinite(cmd.value)) {
         video.currentTime = Math.max(0, Math.min(cmd.value, (songDuration || Infinity) - 0.5));
         endedSent = false;
+        // Seek dentro da mesma faixa (não emendada pelo YouTube) volta a ter som
+        if (silenced && !hijacked && currentId() === expectedId) {
+          silenced = false;
+          applySettings();
+        }
       }
       break;
     case "volume":

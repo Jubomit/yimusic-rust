@@ -162,6 +162,11 @@ async function createWindow() {
   return w;
 }
 
+// net::ERR_ABORTED (-3). No Electron 44 a mensagem pode vir sem o nome: " (-3) loading '...'"
+function isAbortError(err) {
+  return err?.code === "ERR_ABORTED" || err?.errno === -3 || /ERR_ABORTED|\(-3\)/.test(String(err?.message));
+}
+
 async function load(videoId, shouldAutoplay) {
   if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
   const gen = ++loadGen;
@@ -173,7 +178,7 @@ async function load(videoId, shouldAutoplay) {
   try {
     await w.loadURL(WATCH_URL + videoId);
   } catch (err) {
-    if (!String(err?.message).includes("ERR_ABORTED")) throw err;
+    if (!isAbortError(err)) throw err;
     // ERR_ABORTED legítimo = pedido mais novo interrompeu este. Se este ainda é o último, a navegação
     // foi bloqueada (ex.: redirecionamento para host fora da lista) e a faixa antiga segue tocando.
     if (gen === loadGen && !w.isDestroyed() && !w.webContents.getURL().includes(`v=${videoId}`)) {

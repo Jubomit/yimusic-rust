@@ -152,3 +152,27 @@ test("redactSecrets cobre cookies extras (SIDCC, NID, OSID, __Secure-1PSIDRTS) e
   const out = redactSecrets("SIDCC=abc123; NID=xyz789; OSID=o1; __Secure-1PSIDRTS=r1 {\"accessToken\":\"tok\"}");
   for (const secret of ["abc123", "xyz789", "o1;", "r1 ", "tok"]) assert.equal(out.includes(secret), false, secret);
 });
+
+test("isCoverUrl aceita só CDNs de capa em https", () => {
+  const { isCoverUrl } = require("../electron/security-utils.cjs");
+  assert.equal(isCoverUrl("https://lh3.googleusercontent.com/abc=w544-h544"), true);
+  assert.equal(isCoverUrl("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"), true);
+  assert.equal(isCoverUrl("http://i.ytimg.com/vi/x.jpg"), false);
+  assert.equal(isCoverUrl("https://evil.com/lh3.googleusercontent.com"), false);
+  assert.equal(isCoverUrl("https://lh3.googleusercontent.com.evil.com/a"), false);
+  assert.equal(isCoverUrl("https://user:pw@i.ytimg.com/a.jpg"), false);
+  assert.equal(isCoverUrl("https://i.ytimg.com:8443/a.jpg"), false);
+  assert.equal(isCoverUrl(null), false);
+});
+
+test("dominantColors: azul vira matiz azul, P&B vira neutro", () => {
+  const { dominantColors } = require("../electron/cover-color.cjs");
+  const px = (r, g, b) => [b, g, r, 255]; // BGRA
+  const blue = Buffer.from(Array.from({ length: 64 }, () => px(20, 60, 220)).flat());
+  const { color } = dominantColors(blue);
+  assert.match(color, /^#[0-9a-f]{6}$/);
+  const [r, , b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  assert.ok(b > r, `esperava azul, veio ${color}`);
+  const gray = Buffer.from(Array.from({ length: 64 }, () => px(128, 128, 128)).flat());
+  assert.equal(dominantColors(gray).color, "#a0a0a0");
+});

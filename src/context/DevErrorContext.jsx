@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { devLogger } from "../services/devLogger";
 
 const DevErrorContext = createContext(null);
+let toastSeq = 0;
 
 export const DevErrorProvider = ({ children }) => {
   const [errors, setErrors] = useState([]);
@@ -24,7 +25,7 @@ export const DevErrorProvider = ({ children }) => {
 
       // Se houver um novo erro, exibe um toast de aviso dinâmico
       if (newError) {
-        const toastId = "toast-" + Date.now();
+        const toastId = `toast-${Date.now()}-${++toastSeq}`; // vários erros no mesmo ms
         setToasts((prev) => [
           ...prev.slice(-3), // Mantém no máximo 4 toasts simultâneos
           { id: toastId, error: newError }

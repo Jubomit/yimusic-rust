@@ -13,6 +13,7 @@ const {
 } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
+const { coverColors } = require("./cover-color.cjs");
 const lock = require("./lock.cjs");
 const { registerUpdater } = require("./updater.cjs");
 const { PROD_CSP_HEADER, DEV_CSP } = require("./csp.cjs");
@@ -28,7 +29,8 @@ const {
   createRateLimiter,
   isPlayerHost,
   isExternalOpenAllowed,
-  isLoginNavHost
+  isLoginNavHost,
+  isCoverUrl
 } = require("./security-utils.cjs");
 
 ytmusic.init({
@@ -847,6 +849,7 @@ const RATE_LIMITS = {
   "ytm:search": [15, 10_000],
   "ytm:like": [10, 10_000],
   "ytm:lyrics": [20, 10_000],
+  "ytm:cover-color": [20, 10_000],
   "player:load": [20, 10_000],
   "auth:google-login": [6, 60_000],
   "auth:google-sandbox-login": [6, 60_000],
@@ -1206,6 +1209,7 @@ app.whenReady().then(() => {
   ytmHandle("ytm:album", (id) => ytmusic.album(needBrowseId(id)));
   ytmHandle("ytm:related", (id) => ytmusic.related(needVideoId(id)));
   ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: needVideoId(a?.id), like: a?.like === true }));
+  ytmHandle("ytm:cover-color", (url) => (isCoverUrl(url) ? coverColors(url) : invalid()));
   ytmHandle("ytm:lyrics", (t) =>
     ytmusic.lyrics({
       id: isVideoId(t?.id) ? t.id : "",

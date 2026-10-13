@@ -170,6 +170,19 @@ function isLoginNavHost(url) {
   }
 }
 
+// Capas: só CDNs de imagem do Google/YouTube, https, sem credenciais nem porta (usado pelo extrator de cor)
+const COVER_HOST_RE = /^(?:(?:lh\d|yt\d)\.(?:googleusercontent|ggpht)\.com|i\d?\.ytimg\.com)$/i;
+
+function isCoverUrl(url) {
+  if (typeof url !== "string" || url.length > 2048) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port && COVER_HOST_RE.test(u.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
 // ==========================================
 // Cookies da sessão (cópia para o player)
 // ==========================================
@@ -205,5 +218,6 @@ module.exports = {
   isPlayerHost,
   isExternalOpenAllowed,
   isLoginNavHost,
+  isCoverUrl,
   parseCookieString
 };

@@ -323,7 +323,32 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isAd, setIsAd] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
 
-  const currentTrack = queue[currentTrackIndex] || EMPTY_TRACK;
+  const queueTrack = queue[currentTrackIndex] || EMPTY_TRACK;
+
+  // Cores do tema vindas da capa (extraídas no main). Enquanto carrega ou se falhar, vale a cor da faixa.
+  const [coverTheme, setCoverTheme] = useState({ cover: "", color: "", secondaryColor: "" });
+  useEffect(() => {
+    const cover = queueTrack.cover;
+    if (!cover || !isYtmAvailable()) return undefined;
+    let cancelled = false;
+    ytm
+      .coverColor(cover)
+      .then((res) => {
+        if (!cancelled && res?.color) setCoverTheme({ cover, color: res.color, secondaryColor: res.secondaryColor });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [queueTrack.cover]);
+
+  const currentTrack = useMemo(
+    () =>
+      coverTheme.cover && coverTheme.cover === queueTrack.cover
+        ? { ...queueTrack, color: coverTheme.color, secondaryColor: coverTheme.secondaryColor }
+        : queueTrack,
+    [queueTrack, coverTheme]
+  );
 
   // Valores atuais para os callbacks de eventos do player (evita closures velhas)
   const currentIdRef = useRef("");
@@ -332,6 +357,17 @@ export const AudioPlayerProvider = ({ children }) => {
   const lastCmdRef = useRef(0); // instante do último comando de reprodução enviado ao player
   currentIdRef.current = currentTrack.id;
   isPlayingRef.current = isPlaying;
+
+  // Carrega a faixa no player oculto. Falha de uma faixa que já foi trocada (troca rápida) é ignorada.
+  const loadInPlayer = (id, title, autoplay) => {
+    player.load(id, autoplay).catch((err) => {
+      if (currentIdRef.current !== id) return;
+      console.error(`Falha ao reproduzir "${title}" (${id}): ${err?.message}`);
+      setIsPlaying(false);
+    });
+  };
+  // Faixa chegou ao fim (o player oculto silencia a página até recarregar)
+  const trackFinished = () => duration > 0 && currentTime >= duration - 0.5;
 
   // Letras da faixa atual (sincronizadas via LRCLIB, ou texto simples do YouTube Music)
   const [lyricsState, setLyricsState] = useState({ id: "", lines: [], synced: false, loading: false });
@@ -503,10 +539,7 @@ export const AudioPlayerProvider = ({ children }) => {
       return [currentTrack, ...filtered].slice(0, 30);
     });
 
-    player.load(currentTrack.id, isPlayingRef.current).catch((err) => {
-      console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${err?.message}`);
-      setIsPlaying(false);
-    });
+    loadInPlayer(currentTrack.id, currentTrack.title, isPlayingRef.current);
   }, [currentTrack.id, accountOk]);
 
   // Primeiro Play depois de restaurar a sessão: carrega a faixa e volta para onde parou
@@ -517,10 +550,7 @@ export const AudioPlayerProvider = ({ children }) => {
     pendingSeekRef.current = r.time > 1 ? r.time : null;
     setCurrentTime(r.time);
     setIsPlaying(true);
-    player.load(r.id, true).catch((err) => {
-      console.error(`Falha ao reproduzir "${currentTrack.title}" (${r.id}): ${err?.message}`);
-      setIsPlaying(false);
-    });
+    loadInPlayer(r.id, currentTrack.title, true);
   };
 
   // Controle de Play/Pause com Trava de Segurança
@@ -541,6 +571,8 @@ export const AudioPlayerProvider = ({ children }) => {
     if (isPlaying) {
       player.pause();
       setIsPlaying(false);
+    } else if (trackFinished()) {
+      restartCurrent(); // fim da fila com repeat off: o player oculto está silenciado, recarrega
     } else {
       player.play();
       setIsPlaying(true);
@@ -558,6 +590,8 @@ export const AudioPlayerProvider = ({ children }) => {
       lastCmdRef.current = Date.now();
       if (restoredRef.current && restoredRef.current.id === track.id) {
         resumeRestored();
+      } else if (trackFinished()) {
+        restartCurrent();
       } else {
         player.play();
       }
@@ -591,10 +625,7 @@ export const AudioPlayerProvider = ({ children }) => {
     lastCmdRef.current = Date.now();
     setCurrentTime(0);
     setIsPlaying(true);
-    player.load(currentTrack.id, true).catch((err) => {
-      console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${err?.message}`);
-      setIsPlaying(false);
-    });
+    loadInPlayer(currentTrack.id, currentTrack.title, true);
   };
 
   // Botão "Próxima" (auto = fim natural da faixa): com repeat desligado, a última faixa não volta ao início
@@ -628,6 +659,10 @@ export const AudioPlayerProvider = ({ children }) => {
     if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
 
     if (currentTime > 4) {
+      if (trackFinished()) {
+        restartCurrent();
+        return;
+      }
       player.seek(0);
       setCurrentTime(0);
       return;
@@ -654,6 +689,14 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const seekTo = (seconds) => {
     if (!isAccountValid(userAccount) || !isPlayerAvailable()) return;
+    // Faixa já terminou: a página do player está silenciada (talvez com outra faixa do YouTube),
+    // então recarrega e aplica o seek quando o vídeo informar a duração
+    if (trackFinished() && !restoredRef.current) {
+      restartCurrent();
+      pendingSeekRef.current = seconds > 1 ? seconds : null;
+      setCurrentTime(seconds);
+      return;
+    }
     player.seek(seconds);
     setCurrentTime(seconds);
   };

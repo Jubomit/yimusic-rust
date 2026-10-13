@@ -42,7 +42,8 @@ const api = {
     album: (id) => ipcRenderer.invoke("ytm:album", id),
     related: (id) => ipcRenderer.invoke("ytm:related", id),
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
-    lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track)
+    lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),
+    coverColor: (url) => ipcRenderer.invoke("ytm:cover-color", url)
   },
   // Player (motor de reprodução: janela oculta do YouTube Music, controlada pelo processo principal)
   player: {
