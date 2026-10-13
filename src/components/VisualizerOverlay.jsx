@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { X, Activity, Waves, Disc } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 
 export const VisualizerOverlay = () => {
   const { showVisualizer, setShowVisualizer, currentTrack, isPlaying, frequencyData } = useAudioPlayer();
@@ -12,11 +13,25 @@ export const VisualizerOverlay = () => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     let animationId;
+    let width = 640;
+    let height = 220;
+
+    // Ajusta o canvas ao container, respeitando devicePixelRatio
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = window.devicePixelRatio || 1;
+      width = rect.width;
+      height = rect.height;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
 
     const render = () => {
-      const width = canvas.width;
-      const height = canvas.height;
-
       ctx.clearRect(0, 0, width, height);
 
       // Desenhar espectro de frequências
@@ -58,14 +73,17 @@ export const VisualizerOverlay = () => {
 
     return () => {
       cancelAnimationFrame(animationId);
+      observer.disconnect();
     };
   }, [showVisualizer, frequencyData, currentTrack]);
+
+  const dialogRef = useModalA11y(showVisualizer, () => setShowVisualizer(false));
 
   if (!showVisualizer) return null;
 
   return (
     <div className="visualizer-overlay-modal animate-fade-in" onClick={() => setShowVisualizer(false)}>
-      <div className="visualizer-card glass-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Visualizador de espectro" className="visualizer-card glass-panel" onClick={(e) => e.stopPropagation()}>
         <div className="visualizer-header">
           <div className="visualizer-title">
             <Activity size={18} className="text-red-500 mr-2" />
@@ -82,8 +100,6 @@ export const VisualizerOverlay = () => {
         <div className="visualizer-canvas-wrap">
           <canvas 
             ref={canvasRef} 
-            width={640} 
-            height={220} 
             className="visualizer-canvas"
           />
         </div>

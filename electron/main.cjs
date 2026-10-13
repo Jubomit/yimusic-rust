@@ -10,6 +10,7 @@ const {
   looksLikeAuthenticatedSession
 } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
+const player = require("./player.cjs");
 const { registerUpdater } = require("./updater.cjs");
 
 ytmusic.init({ sessionProvider: () => loadSecureSession() });
@@ -246,10 +247,7 @@ async function fetchAccountWithInnertube(sessionData) {
   // Biblioteca pessoal só responde com sessão por cookie (OAuth recebe HTTP 400 no YouTube Music)
   try {
     if (typeof sessionData === "string") {
-      const library = await yt.music.getLibrary();
-      if (library?.playlists) {
-        playlistsCount = library.playlists.length;
-      }
+      playlistsCount = (await ytmusic.libraryPlaylists(yt)).length;
       const liked = await yt.music.getPlaylist("LM");
       likesCount = (liked?.items || liked?.contents || []).length;
     }
@@ -719,6 +717,7 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
 
   report.vault = clearSecureSession();
   report.authPartition = await wipeAuthSession();
+  await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
 
   try {
     if (full) {
@@ -826,6 +825,8 @@ function createMainWindow() {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    // A janela oculta do player também conta para "window-all-closed": sem isso o app não encerra
+    player.destroy();
   });
 }
 
@@ -860,11 +861,6 @@ app.whenReady().then(() => {
   session.defaultSession.on("select-webauthn-account", (event, _details, callback) => {
     event.preventDefault();
     if (typeof callback === "function") callback();
-  });
-
-  // Proxy local de streaming precisa estar de pé antes das primeiras faixas serem entregues
-  ytmusic.startProxy().catch((err) => {
-    writeDevErrorLog({ source: "BACKEND", type: "StreamProxyError", message: err?.message || String(err) });
   });
 
   createMainWindow();
@@ -1032,6 +1028,7 @@ app.whenReady().then(() => {
         const status = classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, err?.message);
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
+        writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}` });
         return {
           success: false,
           offline: status === "offline",
@@ -1064,6 +1061,39 @@ app.whenReady().then(() => {
       duration: Number(t?.duration) || 0
     })
   );
+
+  // ==========================================
+  // IPC Handlers - Player (janela oculta do YouTube Music)
+  // ==========================================
+  player.init({
+    sessionProvider: () => loadSecureSession(),
+    getMainWindow: () => mainWindow,
+    isAllowedUrl: isGoogleOrYouTubeHost,
+    userAgent: CHROME_USER_AGENT,
+    isDev: IS_DEV,
+    // Só em dev: YIMUSIC_SHOW_PLAYER=1 mostra a janela do player para depurar
+    showWindow: IS_DEV && process.env.YIMUSIC_SHOW_PLAYER === "1",
+    onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "PlayerError", message: err?.message || String(err) })
+  });
+
+  secureHandle("player:load", async (_event, arg) => {
+    try {
+      await player.load(str(arg?.id, 16), arg?.autoplay !== false);
+      return { success: true };
+    } catch (err) {
+      writeDevErrorLog({ source: "BACKEND", type: "PlayerError", message: `player:load: ${err?.message || String(err)}` });
+      return { success: false, error: "Não foi possível iniciar o player do YouTube Music." };
+    }
+  });
+  const playerSend = (channel, fn) =>
+    ipcMain.on(channel, (event, arg) => {
+      if (isTrustedSender(event)) fn(arg);
+    });
+  playerSend("player:play", () => player.command("play"));
+  playerSend("player:pause", () => player.command("pause"));
+  playerSend("player:seek", (s) => player.command("seek", Number(s)));
+  playerSend("player:volume", (v) => player.command("volume", Number(v)));
+  playerSend("player:eq", (gains) => player.command("eq", Array.isArray(gains) ? gains : []));
 
   // Abrir links externos no navegador padrão do sistema (Chrome, Edge, etc.)
   secureHandle("open-external", async (_event, url) => {
@@ -1146,7 +1176,9 @@ app.whenReady().then(() => {
   });
 });
 
-app.on("before-quit", () => ytmusic.stopProxy());
+app.on("before-quit", () => {
+  player.destroy();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

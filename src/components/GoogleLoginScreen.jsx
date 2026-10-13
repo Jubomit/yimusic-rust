@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
 import { CookieImportForm } from "./CookieImportForm";
+import { ThemeToggle } from "./ThemeToggle";
 import "./GoogleLoginScreen.css";
 
 const GoogleLogo = ({ size = 22 }) => (
@@ -183,6 +184,7 @@ export const GoogleLoginScreen = () => {
 
   return (
     <div className="google-login-viewport">
+      <ThemeToggle className="theme-toggle-corner" />
       <div className="lg-bg" aria-hidden="true">
         <div className="lg-orb lg-orb-a"></div>
         <div className="lg-orb lg-orb-b"></div>

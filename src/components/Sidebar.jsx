@@ -9,12 +9,15 @@ import {
   Music2, 
   Activity,
   Sparkles,
-  Sliders
+  Sliders,
+  PanelLeftClose,
+  PanelLeftOpen
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useUpdate } from "../context/UpdateContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
+import { ThemeToggle } from "./ThemeToggle";
 
 const updateLabel = (status) => {
   switch (status.state) {
@@ -29,19 +32,31 @@ const updateLabel = (status) => {
   }
 };
 
-export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
+export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
   const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
   const { version, status, checkForUpdates } = useUpdate();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   const playlists = data?.playlists || [];
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          className="sidebar-collapse-btn"
+          onClick={onToggleCollapsed}
+          aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"}
+          title={collapsed ? "Expandir menu" : "Recolher menu"}
+        >
+          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+      )}
       {/* Navegação Primária */}
       <nav className="nav-group">
         <button
           className={`nav-item ${activeTab === "home" ? "active" : ""}`}
           onClick={() => setActiveTab("home")}
+          title="Início"
         >
           <Home size={20} className="nav-icon" />
           <span>Início</span>
@@ -50,6 +65,7 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
         <button
           className={`nav-item ${activeTab === "explore" ? "active" : ""}`}
           onClick={() => setActiveTab("explore")}
+          title="Explorar"
         >
           <Compass size={20} className="nav-icon" />
           <span>Explorar</span>
@@ -58,6 +74,7 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
         <button
           className={`nav-item ${activeTab === "library" ? "active" : ""}`}
           onClick={() => setActiveTab("library")}
+          title="Biblioteca"
         >
           <Library size={20} className="nav-icon" />
           <span>Biblioteca</span>
@@ -66,6 +83,7 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
         <button
           className={`nav-item ${activeTab === "liked" ? "active" : ""}`}
           onClick={() => setActiveTab("liked")}
+          title="Músicas Curtidas"
         >
           <Heart size={20} className="nav-icon text-rose-500" />
           <span>Músicas Curtidas</span>
@@ -75,6 +93,7 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
         <button
           className={`nav-item ${activeTab === "downloads" ? "active" : ""}`}
           onClick={() => setActiveTab("downloads")}
+          title="Downloads Offline"
         >
           <DownloadCloud size={20} className="nav-icon" />
           <span>Downloads Offline</span>
@@ -111,6 +130,8 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist }) => {
 
       {/* Rodapé da Sidebar: Recursos Desktop */}
       <div className="sidebar-footer">
+        <ThemeToggle className="theme-toggle-sidebar" />
+
         <div 
           className="audio-engine-card"
           onClick={() => setShowEqualizer(true)}

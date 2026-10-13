@@ -1,0 +1,59 @@
+import { useEffect, useRef } from "react";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+// Acessibilidade de modal: Esc fecha, foco preso dentro, foco volta ao elemento anterior.
+// Use: const ref = useModalA11y(open, onClose); <div ref={ref} role="dialog" aria-modal="true" aria-label="...">
+export function useModalA11y(open, onClose) {
+  const ref = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = document.activeElement;
+    const node = ref.current;
+    if (node) {
+      const first = node.querySelector(FOCUSABLE);
+      if (first) first.focus();
+      else {
+        node.setAttribute("tabindex", "-1");
+        node.focus();
+      }
+    }
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeRef.current?.();
+        return;
+      }
+      if (e.key !== "Tab" || !ref.current) return;
+      const items = Array.from(ref.current.querySelectorAll(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null
+      );
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !ref.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !ref.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (previous && typeof previous.focus === "function") previous.focus();
+    };
+  }, [open]);
+
+  return ref;
+}

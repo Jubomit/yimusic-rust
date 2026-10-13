@@ -1,0 +1,219 @@
+/* ==========================================================================
+   BARRA DE TÍTULO DESKTOP (WINDOWS 11 MICA STYLE)
+   ========================================================================== */
+
+.titlebar {
+  height: var(--titlebar-height);
+  background: var(--bg-titlebar);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid var(--border-glass);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  z-index: 100;
+  position: relative;
+}
+
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 240px;
+}
+
+.titlebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+
+.titlebar-logo:hover {
+  opacity: 0.85;
+}
+
+.logo-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-red);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.logo-text {
+  font-family: var(--font-heading);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffffff 40%, #ff4d6d 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.desktop-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: rgba(255, 0, 51, 0.15);
+  border: 1px solid rgba(255, 0, 51, 0.3);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--tc-ff4d6d);
+}
+
+.discord-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(88, 101, 242, 0.12);
+  border: 1px solid rgba(88, 101, 242, 0.25);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.discord-badge:hover {
+  background: rgba(88, 101, 242, 0.2);
+}
+
+.discord-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ba55d;
+  box-shadow: 0 0 6px #3ba55d;
+}
+
+.discord-text {
+  font-size: 11px;
+  font-weight: 500;
+  color: #c7cbfe;
+  max-width: 200px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.titlebar-center {
+  flex: 1;
+  max-width: 580px;
+  margin: 0 20px;
+}
+
+.desktop-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: var(--ov-06);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-full);
+  padding: 0 14px;
+  height: 32px;
+  transition: all var(--transition-fast);
+}
+
+.desktop-search-box:focus-within {
+  background: var(--ov-10);
+  border-color: var(--ov-30);
+  box-shadow: 0 0 0 3px var(--ov-04);
+}
+
+.search-icon {
+  color: var(--text-muted);
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+
+.desktop-search-box input {
+  background: none;
+  border: none;
+  outline: 2px solid transparent;
+  color: var(--c-white);
+  font-size: 13px;
+  width: 100%;
+}
+
+.desktop-search-box input::placeholder {
+  color: var(--text-muted);
+}
+
+.search-clear-btn {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.search-clear-btn:hover {
+  color: var(--c-white);
+}
+
+.titlebar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.titlebar-tool-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+}
+
+.titlebar-tool-btn:hover, .titlebar-tool-btn.active {
+  background: var(--ov-08);
+  color: var(--c-white);
+}
+
+.window-controls-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-glass);
+  margin: 0 4px;
+}
+
+.window-controls {
+  display: flex;
+  align-items: center;
+}
+
+.win-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  width: 38px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.win-btn:hover {
+  background: var(--ov-10);
+  color: var(--c-white);
+}
+
+.win-btn.win-close:hover {
+  background: #e81123;
+  color: var(--c-white);
+}
+

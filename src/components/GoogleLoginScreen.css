@@ -56,12 +56,12 @@
   flex-direction: column;
   gap: 20px;
   padding: 40px 36px 32px;
-  background: rgba(14, 14, 20, 0.72);
+  background: var(--bg-modal-soft);
   backdrop-filter: blur(28px) saturate(160%);
   -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--ov-08);
   border-radius: 24px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, calc(var(--shadow-k) * 0.6)), inset 0 1px 0 var(--ov-08);
 }
 
 .lg-brand {
@@ -91,12 +91,12 @@
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.5px;
-  color: #fff;
+  color: var(--c-white);
 }
 
 .lg-brand p {
   font-size: 14px;
-  color: #a1a1aa;
+  color: var(--text-secondary);
 }
 
 /* Botão principal */
@@ -109,19 +109,19 @@
   padding: 14px 20px;
   border: none;
   border-radius: 999px;
-  background: #fff;
+  background: var(--c-white);
   color: #1f1f1f;
   font-family: var(--font-heading);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
 }
 
 .google-login-viewport .google-btn-official:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 10px 30px rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 30px var(--ov-18);
 }
 
 .google-login-viewport .google-btn-official:active:not(:disabled) {
@@ -140,7 +140,7 @@
   gap: 6px;
   text-align: center;
   font-size: 12px;
-  color: #71717a;
+  color: var(--text-muted);
 }
 
 /* Alertas */
@@ -162,7 +162,7 @@
 .lg-alert.error {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
+  color: var(--tc-fca5a5);
 }
 
 .lg-alert.warn {
@@ -182,7 +182,7 @@
 .lg-device-text {
   font-size: 13.5px;
   line-height: 1.5;
-  color: #d4d4d8;
+  color: var(--text-soft);
   text-align: center;
 }
 
@@ -193,7 +193,7 @@
   gap: 12px;
   padding: 18px 16px;
   background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--ov-10);
   border-radius: 16px;
 }
 
@@ -202,7 +202,7 @@
   font-size: 30px;
   font-weight: 700;
   letter-spacing: 4px;
-  color: #fff;
+  color: var(--c-white);
   user-select: all;
 }
 
@@ -212,9 +212,9 @@
   gap: 6px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e4e4e7;
+  border: 1px solid var(--ov-15);
+  background: var(--ov-06);
+  color: var(--text-soft);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -222,7 +222,7 @@
 }
 
 .lg-copy-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--ov-12);
 }
 
 .lg-copy-btn.copied {
@@ -236,7 +236,7 @@
   justify-content: center;
   gap: 8px;
   font-size: 12.5px;
-  color: #a1a1aa;
+  color: var(--text-secondary);
 }
 
 .lg-dot {
@@ -266,9 +266,9 @@
   gap: 8px;
   padding: 11px 16px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
+  border: 1px solid var(--ov-15);
+  background: var(--ov-07);
+  color: var(--c-white);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -276,7 +276,7 @@
 }
 
 .lg-secondary-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--ov-13);
 }
 
 .lg-secondary-btn:disabled {
@@ -287,19 +287,19 @@
 .lg-ghost-btn {
   background: transparent;
   border: none;
-  color: #71717a;
+  color: var(--text-muted);
   font-size: 12.5px;
   padding: 6px;
   cursor: pointer;
 }
 
 .lg-ghost-btn:hover {
-  color: #fff;
+  color: var(--c-white);
 }
 
 /* Opções avançadas */
 .lg-advanced {
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--ov-07);
   padding-top: 14px;
   display: flex;
   flex-direction: column;
@@ -314,14 +314,14 @@
   align-self: center;
   background: transparent;
   border: none;
-  color: #71717a;
+  color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
   transition: color 150ms ease;
 }
 
 .lg-advanced-toggle:hover {
-  color: #d4d4d8;
+  color: var(--text-soft);
 }
 
 .lg-advanced-toggle svg:last-child {
@@ -345,17 +345,17 @@
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   line-height: 1.45;
 }
 
 .lg-cookie-steps kbd,
 .lg-cookie-steps code {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--ov-08);
   border-radius: 4px;
   padding: 0 5px;
   font-size: 11px;
-  color: #e4e4e7;
+  color: var(--text-soft);
 }
 
 .lg-link-btn {
@@ -377,7 +377,7 @@
 .lg-link-btn.lg-demo {
   align-self: center;
   font-size: 12px;
-  color: #a1a1aa;
+  color: var(--text-secondary);
 }
 
 .lg-cookie-form {
@@ -397,7 +397,7 @@
 .lg-cookie-toolbar label {
   font-size: 12px;
   font-weight: 600;
-  color: #d4d4d8;
+  color: var(--text-soft);
 }
 
 .lg-cookie-tools {
@@ -420,26 +420,26 @@
   gap: 4px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--ov-12);
   background: transparent;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   font-size: 11px;
   cursor: pointer;
 }
 
 .lg-mini-btn:hover:not(:disabled) {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--c-white);
+  border-color: var(--ov-30);
 }
 
 .lg-textarea {
   width: 100%;
   resize: vertical;
   background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--ov-12);
   border-radius: 12px;
   padding: 10px 12px;
-  color: #fff;
+  color: var(--c-white);
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   font-size: 12px;
   outline: none;

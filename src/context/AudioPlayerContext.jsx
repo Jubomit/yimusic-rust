@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { EQUALIZER_PRESETS } from "../data/mockData";
 import { ytm, isYtmAvailable } from "../services/ytm";
+import { player, isPlayerAvailable } from "../services/player";
 import { invalidateYtmCache } from "../hooks/useYtm";
+import { useToast } from "./ToastContext";
 
 // Faixa "vazia" exibida enquanto nada foi escolhido para tocar
 const EMPTY_TRACK = {
@@ -10,7 +12,6 @@ const EMPTY_TRACK = {
   artist: "Escolha uma música",
   album: "",
   duration: 0,
-  audioUrl: "",
   cover: "",
   color: "#ff0033",
   secondaryColor: "#7928ca",
@@ -49,6 +50,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const [showVisualizer, setShowVisualizer] = useState(false);
   const [showEqualizer, setShowEqualizer] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
+  const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [isMiniPlayer, setIsMiniPlayer] = useState(false);
 
   // Equalizador (5 bandas: 60Hz, 250Hz, 1kHz, 4kHz, 16kHz)
@@ -93,7 +95,14 @@ export const AudioPlayerProvider = ({ children }) => {
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
   // Aviso de segurança exibido na tela de login (ex.: sessão revogada pelo Google)
-  const [sessionNotice, setSessionNotice] = useState("");
+  const [sessionNotice, setSessionNoticeRaw] = useState("");
+  const { showToast } = useToast();
+  const toastRef = useRef(showToast);
+  toastRef.current = showToast;
+  const setSessionNotice = (msg) => {
+    setSessionNoticeRaw(msg);
+    if (msg) toastRef.current(msg, "error");
+  };
 
   const connectAccount = (accountData) => {
     if (!isAccountValid(accountData)) {
@@ -111,10 +120,7 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const disconnectAccount = () => {
     setIsPlaying(false);
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = "";
-    }
+    if (isPlayerAvailable()) player.pause();
     setUserAccount(null);
     setShowAccountModal(false);
     try {
@@ -187,28 +193,35 @@ export const AudioPlayerProvider = ({ children }) => {
         const res = await window.electronAPI.syncLibrary();
         if (res?.success && res.account && isAccountValid(res.account)) {
           connectAccount({ ...res.account, lastSync: "Agora mesmo" });
+          toastRef.current("Biblioteca sincronizada", "success");
         } else if (res?.revoked) {
           setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");
           disconnectAccount();
+        } else if (res && !res.success) {
+          toastRef.current(res.error || "Falha ao sincronizar a biblioteca", "error");
         }
       }
     } catch (e) {
       console.warn("Falha ao sincronizar biblioteca:", e);
+      toastRef.current("Falha de rede ao sincronizar a biblioteca", "error");
     } finally {
       setIsSyncingLibrary(false);
     }
   };
 
-  // Referências de Áudio e Web Audio API
-  const audioRef = useRef(null);
-  const audioContextRef = useRef(null);
-  const analyserRef = useRef(null);
-  const filterNodesRef = useRef([]);
-  const sourceNodeRef = useRef(null);
-  const animationFrameRef = useRef(null);
+  // Espectro (vem do motor de reprodução) e estados do player oculto
   const [frequencyData, setFrequencyData] = useState(new Uint8Array(32));
+  const [isAd, setIsAd] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
 
   const currentTrack = queue[currentTrackIndex] || EMPTY_TRACK;
+
+  // Valores atuais para os callbacks de eventos do player (evita closures velhas)
+  const currentIdRef = useRef("");
+  const isPlayingRef = useRef(false);
+  const handleEndedRef = useRef(() => {});
+  currentIdRef.current = currentTrack.id;
+  isPlayingRef.current = isPlaying;
 
   // Letras da faixa atual (sincronizadas via LRCLIB, ou texto simples do YouTube Music)
   const [lyricsState, setLyricsState] = useState({ id: "", lines: [], synced: false, loading: false });
@@ -242,111 +255,68 @@ export const AudioPlayerProvider = ({ children }) => {
     }
   }, [likedTrackIds]);
 
-  // Inicializar Web Audio API no primeiro clique do usuário
-  const initWebAudio = () => {
-    if (audioContextRef.current || !audioRef.current) return;
-
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioContextRef.current = ctx;
-
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
-      analyserRef.current = analyser;
-
-      // Criar 5 filtros de banda para o equalizador
-      const frequencies = [60, 250, 1000, 4000, 14000];
-      const filters = frequencies.map((freq, idx) => {
-        const filter = ctx.createBiquadFilter();
-        if (idx === 0) {
-          filter.type = "lowshelf";
-        } else if (idx === frequencies.length - 1) {
-          filter.type = "highshelf";
-        } else {
-          filter.type = "peaking";
-          filter.Q.value = 1.0;
-        }
-        filter.frequency.value = freq;
-        filter.gain.value = eqGains[idx] || 0;
-        return filter;
-      });
-      filterNodesRef.current = filters;
-
-      // Conectar elemento de áudio aos nós
-      const source = ctx.createMediaElementSource(audioRef.current);
-      sourceNodeRef.current = source;
-
-      // Encadeamento: Source -> Filter 0 -> Filter 1 ... -> Filter 4 -> Analyser -> Destination
-      let lastNode = source;
-      filters.forEach((f) => {
-        lastNode.connect(f);
-        lastNode = f;
-      });
-      lastNode.connect(analyser);
-      analyser.connect(ctx.destination);
-    } catch (err) {
-      console.warn("Web Audio API inicializada em modo simplificado:", err);
-    }
-  };
-
-  // Loop de atualização de frequências para visualizadores de áudio
+  // Eventos do motor de reprodução (janela oculta do YouTube Music)
   useEffect(() => {
-    const updateSpectrum = () => {
-      if (analyserRef.current && isPlaying) {
-        const data = new Uint8Array(analyserRef.current.frequencyBinCount);
-        analyserRef.current.getByteFrequencyData(data);
-        setFrequencyData(data);
-      } else if (!isPlaying) {
-        // Se pausado, decai gradativamente para zero
-        setFrequencyData((prev) => {
-          let hasVal = false;
-          const copy = new Uint8Array(prev.length);
-          for (let i = 0; i < prev.length; i++) {
-            copy[i] = Math.max(0, Math.floor(prev[i] * 0.85));
-            if (copy[i] > 0) hasVal = true;
-          }
-          return hasVal ? copy : new Uint8Array(32);
-        });
+    if (!isPlayerAvailable()) return undefined;
+    return player.onState((s) => {
+      // Evento de uma faixa antiga que ainda estava terminando de ser descarregada
+      if (s.videoId && s.videoId !== currentIdRef.current) return;
+      setIsAd(s.ad);
+      setIsBuffering(s.buffering);
+      if (s.error) {
+        console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${s.error}`);
+        setIsPlaying(false);
+        return;
       }
-      animationFrameRef.current = requestAnimationFrame(updateSpectrum);
-    };
+      if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
+      if (s.duration > 0) setDuration(s.duration);
+      setCurrentTime(s.currentTime);
+      if (s.ended) handleEndedRef.current();
+    });
+  }, []);
 
-    animationFrameRef.current = requestAnimationFrame(updateSpectrum);
-    return () => cancelAnimationFrame(animationFrameRef.current);
+  // Espectro para os visualizadores
+  useEffect(() => {
+    if (!isPlayerAvailable()) return undefined;
+    return player.onSpectrum((data) => setFrequencyData(new Uint8Array(data)));
+  }, []);
+
+  // Pausado: o espectro decai gradativamente até zero
+  useEffect(() => {
+    if (isPlaying) return undefined;
+    const timer = setInterval(() => {
+      setFrequencyData((prev) => {
+        let hasVal = false;
+        const copy = new Uint8Array(prev.length);
+        for (let i = 0; i < prev.length; i++) {
+          copy[i] = Math.floor(prev[i] * 0.85);
+          if (copy[i] > 0) hasVal = true;
+        }
+        return hasVal ? copy : prev;
+      });
+    }, 50);
+    return () => clearInterval(timer);
   }, [isPlaying]);
 
-  // Aplicar ganhos do equalizador nos filtros de áudio
+  // Equalizador e volume vivem na cadeia Web Audio da janela oculta
   useEffect(() => {
-    if (filterNodesRef.current.length === 5) {
-      filterNodesRef.current.forEach((filter, idx) => {
-        if (filter && filter.gain) {
-          filter.gain.value = eqGains[idx] || 0;
-        }
-      });
-    }
+    if (isPlayerAvailable()) player.setEq(eqGains);
   }, [eqGains]);
 
-  // Atualizar áudio quando muda de faixa (com trava de autenticação estrita)
   useEffect(() => {
-    if (!audioRef.current) return;
+    if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume);
+  }, [volume, isMuted]);
 
-    if (!isAccountValid(userAccount)) {
-      audioRef.current.pause();
-      audioRef.current.src = "";
+  // Carrega a faixa quando ela muda (com trava de autenticação estrita)
+  useEffect(() => {
+    if (!isPlayerAvailable()) return;
+
+    if (!isAccountValid(userAccount) || !currentTrack.id) {
+      player.pause();
       setIsPlaying(false);
       return;
     }
 
-    if (!currentTrack.audioUrl) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute("src");
-      setIsPlaying(false);
-      return;
-    }
-
-    audioRef.current.src = currentTrack.audioUrl;
-    audioRef.current.load();
     setCurrentTime(0);
     setDuration(currentTrack.duration || 0);
 
@@ -356,50 +326,27 @@ export const AudioPlayerProvider = ({ children }) => {
       return [currentTrack, ...filtered].slice(0, 30);
     });
 
-    if (isPlaying) {
-      audioRef.current
-        .play()
-        .then(() => {
-          if (audioContextRef.current?.state === "suspended") {
-            audioContextRef.current.resume();
-          }
-        })
-        .catch((err) => {
-          console.warn("Autoplay bloqueado pelo navegador:", err);
-          setIsPlaying(false);
-        });
-    }
+    player.load(currentTrack.id, isPlayingRef.current).catch((err) => {
+      console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${err?.message}`);
+      setIsPlaying(false);
+    });
   }, [currentTrack.id, userAccount]);
 
   // Controle de Play/Pause com Trava de Segurança
   const togglePlay = () => {
     if (!isAccountValid(userAccount)) {
       setIsPlaying(false);
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.src = "";
-      }
+      if (isPlayerAvailable()) player.pause();
       return;
     }
-
-    initWebAudio();
-    if (!audioRef.current) return;
-
-    if (audioContextRef.current?.state === "suspended") {
-      audioContextRef.current.resume();
-    }
+    if (!isPlayerAvailable()) return;
 
     if (isPlaying) {
-      audioRef.current.pause();
+      player.pause();
       setIsPlaying(false);
     } else {
-      audioRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch((e) => {
-          console.error("Erro ao tocar áudio:", e);
-          setIsPlaying(false);
-        });
+      player.play();
+      setIsPlaying(true);
     }
   };
 
@@ -409,7 +356,9 @@ export const AudioPlayerProvider = ({ children }) => {
       return;
     }
 
-    initWebAudio();
+    // Mesma faixa já carregada: o efeito de troca não roda, então retoma direto
+    if (isPlayerAvailable() && track.id === currentTrack.id) player.play();
+
     if (newQueue) {
       setQueue(newQueue);
       const idx = newQueue.findIndex((t) => t.id === track.id);
@@ -426,29 +375,36 @@ export const AudioPlayerProvider = ({ children }) => {
     setIsPlaying(true);
   };
 
-  const nextTrack = () => {
-    if (!isAccountValid(userAccount) || queue.length === 0) return;
+  const restartCurrent = () => {
+    player.seek(0);
+    player.play();
+    setCurrentTime(0);
+    setIsPlaying(true);
+  };
 
-    if (repeatMode === "one" && audioRef.current) {
-      audioRef.current.currentTime = 0;
-      audioRef.current.play();
+  const nextTrack = () => {
+    if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
+
+    if (repeatMode === "one") {
+      restartCurrent();
       return;
     }
 
-    if (isShuffle) {
-      const nextIdx = Math.floor(Math.random() * queue.length);
-      setCurrentTrackIndex(nextIdx);
-    } else {
-      setCurrentTrackIndex((prev) => (prev + 1) % queue.length);
+    const nextIdx = isShuffle ? Math.floor(Math.random() * queue.length) : (currentTrackIndex + 1) % queue.length;
+    // Fila de uma faixa só (ou sorteio repetido): o efeito de troca não roda, então recomeça daqui
+    if (queue[nextIdx]?.id === currentTrack.id) {
+      restartCurrent();
+      return;
     }
+    setCurrentTrackIndex(nextIdx);
     setIsPlaying(true);
   };
 
   const prevTrack = () => {
-    if (!isAccountValid(userAccount) || queue.length === 0) return;
+    if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
 
-    if (currentTime > 4 && audioRef.current) {
-      audioRef.current.currentTime = 0;
+    if (currentTime > 4) {
+      player.seek(0);
       setCurrentTime(0);
       return;
     }
@@ -457,34 +413,20 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const seekTo = (seconds) => {
-    if (!isAccountValid(userAccount)) return;
-
-    if (audioRef.current) {
-      audioRef.current.currentTime = seconds;
-      setCurrentTime(seconds);
-    }
+    if (!isAccountValid(userAccount) || !isPlayerAvailable()) return;
+    player.seek(seconds);
+    setCurrentTime(seconds);
   };
 
   const changeVolume = (newVol) => {
     const clamped = Math.max(0, Math.min(1, newVol));
     setVolume(clamped);
-    if (audioRef.current) {
-      audioRef.current.volume = isMuted ? 0 : clamped;
-    }
     if (clamped > 0 && isMuted) {
       setIsMuted(false);
     }
   };
 
-  const toggleMute = () => {
-    setIsMuted((prev) => {
-      const next = !prev;
-      if (audioRef.current) {
-        audioRef.current.volume = next ? 0 : volume;
-      }
-      return next;
-    });
-  };
+  const toggleMute = () => setIsMuted((prev) => !prev);
 
   // Aceita a faixa inteira (preferido) ou só o id; sincroniza com a conta do YouTube Music
   const toggleLike = (trackOrId) => {
@@ -497,6 +439,7 @@ export const AudioPlayerProvider = ({ children }) => {
     const willLike = !likedTrackIds.includes(id);
 
     setLikedTrackIds((prev) => (willLike ? [...prev, id] : prev.filter((x) => x !== id)));
+    toastRef.current(willLike ? "Adicionado às curtidas" : "Removido das curtidas", "success");
     if (track) {
       setLikedTracksData((prev) => {
         const next = { ...prev };
@@ -513,6 +456,7 @@ export const AudioPlayerProvider = ({ children }) => {
         console.warn("Falha ao sincronizar curtida:", e?.message);
         // Reverte a mudança local se o YouTube Music recusou
         setLikedTrackIds((prev) => (willLike ? prev.filter((x) => x !== id) : [...prev, id]));
+        toastRef.current(e?.offline ? "Sem conexão: não foi possível sincronizar a curtida" : "Não foi possível sincronizar a curtida", "error");
       });
     }
   };
@@ -536,29 +480,15 @@ export const AudioPlayerProvider = ({ children }) => {
     });
   };
 
-  // Eventos do elemento HTML5 de áudio
-  const handleTimeUpdate = () => {
-    if (audioRef.current) {
-      setCurrentTime(audioRef.current.currentTime);
-    }
-  };
-
-  const handleLoadedMetadata = () => {
-    if (audioRef.current && audioRef.current.duration) {
-      setDuration(audioRef.current.duration);
-    }
-  };
-
+  // Fim da faixa (avisado pelo player oculto)
   const handleEnded = () => {
     if (repeatMode === "one") {
-      if (audioRef.current) {
-        audioRef.current.currentTime = 0;
-        audioRef.current.play();
-      }
+      restartCurrent();
     } else {
       nextTrack();
     }
   };
+  handleEndedRef.current = handleEnded;
 
   return (
     <AudioPlayerContext.Provider
@@ -590,6 +520,8 @@ export const AudioPlayerProvider = ({ children }) => {
         setLikedTrackIds,
         history,
         frequencyData,
+        isAd,
+        isBuffering,
         // Letras
         lyrics: lyricsState.lines,
         lyricsSynced: lyricsState.synced,
@@ -603,6 +535,8 @@ export const AudioPlayerProvider = ({ children }) => {
         setShowEqualizer,
         showQueue,
         setShowQueue,
+        showNowPlaying,
+        setShowNowPlaying,
         isMiniPlayer,
         setIsMiniPlayer,
         // Equalizador
@@ -626,19 +560,6 @@ export const AudioPlayerProvider = ({ children }) => {
         setSessionNotice
       }}
     >
-      <audio
-        ref={audioRef}
-        crossOrigin="anonymous"
-        onTimeUpdate={handleTimeUpdate}
-        onLoadedMetadata={handleLoadedMetadata}
-        onEnded={handleEnded}
-        onError={() => {
-          if (currentTrack.audioUrl) {
-            console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}).`);
-            setIsPlaying(false);
-          }
-        }}
-      />
       {children}
     </AudioPlayerContext.Provider>
   );

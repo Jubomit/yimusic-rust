@@ -1,0 +1,94 @@
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  overflow: hidden;
+  user-select: none;
+  min-height: 100vh;
+}
+
+/* ==========================================================================
+   LUZ AMBIENTE DINÂMICA
+   ========================================================================== */
+
+.ambient-background {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ambient-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(140px);
+  opacity: 0.18;
+  transition: background 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s ease;
+}
+
+.ambient-glow.glow-1 {
+  width: 600px;
+  height: 600px;
+  top: -150px;
+  left: 20%;
+  background: var(--theme-ambient, #ff0033);
+}
+
+.ambient-glow.glow-2 {
+  width: 500px;
+  height: 500px;
+  bottom: 50px;
+  right: 15%;
+  background: var(--theme-secondary, #7928ca);
+}
+
+/* ==========================================================================
+   LAYOUT PRINCIPAL
+   ========================================================================== */
+
+.app-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background-color: var(--bg-base);
+  position: relative;
+  overflow: hidden;
+}
+
+.app-workspace {
+  display: flex;
+  flex: 1;
+  height: calc(100vh - var(--titlebar-height) - var(--playerbar-height));
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+
+.main-scroll-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+  scroll-behavior: smooth;
+}
+
+.content-container {
+  padding: 24px 36px 60px;
+  max-width: 1600px;
+  margin: 0 auto;
+  width: 100%;
+}
+

@@ -1,6 +1,7 @@
 import React from "react";
 import { X, Play, Trash2, Music, Shuffle, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 
 export const QueueDrawer = () => {
   const { 
@@ -13,6 +14,8 @@ export const QueueDrawer = () => {
     setQueue,
     isPlaying
   } = useAudioPlayer();
+
+  const dialogRef = useModalA11y(showQueue, () => setShowQueue(false));
 
   if (!showQueue) return null;
 
@@ -30,7 +33,7 @@ export const QueueDrawer = () => {
 
   return (
     <div className="queue-drawer-backdrop" onClick={() => setShowQueue(false)}>
-      <aside className="queue-drawer glass-panel" onClick={(e) => e.stopPropagation()}>
+      <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label="Fila de reprodução" className="queue-drawer glass-panel" onClick={(e) => e.stopPropagation()}>
         <div className="queue-header">
           <div className="queue-header-title">
             <Disc3 size={18} className="text-red-500 mr-2" />

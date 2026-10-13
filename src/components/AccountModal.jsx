@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
 import "./AccountModal.css";
+import { useModalA11y } from "../hooks/useModalA11y";
 
 const GoogleLogo = ({ size = 24 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24">
@@ -198,12 +199,14 @@ export const AccountModal = () => {
     }, 1000);
   };
 
+  const dialogRef = useModalA11y(showAccountModal, () => setShowAccountModal(false));
+
   if (!showAccountModal) return null;
 
   if (userAccount?.isConnected) {
     return (
       <div className="account-modal-backdrop animate-fade-in" onClick={() => setShowAccountModal(false)}>
-        <div className="account-modal-card glass-panel am-card" onClick={(e) => e.stopPropagation()}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Conta" className="account-modal-card glass-panel am-card" onClick={(e) => e.stopPropagation()}>
           <div className="am-head">
             <div className="am-head-title">
               <GoogleLogo size={18} />
@@ -313,7 +316,7 @@ export const AccountModal = () => {
 
   return (
     <div className="account-modal-backdrop animate-fade-in" onClick={() => setShowAccountModal(false)}>
-      <div className="account-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Conta" className="account-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
         {/* Cabeçalho do Modal */}
         <div className="account-header">
           <div className="account-title-wrap">

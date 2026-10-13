@@ -6,6 +6,8 @@ import { Header } from "./components/Header";
 import { PlayerBar } from "./components/PlayerBar";
 import { LyricsModal } from "./components/LyricsModal";
 import { EqualizerModal } from "./components/EqualizerModal";
+import { NowPlaying } from "./components/NowPlaying";
+import "./components/NowPlaying.css";
 import { VisualizerOverlay } from "./components/VisualizerOverlay";
 import { QueueDrawer } from "./components/QueueDrawer";
 import { MiniPlayer } from "./components/MiniPlayer";
@@ -13,6 +15,8 @@ import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider } from "./context/DevErrorContext";
 import { UpdateProvider } from "./context/UpdateContext";
+import { ToastProvider } from "./context/ToastContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { 
   DevErrorToast, 
   DevErrorFloatingBadge, 
@@ -46,6 +50,15 @@ const MainApp = () => {
   const [selectedMood, setSelectedMood] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
+
+  // Sidebar: recolhe sozinha em janelas estreitas (<900px); o botão alterna manualmente
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 900px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 900px)");
+    const onChange = (e) => setSidebarCollapsed(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // Atalhos de teclado globais desktop (Bloqueados se não autenticado)
   useEffect(() => {
@@ -165,6 +178,8 @@ const MainApp = () => {
           activeTab={activeTab} 
           setActiveTab={setActiveTab} 
           onSelectPlaylist={handleSelectPlaylist} 
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
         />
 
         <div className="main-scroll-area custom-scrollbar">
@@ -174,7 +189,9 @@ const MainApp = () => {
           />
 
           <main className="content-container">
-            {renderActiveView()}
+            <div key={activeTab} className="tab-transition">
+              {renderActiveView()}
+            </div>
           </main>
         </div>
       </div>
@@ -184,6 +201,7 @@ const MainApp = () => {
 
       {/* Modais & Recursos Especiais */}
       <LyricsModal />
+      <NowPlaying />
       <EqualizerModal />
       <VisualizerOverlay />
       <QueueDrawer />
@@ -196,7 +214,9 @@ const MainApp = () => {
 export default function App() {
   return (
     <ErrorBoundary>
+      <ThemeProvider>
       <DevErrorProvider>
+        <ToastProvider>
         <AudioPlayerProvider>
           <UpdateProvider>
             <MainApp />
@@ -206,7 +226,9 @@ export default function App() {
           <DevErrorFloatingBadge />
           <DevErrorModal />
         </AudioPlayerProvider>
+        </ToastProvider>
       </DevErrorProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

@@ -57,7 +57,7 @@ export const PlaylistDetailView = ({ playlist }) => {
       </div>
 
       <div className="tracks-table-container">
-        <AsyncState loading={loading} error={error} onRetry={reload} />
+        <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
         {tracks.length > 0 && (
           <div className="top-tracks-table">
             <div className="tracks-table-header">

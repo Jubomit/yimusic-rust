@@ -44,6 +44,25 @@ const api = {
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track)
   },
+  // Player (motor de reprodução: janela oculta do YouTube Music, controlada pelo processo principal)
+  player: {
+    load: (id, autoplay) => ipcRenderer.invoke("player:load", { id, autoplay }),
+    play: () => ipcRenderer.send("player:play"),
+    pause: () => ipcRenderer.send("player:pause"),
+    seek: (seconds) => ipcRenderer.send("player:seek", seconds),
+    setVolume: (volume) => ipcRenderer.send("player:volume", volume),
+    setEq: (gains) => ipcRenderer.send("player:eq", gains),
+    onState: (callback) => {
+      const handler = (_event, state) => callback(state);
+      ipcRenderer.on("player:state", handler);
+      return () => ipcRenderer.removeListener("player:state", handler);
+    },
+    onSpectrum: (callback) => {
+      const handler = (_event, data) => callback(data);
+      ipcRenderer.on("player:spectrum", handler);
+      return () => ipcRenderer.removeListener("player:spectrum", handler);
+    }
+  },
   // Utilitários
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
   // Auto-update

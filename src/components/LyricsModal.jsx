@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { X, Play, Music, Sparkles, Volume2 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 
 export const LyricsModal = () => {
   const { currentTrack, currentTime, seekTo, isPlaying, showLyrics, setShowLyrics, lyrics, lyricsSynced, lyricsLoading } = useAudioPlayer();
@@ -32,10 +33,12 @@ export const LyricsModal = () => {
     }
   }, [activeIndex]);
 
+  const dialogRef = useModalA11y(showLyrics, () => setShowLyrics(false));
+
   if (!showLyrics) return null;
 
   return (
-    <div className="lyrics-modal-backdrop animate-fade-in">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Letras" className="lyrics-modal-backdrop animate-fade-in">
       {/* Fundo dinâmico com arte do álbum desfocada e iluminação ambiente */}
       <div 
         className="lyrics-ambient-bg" 

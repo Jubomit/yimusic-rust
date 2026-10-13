@@ -1,21 +1,13 @@
 // Cliente do YouTube Music (Innertube) — executa SOMENTE no processo principal.
-// Entrega ao renderer apenas dados públicos já normalizados (faixas, playlists, letras)
-// e URLs de um proxy de streaming local; cookies/tokens nunca saem daqui.
-const http = require("http");
+// Entrega ao renderer apenas dados públicos já normalizados (faixas, playlists, letras).
+// A reprodução fica em electron/player.cjs (janela oculta do YouTube Music); cookies/tokens nunca saem daqui.
 const crypto = require("crypto");
-const { Readable } = require("stream");
 
 let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
 let ytPromise = null;
 let getSession = () => null;
 let platformReady = false;
-
-// Proxy de streaming
-let proxyServer = null;
-let proxyBase = "";
-const proxyToken = crypto.randomBytes(16).toString("hex");
-const streamCache = new Map(); // videoId -> { url, size, mime, expires }
 
 function init({ sessionProvider }) {
   getSession = sessionProvider;
@@ -118,7 +110,6 @@ function toTrack(item, fallback = {}) {
     artist,
     album: txt(item.album?.name) || fallback.album || "",
     duration: item.duration?.seconds || (typeof item.duration === "number" ? item.duration : 0),
-    audioUrl: streamUrlFor(id),
     cover: pickThumb(item) || fallback.cover || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
     color,
     secondaryColor,
@@ -190,13 +181,21 @@ function playlistHeader(pl) {
   };
 }
 
+const PLAYLIST_MAX_TRACKS = 500;
+
+// Segue as continuações da playlist (cada página traz ~100 faixas)
 async function playlist(id) {
   const pid = String(id || "").replace(/^VL/, "");
   if (!/^[\w-]{2,64}$/.test(pid)) throw new Error("Playlist inválida.");
   const client = await getClient();
-  const pl = await client.music.getPlaylist(pid);
+  let pl = await client.music.getPlaylist(pid);
   const header = playlistHeader(pl);
-  const tracks = dedupeTracks((pl.items || pl.contents || []).map((i) => toTrack(i, { cover: header.cover })));
+  const items = [...(pl.items || [])];
+  while (pl.has_continuation && items.length < PLAYLIST_MAX_TRACKS) {
+    pl = await pl.getContinuation();
+    items.push(...(pl.items || []));
+  }
+  const tracks = dedupeTracks(items.map((i) => toTrack(i, { cover: header.cover })));
   return { id: pid, ...header, tracks };
 }
 
@@ -214,12 +213,17 @@ async function likedSongs() {
   return playlist("LM");
 }
 
+// A biblioteca vem como seções (Grid/MusicShelf); os cards ficam em grid.items / shelf.contents
+async function libraryPlaylists(client) {
+  const lib = await client.music.getLibrary();
+  const items = (lib.contents || []).flatMap((section) => section?.items || section?.contents || []);
+  return items.map(toPlaylistCard).filter(Boolean);
+}
+
 async function library() {
   requirePersonal();
   const client = await getClient();
-  const lib = await client.music.getLibrary();
-  const items = lib.playlists || lib.contents || [];
-  return { playlists: items.map(toPlaylistCard).filter(Boolean) };
+  return { playlists: await libraryPlaylists(client) };
 }
 
 async function setLike({ id, like }) {
@@ -279,117 +283,15 @@ async function lyrics({ id, title, artist, duration }) {
   return { synced: false, lines: [] };
 }
 
-// ==========================================
-// Proxy de streaming (127.0.0.1)
-// ==========================================
-function streamUrlFor(videoId) {
-  return proxyBase ? `${proxyBase}/${proxyToken}/${videoId}` : "";
-}
-
-async function resolveStream(videoId) {
-  const cached = streamCache.get(videoId);
-  if (cached && cached.expires > Date.now()) return cached;
-
-  const client = await getClient();
-  const info = await client.music.getInfo(videoId);
-  // WebM/Opus toca direto no <audio>; o MP4 do YouTube é DASH fragmentado e exigiria MSE
-  let fmt;
-  try {
-    fmt = info.chooseFormat({ type: "audio", quality: "best", format: "webm" });
-  } catch {
-    fmt = info.chooseFormat({ type: "audio", quality: "best" });
-  }
-  const url = await fmt.decipher(client.session.player);
-  const entry = {
-    url,
-    size: Number(fmt.content_length) || 0,
-    mime: (fmt.mime_type || "audio/mp4").split(";")[0],
-    expires: Date.now() + 30 * 60 * 1000
-  };
-  streamCache.set(videoId, entry);
-  if (streamCache.size > 50) streamCache.delete(streamCache.keys().next().value);
-  return entry;
-}
-
-async function handleStream(req, res) {
-  const m = req.url.match(/^\/([0-9a-f]{32})\/([\w-]{11})(?:\?.*)?$/);
-  const cors = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Range",
-    "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length"
-  };
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, cors).end();
-    return;
-  }
-  if (!m || m[1] !== proxyToken || (req.method !== "GET" && req.method !== "HEAD")) {
-    res.writeHead(403, cors).end();
-    return;
-  }
-
-  const videoId = m[2];
-  const controller = new AbortController();
-  res.on("close", () => controller.abort());
-
-  try {
-    let stream = await resolveStream(videoId);
-    const headers = {};
-    if (req.headers.range) headers.Range = req.headers.range;
-    let upstream = await fetch(stream.url, { headers, signal: controller.signal });
-    if (upstream.status === 403 || upstream.status === 410) {
-      // URL expirou: renova uma vez
-      streamCache.delete(videoId);
-      stream = await resolveStream(videoId);
-      upstream = await fetch(stream.url, { headers, signal: controller.signal });
-    }
-    const out = { ...cors, "Content-Type": stream.mime, "Accept-Ranges": "bytes" };
-    for (const h of ["content-length", "content-range"]) {
-      const v = upstream.headers.get(h);
-      if (v) out[h] = v;
-    }
-    res.writeHead(upstream.status, out);
-    if (req.method === "HEAD" || !upstream.body) {
-      res.end();
-      return;
-    }
-    Readable.fromWeb(upstream.body).on("error", () => res.destroy()).pipe(res);
-  } catch (err) {
-    if (controller.signal.aborted) return;
-    console.warn("[YTM] Falha no stream:", err?.message);
-    if (!res.headersSent) res.writeHead(502, cors);
-    res.end();
-  }
-}
-
-function startProxy() {
-  if (proxyServer) return Promise.resolve(proxyBase);
-  return new Promise((resolve, reject) => {
-    proxyServer = http.createServer((req, res) => {
-      handleStream(req, res).catch(() => res.destroy());
-    });
-    proxyServer.once("error", reject);
-    proxyServer.listen(0, "127.0.0.1", () => {
-      proxyBase = `http://127.0.0.1:${proxyServer.address().port}`;
-      resolve(proxyBase);
-    });
-  });
-}
-
-function stopProxy() {
-  if (proxyServer) proxyServer.close();
-  proxyServer = null;
-}
-
 module.exports = {
   init,
-  startProxy,
-  stopProxy,
   search,
   home,
   playlist,
   album,
   likedSongs,
   library,
+  libraryPlaylists,
   related,
   setLike,
   lyrics

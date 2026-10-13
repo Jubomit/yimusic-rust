@@ -41,7 +41,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
       {debounced ? (
         <>
-          <AsyncState loading={loading} error={error} onRetry={reload} label="Buscando no YouTube Music..." />
+          <AsyncState loading={loading} error={error} onRetry={reload} label="Buscando no YouTube Music..." variant="list" />
 
           {!loading && !error && tracks.length === 0 && playlists.length === 0 && (
             <div className="empty-state-box">

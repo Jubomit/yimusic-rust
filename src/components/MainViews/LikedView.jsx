@@ -64,7 +64,7 @@ export const LikedView = () => {
       </div>
 
       <div className="tracks-table-container">
-        <AsyncState loading={loading && likedTracks.length === 0} error={likedTracks.length === 0 ? error : null} onRetry={reload} />
+        <AsyncState loading={loading && likedTracks.length === 0} error={likedTracks.length === 0 ? error : null} onRetry={reload} variant="list" />
         {likedTracks.length > 0 ? (
           <div className="top-tracks-table">
             <div className="tracks-table-header">

@@ -1,6 +1,46 @@
 import React, { useState } from "react";
-import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound } from "lucide-react";
+import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import "../../styles/skeleton.css";
+
+// Capa com fallback (ícone) quando a imagem falha ou não existe
+export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (!src || failedSrc === src) {
+    return (
+      <div className={`cover-fallback ${className || ""}`} role="img" aria-label={alt}>
+        <Music size={24} />
+      </div>
+    );
+  }
+  return <img src={src} alt={alt} className={className} loading={loading} onError={() => setFailedSrc(src)} />;
+};
+
+export const SkeletonGrid = ({ count = 8 }) => (
+  <div className="sk-grid" aria-hidden="true">
+    {Array.from({ length: count }, (_, i) => (
+      <div className="sk-card" key={i}>
+        <div className="sk-block sk-cover" />
+        <div className="sk-block sk-line w70" />
+        <div className="sk-block sk-line w45" />
+      </div>
+    ))}
+  </div>
+);
+
+export const SkeletonList = ({ count = 8 }) => (
+  <div className="sk-list" aria-hidden="true">
+    {Array.from({ length: count }, (_, i) => (
+      <div className="sk-row" key={i}>
+        <div className="sk-block sk-thumb" />
+        <div className="sk-meta">
+          <div className="sk-block sk-line w70" />
+          <div className="sk-block sk-line w45" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
 
 export const formatDuration = (secs) => {
   if (!secs) return "";
@@ -10,12 +50,11 @@ export const formatDuration = (secs) => {
 };
 
 // Estados de carregamento / erro de qualquer consulta ao YouTube Music
-export const AsyncState = ({ loading, error, onRetry, label = "Carregando do YouTube Music..." }) => {
+export const AsyncState = ({ loading, error, onRetry, label = "Carregando do YouTube Music...", variant = "grid" }) => {
   if (loading) {
     return (
-      <div className="empty-state-box">
-        <Loader2 size={40} className="empty-icon animate-spin" />
-        <h3>{label}</h3>
+      <div role="status" aria-label={label}>
+        {variant === "list" ? <SkeletonList /> : <SkeletonGrid />}
       </div>
     );
   }
@@ -72,7 +111,7 @@ export const TrackCard = ({ track, queue }) => {
   return (
     <div className={`quick-pick-item ${active ? "is-active" : ""}`} onClick={() => playTrack(track, queue)}>
       <div className="qp-thumb-wrap">
-        <img src={track.cover} alt={track.title} loading="lazy" />
+        <CoverImage src={track.cover} alt={track.title} />
         <div className={`qp-play-badge ${active && isPlaying ? "playing" : ""}`}>
           <Play size={16} fill="currentColor" />
         </div>
@@ -115,7 +154,7 @@ export const TrackRow = ({ track, queue, index }) => {
           )}
         </span>
       )}
-      <img src={track.cover} alt={track.title} className="track-row-thumb" loading="lazy" />
+      <CoverImage src={track.cover} alt={track.title} className="track-row-thumb" />
       <div className="track-row-meta">
         <span className="track-row-title">{track.title}</span>
         <span className="track-row-artist">{track.artist}</span>
@@ -140,7 +179,7 @@ export const TrackRow = ({ track, queue, index }) => {
 export const PlaylistCard = ({ playlist, onOpen }) => (
   <div className="playlist-card glass-panel" onClick={() => onOpen(playlist)}>
     <div className="card-thumb-wrap">
-      <img src={playlist.cover} alt={playlist.title} loading="lazy" />
+      <CoverImage src={playlist.cover} alt={playlist.title} />
     </div>
     <div className="card-info">
       <h3 className="card-title">{playlist.title}</h3>

@@ -1,5 +1,5 @@
 // Ponte com o YouTube Music (processo principal via window.electronAPI.ytm).
-// Os dados já chegam normalizados: faixas { id, title, artist, album, duration, audioUrl, cover, ... }.
+// Os dados já chegam normalizados: faixas { id, title, artist, album, duration, cover, ... }.
 
 export const isYtmAvailable = () => typeof window !== "undefined" && !!window.electronAPI?.ytm;
 

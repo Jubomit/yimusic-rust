@@ -48,9 +48,12 @@ export const PlayerBar = () => {
     setShowEqualizer,
     showQueue,
     setShowQueue,
+    setShowNowPlaying,
     isMiniPlayer,
     setIsMiniPlayer,
-    frequencyData
+    frequencyData,
+    isAd,
+    isBuffering
   } = useAudioPlayer();
 
   const [hoverTime, setHoverTime] = useState(null);
@@ -119,8 +122,8 @@ export const PlayerBar = () => {
           />
           <button 
             className="thumb-expand-btn"
-            title="Abrir em Tela Cheia / Letras"
-            onClick={() => setShowLyrics(!showLyrics)}
+            title="Tocando agora (tela cheia)"
+            onClick={() => setShowNowPlaying(true)}
           >
             <Maximize2 size={13} />
           </button>
@@ -129,7 +132,7 @@ export const PlayerBar = () => {
         <div className="player-meta">
           <div className="track-title-row">
             <span className="player-title" title={currentTrack.title}>
-              {currentTrack.title}
+              {isAd ? "Anúncio do YouTube Music…" : isBuffering ? `${currentTrack.title} (carregando…)` : currentTrack.title}
             </span>
           </div>
           <div className="track-artist-row">

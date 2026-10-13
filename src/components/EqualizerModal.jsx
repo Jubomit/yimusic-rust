@@ -1,6 +1,7 @@
 import React from "react";
 import { X, Sliders, RotateCcw, Zap, Volume2, Sparkles } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useModalA11y } from "../hooks/useModalA11y";
 import { EQUALIZER_PRESETS } from "../data/mockData";
 
 export const EqualizerModal = () => {
@@ -12,6 +13,8 @@ export const EqualizerModal = () => {
     applyEqualizerPreset,
     setSpecificGain
   } = useAudioPlayer();
+
+  const dialogRef = useModalA11y(showEqualizer, () => setShowEqualizer(false));
 
   if (!showEqualizer) return null;
 
@@ -37,7 +40,7 @@ export const EqualizerModal = () => {
 
   return (
     <div className="eq-modal-backdrop animate-fade-in" onClick={() => setShowEqualizer(false)}>
-      <div className="eq-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Equalizador" className="eq-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
         {/* Cabeçalho */}
         <div className="eq-header">
           <div className="eq-title-wrap">

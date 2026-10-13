@@ -1,0 +1,173 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  X, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1,
+  Heart, Volume2, Volume1, VolumeX, Music
+} from "lucide-react";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+
+const formatTime = (secs) => {
+  if (!secs || isNaN(secs) || secs < 0) return "0:00";
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+};
+
+export const NowPlaying = () => {
+  const {
+    currentTrack, isPlaying, currentTime, duration, volume, isMuted,
+    repeatMode, setRepeatMode, isShuffle, setIsShuffle,
+    togglePlay, nextTrack, prevTrack, seekTo, changeVolume, toggleMute,
+    toggleLike, isLiked, showNowPlaying, setShowNowPlaying, isMiniPlayer,
+    lyrics, lyricsSynced, lyricsLoading
+  } = useAudioPlayer();
+
+  const [brokenCover, setBrokenCover] = useState(null);
+  const activeLineRef = useRef(null);
+  const scrollRef = useRef(null);
+
+  const open = showNowPlaying && !isMiniPlayer;
+
+  const activeIndex = !lyricsSynced
+    ? -1
+    : lyrics.reduce((latest, line, idx) => (currentTime >= line.time ? idx : latest), 0);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") setShowNowPlaying(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setShowNowPlaying]);
+
+  useEffect(() => {
+    if (!open || !activeLineRef.current || !scrollRef.current) return;
+    const c = scrollRef.current;
+    const el = activeLineRef.current;
+    c.scrollTo({
+      top: Math.max(0, el.offsetTop - c.offsetHeight / 2 + el.offsetHeight / 2),
+      behavior: "smooth"
+    });
+  }, [activeIndex, open]);
+
+  if (!open) return null;
+
+  const coverBroken = !currentTrack.cover || brokenCover === currentTrack.cover;
+  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const liked = isLiked(currentTrack.id);
+
+  const cycleRepeat = () =>
+    setRepeatMode(repeatMode === "all" ? "one" : repeatMode === "one" ? "off" : "all");
+
+  const handleSeek = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seekTo(ratio * duration);
+  };
+
+  const VolIcon = isMuted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+
+  return (
+    <div className="np-backdrop animate-fade-in" role="dialog" aria-label="Tocando agora">
+      {!coverBroken && (
+        <div className="np-bg-img" style={{ backgroundImage: `url(${currentTrack.cover})` }} />
+      )}
+      <div className="np-bg-glow" />
+
+      <button className="np-close" onClick={() => setShowNowPlaying(false)} title="Fechar (Esc)">
+        <X size={22} />
+      </button>
+
+      <div className="np-layout">
+        <section className="np-main">
+          <div className={`np-cover-wrap ${isPlaying ? "playing" : ""}`}>
+            {coverBroken ? (
+              <div className="np-cover np-cover-fallback"><Music size={80} /></div>
+            ) : (
+              <img
+                className="np-cover"
+                src={currentTrack.cover}
+                alt={currentTrack.title}
+                onError={() => setBrokenCover(currentTrack.cover)}
+              />
+            )}
+          </div>
+
+          <div className="np-meta">
+            <h1 className="np-title" title={currentTrack.title}>{currentTrack.title}</h1>
+            <p className="np-artist">{currentTrack.artist}</p>
+            {currentTrack.album && <p className="np-album">{currentTrack.album}</p>}
+          </div>
+
+          <div className="np-seek">
+            <span className="np-time">{formatTime(currentTime)}</span>
+            <div className="np-seek-track" onClick={handleSeek}>
+              <div className="np-seek-fill" style={{ width: `${progress}%` }} />
+            </div>
+            <span className="np-time">{formatTime(duration)}</span>
+          </div>
+
+          <div className="np-controls">
+            <button className={`np-btn ${isShuffle ? "active" : ""}`} onClick={() => setIsShuffle(!isShuffle)} title="Aleatório">
+              <Shuffle size={19} />
+            </button>
+            <button className="np-btn" onClick={prevTrack} title="Anterior"><SkipBack size={24} /></button>
+            <button className="np-play" onClick={togglePlay} title={isPlaying ? "Pausar" : "Reproduzir"}>
+              {isPlaying ? <Pause size={28} fill="currentColor" /> : <Play size={28} fill="currentColor" />}
+            </button>
+            <button className="np-btn" onClick={nextTrack} title="Próxima"><SkipForward size={24} /></button>
+            <button className={`np-btn ${repeatMode !== "off" ? "active" : ""}`} onClick={cycleRepeat} title="Repetir">
+              {repeatMode === "one" ? <Repeat1 size={19} /> : <Repeat size={19} />}
+            </button>
+          </div>
+
+          <div className="np-extra">
+            <button
+              className={`np-btn ${liked ? "liked" : ""}`}
+              onClick={() => toggleLike(currentTrack.id)}
+              title={liked ? "Remover dos favoritos" : "Favoritar"}
+            >
+              <Heart size={20} fill={liked ? "currentColor" : "none"} />
+            </button>
+            <div className="np-volume">
+              <button className="np-btn" onClick={toggleMute} title={isMuted ? "Desmutar" : "Mutar"}>
+                <VolIcon size={20} />
+              </button>
+              <input
+                type="range" min="0" max="1" step="0.01"
+                value={isMuted ? 0 : volume}
+                onChange={(e) => changeVolume(parseFloat(e.target.value))}
+                className="volume-slider"
+                style={{ "--volume-percent": `${(isMuted ? 0 : volume) * 100}%` }}
+              />
+            </div>
+          </div>
+        </section>
+
+        <aside className="np-lyrics custom-scrollbar" ref={scrollRef}>
+          {lyrics.length > 0 ? (
+            lyrics.map((line, idx) => {
+              const isActive = idx === activeIndex;
+              const cls = !lyricsSynced ? "plain" : isActive ? "active" : idx < activeIndex ? "past" : "";
+              return (
+                <p
+                  key={idx}
+                  ref={isActive ? activeLineRef : null}
+                  className={`np-line ${cls}`}
+                  onClick={lyricsSynced ? () => seekTo(line.time) : undefined}
+                >
+                  {line.text}
+                </p>
+              );
+            })
+          ) : (
+            <div className="np-no-lyrics">
+              <Music size={40} />
+              <p>{lyricsLoading ? "Buscando letra..." : currentTrack.id ? "Nenhuma letra disponível." : "Nenhuma faixa em reprodução."}</p>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+};
