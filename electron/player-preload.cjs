@@ -1,10 +1,12 @@
 // Preload da janela OCULTA do player (music.youtube.com).
 // Não expõe nada à página: só observa o <video>, aplica EQ/volume via Web Audio e conversa com o main por IPC.
-const { ipcRenderer } = require("electron");
+const { ipcRenderer, webFrame } = require("electron");
 
 const FREQS = [60, 250, 1000, 4000, 14000];
 const END_MARGIN_S = 0.15; // pausa um pouco antes do fim da faixa (o YouTube emenda a próxima no mesmo <video>)
 const END_FADE_S = 0.08; // rampa curta até o silêncio no fim exato da faixa (sem estalo)
+const END_SAFETY_S = 0.15; // folga: approxDurationMs pode passar ~30 ms da fronteira real
+const END_FALLBACK_S = 0.4; // sem duração precisa: a duração do <video> é arredondada, corta antes
 
 let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, autoplay: true };
 let ctx = null;
@@ -27,7 +29,51 @@ const currentId = () => new URLSearchParams(location.search).get("v") || "";
 function lockDuration() {
   // Durante anúncio o <video> tem a duração do anúncio: travar agora cortaria a faixa real
   if (songDuration || !video || currentId() !== expectedId || isAd()) return;
-  if (Number.isFinite(video.duration) && video.duration > 0) songDuration = video.duration;
+  if (Number.isFinite(video.duration) && video.duration > 0) {
+    songDuration = video.duration;
+    fetchPreciseEnd();
+  }
+}
+
+// A duração do <video> é o lengthSeconds arredondado (ex.: 165), mas o áudio real acaba antes
+// (ex.: 164,956 s) e o YouTube emenda a próxima faixa exatamente ali. A duração precisa
+// (approxDurationMs do áudio) só existe no player da página: lida no mundo principal.
+let preciseEnd = 0;
+let preciseTries = 0;
+let preciseBusy = false;
+async function fetchPreciseEnd() {
+  if (preciseEnd || preciseBusy || preciseTries >= 10 || !/^[\w-]{6,20}$/.test(expectedId)) return;
+  preciseBusy = true;
+  preciseTries += 1;
+  try {
+    const ms = await webFrame.executeJavaScript(`(() => {
+      try {
+        const mp = document.querySelector("#movie_player");
+        if (!mp || typeof mp.getPlayerResponse !== "function" || mp.getVideoData?.().video_id !== "${expectedId}") return 0;
+        const f = (mp.getPlayerResponse()?.streamingData?.adaptiveFormats || [])
+          .filter((x) => String(x.mimeType).startsWith("audio/"))
+          .map((x) => Number(x.approxDurationMs))
+          .filter((n) => n > 0);
+        return f.length ? Math.min(...f) : 0;
+      } catch { return 0; }
+    })()`);
+    const s = Number(ms) / 1000;
+    // Só aceita valor coerente com a duração do <video> (evita dado de outra faixa)
+    if (s > 2 && songDuration && Math.abs(s - songDuration) < 2) {
+      preciseEnd = s;
+      scheduleEndMute(true);
+    }
+  } catch {
+    // tenta de novo no próximo timeupdate
+  } finally {
+    preciseBusy = false;
+  }
+}
+
+// Instante (tempo do <video>) em que a faixa pedida deve estar em silêncio
+function cutTime() {
+  if (!songDuration) return 0;
+  return preciseEnd ? Math.min(songDuration, preciseEnd) - END_SAFETY_S : songDuration - END_FALLBACK_S;
 }
 
 function emit(extra = {}) {
@@ -65,7 +111,7 @@ function scheduleEndMute(force = false) {
   const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
   lockDuration();
   const active = !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
-  const left = active ? (songDuration - video.currentTime) / (video.playbackRate || 1) : 0;
+  const left = active ? (cutTime() - video.currentTime) / (video.playbackRate || 1) : 0;
   const end = active ? now + Math.max(0, left) : 0;
   // timeupdate a cada ~250 ms: só reagenda se o fim previsto mudou (evita estalo no meio da rampa)
   if (!force && active && scheduledEnd && Math.abs(end - scheduledEnd) < 0.05) return;
@@ -156,6 +202,7 @@ function attach(el) {
   }
   el.addEventListener("timeupdate", () => {
     if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
+    if (songDuration && !preciseEnd) fetchPreciseEnd();
     emit();
     scheduleEndMute();
   });
@@ -206,7 +253,7 @@ setInterval(() => {
   }
   if (endedSent || isAd() || video.paused) return;
   lockDuration();
-  if (songDuration > 2 && songDuration - video.currentTime < END_MARGIN_S) finishTrack();
+  if (songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
 }, 50);
 
 // Espectro para o visualizador (~30 fps, só enquanto toca)
