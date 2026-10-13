@@ -14,6 +14,7 @@ import {
   ArrowRight 
 } from "lucide-react";
 import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
+import Avatar from "./Avatar";
 import "./AccountModal.css";
 import { useSecurity } from "../context/SecurityContext";
 import { useModalA11y } from "../hooks/useModalA11y";
@@ -92,7 +93,7 @@ export const AccountModal = () => {
         isConnected: true,
         name: "Usuário Google (Web Dev)",
         email: "usuario.google@gmail.com",
-        avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&auto=format&fit=crop&q=80",
+        avatar: "",
         isPremium: true,
         channelId: "UC_ytm_web_session",
         syncedPlaylists: 10,
@@ -193,7 +194,7 @@ export const AccountModal = () => {
         isConnected: true,
         name: "Usuário YouTube Music",
         email: "sessao.autenticada@youtube.com",
-        avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&auto=format&fit=crop&q=80",
+        avatar: "",
         isPremium: true,
         channelId: "UC_ytm_cookie_session",
         syncedPlaylists: 15,
@@ -226,7 +227,7 @@ export const AccountModal = () => {
           <div className="am-body">
             <div className="am-profile">
               <div className="am-avatar-wrap">
-                <img src={userAccount.avatar} alt={userAccount.name} className="am-avatar" />
+                <Avatar src={userAccount.avatar} alt={userAccount.name} className="am-avatar" size={32} />
                 <span className="am-dot" title="Sincronização ativa"></span>
               </div>
               <div className="am-who">

@@ -83,7 +83,6 @@ body {
   overflow-x: hidden;
   scrollbar-gutter: stable;
   position: relative;
-  scroll-behavior: smooth;
 }
 
 .content-container {

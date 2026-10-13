@@ -31,7 +31,7 @@ export const updateLabel =(status) => {
   }
 };
 
-export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
+export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
   const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   const playlists = data?.playlists || [];
@@ -118,11 +118,8 @@ export const Sidebar = ({ activeTab, setActiveTab, onSelectPlaylist, collapsed =
         {playlists.map((pl) => (
           <div
             key={pl.browseId}
-            className={`playlist-item ${activeTab === `pl-${pl.id}` ? "active" : ""}`}
-            onClick={() => {
-              setActiveTab(`pl-${pl.id}`);
-              if (onSelectPlaylist) onSelectPlaylist(pl);
-            }}
+            className={`playlist-item ${activeTab === "playlist-detail" && selectedPlaylist?.id === pl.id ? "active" : ""}`}
+            onClick={() => onSelectPlaylist?.(pl)}
           >
             <div className="playlist-thumb">
               <img src={pl.cover} alt={pl.title} loading="lazy" />

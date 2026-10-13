@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useDevError } from "../../context/DevErrorContext";
+import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { 
   Bug, 
   X, 
@@ -16,7 +17,8 @@ import {
   ChevronUp, 
   Zap, 
   CheckCircle2,
-  FileText
+  FileText,
+  User
 } from "lucide-react";
 
 export const DevErrorModal = () => {
@@ -59,6 +61,8 @@ export const DevErrorModal = () => {
       return true;
     });
   }, [errors, activeTab, searchQuery]);
+
+  const { userAccount, devAvatarOverride, setDevAvatarOverride } = useAudioPlayer();
 
   if (!isModalOpen) return null;
 
@@ -105,6 +109,12 @@ export const DevErrorModal = () => {
     await triggerTestBack("Erro de teste disparado no Back-end (Electron/Node)");
     setTimeout(() => setTestStatus(null), 2500);
   };
+
+  // real -> sem foto -> imagem quebrada -> real
+  const cycleAvatar = () => {
+    setDevAvatarOverride(devAvatarOverride === null ? "" : devAvatarOverride === "" ? "https://invalid.invalid/avatar.png" : null);
+  };
+  const avatarLabel = devAvatarOverride === null ? "real" : devAvatarOverride === "" ? "sem foto" : "imagem quebrada";
 
   const isElectron = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
 
@@ -178,6 +188,11 @@ export const DevErrorModal = () => {
             <button className="dev-btn-action test-back" onClick={handleTestBack} title="Simular erro no back">
               <Terminal size={13} />
               <span>Testar Back</span>
+            </button>
+
+            <button className="dev-btn-action" onClick={cycleAvatar} disabled={!userAccount} title="Alterna o avatar: real, sem foto, imagem quebrada">
+              <User size={13} />
+              <span>Avatar: {avatarLabel}</span>
             </button>
 
             <button className="dev-btn-action" onClick={handleCopyAll} disabled={errors.length === 0} title="Copiar todos os erros">

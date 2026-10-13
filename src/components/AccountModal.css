@@ -67,6 +67,13 @@
   box-shadow: 0 0 0 2px var(--ov-10);
 }
 
+/* Fallback (bonequinho): o display:block acima desalinharia o ícone */
+.am-avatar.avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .am-dot {
   position: absolute;
   right: 2px;

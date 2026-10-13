@@ -199,8 +199,8 @@ const REVOKED_SESSION_MESSAGE =
   "Sua sessão do Google foi encerrada ou revogada (ex.: troca de senha ou logout remoto). " +
   "Por segurança, as credenciais locais foram apagadas. Conecte-se novamente.";
 
-const DEFAULT_AVATAR =
-  "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&auto=format&fit=crop&q=80";
+// Vazio: o renderer mostra o bonequinho padrão (componente Avatar)
+const DEFAULT_AVATAR = "";
 
 // Configura o User-Agent padrão global do Electron antes da criação de janelas
 app.userAgentFallback = CHROME_USER_AGENT;
@@ -296,8 +296,11 @@ async function fetchAccountWithInnertube(sessionData) {
     if (accountData?.account_name?.text) {
       name = accountData.account_name.text;
     }
-    if (accountData?.account_photo?.thumbnails?.[0]?.url) {
-      avatar = accountData.account_photo.thumbnails[0].url;
+    // youtubei.js 18: account_photo é um array de Thumbnail (maior primeiro), não { thumbnails }
+    const photos = accountData?.account_photo;
+    const photoUrl = (Array.isArray(photos) ? photos : photos?.thumbnails)?.[0]?.url;
+    if (typeof photoUrl === "string" && photoUrl.startsWith("https://")) {
+      avatar = photoUrl;
     }
   } catch (e) {
     const status = classifyInnertubeError(e);

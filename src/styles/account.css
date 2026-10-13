@@ -504,6 +504,23 @@
   border: 2px solid var(--ov-25);
 }
 
+.avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--ov-10);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.user-profile-avatar-btn .avatar-fallback {
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--ov-25);
+  box-sizing: border-box;
+}
+
 .user-online-pip {
   position: absolute;
   bottom: 0;

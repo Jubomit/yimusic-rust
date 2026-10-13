@@ -12,6 +12,7 @@ import {
   Crown,
   LogIn
 } from "lucide-react";
+import Avatar from "./Avatar";
 import { MOOD_CATEGORIES } from "../data/mockData";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 
@@ -80,10 +81,7 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
             title={`Conectado como ${userAccount.name} • Clique para gerenciar conta`}
             onClick={() => setShowAccountModal(true)}
           >
-            <img 
-              src={userAccount.avatar} 
-              alt={userAccount.name} 
-            />
+            <Avatar src={userAccount.avatar} alt={userAccount.name} />
             <span className="user-online-pip"></span>
           </div>
         ) : (

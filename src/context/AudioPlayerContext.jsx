@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from "react";
 import { EQUALIZER_PRESETS } from "../data/mockData";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { player, isPlayerAvailable } from "../services/player";
@@ -90,7 +90,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   // Conta do YouTube / Google vinculada (Obrigatória e Validada para acesso)
-  const [userAccount, setUserAccount] = useState(() => {
+  const [storedAccount, setUserAccount] = useState(() => {
     try {
       const saved = localStorage.getItem("ytm_user_account");
       if (saved) {
@@ -108,6 +108,12 @@ export const AudioPlayerProvider = ({ children }) => {
     }
   });
   const [showAccountModal, setShowAccountModal] = useState(false);
+  // Só dev (Dev Error Log): força o avatar para testar o fallback. null = foto real, "" = sem foto, URL = imagem
+  const [devAvatarOverride, setDevAvatarOverride] = useState(null);
+  const userAccount = useMemo(
+    () => (storedAccount && devAvatarOverride !== null ? { ...storedAccount, avatar: devAvatarOverride } : storedAccount),
+    [storedAccount, devAvatarOverride]
+  );
   const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
   // Aviso de segurança exibido na tela de login (ex.: sessão revogada pelo Google)
   const [sessionNotice, setSessionNoticeRaw] = useState("");
@@ -582,6 +588,8 @@ export const AudioPlayerProvider = ({ children }) => {
         setDiscordRpcEnabled,
         // Conta de Usuário & Sincronização
         userAccount,
+        devAvatarOverride,
+        setDevAvatarOverride,
         showAccountModal,
         setShowAccountModal,
         connectAccount,

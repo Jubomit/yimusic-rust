@@ -29,7 +29,8 @@
 /* Sidebar: botão de colapso e modo ícones */
 .sidebar { transition: width var(--transition-smooth); overflow: hidden; }
 .sidebar-collapse-btn {
-  align-self: flex-end;
+  align-self: flex-start;
+  margin-left: 8px;
   width: 32px;
   height: 32px;
   margin-bottom: 8px;
@@ -45,18 +46,28 @@
 }
 .sidebar-collapse-btn:hover { background: var(--ov-08); color: var(--text-primary); }
 
-.sidebar.collapsed { --sidebar-width: 68px; padding: 16px 8px; align-items: stretch; }
-.sidebar.collapsed .sidebar-collapse-btn { align-self: center; }
-.sidebar.collapsed .nav-item { justify-content: center; padding: 10px 0; gap: 0; }
-.sidebar.collapsed .nav-item > span { display: none; }
-.sidebar.collapsed .nav-item.active::before { top: 20%; bottom: 20%; }
+/* Recolhida: nada muda de posição horizontal, só a largura anima.
+   72px = padding 12 + ícone em 26 (centro 36) e thumb em 18 (centro 36), iguais aos da expandida. */
+.sidebar.collapsed { --sidebar-width: 72px; }
+.sidebar .nav-item { overflow: hidden; }
+.sidebar .nav-icon { flex-shrink: 0; }
+.sidebar .nav-item > span,
+.sidebar .playlist-info { transition: opacity var(--transition-fast); }
+.sidebar.collapsed .nav-item > span,
+.sidebar.collapsed .playlist-info { opacity: 0; }
+.sidebar.collapsed .playlists-list { overflow-x: hidden; scrollbar-width: none; }
+/* Textos não quebram linha enquanto a largura anima (senão os itens crescem e tudo abaixo pula) */
+.sidebar .nav-item > span,
+.sidebar-section-header,
+.playlist-count,
+.audio-engine-card,
+.sidebar-author-badge { white-space: nowrap; }
+.sidebar .nav-item > span:not(.nav-badge) { overflow: hidden; text-overflow: ellipsis; }
+/* Recolhida: blocos com altura própria ficam invisíveis mas mantêm o espaço (sem salto vertical) */
 .sidebar.collapsed .sidebar-section-header,
-.sidebar.collapsed .playlist-info,
 .sidebar.collapsed .audio-engine-card,
-.sidebar.collapsed .sidebar-author-badge,
+.sidebar.collapsed .sidebar-author-badge { visibility: hidden; }
 .sidebar.collapsed .sidebar-version-btn { display: none; }
-.sidebar.collapsed .sidebar-divider { margin: 10px 4px; }
-.sidebar.collapsed .playlist-item { justify-content: center; padding: 6px 0; }
 .sidebar.collapsed .theme-toggle-sidebar { flex-direction: column; border-radius: var(--radius-md); align-self: center; }
 
 @media (max-width: 900px) {

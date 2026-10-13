@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { AudioPlayerProvider, useAudioPlayer, isAccountValid } from "./context/AudioPlayerContext";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
@@ -54,6 +54,12 @@ const MainApp = () => {
   const [selectedMood, setSelectedMood] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
+  const scrollRef = useRef(null);
+
+  // Nova aba/playlist começa no topo
+  useEffect(() => {
+    scrollRef.current?.scrollTo(0, 0);
+  }, [activeTab, selectedPlaylist?.id]);
 
   // Sidebar: recolhe sozinha em janelas estreitas (<900px); o botão alterna manualmente
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -183,20 +189,21 @@ const MainApp = () => {
       <div className="app-workspace">
         <Sidebar 
           activeTab={activeTab} 
-          setActiveTab={setActiveTab} 
-          onSelectPlaylist={handleSelectPlaylist} 
+          setActiveTab={setActiveTab}
+          selectedPlaylist={selectedPlaylist}
+          onSelectPlaylist={handleSelectPlaylist}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <div className="main-scroll-area custom-scrollbar">
+        <div className="main-scroll-area custom-scrollbar" ref={scrollRef}>
           <Header 
             selectedMood={selectedMood} 
             setSelectedMood={setSelectedMood} 
           />
 
           <main className="content-container">
-            <div key={activeTab} className="tab-transition">
+            <div key={`${activeTab}:${selectedPlaylist?.id ?? ""}`} className="tab-transition">
               {renderActiveView()}
             </div>
           </main>

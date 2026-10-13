@@ -86,7 +86,7 @@ export const CookieImportForm = ({
         isConnected: true,
         name: "Sua Conta Google",
         email: "conta.conectada@youtube.com",
-        avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&auto=format&fit=crop&q=80",
+        avatar: "",
         isPremium: true,
         channelId: `UC_cookie_auth_${Date.now()}`,
         syncedPlaylists: 12,
