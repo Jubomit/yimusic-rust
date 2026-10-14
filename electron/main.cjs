@@ -71,7 +71,7 @@ function createMainWindow() {
     minHeight: 680,
     title: "YiMusic — Desktop Pro",
     backgroundColor: "#030305",
-    frame: true, // Ou false se desejar janela 100% frameless
+    frame: false, // 100% frameless: a TitleBar do React desenha busca e controles de janela
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,

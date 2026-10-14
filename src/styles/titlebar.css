@@ -13,6 +13,13 @@
   padding: 0 16px;
   z-index: 100;
   position: relative;
+  -webkit-app-region: drag; /* janela sem moldura nativa: a barra arrasta a janela */
+}
+
+.titlebar-logo,
+.titlebar-center,
+.titlebar-right {
+  -webkit-app-region: no-drag;
 }
 
 .titlebar-left {

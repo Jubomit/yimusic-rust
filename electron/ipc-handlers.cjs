@@ -169,7 +169,7 @@ function registerYtmHandlers({ secureHandle }) {
         const status = auth.classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
-        writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}` });
+        writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}\n${String(err?.stack || "").split("\n").slice(1, 6).join("\n")}` });
         return {
           success: false,
           offline: status === "offline",
