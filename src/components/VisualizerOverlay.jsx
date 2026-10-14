@@ -4,8 +4,15 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 export const VisualizerOverlay = () => {
-  const { showVisualizer, setShowVisualizer, currentTrack, isPlaying, frequencyData } = useAudioPlayer();
+  const { showVisualizer, setShowVisualizer, currentTrack, frequencyData } = useAudioPlayer();
   const canvasRef = useRef(null);
+  // Refs: o loop de desenho lê o valor mais recente sem recriar o efeito (recriar limpava o canvas e piscava)
+  const freqRef = useRef(frequencyData);
+  const trackRef = useRef(currentTrack);
+  useEffect(() => {
+    freqRef.current = frequencyData;
+    trackRef.current = currentTrack;
+  }, [frequencyData, currentTrack]);
 
   useEffect(() => {
     if (!showVisualizer || !canvasRef.current) return;
@@ -23,8 +30,13 @@ export const VisualizerOverlay = () => {
       const dpr = window.devicePixelRatio || 1;
       width = rect.width;
       height = rect.height;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      const w = Math.round(width * dpr);
+      const h = Math.round(height * dpr);
+      // Reatribuir width/height limpa o canvas: só quando o tamanho mudou
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
@@ -33,6 +45,8 @@ export const VisualizerOverlay = () => {
 
     const render = () => {
       ctx.clearRect(0, 0, width, height);
+      const frequencyData = freqRef.current;
+      const currentTrack = trackRef.current;
 
       // Desenhar espectro de frequências
       const barCount = 32;
@@ -75,7 +89,7 @@ export const VisualizerOverlay = () => {
       cancelAnimationFrame(animationId);
       observer.disconnect();
     };
-  }, [showVisualizer, frequencyData, currentTrack]);
+  }, [showVisualizer]);
 
   const dialogRef = useModalA11y(showVisualizer, () => setShowVisualizer(false));
 
