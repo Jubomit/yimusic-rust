@@ -19,8 +19,14 @@ function init({ sessionProvider, allowExternalLyrics }) {
 // ==========================================
 // Cliente Innertube
 // ==========================================
-function setupPlatform(Platform) {
+function setupPlatform(Platform, Parser) {
   if (platformReady) return;
+  // O handler padrão do parser lê `package.json#bugs.url`, campo que o electron-builder remove das
+  // dependências empacotadas: um nó que o youtubei.js não entende (o parser só avisaria e o ignoraria)
+  // virava TypeError e derrubava a página inteira (ex.: a Home). Aqui só registra classe e tipo do erro.
+  Parser.setParserErrorHandler(({ classname, error_type, error }) => {
+    console.warn(`[YTM] parser: ${error_type} em ${classname}${error?.message ? `: ${error.message}` : ""}`);
+  });
   // O youtubei.js exige um avaliador de JS para decifrar as URLs de áudio
   Platform.shim.eval = async (data, env) =>
     new Function(
@@ -50,8 +56,8 @@ async function getClient() {
   ytKey = key;
   yt = null;
   const promise = (async () => {
-    const { Innertube, UniversalCache, Platform } = require("youtubei.js");
-    setupPlatform(Platform);
+    const { Innertube, UniversalCache, Platform, Parser } = require("youtubei.js");
+    setupPlatform(Platform, Parser);
     const opts = { cache: new UniversalCache(false), lang: "pt", location: "BR" };
     return Innertube.create({ ...opts, cookie: session || undefined });
   })();

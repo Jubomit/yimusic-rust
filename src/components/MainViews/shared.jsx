@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X, ArrowUpDown, ChevronDown, Check } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
 import { formatDuration } from "../../utils/time";
@@ -205,16 +205,7 @@ export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => 
         </button>
       )}
     </div>
-    <label className="tracks-sort">
-      <span>Ordenar</span>
-      <select value={sort} onChange={(e) => onSort(e.target.value)} aria-label="Ordenar músicas">
-        {SORT_OPTIONS.map((o) => (
-          <option key={o.key} value={o.key}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <SortMenu sort={sort} onSort={onSort} />
     {query.trim() && (
       <span className="tracks-count">
         {shown} de {total} músicas
@@ -222,6 +213,68 @@ export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => 
     )}
   </div>
 );
+
+// Menu de ordenação no tema do app (o <select> nativo fica fora do estilo)
+const SortMenu = ({ sort, onSort }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const current = SORT_OPTIONS.find((o) => o.key === sort) || SORT_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div className="tracks-sort" ref={ref}>
+      <button
+        type="button"
+        className={`tracks-sort-btn${open ? " open" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Ordenar músicas: ${current.label}`}
+      >
+        <ArrowUpDown size={14} aria-hidden="true" />
+        <span>{current.label}</span>
+        <ChevronDown size={14} className="tracks-sort-chevron" aria-hidden="true" />
+      </button>
+      {open && (
+        <ul className="tracks-sort-menu" role="listbox" aria-label="Ordenar músicas">
+          {SORT_OPTIONS.map((o) => (
+            <li key={o.key} role="option" aria-selected={o.key === sort}>
+              <button
+                type="button"
+                className={o.key === sort ? "active" : ""}
+                onClick={() => {
+                  onSort(o.key);
+                  setOpen(false);
+                }}
+              >
+                <span>{o.label}</span>
+                {o.key === sort && <Check size={14} aria-hidden="true" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
