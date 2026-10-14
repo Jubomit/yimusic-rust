@@ -3,6 +3,9 @@ import { useEffect, useRef } from "react";
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Modais abertos, do mais antigo ao mais novo: só o do topo responde a Esc/Tab
+const openModals = [];
+
 // Acessibilidade de modal: Esc fecha, foco preso dentro, foco volta ao elemento anterior.
 // Use: const ref = useModalA11y(open, onClose); <div ref={ref} role="dialog" aria-modal="true" aria-label="...">
 export function useModalA11y(open, onClose) {
@@ -14,6 +17,8 @@ export function useModalA11y(open, onClose) {
     if (!open) return undefined;
     const previous = document.activeElement;
     const node = ref.current;
+    const self = {};
+    openModals.push(self);
     if (node) {
       const first = node.querySelector(FOCUSABLE);
       if (first) first.focus();
@@ -24,6 +29,7 @@ export function useModalA11y(open, onClose) {
     }
 
     const onKeyDown = (e) => {
+      if (openModals[openModals.length - 1] !== self) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         closeRef.current?.();
@@ -51,6 +57,8 @@ export function useModalA11y(open, onClose) {
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
+      const at = openModals.indexOf(self);
+      if (at !== -1) openModals.splice(at, 1);
       if (previous && typeof previous.focus === "function") previous.focus();
     };
   }, [open]);

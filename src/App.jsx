@@ -79,6 +79,8 @@ const MainApp = () => {
 
       // Ignorar se estiver digitando em inputs
       if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      // Com foco dentro de um diálogo (ex.: Adicionar à playlist) os atalhos de mídia não disparam
+      if (e.target.closest?.("[role=dialog]")) return;
 
       if (e.code === "Space") {
         e.preventDefault();

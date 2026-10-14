@@ -276,12 +276,20 @@ async function setLike({ id, like }) {
 }
 
 async function addToPlaylist({ playlistId, videoId }) {
+  // Só playlists criadas por usuário (PL...): álbuns (MPRE/OLAK), mixes (RD), curtidas (LM) e afins não aceitam faixas
   const pid = String(playlistId).replace(/^VL/, "");
-  if (!/^[\w-]{2,64}$/.test(pid) || pid === "LM") throw new Error("Playlist inválida.");
+  if (!/^PL[\w-]{2,62}$/.test(pid)) throw new Error("Playlist inválida.");
   if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
   requirePersonal();
   const client = await getClient();
-  await client.playlist.addVideos(pid, [String(videoId)]);
+  // Chamada direta (não `playlist.addVideos`): ela descarta o `status` do corpo e uma resposta 200 com falha pareceria sucesso
+  const res = await client.actions.execute("/browse/edit_playlist", {
+    playlistId: pid,
+    actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: String(videoId) }]
+  });
+  if (!res?.success || (res.data?.status && res.data.status !== "STATUS_SUCCEEDED")) {
+    throw new Error("Não foi possível adicionar à playlist.");
+  }
   return { playlistId: pid, videoId };
 }
 

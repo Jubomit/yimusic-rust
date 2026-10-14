@@ -15,8 +15,8 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
 
   if (!track) return null;
 
-  // Álbuns e "Músicas curtidas" (LM) não aceitam faixas por aqui
-  const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album" && pl.id !== "LM");
+  // Só playlists de usuário (PL...): álbuns, mixes (RD), curtidas (LM) etc. não aceitam faixas
+  const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album" && /^PL/.test(pl.id));
 
   const handlePick = async (pl) => {
     if (busyId) return;
@@ -30,6 +30,7 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
       if (e.needsCookie) showToast("Entre pela janela do Google para editar playlists", "error");
       else if (e.offline) showToast("Sem conexão com o YouTube Music", "error");
       else showToast(`Não foi possível adicionar a "${pl.title}"`, "error");
+    } finally {
       setBusyId(null);
     }
   };
