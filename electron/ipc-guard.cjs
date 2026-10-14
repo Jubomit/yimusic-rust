@@ -1,0 +1,75 @@
+// Isolamento IPC: somente a janela principal do app pode chamar canais sensíveis.
+// secureHandle = remetente confiável + app desbloqueado (salvo exceções) + limite de taxa por canal.
+const { ipcMain } = require("electron");
+const lock = require("./lock.cjs");
+const { createRateLimiter } = require("./security-utils.cjs");
+const { isAppFileUrl, isDevOrigin } = require("./app-env.cjs");
+const { writeDevErrorLog } = require("./logging.cjs");
+
+// Canais que continuam respondendo com o app bloqueado (PIN)
+const LOCK_EXEMPT = new Set(["auth:get-account", "auth:security-status", "update:get-version"]);
+const isLockExempt = (channel) => channel.startsWith("security:") || LOCK_EXEMPT.has(channel);
+
+// Limites de taxa por canal [máximo, janela em ms]
+const RATE_LIMITS = {
+  "ytm:search": [15, 10_000],
+  "ytm:like": [10, 10_000],
+  "ytm:playlist-add": [10, 10_000],
+  "ytm:lyrics": [20, 10_000],
+  "ytm:cover-color": [20, 10_000],
+  "player:load": [20, 10_000],
+  "auth:google-login": [6, 60_000],
+  "auth:google-sandbox-login": [6, 60_000],
+  "auth:start-device-login": [6, 60_000],
+  "auth:sync-library": [6, 60_000],
+  "open-external": [10, 10_000],
+  "auth:get-account": [10, 10_000],
+  "auth:logout": [6, 60_000],
+  "auth:panic-purge": [6, 60_000],
+  "update:check": [6, 60_000],
+  "security:unlock": [10, 10_000],
+  "security:set-pin": [6, 60_000],
+  "security:remove-pin": [6, 60_000],
+  "security:set-autolock": [10, 10_000],
+  "security:set-lyrics-external": [10, 10_000]
+};
+const DEFAULT_YTM_LIMIT = [40, 10_000];
+
+function limiterFor(channel) {
+  const cfg = RATE_LIMITS[channel] || (channel.startsWith("ytm:") ? DEFAULT_YTM_LIMIT : null);
+  return cfg ? createRateLimiter({ max: cfg[0], windowMs: cfg[1] }) : null;
+}
+
+function createIpcGuard({ getMainWindow }) {
+  function isTrustedSender(event) {
+    const mainWindow = getMainWindow();
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (event.sender !== mainWindow.webContents) return false;
+
+    const frameUrl = event.senderFrame?.url || "";
+    if (isAppFileUrl(frameUrl)) return true;
+    return isDevOrigin(frameUrl);
+  }
+
+  function secureHandle(channel, handler) {
+    const limiter = limiterFor(channel);
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!isTrustedSender(event)) {
+        writeDevErrorLog({
+          source: "BACKEND",
+          type: "IpcSenderRejected",
+          message: `Chamada IPC "${channel}" recusada: remetente não autorizado.`,
+          extra: { url: event.senderFrame?.url || null }
+        });
+        throw new Error("Remetente IPC não autorizado.");
+      }
+      if (lock.isLocked() && !isLockExempt(channel)) throw new Error("O app está bloqueado.");
+      if (limiter && !limiter()) throw new Error("Muitas requisições. Aguarde um instante.");
+      return handler(event, ...args);
+    });
+  }
+
+  return { isTrustedSender, secureHandle };
+}
+
+module.exports = { createIpcGuard };
