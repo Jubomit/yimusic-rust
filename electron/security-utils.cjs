@@ -121,7 +121,7 @@ function isPlayerHost(url) {
   try {
     const u = new URL(url);
     return u.protocol === "https:" && PLAYER_HOSTS.has(u.hostname.toLowerCase());
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -149,7 +149,7 @@ function isExternalOpenAllowed(url) {
     if (!EXTERNAL_HOSTS.has(host)) return false;
     if (host.endsWith("google.com") && GOOGLE_REDIRECT_PATH_RE.test(u.pathname)) return false;
     return true;
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -165,7 +165,7 @@ function isLoginNavHost(url) {
     if (u.protocol !== "https:") return false;
     const host = u.hostname.toLowerCase();
     return LOGIN_NAV_HOST_RE.test(host) && !USER_CONTENT_HOST_RE.test(host);
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -178,7 +178,7 @@ function isCoverUrl(url) {
   try {
     const u = new URL(url);
     return u.protocol === "https:" && !u.username && !u.password && !u.port && COVER_HOST_RE.test(u.hostname);
-  } catch (_) {
+  } catch {
     return false;
   }
 }

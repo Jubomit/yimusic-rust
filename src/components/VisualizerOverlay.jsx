@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { X, Activity, Waves, Disc } from "lucide-react";
+import { X, Activity } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useModalA11y } from "../hooks/useModalA11y";
 

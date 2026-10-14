@@ -5,6 +5,7 @@ import { useToast } from "../../context/ToastContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, CoverImage, TrackRow } from "./shared";
+import { shuffleList } from "../../utils/shuffle";
 
 export const PlaylistDetailView = ({ playlist }) => {
   const { playTrack, isPlaylistPrivate, togglePrivatePlaylist } = useAudioPlayer();
@@ -45,11 +46,7 @@ export const PlaylistDetailView = ({ playlist }) => {
                 <button
                   className="hero-shuffle-btn"
                   onClick={() => {
-                    const shuffled = [...tracks];
-                    for (let i = shuffled.length - 1; i > 0; i--) {
-                      const j = Math.floor(Math.random() * (i + 1));
-                      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-                    }
+                    const shuffled = shuffleList(tracks);
                     playTrack(shuffled[0], shuffled);
                   }}
                 >

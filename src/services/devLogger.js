@@ -22,7 +22,7 @@ class DevLoggerService {
       if (stored) {
         this.errors = JSON.parse(stored);
       }
-    } catch (_) {}
+    } catch {}
   }
 
   init() {
@@ -88,7 +88,7 @@ class DevLoggerService {
         } else {
           try {
             message = JSON.stringify(args);
-          } catch (_) {
+          } catch {
             message = String(firstArg);
           }
         }
@@ -106,7 +106,7 @@ class DevLoggerService {
             stack: stack || new Error().stack?.split("\n").slice(2, 6).join("\n") || ""
           });
         }
-      } catch (_) {
+      } catch {
       } finally {
         isIntercepting = false;
       }
@@ -162,7 +162,7 @@ class DevLoggerService {
 
       osc.start(now);
       osc.stop(now + 0.24);
-    } catch (_) {}
+    } catch {}
   }
 
   captureError({ source = "FRONTEND", type = "Error", message = "", stack = "", extra = null }) {
@@ -188,7 +188,7 @@ class DevLoggerService {
           stack,
           extra
         });
-      } catch (_) {}
+      } catch {}
     }
   }
 
@@ -217,7 +217,7 @@ class DevLoggerService {
   saveToSession() {
     try {
       sessionStorage.setItem("ytm_dev_errors", JSON.stringify(this.errors.slice(0, 30)));
-    } catch (_) {}
+    } catch {}
   }
 
   markAllAsRead() {
@@ -230,7 +230,7 @@ class DevLoggerService {
     this.errors = [];
     try {
       sessionStorage.removeItem("ytm_dev_errors");
-    } catch (_) {}
+    } catch {}
     if (window.electronAPI?.clearDevErrors) {
       window.electronAPI.clearDevErrors().catch(() => {});
     }
@@ -241,7 +241,7 @@ class DevLoggerService {
     this.soundEnabled = !!enabled;
     try {
       localStorage.setItem("ytm_dev_error_sound", this.soundEnabled ? "true" : "false");
-    } catch (_) {}
+    } catch {}
     this.notify();
   }
 
@@ -258,7 +258,7 @@ class DevLoggerService {
     this.listeners.forEach((fn) => {
       try {
         fn(this.errors, newError);
-      } catch (_) {}
+      } catch {}
     });
   }
 

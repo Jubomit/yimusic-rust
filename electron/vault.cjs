@@ -52,7 +52,7 @@ function looksLikeAuthenticatedSession(sessionData) {
 function isEncryptionAvailable() {
   try {
     return safeStorage.isEncryptionAvailable();
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -76,7 +76,7 @@ function shredFile(filePath) {
         fs.closeSync(fd);
       }
     }
-  } catch (_) {
+  } catch {
     // Mesmo que a sobrescrita falhe, ainda tentamos excluir o arquivo
   }
   fs.unlinkSync(filePath);
@@ -90,7 +90,7 @@ function orphanTempFiles() {
       .readdirSync(dir)
       .filter((name) => /^vault\.enc\.[0-9a-f]+\.tmp$/.test(name))
       .map((name) => path.join(dir, name));
-  } catch (_) {
+  } catch {
     return [];
   }
 }
@@ -126,7 +126,7 @@ function saveSecureSession(sessionPayload) {
   // Se existir o arquivo antigo em texto plano, destrói imediatamente para evitar vazamento
   try {
     shredFile(getLegacyFile());
-  } catch (_) {}
+  } catch {}
 }
 
 /**
@@ -139,7 +139,7 @@ function migrateLegacySession() {
 
   // Se o cofre já existe, o legado é apenas lixo perigoso: destruir
   if (fs.existsSync(getVaultFile())) {
-    try { shredFile(legacyFile); } catch (_) {}
+    try { shredFile(legacyFile); } catch {}
     return null;
   }
 
@@ -189,7 +189,7 @@ function loadSecureSession() {
         cached = { stamp, session: parsed };
         return parsed;
       }
-    } catch (_) {}
+    } catch {}
 
     // Interpreta como string tradicional de cookies
     if (looksLikeAuthenticatedSession(decrypted)) {
@@ -214,7 +214,7 @@ function loadSecureSession() {
 function hasSecureSession() {
   try {
     return fs.existsSync(getVaultFile());
-  } catch (_) {
+  } catch {
     return false;
   }
 }

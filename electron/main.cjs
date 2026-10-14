@@ -64,7 +64,7 @@ function rotateLogIfNeeded() {
     const old = `${DEV_LOG_FILE}.1`;
     if (fs.existsSync(old)) fs.unlinkSync(old);
     fs.renameSync(DEV_LOG_FILE, old);
-  } catch (_) {}
+  } catch {}
 }
 
 // Grava o erro no arquivo de log, exibe no terminal com formatação e notifica o frontend.
@@ -121,7 +121,7 @@ function writeDevErrorLog(entry) {
         extra,
         timestamp
       });
-    } catch (_) {}
+    } catch {}
   }
 }
 
@@ -396,7 +396,7 @@ function isDevOrigin(url) {
   if (!IS_DEV) return false;
   try {
     return new URL(url).origin === new URL(DEV_URL).origin;
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -494,7 +494,7 @@ function startSecureGoogleLogin() {
         let parsedUrl;
         try {
           parsedUrl = new URL(authWindow.webContents.getURL());
-        } catch (_) {
+        } catch {
           return;
         }
 
@@ -618,7 +618,7 @@ const DEVICE_VERIFICATION_URL = "https://www.google.com/device";
  */
 async function startGoogleDeviceLogin() {
   if (activeDeviceAuth) {
-    try { activeDeviceAuth.cancel(); } catch (_) {}
+    try { activeDeviceAuth.cancel(); } catch {}
     activeDeviceAuth = null;
   }
 
@@ -662,7 +662,7 @@ async function startGoogleDeviceLogin() {
           ) {
             verificationUrl = parsed.href;
           }
-        } catch (_) {}
+        } catch {}
         // Abre o navegador padrão do sistema (onde o usuário já tem sua conta Google logada)
         openExternalSafe(verificationUrl);
 
@@ -697,7 +697,7 @@ async function startGoogleDeviceLogin() {
           }
           resolve({ success: true, account });
         } catch (err) {
-          try { clearSecureSession(); } catch (_) {}
+          try { clearSecureSession(); } catch {}
           const msg = "Erro ao concluir o login: " + (err?.message || "falha desconhecida");
           if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
             mainWindow.webContents.send("auth:device-login-error", msg);
@@ -777,7 +777,7 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
 
   // Login por código em andamento não pode regravar o cofre depois da purga
   if (activeDeviceAuth) {
-    try { activeDeviceAuth.cancel(); } catch (_) {}
+    try { activeDeviceAuth.cancel(); } catch {}
     activeDeviceAuth = null;
   }
 
@@ -823,7 +823,7 @@ function wipeLogs() {
   try {
     for (const file of [DEV_LOG_FILE, `${DEV_LOG_FILE}.1`]) shredFile(file);
     return true;
-  } catch (_) {
+  } catch {
     return false;
   }
 }

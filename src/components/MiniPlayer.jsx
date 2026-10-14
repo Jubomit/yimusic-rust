@@ -8,7 +8,6 @@ import {
   Maximize2, 
   Mic2, 
   X,
-  Volume2,
   ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";

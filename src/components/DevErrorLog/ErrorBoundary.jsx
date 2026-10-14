@@ -1,6 +1,6 @@
 import React, { Component } from "react";
 import { devLogger } from "../../services/devLogger";
-import { AlertTriangle, RefreshCw, Bug } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 
 export class ErrorBoundary extends Component {
   constructor(props) {

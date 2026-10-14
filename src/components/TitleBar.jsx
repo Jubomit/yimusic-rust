@@ -5,12 +5,8 @@ import {
   Square, 
   X, 
   Search, 
-  PictureInPicture2, 
-  Radio, 
-  Volume2, 
+  PictureInPicture2,
   SlidersHorizontal,
-  Flame,
-  ShieldCheck,
   Bug,
   AlertTriangle,
   Download

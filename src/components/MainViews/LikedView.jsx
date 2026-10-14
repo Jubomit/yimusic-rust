@@ -4,6 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackRow } from "./shared";
+import { shuffleList } from "../../utils/shuffle";
 
 export const LikedView = () => {
   const { likedTrackIds, likedTracksData, setLikedTrackIds, playTrack } = useAudioPlayer();
@@ -16,7 +17,7 @@ export const LikedView = () => {
       const merged = new Set([...prev, ...data.tracks.map((t) => t.id)]);
       return merged.size === prev.length ? prev : [...merged];
     });
-  }, [data]);
+  }, [data, setLikedTrackIds]);
 
   // Faixas da conta + curtidas nesta sessão, respeitando descurtidas
   const likedTracks = useMemo(() => {
@@ -50,7 +51,7 @@ export const LikedView = () => {
                 <button
                   className="hero-shuffle-btn"
                   onClick={() => {
-                    const shuffled = [...likedTracks].sort(() => Math.random() - 0.5);
+                    const shuffled = shuffleList(likedTracks);
                     playTrack(shuffled[0], shuffled);
                   }}
                 >

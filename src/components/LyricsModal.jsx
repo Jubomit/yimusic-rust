@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { X, Play, Music, Sparkles, Volume2 } from "lucide-react";
+import { X, Music, Sparkles } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
