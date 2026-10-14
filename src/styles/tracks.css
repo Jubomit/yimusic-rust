@@ -9,6 +9,88 @@
   gap: 2px;
 }
 
+/* Busca + ordenação */
+.tracks-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.tracks-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  max-width: 420px;
+  padding: 0 12px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--ov-05);
+  border: 1px solid var(--border-glass);
+  color: var(--text-muted);
+}
+
+.tracks-search:focus-within {
+  border-color: var(--accent-red);
+}
+
+.tracks-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--c-white);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* O foco já aparece na borda do container; vence o anel global do a11y.css */
+.tracks-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.tracks-search-clear {
+  display: flex;
+  background: none;
+  border: none;
+  padding: 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tracks-search-clear:hover {
+  color: var(--c-white);
+}
+
+.tracks-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tracks-sort select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ov-05);
+  border: 1px solid var(--border-glass);
+  color: var(--c-white);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tracks-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .tracks-table-header {
   display: grid;
   grid-template-columns: var(--track-cols);

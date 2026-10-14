@@ -1,11 +1,12 @@
-import React from "react";
-import { Play, Shuffle, Clock, Lock, Unlock } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Play, Shuffle, Clock, Lock, Unlock, SearchX } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useToast } from "../../context/ToastContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, CoverImage, TrackRow } from "./shared";
+import { AsyncState, CoverImage, TrackRow, TrackToolbar } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
+import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
 export const PlaylistDetailView = ({ playlist }) => {
   const { playTrack, isPlaylistPrivate, togglePrivatePlaylist } = useAudioPlayer();
@@ -17,9 +18,14 @@ export const PlaylistDetailView = ({ playlist }) => {
     () => (isAlbum ? ytm.album(playlist.browseId) : ytm.playlist(playlist.id))
   );
 
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("default");
+  const tracks = useMemo(() => data?.tracks || [], [data]);
+  // O que o usuário vê é o que toca: Reproduzir, Aleatório e fila usam esta lista
+  const visibleTracks = useMemo(() => sortTracks(filterTracks(tracks, query), sort), [tracks, query, sort]);
+
   if (!playlist) return null;
 
-  const tracks = data?.tracks || [];
   const title = data?.name || playlist.title;
   const cover = data?.cover || playlist.cover;
   const description = data?.description || playlist.subtitle;
@@ -37,16 +43,16 @@ export const PlaylistDetailView = ({ playlist }) => {
           </div>
 
           <div className="detail-actions-row">
-            {tracks.length > 0 && (
+            {visibleTracks.length > 0 && (
               <>
-                <button className="hero-play-btn" onClick={() => playTrack(tracks[0], tracks)}>
+                <button className="hero-play-btn" onClick={() => playTrack(visibleTracks[0], visibleTracks)}>
                   <Play size={18} fill="currentColor" />
                   <span>Reproduzir</span>
                 </button>
                 <button
                   className="hero-shuffle-btn"
                   onClick={() => {
-                    const shuffled = shuffleList(tracks);
+                    const shuffled = shuffleList(visibleTracks);
                     playTrack(shuffled[0], shuffled);
                   }}
                 >
@@ -78,6 +84,23 @@ export const PlaylistDetailView = ({ playlist }) => {
       <div className="tracks-table-container">
         <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
         {tracks.length > 0 && (
+          <TrackToolbar
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            shown={visibleTracks.length}
+            total={tracks.length}
+          />
+        )}
+        {tracks.length > 0 && visibleTracks.length === 0 && (
+          <div className="empty-state-box">
+            <SearchX size={48} className="empty-icon" />
+            <h3>Nenhuma música encontrada</h3>
+            <p>Nada em “{query.trim()}”. Tente outro título, artista ou álbum.</p>
+          </div>
+        )}
+        {visibleTracks.length > 0 && (
           <div className="top-tracks-table">
             <div className="tracks-table-header">
               <span className="th-num">#</span>
@@ -89,8 +112,8 @@ export const PlaylistDetailView = ({ playlist }) => {
               </span>
               <span className="th-action"></span>
             </div>
-            {tracks.map((track, idx) => (
-              <TrackRow key={track.id} track={track} queue={tracks} index={idx} />
+            {visibleTracks.map((track, idx) => (
+              <TrackRow key={track.id} track={track} queue={visibleTracks} index={idx} />
             ))}
           </div>
         )}

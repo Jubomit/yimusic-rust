@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock } from "lucide-react";
+import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
 import { formatDuration } from "../../utils/time";
+import { SORT_OPTIONS } from "../../utils/trackFilter";
 import "../../styles/skeleton.css";
 
 // Capa com fallback (ícone) quando a imagem falha ou não existe
@@ -183,6 +184,44 @@ export const TrackRow = ({ track, queue, index }) => {
     </div>
   );
 };
+
+// Busca + ordenação acima da tabela de faixas (estado fica na view)
+export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => (
+  <div className="tracks-toolbar">
+    <div className="tracks-search">
+      <Search size={16} aria-hidden="true" />
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), onQuery(""))}
+        placeholder="Buscar nesta lista"
+        aria-label="Buscar nesta lista"
+        maxLength={100}
+      />
+      {query && (
+        <button type="button" className="tracks-search-clear" onClick={() => onQuery("")} aria-label="Limpar busca">
+          <X size={14} />
+        </button>
+      )}
+    </div>
+    <label className="tracks-sort">
+      <span>Ordenar</span>
+      <select value={sort} onChange={(e) => onSort(e.target.value)} aria-label="Ordenar músicas">
+        {SORT_OPTIONS.map((o) => (
+          <option key={o.key} value={o.key}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+    {query.trim() && (
+      <span className="tracks-count">
+        {shown} de {total} músicas
+      </span>
+    )}
+  </div>
+);
 
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")

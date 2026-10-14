@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo } from "react";
-import { Heart, Play, Shuffle, Clock, Music } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Heart, Play, Shuffle, Clock, Music, SearchX } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackRow } from "./shared";
+import { AsyncState, TrackRow, TrackToolbar } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
+import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
 export const LikedView = () => {
   const { likedTrackIds, likedTracksData, setLikedTrackIds, playTrack } = useAudioPlayer();
@@ -27,6 +28,10 @@ export const LikedView = () => {
     return [...byId.values()].filter((t) => likedTrackIds.includes(t.id));
   }, [data, likedTracksData, likedTrackIds]);
 
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("default");
+  const visibleTracks = useMemo(() => sortTracks(filterTracks(likedTracks, query), sort), [likedTracks, query, sort]);
+
   return (
     <div className="liked-view animate-fade-in">
       <div className="playlist-detail-hero liked-hero">
@@ -42,16 +47,16 @@ export const LikedView = () => {
           </div>
 
           <div className="detail-actions-row">
-            {likedTracks.length > 0 && (
+            {visibleTracks.length > 0 && (
               <>
-                <button className="hero-play-btn" onClick={() => playTrack(likedTracks[0], likedTracks)}>
+                <button className="hero-play-btn" onClick={() => playTrack(visibleTracks[0], visibleTracks)}>
                   <Play size={18} fill="currentColor" />
                   <span>Reproduzir Tudo</span>
                 </button>
                 <button
                   className="hero-shuffle-btn"
                   onClick={() => {
-                    const shuffled = shuffleList(likedTracks);
+                    const shuffled = shuffleList(visibleTracks);
                     playTrack(shuffled[0], shuffled);
                   }}
                 >
@@ -66,7 +71,25 @@ export const LikedView = () => {
 
       <div className="tracks-table-container">
         <AsyncState loading={loading && likedTracks.length === 0} error={likedTracks.length === 0 ? error : null} onRetry={reload} variant="list" />
+        {likedTracks.length > 0 && (
+          <TrackToolbar
+            query={query}
+            onQuery={setQuery}
+            sort={sort}
+            onSort={setSort}
+            shown={visibleTracks.length}
+            total={likedTracks.length}
+          />
+        )}
+        {likedTracks.length > 0 && visibleTracks.length === 0 && (
+          <div className="empty-state-box">
+            <SearchX size={48} className="empty-icon" />
+            <h3>Nenhuma música encontrada</h3>
+            <p>Nada em “{query.trim()}”. Tente outro título, artista ou álbum.</p>
+          </div>
+        )}
         {likedTracks.length > 0 ? (
+          visibleTracks.length > 0 && (
           <div className="top-tracks-table">
             <div className="tracks-table-header">
               <span className="th-num">#</span>
@@ -77,10 +100,11 @@ export const LikedView = () => {
               </span>
               <span className="th-action"></span>
             </div>
-            {likedTracks.map((track, idx) => (
-              <TrackRow key={track.id} track={track} queue={likedTracks} index={idx} />
+            {visibleTracks.map((track, idx) => (
+              <TrackRow key={track.id} track={track} queue={visibleTracks} index={idx} />
             ))}
           </div>
+          )
         ) : (
           !loading &&
           !error && (
