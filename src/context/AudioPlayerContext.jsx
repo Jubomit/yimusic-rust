@@ -131,6 +131,30 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const [history, setHistory] = useState([]);
 
+  // Playlists privadas: ocultas só no app (nada muda no YouTube)
+  const [privatePlaylistIds, setPrivatePlaylistIds] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("ytm_private_playlists") || "[]");
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const isPlaylistPrivate = (id) => !!id && privatePlaylistIds.includes(id);
+  // Retorna true se a playlist ficou privada, false se voltou a ficar visível
+  const togglePrivatePlaylist = (id) => {
+    if (typeof id !== "string" || !id || id === "LM") return false;
+    const makePrivate = !privatePlaylistIds.includes(id);
+    const next = makePrivate ? [...privatePlaylistIds, id] : privatePlaylistIds.filter((x) => x !== id);
+    setPrivatePlaylistIds(next);
+    try {
+      localStorage.setItem("ytm_private_playlists", JSON.stringify(next));
+    } catch {
+      /* sem armazenamento: vale só nesta sessão */
+    }
+    return makePrivate;
+  };
+
   // Notificação no Discord RPC
   // Só preferência salva (sem integração ainda); desativado por padrão
   const [discordRpcEnabled, setDiscordRpcState] = useState(() => {
@@ -229,7 +253,9 @@ export const AudioPlayerProvider = ({ children }) => {
     setLikedTracksData({});
     setHistory([]);
     setDiscordRpcState(false);
+    setPrivatePlaylistIds([]);
     try {
+      localStorage.removeItem("ytm_private_playlists");
       localStorage.removeItem("ytm_discord_rpc");
       localStorage.removeItem("ytm_liked_tracks");
       localStorage.removeItem("ytm_user_account");
@@ -829,6 +855,10 @@ export const AudioPlayerProvider = ({ children }) => {
         eqGains,
         applyEqualizerPreset,
         setSpecificGain,
+        // Playlists privadas (ocultas no app)
+        privatePlaylistIds,
+        isPlaylistPrivate,
+        togglePrivatePlaylist,
         // Discord RPC
         discordRpcEnabled,
         setDiscordRpcEnabled,

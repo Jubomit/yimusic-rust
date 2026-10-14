@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music } from "lucide-react";
+import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import "../../styles/skeleton.css";
 
@@ -174,14 +174,25 @@ export const TrackRow = ({ track, queue, index }) => {
 };
 
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
-export const PlaylistCard = ({ playlist, onOpen }) => (
-  <div className="playlist-card glass-panel" onClick={() => onOpen(playlist)}>
-    <div className="card-thumb-wrap">
-      <CoverImage src={playlist.cover} alt={playlist.title} />
+// Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
+export const PlaylistCard = ({ playlist, onOpen, showPrivate = false }) => {
+  const { isPlaylistPrivate } = useAudioPlayer();
+  const isPrivate = playlist.kind !== "album" && isPlaylistPrivate(playlist.id);
+  if (isPrivate && !showPrivate) return null;
+  return (
+    <div className="playlist-card glass-panel" onClick={() => onOpen(playlist)}>
+      <div className="card-thumb-wrap">
+        <CoverImage src={playlist.cover} alt={playlist.title} />
+        {isPrivate && (
+          <span className="card-private-badge" title="Playlist privada">
+            <Lock size={14} />
+          </span>
+        )}
+      </div>
+      <div className="card-info">
+        <h3 className="card-title">{playlist.title}</h3>
+        <p className="card-subtitle">{playlist.subtitle}</p>
+      </div>
     </div>
-    <div className="card-info">
-      <h3 className="card-title">{playlist.title}</h3>
-      <p className="card-subtitle">{playlist.subtitle}</p>
-    </div>
-  </div>
-);
+  );
+};

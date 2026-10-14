@@ -32,9 +32,9 @@ export const updateLabel =(status) => {
 };
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
-  const { likedTrackIds, setShowEqualizer, isPlaying } = useAudioPlayer();
+  const { likedTrackIds, setShowEqualizer, isPlaying, isPlaylistPrivate } = useAudioPlayer();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
-  const playlists = data?.playlists || [];
+  const playlists = (data?.playlists || []).filter((pl) => !isPlaylistPrivate(pl.id));
 
   return (
     <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>

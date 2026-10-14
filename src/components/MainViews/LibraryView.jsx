@@ -1,14 +1,17 @@
-import React from "react";
-import { Heart, Play, DownloadCloud, Clock } from "lucide-react";
+import React, { useState } from "react";
+import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard } from "./shared";
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
-  const { likedTrackIds, history, playTrack, likedTracksData } = useAudioPlayer();
+  const { likedTrackIds, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
+  const [showPrivate, setShowPrivate] = useState(false);
   const { data, loading, error, reload } = useYtm("library", () => ytm.library());
-  const playlists = data?.playlists || [];
+  const allPlaylists = data?.playlists || [];
+  const privateCount = allPlaylists.filter((pl) => isPlaylistPrivate(pl.id)).length;
+  const playlists = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
   const likedTracks = Object.values(likedTracksData).filter((t) => likedTrackIds.includes(t.id));
 
   return (
@@ -69,7 +72,20 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
       )}
 
       <section className="content-section">
-        <h2 className="section-title">Playlists Criadas e Salvas</h2>
+        <div className="section-header">
+          <h2 className="section-title">Playlists Criadas e Salvas</h2>
+          {privateCount > 0 && (
+            <button
+              type="button"
+              className="hero-shuffle-btn"
+              onClick={() => setShowPrivate((v) => !v)}
+              aria-pressed={showPrivate}
+            >
+              {showPrivate ? <EyeOff size={16} /> : <Eye size={16} />}
+              <span>{showPrivate ? "Ocultar privadas" : `Mostrar privadas (${privateCount})`}</span>
+            </button>
+          )}
+        </div>
         <AsyncState loading={loading} error={error} onRetry={reload} />
         {!loading && !error && playlists.length === 0 && (
           <div className="empty-state-box">
@@ -78,7 +94,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
         )}
         <div className="playlists-grid">
           {playlists.map((pl) => (
-            <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} />
+            <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} showPrivate={showPrivate} />
           ))}
         </div>
       </section>

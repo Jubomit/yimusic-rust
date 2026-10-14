@@ -1,12 +1,14 @@
 import React from "react";
-import { Play, Shuffle, Clock } from "lucide-react";
+import { Play, Shuffle, Clock, Lock, Unlock } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import { useToast } from "../../context/ToastContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, CoverImage, TrackRow } from "./shared";
 
 export const PlaylistDetailView = ({ playlist }) => {
-  const { playTrack } = useAudioPlayer();
+  const { playTrack, isPlaylistPrivate, togglePrivatePlaylist } = useAudioPlayer();
+  const { showToast } = useToast();
 
   const isAlbum = playlist?.kind === "album";
   const { data, loading, error, reload } = useYtm(
@@ -55,6 +57,22 @@ export const PlaylistDetailView = ({ playlist }) => {
                   <span>Aleatório</span>
                 </button>
               </>
+            )}
+            {!isAlbum && playlist.id !== "LM" && (
+              <button
+                className="hero-shuffle-btn"
+                onClick={() =>
+                  showToast(
+                    togglePrivatePlaylist(playlist.id)
+                      ? "Playlist privada: oculta no app"
+                      : "Playlist visível novamente",
+                    "success"
+                  )
+                }
+              >
+                {isPlaylistPrivate(playlist.id) ? <Unlock size={18} /> : <Lock size={18} />}
+                <span>{isPlaylistPrivate(playlist.id) ? "Tornar visível" : "Privar"}</span>
+              </button>
             )}
           </div>
         </div>
