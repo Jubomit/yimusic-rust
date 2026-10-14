@@ -1,0 +1,58 @@
+// Testes das funções puras de letras. Rodar: npm run test:security
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc } = require("../electron/lyrics-utils.cjs");
+
+test("cleanTitle remove ruído de vídeo/remaster/feat", () => {
+  assert.equal(cleanTitle("Blinding Lights (Official Video)"), "Blinding Lights");
+  assert.equal(cleanTitle("Song [Official Audio] (Lyric Video)"), "Song");
+  assert.equal(cleanTitle("Yesterday - Remastered 2009"), "Yesterday");
+  assert.equal(cleanTitle("Hello (feat. Someone)"), "Hello");
+  assert.equal(cleanTitle("Hello feat. Someone"), "Hello");
+  assert.equal(cleanTitle("Song - Radio Edit"), "Song");
+});
+
+test("cleanTitle preserva parênteses legítimos e nunca devolve vazio", () => {
+  assert.equal(cleanTitle("(I Can't Get No) Satisfaction"), "(I Can't Get No) Satisfaction");
+  assert.equal(cleanTitle("Run (Part 2)"), "Run (Part 2)");
+  assert.equal(cleanTitle("(Official Video)"), "(Official Video)");
+  assert.equal(cleanTitle(null), "");
+});
+
+test("primaryArtist pega o primeiro artista", () => {
+  assert.equal(primaryArtist("Artist A, Artist B"), "Artist A");
+  assert.equal(primaryArtist("Artist A & Artist B"), "Artist A");
+  assert.equal(primaryArtist("Artist A feat. Artist B"), "Artist A");
+  assert.equal(primaryArtist("Artist A x Artist B"), "Artist A");
+  assert.equal(primaryArtist("Alt-J"), "Alt-J");
+  assert.equal(primaryArtist(""), "");
+});
+
+test("pickLyricsResult escolhe a duração mais próxima, prefere sincronizada, respeita 5 s", () => {
+  const a = { id: 1, duration: 200, syncedLyrics: "[00:01.00]a" };
+  const b = { id: 2, duration: 181, syncedLyrics: "[00:01.00]b" };
+  const c = { id: 3, duration: 180, plainLyrics: "texto" };
+  assert.equal(pickLyricsResult([a, b, c], 180).id, 2);
+  assert.equal(pickLyricsResult([a, c], 180).id, 3);
+  assert.equal(pickLyricsResult([a], 180), null);
+  assert.equal(pickLyricsResult([a], 0).id, 1);
+  assert.equal(pickLyricsResult(null, 180), null);
+});
+
+test("parseLrc: vários carimbos, ordenação e linha vazia", () => {
+  const out = parseLrc("[00:10.00][00:50.50]refrão\n[00:05.00]\n[ar:x]\n[00:20]fim");
+  assert.deepEqual(out, [
+    { time: 5, text: "♪" },
+    { time: 10, text: "refrão" },
+    { time: 20, text: "fim" },
+    { time: 50.5, text: "refrão" }
+  ]);
+});
+
+test("parseLrc aplica [offset:] (positivo = mais cedo) sem passar de 0", () => {
+  const out = parseLrc("[offset:+1000]\n[00:00.50]a\n[00:10.00]b");
+  assert.deepEqual(out, [
+    { time: 0, text: "a" },
+    { time: 9, text: "b" }
+  ]);
+});

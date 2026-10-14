@@ -1219,6 +1219,7 @@ app.whenReady().then(() => {
       id: isVideoId(t?.id) ? t.id : "",
       title: cleanText(t?.title),
       artist: cleanText(t?.artist),
+      album: cleanText(t?.album),
       duration: Math.max(0, Math.min(Number(t?.duration) || 0, 24 * 3600))
     })
   );

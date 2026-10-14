@@ -2,6 +2,7 @@
 // Entrega ao renderer apenas dados públicos já normalizados (faixas, playlists, letras).
 // A reprodução fica em electron/player.cjs (janela oculta do YouTube Music); cookies/tokens nunca saem daqui.
 const crypto = require("crypto");
+const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc } = require("./lyrics-utils.cjs");
 
 let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
@@ -77,6 +78,7 @@ function reset() {
   yt = null;
   ytKey = null;
   ytPromise = null;
+  lyricsCache.clear();
 }
 
 // Dados pessoais (biblioteca, curtidas) exigem sessão por cookie
@@ -302,46 +304,89 @@ async function related(videoId) {
 }
 
 // Letras: tenta sincronizada (LRCLIB), cai para texto simples do YouTube Music
-function parseLrc(lrc) {
-  const lines = [];
-  for (const raw of String(lrc || "").split(/\r?\n/)) {
-    // Uma linha pode ter vários carimbos: "[00:10.00][00:50.00]refrão"
-    const m = raw.match(/^((?:\[\d+:\d+(?:\.\d+)?\])+)(.*)$/);
-    if (!m) continue;
-    const text = m[2].trim() || "♪";
-    for (const [, min, sec] of m[1].matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)) {
-      lines.push({ time: Math.round((Number(min) * 60 + Number(sec)) * 100) / 100, text });
-    }
-  }
-  return lines.sort((a, b) => a.time - b.time);
+const LYRICS_CACHE_MAX = 200;
+const lyricsCache = new Map(); // `${id}|${externo?1:0}` → resultado com letra (LRU simples)
+
+function plainLines(text) {
+  return String(text).split(/\r?\n/).map((t, i) => ({ time: i, text: t }));
 }
 
-async function lyrics({ id, title, artist, duration }) {
-  // O LRCLIB é um serviço de terceiros: recebe título/artista (revela o que o usuário ouve). Opt-out nas preferências.
-  try {
-    if (!externalLyricsAllowed()) throw new Error("LRCLIB desativado pelo usuário");
-    const url = new URL("https://lrclib.net/api/get");
-    url.searchParams.set("track_name", String(title || "").slice(0, 200));
-    url.searchParams.set("artist_name", String(artist || "").split(",")[0].slice(0, 200));
-    if (duration) url.searchParams.set("duration", String(Math.round(duration)));
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "YiMusic/1.0" } });
-    if (res.ok) {
-      const data = await res.json();
-      const synced = parseLrc(data.syncedLyrics);
-      if (synced.length) return { synced: true, lines: synced };
-      if (data.plainLyrics) {
-        return { synced: false, lines: String(data.plainLyrics).split(/\r?\n/).map((text, i) => ({ time: i, text })) };
-      }
-    }
-  } catch {
-    // segue para o fallback
+async function lrclib(path, params) {
+  const url = new URL(`https://lrclib.net/api/${path}`);
+  for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, String(v).slice(0, 200));
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "YiMusic/1.0" } });
+  return res.ok ? res.json() : null;
+}
+
+// Cadeia: get exato → get com título/artista normalizados → search por duração mais próxima.
+// Devolve letra sincronizada; se só achar texto simples, devolve esse (ou null).
+async function lrclibLyrics({ title, artist, album, duration }) {
+  const dur = duration ? Math.round(duration) : 0;
+  const cleanedTitle = cleanTitle(title);
+  const cleanedArtist = primaryArtist(artist);
+  const rawArtist = String(artist || "").split(",")[0].trim();
+  let plain = null;
+  const consider = (rec) => {
+    if (!rec) return null;
+    const synced = parseLrc(rec.syncedLyrics);
+    if (synced.length) return { synced: true, lines: synced };
+    if (!plain && rec.plainLyrics) plain = { synced: false, lines: plainLines(rec.plainLyrics) };
+    return null;
+  };
+
+  const getSteps = [
+    { track_name: title, artist_name: rawArtist, album_name: album, duration: dur },
+    { track_name: cleanedTitle, artist_name: cleanedArtist, duration: dur }
+  ];
+  const seen = new Set();
+  for (const params of getSteps) {
+    const key = JSON.stringify(params);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const hit = consider(await lrclib("get", params));
+    if (hit) return hit;
   }
+
+  const found = pickLyricsResult(await lrclib("search", { track_name: cleanedTitle, artist_name: cleanedArtist }), dur);
+  const hit = consider(found);
+  return hit || plain;
+}
+
+async function lyrics({ id, title, artist, album, duration }) {
+  // O LRCLIB é um serviço de terceiros: recebe título/artista (revela o que o usuário ouve). Opt-out nas preferências.
+  const external = externalLyricsAllowed();
+  const cacheKey = /^[\w-]{11}$/.test(String(id)) ? `${id}|${external ? 1 : 0}` : "";
+  const cached = cacheKey && lyricsCache.get(cacheKey);
+  if (cached) {
+    lyricsCache.delete(cacheKey);
+    lyricsCache.set(cacheKey, cached);
+    return cached;
+  }
+  const remember = (result) => {
+    if (cacheKey && result.lines.length) {
+      lyricsCache.set(cacheKey, result);
+      if (lyricsCache.size > LYRICS_CACHE_MAX) lyricsCache.delete(lyricsCache.keys().next().value);
+    }
+    return result;
+  };
+
+  let plainFromLrclib = null;
+  if (external) {
+    try {
+      const res = await lrclibLyrics({ title, artist, album, duration });
+      if (res?.synced) return remember(res);
+      plainFromLrclib = res;
+    } catch {
+      // segue para o fallback
+    }
+  }
+  if (plainFromLrclib) return remember(plainFromLrclib);
   try {
     if (/^[\w-]{11}$/.test(String(id))) {
       const client = await getClient();
       const ly = await client.music.getLyrics(String(id));
       const text = txt(ly?.description);
-      if (text) return { synced: false, lines: text.split(/\r?\n/).map((t, i) => ({ time: i, text: t })) };
+      if (text) return remember({ synced: false, lines: plainLines(text) });
     }
   } catch {
     // sem letra
