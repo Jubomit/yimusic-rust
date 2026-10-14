@@ -64,11 +64,6 @@
   color: var(--c-white);
 }
 
-.genre-count {
-  font-size: 11px;
-  color: var(--ov-70);
-}
-
 .genre-vinyl-deco {
   position: absolute;
   right: -15px;
@@ -228,65 +223,6 @@
 }
 
 /* Downloads & Cache */
-.download-storage-card {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 24px 28px;
-  margin: 20px 0 28px;
-}
-
-.storage-icon-wrap {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: rgba(16, 185, 129, 0.12);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.storage-details {
-  flex: 1;
-}
-
-.storage-details h3 {
-  font-size: 16px;
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.storage-details p {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-bottom: 12px;
-}
-
-.storage-meter-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.storage-meter {
-  flex: 1;
-  max-width: 240px;
-  height: 6px;
-  background: var(--ov-10);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.storage-fill {
-  height: 100%;
-  background: #10b981;
-}
-
-.storage-numbers {
-  font-size: 11px;
-  color: var(--text-muted);
-}
 
 .storage-btn {
   display: flex;
@@ -303,13 +239,6 @@
 
 .storage-btn:hover {
   background: var(--ov-12);
-}
-
-.download-status-badge {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  color: var(--tc-34d399);
 }
 
 /* Busca */
