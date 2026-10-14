@@ -4,24 +4,20 @@ import {
   Heart, Volume2, Volume1, VolumeX, Music, ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
-
-const formatTime = (secs) => {
-  if (!secs || isNaN(secs) || secs < 0) return "0:00";
-  const m = Math.floor(secs / 60);
-  const s = Math.floor(secs % 60);
-  return `${m}:${s < 10 ? "0" : ""}${s}`;
-};
+import { formatTime } from "../utils/time";
 
 export const NowPlaying = () => {
   const {
-    currentTrack, isPlaying, currentTime, duration, volume, isMuted,
+    currentTrack, isPlaying, duration, volume, isMuted,
     repeatMode, setRepeatMode, isShuffle, setIsShuffle,
     togglePlay, nextTrack, prevTrack, seekTo, changeVolume, toggleMute,
     toggleLike, isLiked, showNowPlaying, setShowNowPlaying, isMiniPlayer,
     lyrics, lyricsSynced, lyricsLoading
   } = useAudioPlayer();
   const { openAddToPlaylist } = useAddToPlaylist();
+  const currentTime = usePlaybackTime();
 
   const [brokenCover, setBrokenCover] = useState(null);
   const activeLineRef = useRef(null);

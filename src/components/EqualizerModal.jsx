@@ -1,5 +1,5 @@
 import React from "react";
-import { X, Sliders, RotateCcw, Zap, Volume2, Sparkles } from "lucide-react";
+import { X, Sliders, RotateCcw } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { EQUALIZER_PRESETS } from "../data/mockData";

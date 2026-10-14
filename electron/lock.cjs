@@ -28,7 +28,7 @@ const filePath = () => path.join(app.getPath("userData"), FILE_NAME);
 function encryptionAvailable() {
   try {
     return safeStorage.isEncryptionAvailable();
-  } catch (_) {
+  } catch {
     return false;
   }
 }
@@ -80,7 +80,7 @@ function comparePin(pin) {
 function persistAttempts() {
   try {
     save();
-  } catch (_) {}
+  } catch {}
 }
 
 // Única porta para checar o PIN (unlock, setPin, removePin): backoff persistente contra força bruta
@@ -135,13 +135,13 @@ function init({ onLockChange }) {
   try {
     powerMonitor.on("lock-screen", lockIfEnabled);
     powerMonitor.on("suspend", lockIfEnabled);
-  } catch (_) {}
+  } catch {}
 
   idleTimer = setInterval(() => {
     if (locked || !settings.pin || settings.autoLockMinutes <= 0) return;
     try {
       if (powerMonitor.getSystemIdleTime() >= settings.autoLockMinutes * 60) setLocked(true);
-    } catch (_) {}
+    } catch {}
   }, 10_000);
   idleTimer.unref?.();
 }
@@ -232,7 +232,7 @@ function wipe() {
   let names = [];
   try {
     names = fs.readdirSync(dir).filter((n) => n === FILE_NAME || (n.startsWith(`${FILE_NAME}.`) && n.endsWith(".tmp")));
-  } catch (_) {}
+  } catch {}
   for (const name of names) {
     const file = path.join(dir, name);
     try {
@@ -247,7 +247,7 @@ function wipe() {
         fs.closeSync(fd);
       }
       fs.unlinkSync(file);
-    } catch (_) {
+    } catch {
       ok = false;
     }
   }

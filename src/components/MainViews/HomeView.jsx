@@ -4,6 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard } from "./shared";
+import { shuffleList } from "../../utils/shuffle";
 
 // Cada humor vira uma busca no YouTube Music
 const MOOD_QUERIES = {
@@ -13,8 +14,6 @@ const MOOD_QUERIES = {
   commute: "músicas para viajar na estrada",
   party: "músicas para festa animadas"
 };
-
-const shuffleList = (list) => [...list].sort(() => Math.random() - 0.5);
 
 export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
   const { playTrack } = useAudioPlayer();

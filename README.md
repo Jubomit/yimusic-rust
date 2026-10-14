@@ -120,7 +120,12 @@ npm run dev          # Vite (5173) + abre o Electron automaticamente
 ```
 Youtube-Music APP/
 ├─ electron/                  # Processo principal (CommonJS)
-│  ├─ main.cjs                # Janelas, login, IPC (secureHandle), purga, logs, CSP
+│  ├─ main.cjs                # Boot, janela principal, endurecimento da sessão, CSP
+│  ├─ app-env.cjs             # Modo dev, origens confiáveis, UA, abertura de links externos
+│  ├─ auth.cjs                # Perfil público, login (janela segura / código), revogação, purga
+│  ├─ ipc-guard.cjs           # secureHandle: remetente confiável, bloqueio, limite de taxa
+│  ├─ ipc-handlers.cjs        # Canais auth/ytm/player/security/janela
+│  ├─ logging.cjs             # Dev Error Log (arquivo com redação, rotação)
 │  ├─ preload.cjs             # contextBridge → window.electronAPI (congelado)
 │  ├─ ytmusic.cjs             # Cliente Innertube: busca, home, biblioteca, playlists, letras, curtir
 │  ├─ player.cjs              # Janela OCULTA de reprodução (partição ytm_player)
@@ -131,10 +136,11 @@ Youtube-Music APP/
 │  ├─ csp.cjs                 # Fonte única da CSP
 │  └─ updater.cjs             # Auto-update (electron-updater)
 ├─ scripts/                   # security-check.mjs, release-hashes.mjs
-├─ tests/                     # security-utils.test.cjs (node --test, 12 testes)
+├─ tests/                     # security-utils / lyrics-utils (node --test, 23 testes)
 ├─ src/
 │  ├─ main.jsx, App.jsx, index.css
-│  ├─ context/                # AudioPlayer, Security, Theme, Toast, Update, DevError
+│  ├─ context/                # AudioPlayer (+ player/: hooks e stores), PlaylistPicker, Security, Theme, Toast, Update, DevError
+│  ├─ utils/                  # account, time, shuffle, updateLabel
 │  ├─ components/             # TitleBar, Sidebar, Header, PlayerBar, MiniPlayer, NowPlaying, QueueDrawer,
 │  │                          # LyricsModal, EqualizerModal, VisualizerOverlay, AccountModal, GoogleLoginScreen,
 │  │                          # CookieImportForm, LockScreen, SecurityPanel, Avatar, ThemeToggle, ToastHost

@@ -59,7 +59,7 @@ function electronPlugin() {
         if (electronProcess) {
           try {
             electronProcess.kill()
-          } catch (_) {}
+          } catch {}
           electronProcess = null
         }
       }

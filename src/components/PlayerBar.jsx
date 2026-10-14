@@ -20,14 +20,15 @@ import {
   ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { usePlaybackTime, useSpectrum } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
+import { formatTime } from "../utils/time";
 
 export const PlayerBar = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
     duration,
     volume,
     isMuted,
@@ -54,22 +55,15 @@ export const PlayerBar = () => {
     setShowNowPlaying,
     isMiniPlayer,
     setIsMiniPlayer,
-    frequencyData,
     isAd,
     isBuffering
   } = useAudioPlayer();
+  const currentTime = usePlaybackTime();
+  const frequencyData = useSpectrum();
 
   const { openAddToPlaylist } = useAddToPlaylist();
   const [hoverTime, setHoverTime] = useState(null);
   const [isHoveringTimeline, setIsHoveringTimeline] = useState(false);
-
-  // Formatar segundos em mm:ss
-  const formatTime = (secs) => {
-    if (isNaN(secs) || secs < 0) return "0:00";
-    const minutes = Math.floor(secs / 60);
-    const seconds = Math.floor(secs % 60);
-    return `${minutes}:${seconds < 10 ? "0" : ""}${seconds}`;
-  };
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 

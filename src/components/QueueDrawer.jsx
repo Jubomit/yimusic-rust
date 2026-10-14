@@ -1,9 +1,10 @@
 import React from "react";
-import { X, Play, Trash2, Music, Shuffle, Disc3 } from "lucide-react";
+import { X, Play, Trash2, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { formatDuration } from "../utils/time";
 
 export const QueueDrawer = () => {
   const { openAddToPlaylist } = useAddToPlaylist();
@@ -21,13 +22,6 @@ export const QueueDrawer = () => {
   const dialogRef = useModalA11y(showQueue, () => setShowQueue(false));
 
   if (!showQueue) return null;
-
-  const formatDuration = (secs) => {
-    if (!secs) return "";
-    const mins = Math.floor(secs / 60);
-    const s = Math.floor(secs % 60);
-    return `${mins}:${s < 10 ? "0" : ""}${s}`;
-  };
 
   const handleRemoveTrack = (indexToRemove, e) => {
     e.stopPropagation();

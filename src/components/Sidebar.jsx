@@ -4,11 +4,7 @@ import {
   Compass, 
   Library, 
   Heart, 
-  DownloadCloud, 
-  Radio, 
-  Music2, 
-  Activity,
-  Sparkles,
+  DownloadCloud,
   Sliders,
   PanelLeftClose,
   PanelLeftOpen,
@@ -18,21 +14,9 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
 
-export const updateLabel =(status) => {
-  switch (status.state) {
-    case "checking": return "Verificando...";
-    case "available": return `Baixando v${status.version}`;
-    case "downloading": return `Baixando ${status.percent ?? 0}%`;
-    case "downloaded": return "Pronta para instalar";
-    case "not-available": return "Atualizado";
-    case "error": return "Erro ao verificar";
-    case "disabled": return "Atualização automática inativa";
-    default: return "Verificar atualizações";
-  }
-};
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
-  const { likedTrackIds, setShowEqualizer, isPlaying, isPlaylistPrivate } = useAudioPlayer();
+  const { likedTrackIds, setShowEqualizer, isPlaylistPrivate } = useAudioPlayer();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   const playlists = (data?.playlists || []).filter((pl) => !isPlaylistPrivate(pl.id));
 

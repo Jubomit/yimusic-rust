@@ -1,0 +1,288 @@
+// Canais IPC do app (referência completa em docs/IPC_REFERENCE.md).
+// Toda entrada vinda do renderer é tratada como não confiável e validada aqui.
+const { ipcMain } = require("electron");
+const {
+  saveSecureSession,
+  loadSecureSession,
+  clearSecureSession,
+  hasSecureSession,
+  isEncryptionAvailable,
+  looksLikeAuthenticatedSession
+} = require("./vault.cjs");
+const ytmusic = require("./ytmusic.cjs");
+const player = require("./player.cjs");
+const lock = require("./lock.cjs");
+const { coverColors } = require("./cover-color.cjs");
+const {
+  isVideoId,
+  isBrowseId,
+  cleanText,
+  sanitizeEq,
+  sanitizeVolume,
+  sanitizeSeek,
+  redactSecrets,
+  createRateLimiter,
+  isCoverUrl
+} = require("./security-utils.cjs");
+const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
+const { writeDevErrorLog } = require("./logging.cjs");
+const auth = require("./auth.cjs");
+
+// ==========================================
+// Controles de Janela (sem lock nem taxa: ações inofensivas, só da janela principal)
+// ==========================================
+function registerWindowControls({ isTrustedSender, getMainWindow }) {
+  const withWindow = (fn) => (event) => {
+    const mainWindow = getMainWindow();
+    if (isTrustedSender(event) && mainWindow && !mainWindow.isDestroyed()) fn(mainWindow);
+  };
+  ipcMain.on("window-minimize", withWindow((w) => w.minimize()));
+  ipcMain.on("window-maximize", withWindow((w) => (w.isMaximized() ? w.unmaximize() : w.maximize())));
+  ipcMain.on("window-close", withWindow((w) => w.close()));
+}
+
+// ==========================================
+// Autenticação Segura
+// ==========================================
+function registerAuthHandlers({ secureHandle }) {
+  // Verificar se há uma conta já salva no cofre ao iniciar
+  secureHandle("auth:get-account", async () => {
+    const savedCookie = loadSecureSession();
+    if (!savedCookie) {
+      // Cofre existe mas o DPAPI está indisponível: não desconectar à força
+      if (hasSecureSession() && !isEncryptionAvailable()) {
+        return { isConnected: false, reason: "locked" };
+      }
+      return { isConnected: false, reason: "no-session" };
+    }
+
+    const result = await auth.fetchAccountWithInnertube(savedCookie);
+    if (result.status === "ok") {
+      return { isConnected: true, account: result.account };
+    }
+    if (result.status === "revoked") {
+      await auth.purgeCredentials({ full: false });
+      return { isConnected: false, reason: "revoked", message: auth.REVOKED_SESSION_MESSAGE };
+    }
+    // offline / erro temporário: mantém a sessão e o perfil local
+    return { isConnected: false, reason: result.status };
+  });
+
+  // Status de segurança exibido na interface (somente booleanos/rótulos — nada sensível)
+  secureHandle("auth:security-status", async () => {
+    return {
+      encryptionAvailable: isEncryptionAvailable(),
+      vaultPresent: hasSecureSession(),
+      backend: process.platform === "win32" ? "Windows DPAPI" : "safeStorage do sistema",
+      cipher: process.platform === "win32" ? "AES-256-GCM (chave protegida por DPAPI)" : "Chaveiro do sistema",
+      authPartition: "Em memória (efêmera)",
+      rendererHasCookies: false,
+      devToolsEnabled: IS_DEV
+    };
+  });
+
+  // Logout (desconexão normal)
+  secureHandle("auth:logout", async () => {
+    const report = await auth.purgeCredentials({ full: false, revoke: true });
+    return { success: report.vaultRemoved, report };
+  });
+
+  // Purga de Emergência (Panic Purge)
+  secureHandle("auth:panic-purge", async () => {
+    const report = await auth.purgeCredentials({ full: true, revoke: true });
+    writeDevErrorLog({
+      source: "BACKEND",
+      type: "PanicPurge",
+      message: "Purga de emergência executada: cofre destruído e sessões limpas.",
+      extra: report
+    });
+    return { success: report.vaultRemoved, report };
+  });
+
+  // Sincronizar biblioteca manualmente (com auditoria de validade da sessão)
+  secureHandle("auth:sync-library", async () => {
+    const savedCookie = loadSecureSession();
+    if (!savedCookie) {
+      return { success: false, error: "Nenhuma sessão ativa encontrada" };
+    }
+    const result = await auth.fetchAccountWithInnertube(savedCookie);
+    if (result.status === "ok") {
+      return { success: true, account: result.account };
+    }
+    if (result.status === "revoked") {
+      await auth.purgeCredentials({ full: false });
+      return { success: false, revoked: true, error: auth.REVOKED_SESSION_MESSAGE };
+    }
+    if (result.status === "offline") {
+      return { success: false, offline: true, error: "Sem conexão com os servidores do YouTube. Tente novamente em instantes." };
+    }
+    return { success: false, error: "Não foi possível sincronizar agora." };
+  });
+
+  // Fluxo de Login Oficial da Google via Navegador Padrão do Sistema (RFC 8252 / Google Device Flow)
+  secureHandle("auth:start-device-login", async () => auth.startGoogleDeviceLogin());
+  secureHandle("auth:cancel-device-login", async () => {
+    auth.cancelDeviceLogin();
+    return { success: true };
+  });
+
+  // Redireciona auth:google-login para o Device Flow oficial
+  secureHandle("auth:google-login", async () => auth.startGoogleDeviceLogin());
+  secureHandle("auth:google-sandbox-login", async () => auth.startSecureGoogleLogin());
+
+  // [SOMENTE DESENVOLVIMENTO] Importação manual de cookie — indisponível no app de produção
+  if (IS_DEV) {
+    secureHandle("auth:dev-login-with-cookie", async (_event, cookieString) => {
+      if (!cookieString || typeof cookieString !== "string" || cookieString.trim().length < 10) {
+        return { success: false, error: "O cookie fornecido está vazio ou é inválido." };
+      }
+      const trimmedCookie = cookieString.trim();
+      if (!looksLikeAuthenticatedSession(trimmedCookie)) {
+        return { success: false, error: "O cookie não contém tokens de autenticação (SAPISID/SID)." };
+      }
+
+      try {
+        saveSecureSession(trimmedCookie);
+      } catch (err) {
+        return { success: false, error: "Não foi possível selar a sessão no cofre DPAPI: " + err.message };
+      }
+
+      const result = await auth.fetchAccountWithInnertube(trimmedCookie);
+      if (result.status === "revoked") {
+        clearSecureSession();
+        return { success: false, error: "O Google recusou este cookie (sessão expirada ou inválida)." };
+      }
+      return { success: true, account: result.account || auth.buildFallbackProfile() };
+    });
+  }
+}
+
+// ==========================================
+// YouTube Music (dados reais via Innertube)
+// ==========================================
+function registerYtmHandlers({ secureHandle }) {
+  const ytmHandle = (channel, fn) => {
+    secureHandle(channel, async (_event, arg) => {
+      try {
+        return { success: true, data: await fn(arg) };
+      } catch (err) {
+        const status = auth.classifyInnertubeError(err);
+        console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
+        if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
+        writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}` });
+        return {
+          success: false,
+          offline: status === "offline",
+          revoked: status === "revoked",
+          error:
+            status === "offline"
+              ? "Sem conexão com o YouTube Music."
+              : status === "revoked"
+                ? auth.REVOKED_SESSION_MESSAGE
+                : "Não foi possível carregar os dados do YouTube Music."
+        };
+      }
+    });
+  };
+  // Validação estrita de entrada: o renderer é tratado como não confiável
+  const invalid = () => {
+    throw new Error("Parâmetro inválido.");
+  };
+  const needBrowseId = (id) => (isBrowseId(id) ? id : invalid());
+  const needVideoId = (id) => (isVideoId(id) ? id : invalid());
+
+  ytmHandle("ytm:search", (q) => {
+    const query = cleanText(q);
+    return query ? ytmusic.search(query) : invalid();
+  });
+  ytmHandle("ytm:home", () => ytmusic.home());
+  ytmHandle("ytm:library", () => ytmusic.library());
+  ytmHandle("ytm:liked", () => ytmusic.likedSongs());
+  ytmHandle("ytm:playlist", (id) => ytmusic.playlist(needBrowseId(id)));
+  ytmHandle("ytm:album", (id) => ytmusic.album(needBrowseId(id)));
+  ytmHandle("ytm:related", (id) => ytmusic.related(needVideoId(id)));
+  ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: needVideoId(a?.id), like: a?.like === true }));
+  ytmHandle("ytm:playlist-add", (a) =>
+    ytmusic.addToPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId) })
+  );
+  ytmHandle("ytm:cover-color", (url) => (isCoverUrl(url) ? coverColors(url) : invalid()));
+  ytmHandle("ytm:lyrics", (t) =>
+    ytmusic.lyrics({
+      id: isVideoId(t?.id) ? t.id : "",
+      title: cleanText(t?.title),
+      artist: cleanText(t?.artist),
+      album: cleanText(t?.album),
+      duration: Math.max(0, Math.min(Number(t?.duration) || 0, 24 * 3600))
+    })
+  );
+}
+
+// ==========================================
+// Player (janela oculta do YouTube Music)
+// ==========================================
+function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
+  secureHandle("player:load", async (_event, arg) => {
+    try {
+      if (!isVideoId(arg?.id)) throw new Error("Faixa inválida.");
+      await player.load(arg.id, arg?.autoplay !== false);
+      return { success: true };
+    } catch (err) {
+      writeDevErrorLog({ source: "BACKEND", type: "PlayerError", message: `player:load: ${err?.message || String(err)}` });
+      return { success: false, error: "Não foi possível iniciar o player do YouTube Music." };
+    }
+  });
+  // Comandos sem resposta: remetente confiável, app desbloqueado, taxa limitada e valor validado
+  const playerSend = (channel, fn) => {
+    const allow = createRateLimiter({ max: 200, windowMs: 1000 });
+    ipcMain.on(channel, (event, arg) => {
+      if (!isTrustedSender(event) || lock.isLocked() || !allow()) return;
+      fn(arg);
+    });
+  };
+  playerSend("player:play", () => player.command("play"));
+  playerSend("player:pause", () => player.command("pause"));
+  playerSend("player:seek", (s) => {
+    const seconds = sanitizeSeek(s);
+    if (seconds !== null) player.command("seek", seconds);
+  });
+  playerSend("player:volume", (v) => {
+    const volume = sanitizeVolume(v);
+    if (volume !== null) player.command("volume", volume);
+  });
+  playerSend("player:eq", (gains) => {
+    const eq = sanitizeEq(gains);
+    if (eq) player.command("eq", eq);
+  });
+}
+
+// ==========================================
+// Segurança local (PIN, bloqueio automático, privacidade) e links externos
+// ==========================================
+function registerSecurityHandlers({ secureHandle }) {
+  const secHandle = (channel, fn) => secureHandle(channel, (_event, arg) => fn(arg));
+  secHandle("security:get-state", () => lock.getState());
+  secHandle("security:lock", () => lock.lock());
+  secHandle("security:unlock", (pin) => lock.unlock(typeof pin === "string" ? pin : ""));
+  secHandle("security:set-pin", (a) => lock.setPin({ pin: a?.pin, currentPin: a?.currentPin }));
+  secHandle("security:remove-pin", (a) => lock.removePin({ currentPin: a?.currentPin }));
+  secHandle("security:set-autolock", (minutes) => lock.setAutoLock(Number(minutes)));
+  secHandle("security:set-lyrics-external", (enabled) => lock.setLyricsExternal(enabled === true));
+
+  // Abrir links externos no navegador padrão do sistema (Chrome, Edge, etc.)
+  secureHandle("open-external", async (_event, url) => {
+    if (typeof url === "string" && url.length <= 2048 && openExternalSafe(url)) {
+      return { success: true };
+    }
+    return { success: false, error: "URL inválida ou host não permitido" };
+  });
+}
+
+function registerIpcHandlers(ctx) {
+  registerWindowControls(ctx);
+  registerAuthHandlers(ctx);
+  registerYtmHandlers(ctx);
+  registerPlayerHandlers(ctx);
+  registerSecurityHandlers(ctx);
+}
+
+module.exports = { registerIpcHandlers };

@@ -11,7 +11,8 @@ import {
   KeyRound,
   ChevronDown
 } from "lucide-react";
-import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { isAccountValid } from "../utils/account";
 import { CookieImportForm } from "./CookieImportForm";
 import { ThemeToggle } from "./ThemeToggle";
 import "./GoogleLoginScreen.css";
@@ -78,7 +79,7 @@ export const GoogleLoginScreen = () => {
     if (isElectron && window.electronAPI?.cancelDeviceLogin) {
       try {
         await window.electronAPI.cancelDeviceLogin();
-      } catch (_) {}
+      } catch {}
     }
     setDeviceAuthData(null);
     setIsLoading(false);
@@ -91,7 +92,7 @@ export const GoogleLoginScreen = () => {
       await navigator.clipboard.writeText(deviceAuthData.userCode);
       setCodeCopied(true);
       setTimeout(() => setCodeCopied(false), 2500);
-    } catch (_) {}
+    } catch {}
   };
 
   const handleOpenAuthUrl = () => {

@@ -1,6 +1,6 @@
 import React from "react";
 import { useDevError } from "../../context/DevErrorContext";
-import { Bug, AlertTriangle, ShieldCheck } from "lucide-react";
+import { Bug, AlertTriangle } from "lucide-react";
 
 export const DevErrorFloatingBadge = () => {
   const { errors, unreadCount, openDevModal } = useDevError();

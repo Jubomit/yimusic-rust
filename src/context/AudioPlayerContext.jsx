@@ -1,98 +1,38 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from "react";
-import { EQUALIZER_PRESETS } from "../data/mockData";
-import { ytm, isYtmAvailable } from "../services/ytm";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { player, isPlayerAvailable } from "../services/player";
-import { invalidateYtmCache, dropYtmCache } from "../hooks/useYtm";
+import { isAccountValid } from "../utils/account";
 import { useToast } from "./ToastContext";
+import {
+  EMPTY_TRACK,
+  PREFS_KEY,
+  ACCOUNT_KEY,
+  SESSION_KEY,
+  loadPrefs,
+  loadSession,
+  saveSession,
+  writeJson,
+  removeKeys
+} from "./player/storage";
+import { playbackTime, spectrum } from "./player/live";
+import { useAccount } from "./player/useAccount";
+import { useLikes } from "./player/useLikes";
+import { usePrivatePlaylists, useDiscordPref } from "./player/useUserPrefs";
+import { useEqualizer } from "./player/useEqualizer";
+import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
 
-// Faixa "vazia" exibida enquanto nada foi escolhido para tocar
-const EMPTY_TRACK = {
-  id: "",
-  title: "Nada tocando",
-  artist: "Escolha uma música",
-  album: "",
-  duration: 0,
-  cover: "",
-  color: "#ff0033",
-  secondaryColor: "#7928ca",
-  genre: "",
-  plays: "",
-  lyrics: []
-};
-
-// Validador estrito de sessão do Google para impedir adulteração de estado ou injeções
-export const isAccountValid = (acc) => {
-  if (!acc || typeof acc !== "object") return false;
-  if (acc.isConnected !== true) return false;
-  // E-mail é opcional (o Innertube nem sempre o informa), mas se vier precisa ser válido
-  if (typeof acc.email !== "string") return false;
-  if (acc.email && (!acc.email.includes("@") || !acc.email.includes(".") || acc.email.length < 5)) return false;
-  if (typeof acc.name !== "string" || acc.name.trim().length < 2) return false;
-  return true;
-};
-
+// Estado global do player. Posição e espectro (alta frequência) não passam por aqui:
+// ver usePlaybackTime/useSpectrum em ./player/live.js.
 const AudioPlayerContext = createContext(null);
-
-// Preferências do player (volume, mudo, repeat, shuffle, EQ) e última sessão (fila, faixa, tempo)
-const PREFS_KEY = "ytm_player_prefs";
-const SESSION_KEY = "ytm_player_session";
-const MAX_SAVED_QUEUE = 100;
-const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
-
-const readJson = (key) => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-};
-
-const writeJson = (key, value) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* sem armazenamento: vale só nesta sessão */
-  }
-};
-
-const loadPrefs = () => {
-  const p = readJson(PREFS_KEY);
-  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
-  if (!p || typeof p !== "object") return prefs;
-  if (typeof p.volume === "number" && p.volume >= 0 && p.volume <= 1) prefs.volume = p.volume;
-  if (typeof p.muted === "boolean") prefs.muted = p.muted;
-  if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
-  if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
-  if (Array.isArray(p.eqGains) && p.eqGains.length === 5 && p.eqGains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) {
-    prefs.eqGains = p.eqGains;
-    prefs.eqPreset = p.eqPreset === "custom" || EQUALIZER_PRESETS[p.eqPreset] ? p.eqPreset : "custom";
-  }
-  return prefs;
-};
-
-const loadSession = () => {
-  const s = readJson(SESSION_KEY);
-  if (!s || !Array.isArray(s.queue)) return null;
-  const queue = s.queue
-    .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
-    .slice(0, MAX_SAVED_QUEUE)
-    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([, v]) => v !== undefined)) }));
-  if (!queue.length) return null;
-  const index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
-  const time = Number.isFinite(s.time) && s.time > 0 ? s.time : 0;
-  return { queue, index, time };
-};
 
 export const AudioPlayerProvider = ({ children }) => {
   const [initialPrefs] = useState(loadPrefs);
   const [initialSession] = useState(loadSession);
+  const { showToast } = useToast();
 
   // Estado da faixa atual e fila (restaurados da última sessão, sempre pausados)
   const [queue, setQueue] = useState(initialSession?.queue ?? []);
   const [currentTrackIndex, setCurrentTrackIndex] = useState(initialSession?.index ?? 0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(initialSession?.time ?? 0);
   const [duration, setDuration] = useState(initialSession?.queue[initialSession.index].duration || 0);
   const [volume, setVolume] = useState(initialPrefs.volume);
   const [isMuted, setIsMuted] = useState(initialPrefs.muted);
@@ -103,6 +43,16 @@ export const AudioPlayerProvider = ({ children }) => {
   // Posição a retomar assim que a faixa restaurada começar a tocar
   const pendingSeekRef = useRef(null);
 
+  // Posição atual: ref para a lógica daqui, playbackTime para a UI (usePlaybackTime)
+  const timeRef = useRef(initialSession?.time ?? 0);
+  const setCurrentTime = (t) => {
+    timeRef.current = t;
+    playbackTime.set(t);
+  };
+  useLayoutEffect(() => {
+    playbackTime.set(timeRef.current);
+  }, []);
+
   // Modos de exibição da UI
   const [showLyrics, setShowLyrics] = useState(false);
   const [showVisualizer, setShowVisualizer] = useState(false);
@@ -111,332 +61,81 @@ export const AudioPlayerProvider = ({ children }) => {
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [isMiniPlayer, setIsMiniPlayer] = useState(false);
 
-  // Equalizador (5 bandas: 60Hz, 250Hz, 1kHz, 4kHz, 16kHz)
-  const [eqPreset, setEqPreset] = useState(initialPrefs.eqPreset);
-  const [eqGains, setEqGains] = useState(initialPrefs.eqGains);
-
-  // Curtidas & Histórico
-  const [likedTrackIds, setLikedTrackIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem("ytm_liked_tracks");
-      const parsed = saved ? JSON.parse(saved) : [];
-      // Valor adulterado (objeto, números...) derrubaria `.includes`: aceita só array de strings
-      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  });
-  // Dados das faixas curtidas nesta sessão (para exibir na tela de curtidas sem recarregar)
-  const [likedTracksData, setLikedTracksData] = useState({});
-
   const [history, setHistory] = useState([]);
 
-  // Playlists privadas: ocultas só no app (nada muda no YouTube)
-  const [privatePlaylistIds, setPrivatePlaylistIds] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem("ytm_private_playlists") || "[]");
-      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  });
-  const isPlaylistPrivate = (id) => !!id && privatePlaylistIds.includes(id);
-  // Retorna true se a playlist ficou privada, false se voltou a ficar visível
-  const togglePrivatePlaylist = (id) => {
-    if (typeof id !== "string" || !id || id === "LM") return false;
-    const makePrivate = !privatePlaylistIds.includes(id);
-    const next = makePrivate ? [...privatePlaylistIds, id] : privatePlaylistIds.filter((x) => x !== id);
-    setPrivatePlaylistIds(next);
-    try {
-      localStorage.setItem("ytm_private_playlists", JSON.stringify(next));
-    } catch {
-      /* sem armazenamento: vale só nesta sessão */
-    }
-    return makePrivate;
-  };
-
-  // Notificação no Discord RPC
-  // Só preferência salva (sem integração ainda); desativado por padrão
-  const [discordRpcEnabled, setDiscordRpcState] = useState(() => {
-    try {
-      return localStorage.getItem("ytm_discord_rpc") === "true";
-    } catch {
-      return false;
-    }
-  });
-  const setDiscordRpcEnabled = (enabled) => {
-    setDiscordRpcState(!!enabled);
-    try {
-      localStorage.setItem("ytm_discord_rpc", enabled ? "true" : "false");
-    } catch {
-      /* sem armazenamento: vale só nesta sessão */
-    }
-  };
-
-  // Conta do YouTube / Google vinculada (Obrigatória e Validada para acesso)
-  const [storedAccount, setUserAccount] = useState(() => {
-    try {
-      const saved = localStorage.getItem("ytm_user_account");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (isAccountValid(parsed)) {
-          return parsed;
-        } else {
-          localStorage.removeItem("ytm_user_account");
-        }
-      }
-      return null;
-    } catch {
-      localStorage.removeItem("ytm_user_account");
-      return null;
-    }
-  });
-  const [showAccountModal, setShowAccountModal] = useState(false);
-  // Só dev (Dev Error Log): força o avatar para testar o fallback. null = foto real, "" = sem foto, URL = imagem
-  const [devAvatarOverride, setDevAvatarOverride] = useState(null);
-  const userAccount = useMemo(
-    () => (storedAccount && devAvatarOverride !== null ? { ...storedAccount, avatar: devAvatarOverride } : storedAccount),
-    [storedAccount, devAvatarOverride]
-  );
-  const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
-  // Aviso de segurança exibido na tela de login (ex.: sessão revogada pelo Google)
-  const [sessionNotice, setSessionNoticeRaw] = useState("");
-  const { showToast } = useToast();
-  const toastRef = useRef(showToast);
-  toastRef.current = showToast;
-  const setSessionNotice = (msg) => {
-    setSessionNoticeRaw(msg);
-    if (msg) toastRef.current(msg, "error");
-  };
-
-  const connectAccount = (accountData) => {
-    if (!isAccountValid(accountData)) {
-      console.warn("[Segurança] Tentativa de conectar conta inválida ou adulterada.");
-      return false;
-    }
-    setUserAccount(accountData);
-    try {
-      // Persiste só o mínimo para abrir offline. A autorização real vive no processo principal
-      // (cofre + canais IPC): este cache é só UX e é revalidado com o main a cada abertura.
-      const { isConnected, name, email, avatar, isPremium } = accountData;
-      localStorage.setItem("ytm_user_account", JSON.stringify({ isConnected, name, email, avatar, isPremium: !!isPremium }));
-    } catch (e) {
-      console.warn("Erro ao salvar conta:", e);
-    }
-    return true;
-  };
-
-  const disconnectAccount = () => {
+  // Conta saiu: nada da reprodução anterior pode sobrar para a próxima
+  const resetPlayback = () => {
     setIsPlaying(false);
     if (isPlayerAvailable()) player.pause();
-    setUserAccount(null);
-    setShowAccountModal(false);
-    // Nada da conta anterior pode aparecer para a próxima: consultas em cache, fila e letras
-    invalidateYtmCache();
     setQueue([]);
     setCurrentTrackIndex(0);
     setCurrentTime(0);
     setDuration(0);
     restoredRef.current = null;
     pendingSeekRef.current = null;
-    try {
-      localStorage.removeItem("ytm_user_account");
-      localStorage.removeItem(SESSION_KEY);
-    } catch (e) {
-      console.warn("Erro ao remover conta:", e);
-    }
   };
+
+  const account = useAccount({ onDisconnect: resetPlayback, showToast });
+  const { userAccount } = account;
+  const accountOk = isAccountValid(userAccount);
+
+  const likes = useLikes({
+    findTrack: (id) => queue.find((t) => t.id === id) || history.find((t) => t.id === id),
+    showToast
+  });
+  const privatePlaylists = usePrivatePlaylists();
+  const discord = useDiscordPref();
+  const equalizer = useEqualizer(initialPrefs);
 
   // Logout/pânico: esquece também os dados locais do usuário (curtidas e histórico) para não vazar para a próxima conta
   const clearLocalUserData = () => {
-    setLikedTrackIds([]);
-    setLikedTracksData({});
+    likes.resetLikes();
     setHistory([]);
-    setDiscordRpcState(false);
-    setPrivatePlaylistIds([]);
-    try {
-      localStorage.removeItem("ytm_private_playlists");
-      localStorage.removeItem("ytm_discord_rpc");
-      localStorage.removeItem("ytm_liked_tracks");
-      localStorage.removeItem("ytm_user_account");
-      localStorage.removeItem(SESSION_KEY);
-    } catch (e) {
-      console.warn("Erro ao limpar dados locais:", e);
-    }
+    discord.resetDiscordPref();
+    privatePlaylists.resetPrivatePlaylists();
+    removeKeys(ACCOUNT_KEY, SESSION_KEY);
   };
 
-  // Monitora alterações externas no localStorage (ex: edição via DevTools ou outra aba)
-  useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key === "ytm_user_account") {
-        if (!e.newValue) {
-          disconnectAccount();
-        } else {
-          try {
-            const parsed = JSON.parse(e.newValue);
-            if (!isAccountValid(parsed)) {
-              disconnectAccount();
-            } else {
-              setUserAccount(parsed);
-            }
-          } catch {
-            disconnectAccount();
-          }
-        }
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
-  }, []);
-
-  // Verificar se há uma conta salva no cofre do Electron na inicialização
-  // (no desktop, o cofre DPAPI do processo principal é a fonte da verdade)
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.electronAPI?.getAccount) {
-      window.electronAPI.getAccount().then((res) => {
-        if (res?.isConnected && res?.account && isAccountValid(res.account)) {
-          connectAccount(res.account);
-        } else if (res?.reason === "revoked") {
-          setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
-          disconnectAccount();
-        } else if (res?.reason === "no-session") {
-          // Perfil local sem sessão no cofre = perfil fantasma
-          disconnectAccount();
-        }
-        // "offline" / "error" / "locked": mantém o perfil local até a próxima verificação
-      }).catch((e) => console.warn("Verificação de conta no Electron:", e));
-    }
-  }, []);
-
-  // Abre a janela segura do Google e troca a sessão salva por uma sessão por cookie
-  // (necessária para biblioteca, curtidas e home personalizada do YouTube Music)
-  const reconnectWithCookies = async () => {
-    if (!window.electronAPI?.loginGoogleSandbox) return { success: false, error: "Disponível apenas no app desktop." };
-    const res = await window.electronAPI.loginGoogleSandbox();
-    if (res?.success && res.account && isAccountValid(res.account)) {
-      connectAccount(res.account);
-      invalidateYtmCache();
-    }
-    return res;
-  };
-
-  const syncLibrary = async () => {
-    setIsSyncingLibrary(true);
-    try {
-      if (window.electronAPI?.syncLibrary) {
-        const res = await window.electronAPI.syncLibrary();
-        if (res?.success && res.account && isAccountValid(res.account)) {
-          connectAccount({ ...res.account, lastSync: "Agora mesmo" });
-          toastRef.current("Biblioteca sincronizada", "success");
-        } else if (res?.revoked) {
-          setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");
-          disconnectAccount();
-        } else if (res && !res.success) {
-          toastRef.current(res.error || "Falha ao sincronizar a biblioteca", "error");
-        }
-      }
-    } catch (e) {
-      console.warn("Falha ao sincronizar biblioteca:", e);
-      toastRef.current("Falha de rede ao sincronizar a biblioteca", "error");
-    } finally {
-      setIsSyncingLibrary(false);
-    }
-  };
-
-  // Espectro (vem do motor de reprodução) e estados do player oculto
-  const [frequencyData, setFrequencyData] = useState(new Uint8Array(32));
+  // Estados do player oculto
   const [isAd, setIsAd] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
 
-  const queueTrack = queue[currentTrackIndex] || EMPTY_TRACK;
-
-  // Cores do tema vindas da capa (extraídas no main). Enquanto carrega ou se falhar, vale a cor da faixa.
-  const [coverTheme, setCoverTheme] = useState({ cover: "", color: "", secondaryColor: "" });
-  useEffect(() => {
-    const cover = queueTrack.cover;
-    if (!cover || !isYtmAvailable()) return undefined;
-    let cancelled = false;
-    ytm
-      .coverColor(cover)
-      .then((res) => {
-        if (!cancelled && res?.color) setCoverTheme({ cover, color: res.color, secondaryColor: res.secondaryColor });
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [queueTrack.cover]);
-
-  const currentTrack = useMemo(
-    () =>
-      coverTheme.cover && coverTheme.cover === queueTrack.cover
-        ? { ...queueTrack, color: coverTheme.color, secondaryColor: coverTheme.secondaryColor }
-        : queueTrack,
-    [queueTrack, coverTheme]
-  );
+  // Faixa atual com as cores da capa (quando já extraídas) e suas letras
+  const currentTrack = useCoverTheme(queue[currentTrackIndex] || EMPTY_TRACK);
+  const lyrics = useLyrics(currentTrack);
 
   // Valores atuais para os callbacks de eventos do player (evita closures velhas)
-  const currentIdRef = useRef("");
+  const currentTrackRef = useRef(currentTrack);
   const isPlayingRef = useRef(false);
   const handleEndedRef = useRef(() => {});
   const lastCmdRef = useRef(0); // instante do último comando de reprodução enviado ao player
-  currentIdRef.current = currentTrack.id;
-  isPlayingRef.current = isPlaying;
+  useLayoutEffect(() => {
+    currentTrackRef.current = currentTrack;
+    isPlayingRef.current = isPlaying;
+  });
 
   // Carrega a faixa no player oculto. Falha de uma faixa que já foi trocada (troca rápida) é ignorada.
   const loadInPlayer = (id, title, autoplay) => {
     player.load(id, autoplay).catch((err) => {
-      if (currentIdRef.current !== id) return;
+      if (currentTrackRef.current.id !== id) return;
       console.error(`Falha ao reproduzir "${title}" (${id}): ${err?.message}`);
       setIsPlaying(false);
     });
   };
   // Faixa chegou ao fim (o player oculto silencia a página até recarregar)
-  const trackFinished = () => duration > 0 && currentTime >= duration - 0.5;
-
-  // Letras da faixa atual (sincronizadas via LRCLIB, ou texto simples do YouTube Music)
-  const [lyricsState, setLyricsState] = useState({ id: "", lines: [], synced: false, loading: false });
-  useEffect(() => {
-    const track = currentTrack;
-    if (!track.id || !isYtmAvailable()) {
-      setLyricsState({ id: "", lines: [], synced: false, loading: false });
-      return undefined;
-    }
-    let cancelled = false;
-    setLyricsState({ id: track.id, lines: [], synced: false, loading: true });
-    ytm
-      .lyrics(track)
-      .then((res) => {
-        if (!cancelled) setLyricsState({ id: track.id, lines: res.lines || [], synced: !!res.synced, loading: false });
-      })
-      .catch(() => {
-        if (!cancelled) setLyricsState({ id: track.id, lines: [], synced: false, loading: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTrack.id]);
-
-  // Salvar curtidas no LocalStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem("ytm_liked_tracks", JSON.stringify(likedTrackIds));
-    } catch (e) {
-      console.warn("Falha ao salvar curtidas:", e);
-    }
-  }, [likedTrackIds]);
+  const trackFinished = () => duration > 0 && timeRef.current >= duration - 0.5;
 
   // Eventos do motor de reprodução (janela oculta do YouTube Music)
   useEffect(() => {
     if (!isPlayerAvailable()) return undefined;
     return player.onState((s) => {
+      const track = currentTrackRef.current;
       // Evento de uma faixa antiga que ainda estava terminando de ser descarregada
-      if (s.videoId && s.videoId !== currentIdRef.current) return;
+      if (s.videoId && s.videoId !== track.id) return;
       setIsAd(s.ad);
       setIsBuffering(s.buffering);
       if (s.error) {
-        console.error(`Falha ao reproduzir "${currentTrack.title}" (${currentTrack.id}): ${s.error}`);
+        console.error(`Falha ao reproduzir "${track.title}" (${track.id}): ${s.error}`);
         setIsPlaying(false);
         return;
       }
@@ -468,36 +167,33 @@ export const AudioPlayerProvider = ({ children }) => {
       }
       if (s.ended) handleEndedRef.current();
     });
+    // setCurrentTime só usa refs e o store: a versão do 1º render serve
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Espectro para os visualizadores
   useEffect(() => {
     if (!isPlayerAvailable()) return undefined;
-    return player.onSpectrum((data) => setFrequencyData(new Uint8Array(data)));
+    return player.onSpectrum((data) => spectrum.set(new Uint8Array(data)));
   }, []);
 
   // Pausado: o espectro decai gradativamente até zero
   useEffect(() => {
     if (isPlaying) return undefined;
     const timer = setInterval(() => {
-      setFrequencyData((prev) => {
-        let hasVal = false;
-        const copy = new Uint8Array(prev.length);
-        for (let i = 0; i < prev.length; i++) {
-          copy[i] = Math.floor(prev[i] * 0.85);
-          if (copy[i] > 0) hasVal = true;
-        }
-        return hasVal ? copy : prev;
-      });
+      const prev = spectrum.get();
+      let hasVal = false;
+      const copy = new Uint8Array(prev.length);
+      for (let i = 0; i < prev.length; i++) {
+        copy[i] = Math.floor(prev[i] * 0.85);
+        if (copy[i] > 0) hasVal = true;
+      }
+      if (hasVal) spectrum.set(copy);
     }, 50);
     return () => clearInterval(timer);
   }, [isPlaying]);
 
-  // Equalizador e volume vivem na cadeia Web Audio da janela oculta
-  useEffect(() => {
-    if (isPlayerAvailable()) player.setEq(eqGains);
-  }, [eqGains]);
-
+  // Volume vive na cadeia Web Audio da janela oculta (o EQ, em useEqualizer)
   useEffect(() => {
     if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume);
   }, [volume, isMuted]);
@@ -508,24 +204,23 @@ export const AudioPlayerProvider = ({ children }) => {
   }, []);
 
   // Salva preferências do player
+  const { eqPreset, eqGains } = equalizer;
   useEffect(() => {
     writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, eqPreset, eqGains });
   }, [volume, isMuted, repeatMode, isShuffle, eqPreset, eqGains]);
 
   // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida
-  const sessionRef = useRef({});
-  sessionRef.current = { queue, index: currentTrackIndex, time: currentTime, valid: isAccountValid(userAccount) };
+  const sessionRef = useRef({ queue: [], index: 0, valid: false });
+  useLayoutEffect(() => {
+    sessionRef.current = { queue, index: currentTrackIndex, valid: accountOk };
+  });
   useEffect(() => {
     const save = () => {
       const s = sessionRef.current;
       if (!s.valid || !s.queue.length) return;
       // Faixa restaurada e ainda não tocada: mantém o tempo salvo
-      const time = restoredRef.current ? restoredRef.current.time : s.time;
-      writeJson(SESSION_KEY, {
-        queue: s.queue.slice(0, MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
-        index: Math.min(s.index, MAX_SAVED_QUEUE - 1),
-        time: Math.floor(time)
-      });
+      const time = restoredRef.current ? restoredRef.current.time : timeRef.current;
+      saveSession({ queue: s.queue, index: s.index, time });
     };
     save();
     const timer = setInterval(save, 5000);
@@ -534,16 +229,16 @@ export const AudioPlayerProvider = ({ children }) => {
       clearInterval(timer);
       window.removeEventListener("beforeunload", save);
     };
-  }, [queue, currentTrackIndex, userAccount]);
+  }, [queue, currentTrackIndex, accountOk]);
 
   // Carrega a faixa quando ela muda (com trava de autenticação estrita).
   // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
-  const accountOk = isAccountValid(userAccount);
   useEffect(() => {
     if (!isPlayerAvailable()) return;
+    const track = currentTrackRef.current;
     lastCmdRef.current = Date.now();
 
-    if (!accountOk || !currentTrack.id) {
+    if (!accountOk || !track.id) {
       player.pause();
       setIsPlaying(false);
       return;
@@ -551,21 +246,20 @@ export const AudioPlayerProvider = ({ children }) => {
 
     // Faixa restaurada da sessão anterior: só carrega no primeiro Play (resumeRestored)
     if (restoredRef.current) {
-      if (restoredRef.current.id === currentTrack.id) return;
+      if (restoredRef.current.id === track.id) return;
       restoredRef.current = null;
     }
     pendingSeekRef.current = null;
 
     setCurrentTime(0);
-    setDuration(currentTrack.duration || 0);
+    setDuration(track.duration || 0);
 
     // Adiciona ao histórico de reprodução
-    setHistory((prev) => {
-      const filtered = prev.filter((item) => item.id !== currentTrack.id);
-      return [currentTrack, ...filtered].slice(0, 30);
-    });
+    setHistory((prev) => [track, ...prev.filter((item) => item.id !== track.id)].slice(0, 30));
 
-    loadInPlayer(currentTrack.id, currentTrack.title, isPlayingRef.current);
+    loadInPlayer(track.id, track.title, isPlayingRef.current);
+    // A faixa vem da ref (atualizada antes); só a troca de id ou de conta recarrega
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTrack.id, accountOk]);
 
   // Primeiro Play depois de restaurar a sessão: carrega a faixa e volta para onde parou
@@ -581,7 +275,7 @@ export const AudioPlayerProvider = ({ children }) => {
 
   // Controle de Play/Pause com Trava de Segurança
   const togglePlay = () => {
-    if (!isAccountValid(userAccount)) {
+    if (!accountOk) {
       setIsPlaying(false);
       if (isPlayerAvailable()) player.pause();
       return;
@@ -606,7 +300,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const playTrack = (track, newQueue = null) => {
-    if (!isAccountValid(userAccount)) {
+    if (!accountOk) {
       setIsPlaying(false);
       return;
     }
@@ -656,7 +350,7 @@ export const AudioPlayerProvider = ({ children }) => {
 
   // Botão "Próxima" (auto = fim natural da faixa): com repeat desligado, a última faixa não volta ao início
   const nextTrack = (auto = false) => {
-    if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
+    if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
     if (auto === true && repeatMode === "off" && !isShuffle && currentTrackIndex >= queue.length - 1) {
       player.pause();
@@ -682,9 +376,9 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const prevTrack = () => {
-    if (!isAccountValid(userAccount) || queue.length === 0 || !isPlayerAvailable()) return;
+    if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
-    if (currentTime > 4) {
+    if (timeRef.current > 4) {
       if (trackFinished()) {
         restartCurrent();
         return;
@@ -714,7 +408,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const seekTo = (seconds) => {
-    if (!isAccountValid(userAccount) || !isPlayerAvailable()) return;
+    if (!accountOk || !isPlayerAvailable()) return;
     // Faixa já terminou: a página do player está silenciada (talvez com outra faixa do YouTube),
     // então recarrega e aplica o seek quando o vídeo informar a duração
     if (trackFinished() && !restoredRef.current) {
@@ -730,75 +424,19 @@ export const AudioPlayerProvider = ({ children }) => {
   const changeVolume = (newVol) => {
     const clamped = Math.max(0, Math.min(1, newVol));
     setVolume(clamped);
-    if (clamped > 0 && isMuted) {
-      setIsMuted(false);
-    }
+    if (clamped > 0 && isMuted) setIsMuted(false);
   };
 
   const toggleMute = () => setIsMuted((prev) => !prev);
 
-  // Aceita a faixa inteira (preferido) ou só o id; sincroniza com a conta do YouTube Music
-  const toggleLike = (trackOrId) => {
-    const id = typeof trackOrId === "string" ? trackOrId : trackOrId?.id;
-    if (!id) return;
-    const track =
-      typeof trackOrId === "object"
-        ? trackOrId
-        : queue.find((t) => t.id === id) || likedTracksData[id] || history.find((t) => t.id === id);
-    const willLike = !likedTrackIds.includes(id);
-
-    setLikedTrackIds((prev) => (willLike ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
-    dropYtmCache("liked"); // a lista em cache não reflete mais a conta: a tela de curtidas busca de novo
-    toastRef.current(willLike ? "Adicionado às curtidas" : "Removido das curtidas", "success");
-    if (track) {
-      setLikedTracksData((prev) => {
-        const next = { ...prev };
-        if (willLike) next[id] = track;
-        else delete next[id];
-        return next;
-      });
-    }
-
-    if (isYtmAvailable()) {
-      ytm.like(id, willLike).catch((e) => {
-        // Login por código não permite curtir na conta: a curtida fica só neste app
-        if (e?.needsCookie) return;
-        console.warn("Falha ao sincronizar curtida:", e?.message);
-        // Reverte a mudança local se o YouTube Music recusou
-        setLikedTrackIds((prev) => (willLike ? prev.filter((x) => x !== id) : [...prev, id]));
-        toastRef.current(e?.offline ? "Sem conexão: não foi possível sincronizar a curtida" : "Não foi possível sincronizar a curtida", "error");
-      });
-    }
-  };
-
-  const isLiked = (trackId) => likedTrackIds.includes(trackId);
-
-  const applyEqualizerPreset = (presetKey) => {
-    const preset = EQUALIZER_PRESETS[presetKey];
-    if (preset) {
-      setEqPreset(presetKey);
-      setEqGains([...preset.gains]);
-    }
-  };
-
-  const setSpecificGain = (bandIndex, gainVal) => {
-    setEqPreset("custom");
-    setEqGains((prev) => {
-      const next = [...prev];
-      next[bandIndex] = gainVal;
-      return next;
-    });
-  };
-
   // Fim da faixa (avisado pelo player oculto)
   const handleEnded = () => {
-    if (repeatMode === "one") {
-      restartCurrent();
-    } else {
-      nextTrack(true);
-    }
+    if (repeatMode === "one") restartCurrent();
+    else nextTrack(true);
   };
-  handleEndedRef.current = handleEnded;
+  useLayoutEffect(() => {
+    handleEndedRef.current = handleEnded;
+  });
 
   return (
     <AudioPlayerContext.Provider
@@ -809,7 +447,6 @@ export const AudioPlayerProvider = ({ children }) => {
         currentTrack,
         currentTrackIndex,
         isPlaying,
-        currentTime,
         duration,
         volume,
         isMuted,
@@ -824,19 +461,17 @@ export const AudioPlayerProvider = ({ children }) => {
         seekTo,
         changeVolume,
         toggleMute,
-        toggleLike,
-        isLiked,
-        likedTrackIds,
-        likedTracksData,
-        setLikedTrackIds,
         history,
-        frequencyData,
         isAd,
         isBuffering,
-        // Letras
-        lyrics: lyricsState.lines,
-        lyricsSynced: lyricsState.synced,
-        lyricsLoading: lyricsState.loading,
+        // Curtidas
+        toggleLike: likes.toggleLike,
+        isLiked: likes.isLiked,
+        likedTrackIds: likes.likedTrackIds,
+        likedTracksData: likes.likedTracksData,
+        setLikedTrackIds: likes.setLikedTrackIds,
+        // Letras (lyrics, lyricsSynced, lyricsLoading)
+        ...lyrics,
         // Telas e modais
         showLyrics,
         setShowLyrics,
@@ -850,32 +485,18 @@ export const AudioPlayerProvider = ({ children }) => {
         setShowNowPlaying,
         isMiniPlayer,
         setIsMiniPlayer,
-        // Equalizador
-        eqPreset,
-        eqGains,
-        applyEqualizerPreset,
-        setSpecificGain,
+        // Equalizador (eqPreset, eqGains, applyEqualizerPreset, setSpecificGain)
+        ...equalizer,
         // Playlists privadas (ocultas no app)
-        privatePlaylistIds,
-        isPlaylistPrivate,
-        togglePrivatePlaylist,
+        privatePlaylistIds: privatePlaylists.privatePlaylistIds,
+        isPlaylistPrivate: privatePlaylists.isPlaylistPrivate,
+        togglePrivatePlaylist: privatePlaylists.togglePrivatePlaylist,
         // Discord RPC
-        discordRpcEnabled,
-        setDiscordRpcEnabled,
-        // Conta de Usuário & Sincronização
-        userAccount,
-        devAvatarOverride,
-        setDevAvatarOverride,
-        showAccountModal,
-        setShowAccountModal,
-        connectAccount,
-        disconnectAccount,
-        clearLocalUserData,
-        syncLibrary,
-        reconnectWithCookies,
-        isSyncingLibrary,
-        sessionNotice,
-        setSessionNotice
+        discordRpcEnabled: discord.discordRpcEnabled,
+        setDiscordRpcEnabled: discord.setDiscordRpcEnabled,
+        // Conta de usuário & sincronização (userAccount, connectAccount, disconnectAccount, syncLibrary...)
+        ...account,
+        clearLocalUserData
       }}
     >
       {children}

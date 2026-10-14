@@ -13,7 +13,8 @@ import {
   AlertTriangle, 
   ArrowRight 
 } from "lucide-react";
-import { useAudioPlayer, isAccountValid } from "../context/AudioPlayerContext";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { isAccountValid } from "../utils/account";
 import Avatar from "./Avatar";
 import "./AccountModal.css";
 import { useSecurity } from "../context/SecurityContext";

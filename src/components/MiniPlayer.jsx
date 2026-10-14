@@ -8,10 +8,10 @@ import {
   Maximize2, 
   Mic2, 
   X,
-  Volume2,
   ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 
@@ -19,7 +19,6 @@ export const MiniPlayer = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
     duration,
     togglePlay,
     nextTrack,
@@ -33,6 +32,7 @@ export const MiniPlayer = () => {
   } = useAudioPlayer();
 
   const { openAddToPlaylist } = useAddToPlaylist();
+  const currentTime = usePlaybackTime();
 
   if (!isMiniPlayer) return null;
 

@@ -4,7 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useUpdate } from "../../context/UpdateContext";
 import { ThemeToggle } from "../ThemeToggle";
 import { SecurityPanel } from "../SecurityPanel";
-import { updateLabel } from "../Sidebar";
+import { updateLabel } from "../../utils/updateLabel";
 
 const Row = ({ title, desc, children }) => (
   <div className="st-row">

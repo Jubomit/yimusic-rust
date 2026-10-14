@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { AudioPlayerProvider, useAudioPlayer, isAccountValid } from "./context/AudioPlayerContext";
+import { AudioPlayerProvider, useAudioPlayer } from "./context/AudioPlayerContext";
+import { isAccountValid } from "./utils/account";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
 import { Header } from "./components/Header";

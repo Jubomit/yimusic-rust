@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { CheckCircle2, ExternalLink, Clipboard, Trash2, RefreshCw, Sparkles, Lock } from "lucide-react";
-import { isAccountValid } from "../context/AudioPlayerContext";
+import { isAccountValid } from "../utils/account";
 
 // Importação manual de sessão por cookies (modo avançado / desenvolvedor)
 export const CookieImportForm = ({

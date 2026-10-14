@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
+import { formatDuration } from "../../utils/time";
 import "../../styles/skeleton.css";
 
 // Capa com fallback (ícone) quando a imagem falha ou não existe
@@ -42,13 +43,6 @@ export const SkeletonList = ({ count = 8 }) => (
     ))}
   </div>
 );
-
-export const formatDuration = (secs) => {
-  if (!secs) return "";
-  const mins = Math.floor(secs / 60);
-  const s = Math.floor(secs % 60);
-  return `${mins}:${s < 10 ? "0" : ""}${s}`;
-};
 
 // Estados de carregamento / erro de qualquer consulta ao YouTube Music
 export const AsyncState = ({ loading, error, onRetry, label = "Carregando do YouTube Music...", variant = "grid" }) => {
