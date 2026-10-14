@@ -1,18 +1,18 @@
 import React, { useEffect, useRef } from "react";
 import { X, Activity } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { spectrum } from "../context/player/live";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 export const VisualizerOverlay = () => {
-  const { showVisualizer, setShowVisualizer, currentTrack, frequencyData } = useAudioPlayer();
+  const { showVisualizer, setShowVisualizer, currentTrack } = useAudioPlayer();
   const canvasRef = useRef(null);
-  // Refs: o loop de desenho lê o valor mais recente sem recriar o efeito (recriar limpava o canvas e piscava)
-  const freqRef = useRef(frequencyData);
+  // O loop de desenho lê o espectro direto do store e a faixa por ref, sem recriar o efeito
+  // (recriar limpava o canvas e piscava)
   const trackRef = useRef(currentTrack);
   useEffect(() => {
-    freqRef.current = frequencyData;
     trackRef.current = currentTrack;
-  }, [frequencyData, currentTrack]);
+  }, [currentTrack]);
 
   useEffect(() => {
     if (!showVisualizer || !canvasRef.current) return;
@@ -45,7 +45,7 @@ export const VisualizerOverlay = () => {
 
     const render = () => {
       ctx.clearRect(0, 0, width, height);
-      const frequencyData = freqRef.current;
+      const frequencyData = spectrum.get();
       const currentTrack = trackRef.current;
 
       // Desenhar espectro de frequências

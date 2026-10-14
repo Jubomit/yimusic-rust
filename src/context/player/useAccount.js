@@ -1,0 +1,164 @@
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { invalidateYtmCache } from "../../hooks/useYtm";
+import { isAccountValid } from "../../utils/account";
+import { ACCOUNT_KEY, SESSION_KEY, removeKeys } from "./storage";
+
+const loadStoredAccount = () => {
+  try {
+    const saved = localStorage.getItem(ACCOUNT_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (isAccountValid(parsed)) return parsed;
+      localStorage.removeItem(ACCOUNT_KEY);
+    }
+    return null;
+  } catch {
+    removeKeys(ACCOUNT_KEY);
+    return null;
+  }
+};
+
+// Conta do YouTube / Google vinculada (obrigatória e validada para acesso).
+// onDisconnect: limpa o estado de reprodução quando a conta sai.
+export const useAccount = ({ onDisconnect, showToast }) => {
+  const [storedAccount, setUserAccount] = useState(loadStoredAccount);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  // Só dev (Dev Error Log): força o avatar para testar o fallback. null = foto real, "" = sem foto, URL = imagem
+  const [devAvatarOverride, setDevAvatarOverride] = useState(null);
+  const userAccount = useMemo(
+    () => (storedAccount && devAvatarOverride !== null ? { ...storedAccount, avatar: devAvatarOverride } : storedAccount),
+    [storedAccount, devAvatarOverride]
+  );
+  const [isSyncingLibrary, setIsSyncingLibrary] = useState(false);
+  // Aviso de segurança exibido na tela de login (ex.: sessão revogada pelo Google)
+  const [sessionNotice, setSessionNoticeRaw] = useState("");
+
+  // Os efeitos de montagem chamam a versão mais recente dos callbacks
+  const onDisconnectRef = useRef(onDisconnect);
+  useLayoutEffect(() => {
+    onDisconnectRef.current = onDisconnect;
+  });
+
+  const setSessionNotice = (msg) => {
+    setSessionNoticeRaw(msg);
+    if (msg) showToast(msg, "error");
+  };
+
+  const connectAccount = (accountData) => {
+    if (!isAccountValid(accountData)) {
+      console.warn("[Segurança] Tentativa de conectar conta inválida ou adulterada.");
+      return false;
+    }
+    setUserAccount(accountData);
+    try {
+      // Persiste só o mínimo para abrir offline. A autorização real vive no processo principal
+      // (cofre + canais IPC): este cache é só UX e é revalidado com o main a cada abertura.
+      const { isConnected, name, email, avatar, isPremium } = accountData;
+      localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ isConnected, name, email, avatar, isPremium: !!isPremium }));
+    } catch (e) {
+      console.warn("Erro ao salvar conta:", e);
+    }
+    return true;
+  };
+
+  const disconnectAccount = () => {
+    onDisconnectRef.current();
+    setUserAccount(null);
+    setShowAccountModal(false);
+    // Nada da conta anterior pode aparecer para a próxima: consultas em cache, fila e letras
+    invalidateYtmCache();
+    removeKeys(ACCOUNT_KEY, SESSION_KEY);
+  };
+
+  // Os efeitos de montagem abaixo usam as funções do 1º render: elas só dependem de setters, refs e showToast (estáveis)
+
+  // Monitora alterações externas no localStorage (ex: edição via DevTools ou outra aba)
+  useEffect(() => {
+    const handleStorageChange = (e) => {
+      if (e.key !== ACCOUNT_KEY) return;
+      if (!e.newValue) return disconnectAccount();
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (isAccountValid(parsed)) setUserAccount(parsed);
+        else disconnectAccount();
+      } catch {
+        disconnectAccount();
+      }
+    };
+    window.addEventListener("storage", handleStorageChange);
+    return () => window.removeEventListener("storage", handleStorageChange);
+  }, []);
+
+  // Verificar se há uma conta salva no cofre do Electron na inicialização
+  // (no desktop, o cofre DPAPI do processo principal é a fonte da verdade)
+  useEffect(() => {
+    if (!window.electronAPI?.getAccount) return;
+    window.electronAPI
+      .getAccount()
+      .then((res) => {
+        if (res?.isConnected && res?.account && isAccountValid(res.account)) {
+          connectAccount(res.account);
+        } else if (res?.reason === "revoked") {
+          setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
+          disconnectAccount();
+        } else if (res?.reason === "no-session") {
+          // Perfil local sem sessão no cofre = perfil fantasma
+          disconnectAccount();
+        }
+        // "offline" / "error" / "locked": mantém o perfil local até a próxima verificação
+      })
+      .catch((e) => console.warn("Verificação de conta no Electron:", e));
+    // Só na montagem (ver comentário acima dos efeitos)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Abre a janela segura do Google e troca a sessão salva por uma sessão por cookie
+  // (necessária para biblioteca, curtidas e home personalizada do YouTube Music)
+  const reconnectWithCookies = async () => {
+    if (!window.electronAPI?.loginGoogleSandbox) return { success: false, error: "Disponível apenas no app desktop." };
+    const res = await window.electronAPI.loginGoogleSandbox();
+    if (res?.success && res.account && isAccountValid(res.account)) {
+      connectAccount(res.account);
+      invalidateYtmCache();
+    }
+    return res;
+  };
+
+  const syncLibrary = async () => {
+    setIsSyncingLibrary(true);
+    try {
+      if (window.electronAPI?.syncLibrary) {
+        const res = await window.electronAPI.syncLibrary();
+        if (res?.success && res.account && isAccountValid(res.account)) {
+          connectAccount({ ...res.account, lastSync: "Agora mesmo" });
+          showToast("Biblioteca sincronizada", "success");
+        } else if (res?.revoked) {
+          setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");
+          disconnectAccount();
+        } else if (res && !res.success) {
+          showToast(res.error || "Falha ao sincronizar a biblioteca", "error");
+        }
+      }
+    } catch (e) {
+      console.warn("Falha ao sincronizar biblioteca:", e);
+      showToast("Falha de rede ao sincronizar a biblioteca", "error");
+    } finally {
+      setIsSyncingLibrary(false);
+    }
+  };
+
+  return {
+    userAccount,
+    devAvatarOverride,
+    setDevAvatarOverride,
+    showAccountModal,
+    setShowAccountModal,
+    connectAccount,
+    disconnectAccount,
+    syncLibrary,
+    reconnectWithCookies,
+    isSyncingLibrary,
+    sessionNotice,
+    setSessionNotice
+  };
+};

@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from "react";
 import { X, Music, Sparkles } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { usePlaybackTime } from "../context/player/live";
 import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 
 export const LyricsModal = () => {
-  const { currentTrack, currentTime, seekTo, isPlaying, showLyrics, setShowLyrics, lyrics, lyricsSynced, lyricsLoading } = useAudioPlayer();
+  const { currentTrack, seekTo, isPlaying, showLyrics, setShowLyrics, lyrics, lyricsSynced, lyricsLoading } = useAudioPlayer();
+  const currentTime = usePlaybackTime();
   const activeLineRef = useRef(null);
   const scrollContainerRef = useRef(null);
 

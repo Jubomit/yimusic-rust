@@ -20,6 +20,7 @@ import {
   ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { usePlaybackTime, useSpectrum } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
@@ -28,7 +29,6 @@ export const PlayerBar = () => {
   const {
     currentTrack,
     isPlaying,
-    currentTime,
     duration,
     volume,
     isMuted,
@@ -55,10 +55,11 @@ export const PlayerBar = () => {
     setShowNowPlaying,
     isMiniPlayer,
     setIsMiniPlayer,
-    frequencyData,
     isAd,
     isBuffering
   } = useAudioPlayer();
+  const currentTime = usePlaybackTime();
+  const frequencyData = useSpectrum();
 
   const { openAddToPlaylist } = useAddToPlaylist();
   const [hoverTime, setHoverTime] = useState(null);

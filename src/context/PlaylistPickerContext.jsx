@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from "react";
 import { AddToPlaylistModal } from "../components/AddToPlaylistModal";
-import { useAudioPlayer, isAccountValid } from "./AudioPlayerContext";
+import { useAudioPlayer } from "./AudioPlayerContext";
+import { isAccountValid } from "../utils/account";
 import { useSecurity } from "./SecurityContext";
 
 const PlaylistPickerContext = createContext({ openAddToPlaylist: () => {} });

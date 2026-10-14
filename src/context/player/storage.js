@@ -1,0 +1,95 @@
+import { EQUALIZER_PRESETS } from "../../data/mockData";
+
+// Faixa "vazia" exibida enquanto nada foi escolhido para tocar
+export const EMPTY_TRACK = {
+  id: "",
+  title: "Nada tocando",
+  artist: "Escolha uma música",
+  album: "",
+  duration: 0,
+  cover: "",
+  color: "#ff0033",
+  secondaryColor: "#7928ca",
+  genre: "",
+  plays: "",
+  lyrics: []
+};
+
+// Chaves do localStorage (ver tabela no CLAUDE.md, seção 7)
+export const PREFS_KEY = "ytm_player_prefs";
+export const SESSION_KEY = "ytm_player_session";
+export const ACCOUNT_KEY = "ytm_user_account";
+export const LIKED_KEY = "ytm_liked_tracks";
+export const PRIVATE_PLAYLISTS_KEY = "ytm_private_playlists";
+export const DISCORD_KEY = "ytm_discord_rpc";
+
+export const MAX_SAVED_QUEUE = 100;
+export const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
+
+export const readJson = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeJson = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* sem armazenamento: vale só nesta sessão */
+  }
+};
+
+export const removeKeys = (...keys) => {
+  try {
+    for (const k of keys) localStorage.removeItem(k);
+  } catch (e) {
+    console.warn("Erro ao limpar dados locais:", e);
+  }
+};
+
+// Valor adulterado (objeto, números...) derrubaria `.includes`: aceita só array de strings
+export const readStringArray = (key) => {
+  const parsed = readJson(key);
+  return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+};
+
+// Preferências do player (volume, mudo, repeat, shuffle, EQ)
+export const loadPrefs = () => {
+  const p = readJson(PREFS_KEY);
+  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
+  if (!p || typeof p !== "object") return prefs;
+  if (typeof p.volume === "number" && p.volume >= 0 && p.volume <= 1) prefs.volume = p.volume;
+  if (typeof p.muted === "boolean") prefs.muted = p.muted;
+  if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
+  if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
+  if (Array.isArray(p.eqGains) && p.eqGains.length === 5 && p.eqGains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) {
+    prefs.eqGains = p.eqGains;
+    prefs.eqPreset = p.eqPreset === "custom" || EQUALIZER_PRESETS[p.eqPreset] ? p.eqPreset : "custom";
+  }
+  return prefs;
+};
+
+// Última sessão (fila, faixa, tempo)
+export const loadSession = () => {
+  const s = readJson(SESSION_KEY);
+  if (!s || !Array.isArray(s.queue)) return null;
+  const queue = s.queue
+    .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
+    .slice(0, MAX_SAVED_QUEUE)
+    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([, v]) => v !== undefined)) }));
+  if (!queue.length) return null;
+  const index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
+  const time = Number.isFinite(s.time) && s.time > 0 ? s.time : 0;
+  return { queue, index, time };
+};
+
+export const saveSession = ({ queue, index, time }) =>
+  writeJson(SESSION_KEY, {
+    queue: queue.slice(0, MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
+    index: Math.min(index, MAX_SAVED_QUEUE - 1),
+    time: Math.floor(time)
+  });
