@@ -275,6 +275,16 @@ async function setLike({ id, like }) {
   return { id, liked: !!like };
 }
 
+async function addToPlaylist({ playlistId, videoId }) {
+  const pid = String(playlistId).replace(/^VL/, "");
+  if (!/^[\w-]{2,64}$/.test(pid) || pid === "LM") throw new Error("Playlist inválida.");
+  if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
+  requirePersonal();
+  const client = await getClient();
+  await client.playlist.addVideos(pid, [String(videoId)]);
+  return { playlistId: pid, videoId };
+}
+
 async function related(videoId) {
   if (!/^[\w-]{11}$/.test(String(videoId))) return { tracks: [] };
   const client = await getClient();
@@ -343,5 +353,6 @@ module.exports = {
   libraryPlaylists,
   related,
   setLike,
+  addToPlaylist,
   lyrics
 };

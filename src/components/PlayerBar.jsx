@@ -16,9 +16,11 @@ import {
   SlidersHorizontal, 
   Activity,
   Maximize2,
-  PictureInPicture2
+  PictureInPicture2,
+  ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 
 export const PlayerBar = () => {
@@ -57,6 +59,7 @@ export const PlayerBar = () => {
     isBuffering
   } = useAudioPlayer();
 
+  const { openAddToPlaylist } = useAddToPlaylist();
   const [hoverTime, setHoverTime] = useState(null);
   const [isHoveringTimeline, setIsHoveringTimeline] = useState(false);
 
@@ -155,6 +158,15 @@ export const PlayerBar = () => {
               size={19} 
               fill={isLiked(currentTrack.id) ? "currentColor" : "none"} 
             />
+          </button>
+
+          <button
+            className="quick-pip-btn"
+            title="Adicionar à playlist"
+            disabled={!currentTrack.id}
+            onClick={() => openAddToPlaylist(currentTrack)}
+          >
+            <ListPlus size={18} />
           </button>
 
           <button

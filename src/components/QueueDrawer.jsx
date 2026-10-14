@@ -3,8 +3,10 @@ import { X, Play, Trash2, Music, Shuffle, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 
 export const QueueDrawer = () => {
+  const { openAddToPlaylist } = useAddToPlaylist();
   const { 
     showQueue, 
     setShowQueue, 
@@ -54,7 +56,13 @@ export const QueueDrawer = () => {
         {/* Faixa Tocando Agora */}
         <div className="queue-now-playing-section">
           <span className="queue-section-label">TOCANDO AGORA</span>
-          <div className="queue-item current">
+          <div
+            className="queue-item current"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openAddToPlaylist(currentTrack);
+            }}
+          >
             <div className="queue-item-thumb">
               <CoverImage src={currentTrack.cover} alt={currentTrack.title} />
               {isPlaying && (
@@ -82,6 +90,10 @@ export const QueueDrawer = () => {
                   key={`${track.id}-${idx}`}
                   className="queue-item"
                   onClick={() => playTrack(track, queue)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    openAddToPlaylist(track);
+                  }}
                 >
                   <div className="queue-item-thumb">
                     <CoverImage src={track.cover} alt={track.title} />

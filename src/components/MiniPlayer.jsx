@@ -8,9 +8,11 @@ import {
   Maximize2, 
   Mic2, 
   X,
-  Volume2
+  Volume2,
+  ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 
 export const MiniPlayer = () => {
@@ -29,6 +31,8 @@ export const MiniPlayer = () => {
     showLyrics,
     setShowLyrics
   } = useAudioPlayer();
+
+  const { openAddToPlaylist } = useAddToPlaylist();
 
   if (!isMiniPlayer) return null;
 
@@ -88,6 +92,15 @@ export const MiniPlayer = () => {
                 onClick={() => toggleLike(currentTrack.id)}
               >
                 <Heart size={15} fill={isLiked(currentTrack.id) ? "currentColor" : "none"} />
+              </button>
+
+              <button
+                className="mini-like-btn"
+                title="Adicionar à playlist"
+                disabled={!currentTrack.id}
+                onClick={() => openAddToPlaylist(currentTrack)}
+              >
+                <ListPlus size={15} />
               </button>
 
               <button className="mini-ctrl-btn" onClick={prevTrack}>

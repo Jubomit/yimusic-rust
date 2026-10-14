@@ -42,6 +42,7 @@ const api = {
     album: (id) => ipcRenderer.invoke("ytm:album", id),
     related: (id) => ipcRenderer.invoke("ytm:related", id),
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
+    addToPlaylist: (playlistId, videoId) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId }),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),
     coverColor: (url) => ipcRenderer.invoke("ytm:cover-color", url)
   },

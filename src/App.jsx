@@ -15,6 +15,7 @@ import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider } from "./context/DevErrorContext";
 import { UpdateProvider } from "./context/UpdateContext";
+import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
 import { ToastProvider } from "./context/ToastContext";
 import { SecurityProvider, useSecurity } from "./context/SecurityContext";
 import { LockScreen } from "./components/LockScreen";
@@ -234,7 +235,9 @@ export default function App() {
         <SecurityProvider>
         <AudioPlayerProvider>
           <UpdateProvider>
-            <MainApp />
+            <PlaylistPickerProvider>
+              <MainApp />
+            </PlaylistPickerProvider>
           </UpdateProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
           <DevErrorToast />

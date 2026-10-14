@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   X, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1,
-  Heart, Volume2, Volume1, VolumeX, Music
+  Heart, Volume2, Volume1, VolumeX, Music, ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 
 const formatTime = (secs) => {
   if (!secs || isNaN(secs) || secs < 0) return "0:00";
@@ -20,6 +21,7 @@ export const NowPlaying = () => {
     toggleLike, isLiked, showNowPlaying, setShowNowPlaying, isMiniPlayer,
     lyrics, lyricsSynced, lyricsLoading
   } = useAudioPlayer();
+  const { openAddToPlaylist } = useAddToPlaylist();
 
   const [brokenCover, setBrokenCover] = useState(null);
   const activeLineRef = useRef(null);
@@ -128,6 +130,14 @@ export const NowPlaying = () => {
               title={liked ? "Remover dos favoritos" : "Favoritar"}
             >
               <Heart size={20} fill={liked ? "currentColor" : "none"} />
+            </button>
+            <button
+              className="np-btn"
+              onClick={() => openAddToPlaylist(currentTrack)}
+              disabled={!currentTrack.id}
+              title="Adicionar à playlist"
+            >
+              <ListPlus size={20} />
             </button>
             <div className="np-volume">
               <button className="np-btn" onClick={toggleMute} title={isMuted ? "Desmutar" : "Mutar"}>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
 import "../../styles/skeleton.css";
 
 // Capa com fallback (ícone) quando a imagem falha ou não existe
@@ -107,9 +108,17 @@ const ReconnectNotice = ({ message }) => {
 // Cartão "escolha rápida"
 export const TrackCard = ({ track, queue }) => {
   const { playTrack, currentTrack, isPlaying, toggleLike, isLiked } = useAudioPlayer();
+  const { openAddToPlaylist } = useAddToPlaylist();
   const active = currentTrack.id === track.id;
   return (
-    <div className={`quick-pick-item ${active ? "is-active" : ""}`} onClick={() => playTrack(track, queue)}>
+    <div
+      className={`quick-pick-item ${active ? "is-active" : ""}`}
+      onClick={() => playTrack(track, queue)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openAddToPlaylist(track);
+      }}
+    >
       <div className="qp-thumb-wrap">
         <CoverImage src={track.cover} alt={track.title} />
         <div className={`qp-play-badge ${active && isPlaying ? "playing" : ""}`}>
@@ -137,10 +146,18 @@ export const TrackCard = ({ track, queue }) => {
 // Linha de tabela de faixas
 export const TrackRow = ({ track, queue, index }) => {
   const { playTrack, currentTrack, isPlaying, toggleLike, isLiked } = useAudioPlayer();
+  const { openAddToPlaylist } = useAddToPlaylist();
   const active = currentTrack.id === track.id;
   const liked = isLiked(track.id);
   return (
-    <div className={`top-track-row ${active ? "is-active" : ""}`} onClick={() => playTrack(track, queue)}>
+    <div
+      className={`top-track-row ${active ? "is-active" : ""}`}
+      onClick={() => playTrack(track, queue)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openAddToPlaylist(track);
+      }}
+    >
       <span className="rank-num">
         {active && isPlaying ? (
           <div className="mini-bars-playing">

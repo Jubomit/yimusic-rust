@@ -27,6 +27,7 @@ export const ytm = {
   album: (id) => call("album", id),
   related: (id) => call("related", id),
   like: (id, like) => call("like", id, like),
+  addToPlaylist: (playlistId, videoId) => call("addToPlaylist", playlistId, videoId),
   lyrics: (track) =>
     call("lyrics", { id: track.id, title: track.title, artist: track.artist, duration: track.duration }),
   // { color, secondaryColor } em hex, extraídas da capa (processo main)
