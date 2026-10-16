@@ -175,6 +175,11 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast);
+  /* Otimização: linhas fora da tela pulam style/layout/paint (playlists chegam a 500 faixas).
+     `auto 60px` = altura estimada (10 + 40 + 10 de padding/capa) até a linha ser vista; depois o
+     navegador lembra a altura real, então a barra de rolagem não pula. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
 }
 
 .top-track-row:hover {
