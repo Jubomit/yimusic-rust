@@ -221,6 +221,26 @@
   background: var(--c-white);
 }
 
+/* Brilho do espectro: camada própria, só opacity muda por quadro (sem repintar box-shadow) */
+.main-play-btn {
+  position: relative;
+}
+
+.main-play-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 20px var(--track-accent, #ff0033);
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.main-play-btn.is-playing::before {
+  opacity: var(--glow, 0.6);
+}
+
 /* Linha do Tempo / Timeline Scrubber */
 .player-timeline-row {
   display: flex;
@@ -345,8 +365,12 @@
 
 .mini-bars-indicator span {
   width: 2px;
+  height: 100%;
   background: var(--accent-red);
   border-radius: 1px;
+  transform: scaleY(0.2);
+  transform-origin: bottom;
+  will-change: transform;
 }
 
 .volume-slider-box {

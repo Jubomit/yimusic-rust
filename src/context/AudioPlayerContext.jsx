@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEvent } from "../hooks/useEvent";
 import { player, isPlayerAvailable } from "../services/player";
 import { isAccountValid } from "../utils/account";
 import { useToast } from "./ToastContext";
@@ -13,7 +14,7 @@ import {
   writeJson,
   removeKeys
 } from "./player/storage";
-import { playbackTime, spectrum } from "./player/live";
+import { playbackTime, spectrum, rowState } from "./player/live";
 import { useAccount } from "./player/useAccount";
 import { useLikes } from "./player/useLikes";
 import { usePrivatePlaylists, useDiscordPref } from "./player/useUserPrefs";
@@ -23,6 +24,8 @@ import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
 // Estado global do player. Posição e espectro (alta frequência) não passam por aqui:
 // ver usePlaybackTime/useSpectrum em ./player/live.js.
 const AudioPlayerContext = createContext(null);
+// Ações de identidade estável para listas (TrackRow/TrackCard): não re-renderizam a cada mudança do player
+const TrackActionsContext = createContext(null);
 
 export const AudioPlayerProvider = ({ children }) => {
   const [initialPrefs] = useState(loadPrefs);
@@ -472,7 +475,22 @@ export const AudioPlayerProvider = ({ children }) => {
     handleEndedRef.current = handleEnded;
   });
 
+  const stablePlayTrack = useEvent(playTrack);
+  const stableToggleLike = useEvent(likes.toggleLike);
+  const trackActions = useMemo(
+    () => ({ playTrack: stablePlayTrack, toggleLike: stableToggleLike }),
+    [stablePlayTrack, stableToggleLike]
+  );
+
+  // Linhas de lista leem isto (useTrackFlags) em vez do contexto inteiro
+  const { likedSet } = likes;
+  const { privateSet } = privatePlaylists;
+  useLayoutEffect(() => {
+    rowState.set({ currentTrackId: currentTrack.id, isPlaying, likedSet, privateSet });
+  }, [currentTrack.id, isPlaying, likedSet, privateSet]);
+
   return (
+    <TrackActionsContext.Provider value={trackActions}>
     <AudioPlayerContext.Provider
       value={{
         queue,
@@ -489,7 +507,7 @@ export const AudioPlayerProvider = ({ children }) => {
         isShuffle,
         setIsShuffle,
         togglePlay,
-        playTrack,
+        playTrack: stablePlayTrack,
         nextTrack,
         prevTrack,
         seekTo,
@@ -499,9 +517,10 @@ export const AudioPlayerProvider = ({ children }) => {
         isAd,
         isBuffering,
         // Curtidas
-        toggleLike: likes.toggleLike,
+        toggleLike: stableToggleLike,
         isLiked: likes.isLiked,
         likedTrackIds: likes.likedTrackIds,
+        likedSet: likes.likedSet,
         likedTracksData: likes.likedTracksData,
         setLikedTrackIds: likes.setLikedTrackIds,
         // Letras (lyrics, lyricsSynced, lyricsLoading)
@@ -535,7 +554,17 @@ export const AudioPlayerProvider = ({ children }) => {
     >
       {children}
     </AudioPlayerContext.Provider>
+    </TrackActionsContext.Provider>
   );
+};
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useTrackActions = () => {
+  const context = useContext(TrackActionsContext);
+  if (!context) {
+    throw new Error("useTrackActions deve ser usado dentro de AudioPlayerProvider");
+  }
+  return context;
 };
 
 export const useAudioPlayer = () => {

@@ -39,7 +39,18 @@
     "files": [
       "dist/**",
       "electron/**",
-      "package.json"
+      "package.json",
+      "!node_modules/react/**",
+      "!node_modules/react-dom/**",
+      "!node_modules/scheduler/**",
+      "!node_modules/lucide-react/**",
+      "!node_modules/@fontsource/**",
+      "!node_modules/youtubei.js/bundle/**",
+      "!**/*.map"
+    ],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
     ],
     "electronFuses": {
       "runAsNode": false,

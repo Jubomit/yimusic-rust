@@ -6,13 +6,13 @@ import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard } from "./shared";
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
-  const { likedTrackIds, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
+  const { likedTrackIds, likedSet, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
   const [showPrivate, setShowPrivate] = useState(false);
   const { data, loading, error, reload } = useYtm("library", () => ytm.library());
   const allPlaylists = data?.playlists || [];
   const privateCount = allPlaylists.filter((pl) => isPlaylistPrivate(pl.id)).length;
   const playlists = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
-  const likedTracks = Object.values(likedTracksData).filter((t) => likedTrackIds.includes(t.id));
+  const likedTracks = Object.values(likedTracksData).filter((t) => likedSet.has(t.id));
 
   return (
     <div className="library-view animate-fade-in">

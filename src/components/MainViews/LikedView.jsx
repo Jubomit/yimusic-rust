@@ -8,7 +8,7 @@ import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
 export const LikedView = () => {
-  const { likedTrackIds, likedTracksData, setLikedTrackIds, playTrack } = useAudioPlayer();
+  const { likedSet, likedTracksData, setLikedTrackIds, playTrack } = useAudioPlayer();
   const { data, loading, error, reload } = useYtm("liked", () => ytm.liked());
 
   // Curtidas da conta passam a valer também localmente (coração aceso nas outras telas)
@@ -25,8 +25,8 @@ export const LikedView = () => {
     const byId = new Map();
     for (const t of data?.tracks || []) byId.set(t.id, t);
     for (const t of Object.values(likedTracksData)) if (!byId.has(t.id)) byId.set(t.id, t);
-    return [...byId.values()].filter((t) => likedTrackIds.includes(t.id));
-  }, [data, likedTracksData, likedTrackIds]);
+    return [...byId.values()].filter((t) => likedSet.has(t.id));
+  }, [data, likedTracksData, likedSet]);
 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("default");

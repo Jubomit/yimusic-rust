@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { ytm, isYtmAvailable } from "../../services/ytm";
 import { dropYtmCache } from "../../hooks/useYtm";
 import { LIKED_KEY, readStringArray, writeJson, removeKeys } from "./storage";
@@ -45,7 +45,8 @@ export const useLikes = ({ findTrack, showToast }) => {
     }
   };
 
-  const isLiked = (trackId) => likedTrackIds.includes(trackId);
+  const likedSet = useMemo(() => new Set(likedTrackIds), [likedTrackIds]);
+  const isLiked = (trackId) => likedSet.has(trackId);
 
   const resetLikes = () => {
     setLikedTrackIds([]);
@@ -53,5 +54,5 @@ export const useLikes = ({ findTrack, showToast }) => {
     removeKeys(LIKED_KEY);
   };
 
-  return { likedTrackIds, setLikedTrackIds, likedTracksData, toggleLike, isLiked, resetLikes };
+  return { likedTrackIds, likedSet, setLikedTrackIds, likedTracksData, toggleLike, isLiked, resetLikes };
 };

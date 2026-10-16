@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X, ArrowUpDown, ChevronDown, Check } from "lucide-react";
-import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
+import { useTrackFlags, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
 import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
 import { formatDuration } from "../../utils/time";
 import { SORT_OPTIONS } from "../../utils/trackFilter";
@@ -131,10 +132,13 @@ const ReconnectNotice = ({ message }) => {
 };
 
 // Cartão "escolha rápida"
-export const TrackCard = ({ track, queue }) => {
-  const { playTrack, currentTrack, isPlaying, toggleLike, isLiked } = useAudioPlayer();
+export const TrackCard = memo(function TrackCard({ track, queue }) {
+  const { playTrack, toggleLike } = useTrackActions();
   const { openAddToPlaylist } = useAddToPlaylist();
-  const active = currentTrack.id === track.id;
+  const flags = useTrackFlags(track.id);
+  const active = !!(flags & FLAG_ACTIVE);
+  const isPlaying = !!(flags & FLAG_PLAYING);
+  const liked = !!(flags & FLAG_LIKED);
   return (
     <div
       className={`quick-pick-item ${active ? "is-active" : ""}`}
@@ -146,7 +150,7 @@ export const TrackCard = ({ track, queue }) => {
     >
       <div className="qp-thumb-wrap">
         <CoverImage src={track.cover} alt={track.title} />
-        <div className={`qp-play-badge ${active && isPlaying ? "playing" : ""}`}>
+        <div className={`qp-play-badge ${isPlaying ? "playing" : ""}`}>
           <Play size={16} fill="currentColor" />
         </div>
       </div>
@@ -155,25 +159,27 @@ export const TrackCard = ({ track, queue }) => {
         <span className="qp-artist">{track.artist}</span>
       </div>
       <button
-        className={`qp-fav-btn ${isLiked(track.id) ? "liked" : ""}`}
+        className={`qp-fav-btn ${liked ? "liked" : ""}`}
         onClick={(e) => {
           e.stopPropagation();
           toggleLike(track);
         }}
         title="Favoritar"
       >
-        <Heart size={16} fill={isLiked(track.id) ? "currentColor" : "none"} />
+        <Heart size={16} fill={liked ? "currentColor" : "none"} />
       </button>
     </div>
   );
-};
+});
 
 // Linha de tabela de faixas
-export const TrackRow = ({ track, queue, index }) => {
-  const { playTrack, currentTrack, isPlaying, toggleLike, isLiked } = useAudioPlayer();
+export const TrackRow = memo(function TrackRow({ track, queue, index }) {
+  const { playTrack, toggleLike } = useTrackActions();
   const { openAddToPlaylist } = useAddToPlaylist();
-  const active = currentTrack.id === track.id;
-  const liked = isLiked(track.id);
+  const flags = useTrackFlags(track.id);
+  const active = !!(flags & FLAG_ACTIVE);
+  const isPlaying = !!(flags & FLAG_PLAYING);
+  const liked = !!(flags & FLAG_LIKED);
   return (
     <div
       className={`top-track-row ${active ? "is-active" : ""}`}
@@ -184,7 +190,7 @@ export const TrackRow = ({ track, queue, index }) => {
       }}
     >
       <span className="rank-num">
-        {active && isPlaying ? (
+        {isPlaying ? (
           <div className="mini-bars-playing">
             <span></span>
             <span></span>
@@ -213,7 +219,7 @@ export const TrackRow = ({ track, queue, index }) => {
       </button>
     </div>
   );
-};
+});
 
 // Busca + ordenação acima da tabela de faixas (estado fica na view)
 export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => (
@@ -309,8 +315,8 @@ const SortMenu = ({ sort, onSort }) => {
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
 export const PlaylistCard = ({ playlist, onOpen, showPrivate = false }) => {
-  const { isPlaylistPrivate } = useAudioPlayer();
-  const isPrivate = playlist.kind !== "album" && isPlaylistPrivate(playlist.id);
+  const flags = useTrackFlags(playlist.id);
+  const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
   return (
     <div className="playlist-card glass-panel" onClick={() => onOpen(playlist)}>

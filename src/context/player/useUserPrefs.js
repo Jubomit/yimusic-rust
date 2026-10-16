@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { PRIVATE_PLAYLISTS_KEY, DISCORD_KEY, readStringArray, writeJson, removeKeys } from "./storage";
 
 // Playlists privadas: ocultas só no app (nada muda no YouTube)
 export const usePrivatePlaylists = () => {
   const [privatePlaylistIds, setPrivatePlaylistIds] = useState(() => readStringArray(PRIVATE_PLAYLISTS_KEY));
 
-  const isPlaylistPrivate = (id) => !!id && privatePlaylistIds.includes(id);
+  const privateSet = useMemo(() => new Set(privatePlaylistIds), [privatePlaylistIds]);
+  const isPlaylistPrivate = (id) => !!id && privateSet.has(id);
 
   // Retorna true se a playlist ficou privada, false se voltou a ficar visível
   const togglePrivatePlaylist = (id) => {
@@ -22,7 +23,7 @@ export const usePrivatePlaylists = () => {
     removeKeys(PRIVATE_PLAYLISTS_KEY);
   };
 
-  return { privatePlaylistIds, isPlaylistPrivate, togglePrivatePlaylist, resetPrivatePlaylists };
+  return { privatePlaylistIds, privateSet, isPlaylistPrivate, togglePrivatePlaylist, resetPrivatePlaylists };
 };
 
 // Discord RPC: só preferência salva (sem integração ainda); desativado por padrão

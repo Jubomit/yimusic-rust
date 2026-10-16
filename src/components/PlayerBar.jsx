@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { 
   Play, 
   Pause, 
@@ -20,7 +20,7 @@ import {
   ListPlus
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
-import { usePlaybackTime, useSpectrum } from "../context/player/live";
+import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
@@ -59,7 +59,21 @@ export const PlayerBar = () => {
     isBuffering
   } = useAudioPlayer();
   const currentTime = usePlaybackTime();
-  const frequencyData = useSpectrum();
+
+  // Espectro: escreve direto no DOM (brilho do Play e mini barras), sem re-renderizar a barra ~30x/s
+  const playBtnRef = useRef(null);
+  const barsRef = useRef(null);
+  useSpectrumFrames(isPlaying, (data) => {
+    let sum = 0;
+    for (let i = 0; i < 8; i++) sum += data[i] || 0;
+    playBtnRef.current?.style.setProperty("--glow", (0.55 + Math.min(1, sum / 8 / 255) * 0.45).toFixed(3));
+    const bars = barsRef.current?.children;
+    if (!bars) return;
+    const level = (v, div) => Math.min(1, Math.max(0.2, (v || 0) / div / 100)).toFixed(3);
+    bars[0].style.transform = `scaleY(${level(data[2], 2.5)})`;
+    bars[1].style.transform = `scaleY(${level(data[6], 2.2)})`;
+    bars[2].style.transform = `scaleY(${level(data[12], 2.8)})`;
+  });
 
   const { openAddToPlaylist } = useAddToPlaylist();
   const [hoverTime, setHoverTime] = useState(null);
@@ -93,11 +107,6 @@ export const PlayerBar = () => {
     if (volume < 0.5) return <Volume1 size={19} />;
     return <Volume2 size={19} />;
   };
-
-  // Calcular média das frequências para mini-pulso
-  const avgFreq = frequencyData.length 
-    ? frequencyData.slice(0, 8).reduce((a, b) => a + b, 0) / 8 
-    : 0;
 
   return (
     <footer 
@@ -199,11 +208,7 @@ export const PlayerBar = () => {
             className={`main-play-btn ${isPlaying ? "is-playing" : ""}`}
             title={isPlaying ? "Pausar (Espaço)" : "Reproduzir (Espaço)"}
             onClick={togglePlay}
-            style={{
-              boxShadow: isPlaying 
-                ? `0 0 ${12 + (avgFreq / 15)}px ${currentTrack.color || "#ff0033"}` 
-                : "none"
-            }}
+            ref={playBtnRef}
           >
             {isPlaying ? (
               <Pause size={22} fill="currentColor" />
@@ -286,10 +291,10 @@ export const PlayerBar = () => {
         >
           <Activity size={18} />
           {isPlaying && (
-            <span className="mini-bars-indicator">
-              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[2] || 0) / 2.5))}%` }}></span>
-              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[6] || 0) / 2.2))}%` }}></span>
-              <span style={{ height: `${Math.min(100, Math.max(20, (frequencyData[12] || 0) / 2.8))}%` }}></span>
+            <span className="mini-bars-indicator" ref={barsRef}>
+              <span></span>
+              <span></span>
+              <span></span>
             </span>
           )}
         </button>
