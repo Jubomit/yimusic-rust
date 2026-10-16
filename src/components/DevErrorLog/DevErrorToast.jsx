@@ -1,9 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import { useDevError } from "../../context/DevErrorContext";
-import { AlertTriangle, Terminal, X, ExternalLink } from "lucide-react";
+import { AlertTriangle, Terminal, X, ExternalLink, Copy, Check } from "lucide-react";
+import { copyText, formatDevError } from "./copyError";
 
 export const DevErrorToast = () => {
   const { toasts, dismissToast, openDevModal } = useDevError();
+  const [copiedId, setCopiedId] = useState(null);
+
+  const handleCopy = async (id, error) => {
+    if (!(await copyText(formatDevError(error)))) return;
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
+  };
 
   if (!toasts || toasts.length === 0) return null;
 
@@ -46,6 +54,14 @@ export const DevErrorToast = () => {
             </div>
 
             <div className="dev-toast-actions">
+              <button
+                className="dev-toast-btn"
+                onClick={() => handleCopy(id, error)}
+                title="Copiar o erro completo (mensagem, stack e extra)"
+              >
+                {copiedId === id ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedId === id ? "Copiado" : "Copiar erro"}</span>
+              </button>
               <button
                 className="dev-toast-btn"
                 onClick={() => {

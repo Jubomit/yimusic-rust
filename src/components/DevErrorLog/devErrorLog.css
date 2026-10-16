@@ -916,3 +916,37 @@
 .dev-boundary-btn-secondary:hover {
   background: rgba(255, 255, 255, 0.15);
 }
+
+/* Copiar erro: botão do card e texto selecionável (body tem user-select: none) */
+.dev-card-copy-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dev-card-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+}
+
+.dev-boundary-btn-secondary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dev-card-message,
+.dev-stack-box pre,
+.dev-toast-message,
+.dev-boundary-stack {
+  user-select: text;
+  cursor: text;
+}

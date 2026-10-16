@@ -19,6 +19,7 @@ import {
   FileText,
   User
 } from "lucide-react";
+import { copyText, formatDevError, formatDevErrorReport } from "./copyError";
 
 export const DevErrorModal = () => {
   const { 
@@ -72,27 +73,15 @@ export const DevErrorModal = () => {
     }));
   };
 
-  const handleCopySingle = (error) => {
-    const formatted = `[DEV ERROR] [${error.source}] [${error.type}] - ${error.timestamp}\n` +
-      `Mensagem: ${error.message}\n` +
-      (error.stack ? `Stack:\n${error.stack}\n` : "") +
-      (error.extra ? `Extra: ${JSON.stringify(error.extra, null, 2)}\n` : "");
-
-    navigator.clipboard.writeText(formatted);
+  const handleCopySingle = async (error) => {
+    if (!(await copyText(formatDevError(error)))) return;
     setCopiedId(error.id);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleCopyAll = () => {
+  const handleCopyAll = async () => {
     if (errors.length === 0) return;
-    const report = `# DEV ERROR LOG REPORT\nGerado em: ${new Date().toLocaleString("pt-BR")}\nTotal de erros: ${errors.length}\n\n` +
-      errors.map((e, idx) => 
-        `### ${idx + 1}. [${e.source}] ${e.type} (${new Date(e.timestamp).toLocaleTimeString()})\n` +
-        `**Mensagem:** ${e.message}\n` +
-        (e.stack ? `\`\`\`text\n${e.stack}\n\`\`\`\n` : "")
-      ).join("\n---\n\n");
-
-    navigator.clipboard.writeText(report);
+    if (!(await copyText(formatDevErrorReport(errors)))) return;
     setCopiedAll(true);
     setTimeout(() => setCopiedAll(false), 2000);
   };
@@ -288,11 +277,12 @@ export const DevErrorModal = () => {
                     <div className="dev-card-meta">
                       <span className="dev-card-time">{timeStr}</span>
                       <button
-                        className="dev-toast-close"
+                        className="dev-card-copy-btn"
                         onClick={() => handleCopySingle(err)}
-                        title="Copiar detalhes deste erro"
+                        title="Copiar o erro completo (mensagem, stack e extra)"
                       >
                         {copiedId === err.id ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                        <span>{copiedId === err.id ? "Copiado" : "Copiar erro"}</span>
                       </button>
                     </div>
                   </div>

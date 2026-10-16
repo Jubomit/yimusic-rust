@@ -1,6 +1,7 @@
 import React, { Component } from "react";
 import { devLogger } from "../../services/devLogger";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw, Copy, Check } from "lucide-react";
+import { copyText, formatDevError } from "./copyError";
 
 export class ErrorBoundary extends Component {
   constructor(props) {
@@ -35,6 +36,20 @@ export class ErrorBoundary extends Component {
     this.setState({ hasError: false, error: null, errorInfo: null });
   };
 
+  handleCopy = async () => {
+    const { error, errorInfo } = this.state;
+    const text = formatDevError({
+      source: "FRONTEND",
+      type: "ReactErrorBoundary",
+      timestamp: new Date().toISOString(),
+      message: error?.toString() || "Erro fatal de renderização no componente React",
+      stack: (error?.stack || "") + (errorInfo?.componentStack ? "\n\nComponent Stack:" + errorInfo.componentStack : "")
+    });
+    if (!(await copyText(text))) return;
+    this.setState({ copied: true });
+    setTimeout(() => this.setState({ copied: false }), 2000);
+  };
+
   render() {
     if (this.state.hasError) {
       return (
@@ -65,6 +80,11 @@ export class ErrorBoundary extends Component {
 
               <button className="dev-boundary-btn-secondary" onClick={this.handleReset}>
                 <span>Tentar Recuperar Tela</span>
+              </button>
+
+              <button className="dev-boundary-btn-secondary" onClick={this.handleCopy}>
+                {this.state.copied ? <Check size={14} /> : <Copy size={14} />}
+                <span>{this.state.copied ? "Copiado" : "Copiar erro"}</span>
               </button>
             </div>
           </div>

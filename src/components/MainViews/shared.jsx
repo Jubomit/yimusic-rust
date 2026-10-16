@@ -6,17 +6,47 @@ import { formatDuration } from "../../utils/time";
 import { SORT_OPTIONS } from "../../utils/trackFilter";
 import "../../styles/skeleton.css";
 
+// Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
+// falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
+const COVER_RETRY_DELAYS = [1500, 4000];
+
 // Capa com fallback (ícone) quando a imagem falha ou não existe
 export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
-  const [failedSrc, setFailedSrc] = useState(null);
-  if (!src || failedSrc === src) {
+  // attempt: nº da tentativa atual (troca a key do <img> e força novo pedido);
+  // waiting: falhou e aguarda nova tentativa; failed: desistiu
+  const [state, setState] = useState({ src, attempt: 0, waiting: false, failed: false });
+  const timerRef = useRef(null);
+  const current = state.src === src ? state : { src, attempt: 0, waiting: false, failed: false };
+
+  useEffect(() => () => clearTimeout(timerRef.current), [src]);
+
+  const handleError = () => {
+    const delay = COVER_RETRY_DELAYS[current.attempt];
+    if (delay === undefined) {
+      if (import.meta.env.DEV) {
+        let host = "";
+        try { host = new URL(src).host; } catch { /* URL inválida */ }
+        console.warn(`[CoverImage] capa não carregou após ${current.attempt + 1} tentativas (${host})`);
+      }
+      setState({ src, attempt: current.attempt, waiting: false, failed: true });
+      return;
+    }
+    const next = current.attempt + 1;
+    setState({ src, attempt: current.attempt, waiting: true, failed: false });
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setState({ src, attempt: next, waiting: false, failed: false }), delay);
+  };
+
+  if (!src || current.failed || current.waiting) {
     return (
       <div className={`cover-fallback ${className || ""}`} role="img" aria-label={alt}>
         <Music size={24} />
       </div>
     );
   }
-  return <img src={src} alt={alt} className={className} loading={loading} onError={() => setFailedSrc(src)} />;
+  return (
+    <img key={current.attempt} src={src} alt={alt} className={className} loading={loading} onError={handleError} />
+  );
 };
 
 export const SkeletonGrid = ({ count = 8 }) => (
