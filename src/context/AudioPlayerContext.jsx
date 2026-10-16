@@ -109,6 +109,9 @@ export const AudioPlayerProvider = ({ children }) => {
   const isPlayingRef = useRef(false);
   const handleEndedRef = useRef(() => {});
   const lastCmdRef = useRef(0); // instante do último comando de reprodução enviado ao player
+  const playingSinceRef = useRef(0); // desde quando o player oculto informa "tocando" sem parar
+  // O player oculto falhou (erro de mídia ou processo encerrado): o próximo Play recarrega a faixa
+  const needsReloadRef = useRef(false);
   useLayoutEffect(() => {
     currentTrackRef.current = currentTrack;
     isPlayingRef.current = isPlaying;
@@ -136,9 +139,12 @@ export const AudioPlayerProvider = ({ children }) => {
       setIsBuffering(s.buffering);
       if (s.error) {
         console.error(`Falha ao reproduzir "${track.title}" (${track.id}): ${s.error}`);
+        needsReloadRef.current = true;
+        playingSinceRef.current = 0;
         setIsPlaying(false);
         return;
       }
+      if (s.playing) needsReloadRef.current = false; // o YouTube se recuperou sozinho
       if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
       // Faixa restaurada da última sessão: volta para onde parou assim que o vídeo estiver pronto
       if (pendingSeekRef.current && s.duration > 0) {
@@ -152,16 +158,29 @@ export const AudioPlayerProvider = ({ children }) => {
       }
       if (s.duration > 0) setDuration(s.duration);
       setCurrentTime(s.currentTime);
-      // O YouTube pausou sozinho (inatividade, etc.): sincroniza o botão. Ignora o vai-e-vem logo
-      // depois de um comando nosso e o início da faixa (carregando).
+      // O botão segue o player real nos dois sentidos (o YouTube pausa/retoma sozinho, teclas de mídia do
+      // Windows falam direto com a página oculta, erro passageiro de mídia...). Ignora o vai-e-vem logo
+      // depois de um comando nosso e o início da faixa (carregando). O preload reenvia o estado a cada 1 s,
+      // então a checagem roda de novo depois da janela de 2 s mesmo com o vídeo parado.
+      const settled = !restoredRef.current && Date.now() - lastCmdRef.current > 2000;
+      if (!s.playing) playingSinceRef.current = 0;
+      else if (!playingSinceRef.current) playingSinceRef.current = Date.now();
+      if (
+        s.playing &&
+        !isPlayingRef.current &&
+        settled &&
+        s.currentTime > 0.5 &&
+        Date.now() - playingSinceRef.current > 700
+      ) {
+        setIsPlaying(true);
+      }
       if (
         s.playing === false &&
         !s.ended &&
         !s.buffering &&
         s.currentTime > 0.5 &&
         isPlayingRef.current &&
-        !restoredRef.current &&
-        Date.now() - lastCmdRef.current > 2000
+        settled
       ) {
         setIsPlaying(false);
       }
@@ -250,6 +269,7 @@ export const AudioPlayerProvider = ({ children }) => {
       restoredRef.current = null;
     }
     pendingSeekRef.current = null;
+    needsReloadRef.current = false;
 
     setCurrentTime(0);
     setDuration(track.duration || 0);
@@ -267,6 +287,7 @@ export const AudioPlayerProvider = ({ children }) => {
     const r = restoredRef.current;
     lastCmdRef.current = Date.now();
     restoredRef.current = null;
+    needsReloadRef.current = false;
     pendingSeekRef.current = r.time > 1 ? r.time : null;
     setCurrentTime(r.time);
     setIsPlaying(true);
@@ -291,6 +312,8 @@ export const AudioPlayerProvider = ({ children }) => {
     if (isPlaying) {
       player.pause();
       setIsPlaying(false);
+    } else if (needsReloadRef.current) {
+      reloadAtCurrentTime(); // player oculto falhou: recarrega a faixa onde parou
     } else if (trackFinished()) {
       restartCurrent(); // fim da fila com repeat off: o player oculto está silenciado, recarrega
     } else {
@@ -310,6 +333,8 @@ export const AudioPlayerProvider = ({ children }) => {
       lastCmdRef.current = Date.now();
       if (restoredRef.current && restoredRef.current.id === track.id) {
         resumeRestored();
+      } else if (needsReloadRef.current) {
+        reloadAtCurrentTime();
       } else if (trackFinished()) {
         restartCurrent();
       } else {
@@ -333,7 +358,16 @@ export const AudioPlayerProvider = ({ children }) => {
     setIsPlaying(true);
   };
 
+  // Recarrega a faixa atual no player oculto e volta para a posição atual
+  const reloadAtCurrentTime = () => {
+    const t = timeRef.current;
+    restartCurrent();
+    pendingSeekRef.current = t > 1 ? t : null;
+    setCurrentTime(t);
+  };
+
   const restartCurrent = () => {
+    needsReloadRef.current = false;
     if (restoredRef.current) restoredRef.current.time = 0;
     if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
       resumeRestored();
@@ -409,9 +443,9 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const seekTo = (seconds) => {
     if (!accountOk || !isPlayerAvailable()) return;
-    // Faixa já terminou: a página do player está silenciada (talvez com outra faixa do YouTube),
-    // então recarrega e aplica o seek quando o vídeo informar a duração
-    if (trackFinished() && !restoredRef.current) {
+    // Faixa já terminou (página silenciada, talvez com outra faixa do YouTube) ou o player falhou:
+    // recarrega e aplica o seek quando o vídeo informar a duração
+    if ((trackFinished() || needsReloadRef.current) && !restoredRef.current) {
       restartCurrent();
       pendingSeekRef.current = seconds > 1 ? seconds : null;
       setCurrentTime(seconds);

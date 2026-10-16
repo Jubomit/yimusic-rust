@@ -176,3 +176,10 @@ test("dominantColors: azul vira matiz azul, P&B vira neutro", () => {
   const gray = Buffer.from(Array.from({ length: 64 }, () => px(128, 128, 128)).flat());
   assert.equal(dominantColors(gray).color, "#a0a0a0");
 });
+
+test("redactSecrets esconde cabeçalhos despejados em JSON", () => {
+  const dump = `404\nHeaders: {\n  "content-type": "text/plain",\n  "set-cookie": [\n    "_gh_sess=abc123; path=/",\n    "_octo=GH1.1; path=/"\n  ],\n  "authorization": "token xyz",\n  "x-goog-api-key": "K123"\n}`;
+  const out = redactSecrets(dump);
+  for (const secret of ["_gh_sess=abc123", "_octo=GH1.1", "token xyz", "K123"]) assert.ok(!out.includes(secret), secret);
+  assert.ok(out.includes('"content-type": "text/plain"'));
+});

@@ -4,6 +4,11 @@ import { devLogger } from "../services/devLogger";
 const DevErrorContext = createContext(null);
 let toastSeq = 0;
 
+// Só em dev: no Electron o preload expõe onDevError apenas com --yimusic-dev; no navegador, o modo do Vite.
+// Em produção um console.error virava toast por cima da PlayerBar.
+export const DEV_LOG_ENABLED =
+  typeof window !== "undefined" && (window.electronAPI ? !!window.electronAPI.onDevError : import.meta.env.DEV);
+
 export const DevErrorProvider = ({ children }) => {
   const [errors, setErrors] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -15,6 +20,7 @@ export const DevErrorProvider = ({ children }) => {
 
   // Inicializa o serviço e conecta ouvintes
   useEffect(() => {
+    if (!DEV_LOG_ENABLED) return undefined;
     devLogger.init();
     setErrors([...devLogger.errors]);
     setUnreadCount(devLogger.getUnreadCount());
@@ -43,6 +49,7 @@ export const DevErrorProvider = ({ children }) => {
 
   // Atalho de teclado do desenvolvedor: Ctrl + Shift + L para abrir o Dev Error Log
   useEffect(() => {
+    if (!DEV_LOG_ENABLED) return undefined;
     const handleKeyDown = (e) => {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "l") {
         e.preventDefault();

@@ -1,7 +1,9 @@
 /* Equalizador Modal */
+/* Param acima da PlayerBar: pausar/volume continuam clicáveis com o modal aberto
+   (antes o clique só fechava o modal e a música seguia) */
 .eq-modal-backdrop, .visualizer-overlay-modal, .queue-drawer-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--playerbar-height) 0;
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(10px);
   z-index: 210;

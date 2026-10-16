@@ -54,6 +54,8 @@ const SENSITIVE_KEYS =
 const REDACTIONS = [
   // Cabeçalhos
   [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]+)\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
+  // Cabeçalhos despejados em JSON (ex.: HttpError do electron-updater): "set-cookie": [...] / "cookie": "..."
+  [/("(?:set-cookie|cookie|authorization|proxy-authorization|x-goog-[\w-]+)"\s*:\s*)(\[[^\]]*\]|"[^"]*")/gi, '$1"[REDACTED]"'],
   [/\b(SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+[\w-]+/gi, "$1 [REDACTED]"],
   [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, "$1 [REDACTED]"],
   // Cookies conhecidos: NOME=valor

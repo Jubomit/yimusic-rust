@@ -119,6 +119,15 @@ function createMainWindow() {
     }
   });
 
+  // Diagnóstico de "piscadas": renderer da interface caindo ou travando (antes não ficava registro)
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    writeDevErrorLog({ source: "BACKEND", type: "RendererGone", message: `Interface encerrada: ${details?.reason} (código ${details?.exitCode})` });
+    if (details?.reason !== "clean-exit" && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+  });
+  mainWindow.on("unresponsive", () => {
+    writeDevErrorLog({ source: "BACKEND", type: "WindowUnresponsive", message: "A interface parou de responder." });
+  });
+
   mainWindow.on("closed", () => {
     mainWindow = null;
     // A janela oculta do player também conta para "window-all-closed": sem isso o app não encerra
@@ -131,6 +140,12 @@ app.on("certificate-error", (event, _webContents, url, error, _certificate, call
   event.preventDefault();
   callback(false);
   writeDevErrorLog({ source: "BACKEND", type: "TlsCertificateRejected", message: `Certificado recusado (${error}) para ${url}` });
+});
+
+// Processo de GPU/utilitário caindo: a janela pisca e a entrada trava por um instante
+app.on("child-process-gone", (_event, details) => {
+  if (details?.reason === "clean-exit") return;
+  writeDevErrorLog({ source: "BACKEND", type: "ChildProcessGone", message: `Processo ${details?.type} encerrado: ${details?.reason} (código ${details?.exitCode})` });
 });
 
 // Nenhuma tag <webview> pode ser anexada (evita contornar o sandbox)

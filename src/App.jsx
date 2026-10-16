@@ -14,7 +14,7 @@ import { QueueDrawer } from "./components/QueueDrawer";
 import { MiniPlayer } from "./components/MiniPlayer";
 import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
-import { DevErrorProvider } from "./context/DevErrorContext";
+import { DevErrorProvider, DEV_LOG_ENABLED } from "./context/DevErrorContext";
 import { UpdateProvider } from "./context/UpdateContext";
 import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
 import { ToastProvider } from "./context/ToastContext";
@@ -37,6 +37,13 @@ import { SearchView } from "./components/MainViews/SearchView";
 import { DownloadsView } from "./components/MainViews/DownloadsView";
 import { SettingsView } from "./components/MainViews/SettingsView";
 import { PlaylistDetailView } from "./components/MainViews/PlaylistDetailView";
+
+const TEXT_INPUT_TYPES = new Set(["text", "search", "password", "email", "number", "url", "tel"]);
+const isTextField = (el) =>
+  el?.tagName === "TEXTAREA" ||
+  el?.tagName === "SELECT" ||
+  el?.isContentEditable ||
+  (el?.tagName === "INPUT" && TEXT_INPUT_TYPES.has(el.type));
 
 const MainApp = () => {
   const { 
@@ -78,10 +85,12 @@ const MainApp = () => {
       // Bloqueio Total: se não estiver autenticado, nenhum comando de mídia é executado
       if (!isAccountValid(userAccount) || locked) return;
 
-      // Ignorar se estiver digitando em inputs
-      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-      // Com foco dentro de um diálogo (ex.: Adicionar à playlist) os atalhos de mídia não disparam
-      if (e.target.closest?.("[role=dialog]")) return;
+      // Ignorar só onde se digita: o slider de volume (input range) não pode engolir Espaço/M
+      if (isTextField(e.target)) return;
+      // "Adicionar à playlist": Espaço/Enter escolhem a playlist focada, não mexem na reprodução.
+      // Nos outros modais (letras, fila, EQ...) o atalho vale e o preventDefault impede o Espaço de
+      // acionar o botão focado (era sempre o "Fechar").
+      if (e.target.closest?.("[data-no-media-keys]")) return;
 
       if (e.code === "Space") {
         e.preventDefault();
@@ -243,9 +252,13 @@ export default function App() {
             </PlaylistPickerProvider>
           </UpdateProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
-          <DevErrorToast />
-          <DevErrorFloatingBadge />
-          <DevErrorModal />
+          {DEV_LOG_ENABLED && (
+            <>
+              <DevErrorToast />
+              <DevErrorFloatingBadge />
+              <DevErrorModal />
+            </>
+          )}
         </AudioPlayerProvider>
         <LockScreen />
         </SecurityProvider>

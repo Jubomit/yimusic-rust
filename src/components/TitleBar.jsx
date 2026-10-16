@@ -12,7 +12,7 @@ import {
   Download
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
-import { useDevError } from "../context/DevErrorContext";
+import { useDevError, DEV_LOG_ENABLED } from "../context/DevErrorContext";
 import { useUpdate } from "../context/UpdateContext";
 
 export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTab = "home", setActiveTab = () => {}, isLogin = false }) => {
@@ -106,15 +106,17 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
           </button>
         )}
 
-        {/* Botão Dev Error Log */}
-        <button
-          className={`titlebar-dev-badge ${errors.length > 0 ? "has-errors" : ""}`}
-          onClick={openDevModal}
-          title={`Painel Dev Error Log (${errors.length} erros) - Atalho: Ctrl+Shift+L`}
-        >
-          {errors.length > 0 ? <AlertTriangle size={13} /> : <Bug size={13} />}
-          <span>{errors.length > 0 ? `Dev (${errors.length})` : "Dev Log"}</span>
-        </button>
+        {/* Botão Dev Error Log (só dev) */}
+        {DEV_LOG_ENABLED && (
+          <button
+            className={`titlebar-dev-badge ${errors.length > 0 ? "has-errors" : ""}`}
+            onClick={openDevModal}
+            title={`Painel Dev Error Log (${errors.length} erros) - Atalho: Ctrl+Shift+L`}
+          >
+            {errors.length > 0 ? <AlertTriangle size={13} /> : <Bug size={13} />}
+            <span>{errors.length > 0 ? `Dev (${errors.length})` : "Dev Log"}</span>
+          </button>
+        )}
 
         {/* Divisor */}
         <div className="window-controls-divider"></div>

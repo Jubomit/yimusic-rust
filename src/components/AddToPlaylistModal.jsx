@@ -42,6 +42,7 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
         role="dialog"
         aria-modal="true"
         aria-label="Adicionar à playlist"
+        data-no-media-keys
         className="atp-card glass-panel"
         onClick={(e) => e.stopPropagation()}
       >

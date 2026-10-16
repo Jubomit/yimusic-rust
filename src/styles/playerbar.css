@@ -374,11 +374,16 @@
   -webkit-appearance: none;
   appearance: none;
   width: 90px;
+  height: 18px; /* área de clique; o trilho de 4px é desenhado no runnable-track */
+  background: transparent;
+  outline: 2px solid transparent;
+  cursor: pointer;
+}
+
+.volume-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--c-white) var(--volume-percent), var(--ov-20) var(--volume-percent));
-  outline: 2px solid transparent;
-  cursor: pointer;
 }
 
 .volume-slider::-webkit-slider-thumb {
@@ -389,6 +394,7 @@
   border-radius: 50%;
   background: var(--c-white);
   cursor: pointer;
+  margin-top: -4px; /* centraliza o thumb de 12px no trilho de 4px */
   box-shadow: 0 0 6px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
 }
 

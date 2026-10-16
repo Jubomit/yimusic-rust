@@ -58,7 +58,9 @@ async function getClient() {
   const promise = (async () => {
     const { Innertube, UniversalCache, Platform, Parser } = require("youtubei.js");
     setupPlatform(Platform, Parser);
-    const opts = { cache: new UniversalCache(false), lang: "pt", location: "BR" };
+    // retrieve_player: false → não baixa nem analisa o player.js (~200 ms travando o processo main, e com ele
+    // os comandos de pausa/volume). A reprodução é do player oculto: nada aqui decifra URL de áudio.
+    const opts = { cache: new UniversalCache(false), lang: "pt", location: "BR", retrieve_player: false };
     return Innertube.create({ ...opts, cookie: session || undefined });
   })();
   ytPromise = promise;

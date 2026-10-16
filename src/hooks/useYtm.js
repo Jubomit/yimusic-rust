@@ -21,7 +21,7 @@ export const invalidateYtmCache = (prefix = "") => {
   for (const key of inflight.keys()) {
     if (key.startsWith(prefix)) inflight.delete(key);
   }
-  listeners.forEach((fn) => fn());
+  listeners.forEach((fn) => fn(prefix));
 };
 
 function fetchShared(key, loader) {
@@ -53,10 +53,15 @@ export function useYtm(key, loader) {
   });
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const keyRef = useRef(key);
+  keyRef.current = key;
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
-    const onInvalidate = () => setNonce((n) => n + 1);
+    // Só recarrega as consultas atingidas pela invalidação
+    const onInvalidate = (prefix) => {
+      if (keyRef.current?.startsWith(prefix)) setNonce((n) => n + 1);
+    };
     listeners.add(onInvalidate);
     return () => listeners.delete(onInvalidate);
   }, []);
@@ -96,5 +101,6 @@ export function useYtm(key, loader) {
   }, [key]);
 
   const { key: _stateKey, ...rest } = state;
-  return { ...rest, reload };
+  // Recarga com dados na tela (invalidação, desbloqueio): mantém o conteúdo em vez de piscar o skeleton
+  return { ...rest, loading: rest.loading && !rest.data, reload };
 }

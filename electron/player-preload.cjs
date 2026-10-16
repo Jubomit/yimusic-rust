@@ -13,8 +13,10 @@ let ctx = null;
 let filters = [];
 let gainNode = null;
 let analyser = null;
-let video = null;
-let graphOk = false; // cadeia Web Audio montada com sucesso
+let video = null; // <video> da faixa pedida (o YouTube pode trocar o elemento: ver scanMedia)
+const routed = new WeakSet(); // elementos ligados à cadeia Web Audio (volume/EQ/fim valem para eles)
+const mainWired = new WeakSet(); // elementos que já receberam os ouvintes de attach()
+const foreignWired = new WeakSet(); // elementos vigiados por watchForeign()
 let endedSent = false;
 let silenced = false; // faixa acabou: volume 0 e play() bloqueado até a página recarregar (autoplay do YouTube)
 let hijacked = false; // a página pulou sozinha para outra faixa da fila do YouTube
@@ -91,10 +93,16 @@ function emit(extra = {}) {
   });
 }
 
+const graphOk = () => !!(ctx && gainNode && video && routed.has(video));
+const mediaElements = () => document.querySelectorAll("video, audio");
+
 function applySettings() {
   const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
-  if (graphOk && gainNode) scheduleEndMute(true);
-  else if (video) video.volume = vol; // Web Audio indisponível: volume direto no <video> (sem EQ)
+  if (graphOk()) scheduleEndMute(true);
+  // Web Audio indisponível para algum elemento: volume direto nele (sem EQ)
+  for (const el of mediaElements()) {
+    if (!routed.has(el) && Math.abs(el.volume - vol) > 0.001) el.volume = vol;
+  }
   filters.forEach((f, i) => {
     f.gain.value = Number(settings.eq[i]) || 0;
   });
@@ -105,7 +113,7 @@ function applySettings() {
 // seguia para a faixa emendada. A automação do GainNode corta no instante certo mesmo assim.
 let scheduledEnd = 0; // ctx.currentTime em que o ganho chega a 0 (0 = nada agendado)
 function scheduleEndMute(force = false) {
-  if (!graphOk || !gainNode || !ctx) return;
+  if (!graphOk()) return;
   const g = gainNode.gain;
   const now = ctx.currentTime;
   const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
@@ -132,8 +140,25 @@ function scheduleEndMute(force = false) {
   g.linearRampToValueAtTime(0, end);
 }
 
-// source -> 5 biquads -> gain (volume) -> analyser -> saída
-function buildGraph(el) {
+// source(s) -> 5 biquads -> gain (volume) -> analyser -> saída. Todo <video>/<audio> da página entra
+// na mesma cadeia: um elemento fora dela tocaria sem volume, EQ ou corte de fim.
+function route(el) {
+  if (routed.has(el)) return true;
+  try {
+    ensureGraph();
+    const source = ctx.createMediaElementSource(el);
+    source.connect(filters[0]);
+    routed.add(el);
+    el.volume = 1; // o volume real é o GainNode; evita brigar com o slider do YouTube
+    ctx.resume().catch(() => {});
+    return true;
+  } catch (err) {
+    console.warn("[YiMusic player] Web Audio indisponível:", err?.message);
+    return false;
+  }
+}
+
+function ensureGraph() {
   if (!ctx) {
     ctx = new AudioContext();
     analyser = ctx.createAnalyser();
@@ -155,25 +180,25 @@ function buildGraph(el) {
     gainNode.connect(analyser);
     analyser.connect(ctx.destination);
   }
-  const source = ctx.createMediaElementSource(el);
-  source.connect(filters[0]);
-  graphOk = true;
-  el.volume = 1; // o volume real é o GainNode; evita brigar com o slider do YouTube
-  applySettings();
-  ctx.resume().catch(() => {});
 }
 
+// Torna `el` o <video> da faixa pedida. Os ouvintes ficam no elemento para sempre, mas só agem
+// enquanto ele for o atual (o YouTube às vezes troca o elemento no meio da faixa).
 function attach(el) {
   video = el;
-  try {
-    buildGraph(el);
-  } catch (err) {
-    console.warn("[YiMusic player] Web Audio indisponível:", err?.message);
-    applySettings();
+  route(el);
+  applySettings();
+  if (mainWired.has(el)) {
+    emit();
+    return;
   }
+  mainWired.add(el);
+  const on = (type, fn) => el.addEventListener(type, () => {
+    if (el === video) fn();
+  });
 
   el.addEventListener("volumechange", () => {
-    if (graphOk) {
+    if (routed.has(el)) {
       if (el.volume !== 1) el.volume = 1;
     } else {
       const want = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
@@ -181,13 +206,14 @@ function attach(el) {
     }
     if (el.muted) el.muted = false;
   });
-  el.addEventListener("play", () => {
+  on("play", () => {
     // Depois do fim, o autoplay do YouTube tenta tocar a próxima faixa dele: corta na hora
     if (silenced) {
       el.pause();
       return;
     }
-    if (!firstPlayHandled) {
+    // O 1º play da faixa decide o autoplay (o de um anúncio não conta: a pausa cairia nele)
+    if (!firstPlayHandled && !isAd()) {
       firstPlayHandled = true;
       if (!settings.autoplay) el.pause();
     }
@@ -195,24 +221,24 @@ function attach(el) {
     scheduleEndMute(true);
   });
   for (const type of ["playing", "pause", "waiting", "durationchange", "loadedmetadata", "seeked", "ratechange"]) {
-    el.addEventListener(type, () => {
+    on(type, () => {
       emit();
       scheduleEndMute(type !== "durationchange" && type !== "waiting");
     });
   }
-  el.addEventListener("timeupdate", () => {
+  on("timeupdate", () => {
     if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
     if (songDuration && !preciseEnd) fetchPreciseEnd();
     emit();
     scheduleEndMute();
   });
-  el.addEventListener("seeking", () => {
+  on("seeking", () => {
     if ((songDuration || el.duration) - el.currentTime > 1) endedSent = false;
   });
-  el.addEventListener("ended", () => finishTrack());
+  on("ended", () => finishTrack());
   // Novo src com a faixa já iniciada = o YouTube emendou outra faixa (às vezes antes de trocar o v= da URL)
   // (só perto do fim: no meio da faixa um novo src é recarga/qualidade do próprio YouTube)
-  el.addEventListener("loadstart", () => {
+  on("loadstart", () => {
     if (!songDuration || isAd()) return;
     if (!endedSent && songDuration - lastTime > 5) return;
     finishTrack();
@@ -220,10 +246,37 @@ function attach(el) {
     hijacked = true; // o <video> agora é de outra faixa: para de emitir estado
     el.pause();
   });
-  el.addEventListener("error", () => {
+  on("error", () => {
     emit({ playing: false, error: `Erro de mídia (${el.error?.code ?? "?"})` });
   });
   emit();
+}
+
+// Outro <video>/<audio> na página (o YouTube recria o elemento após erro/anúncio ou prepara a próxima faixa).
+// Entra na cadeia Web Audio (volume/EQ/corte valem para ele) e não pode tocar escondido do app.
+function watchForeign(el) {
+  if (el === video || foreignWired.has(el)) return;
+  foreignWired.add(el);
+  route(el);
+  applySettings();
+  el.addEventListener("play", () => {
+    if (el === video || isAd()) return;
+    if (silenced || hijacked || currentId() !== expectedId || (video && video.isConnected && !video.paused)) {
+      el.pause();
+      return;
+    }
+    // Mesma faixa num elemento novo e o antigo parado: o novo passa a ser o controlado
+    attach(el);
+  });
+}
+
+function scanMedia() {
+  const all = mediaElements();
+  for (const el of all) watchForeign(el);
+  if (!video || video.isConnected) return;
+  // O elemento controlado saiu da página: adota o <video> atual
+  const next = [...all].find((el) => el.tagName === "VIDEO");
+  if (next) attach(next);
 }
 
 // Avisa o app que a faixa acabou e silencia o <video> para a fila do YouTube não tocar por cima
@@ -242,6 +295,7 @@ function finishTrack() {
 // Fim da faixa: a duração fixa (ou a troca de vídeo pela própria página) marca a fronteira
 setInterval(() => {
   if (!video) return;
+  scanMedia();
   if (currentId() !== expectedId) {
     if (!hijacked) {
       finishTrack();
@@ -256,6 +310,11 @@ setInterval(() => {
   if (songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
 }, 50);
 
+// Parado o <video> não emite timeupdate: reenvia o estado para o app conferir o botão Play/Pause
+setInterval(() => {
+  if (video && video.paused) emit();
+}, 1000);
+
 // Espectro para o visualizador (~30 fps, só enquanto toca)
 setInterval(() => {
   if (!analyser || !video || video.paused) return;
@@ -269,11 +328,15 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
   switch (cmd.type) {
     case "play":
       if (silenced) break; // faixa acabou: o app recarrega a página para recomeçar
+      // <video> ainda não apareceu: vale como intenção para o 1º play
+      if (!video || !firstPlayHandled) settings.autoplay = true;
       if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
       video?.play().catch(() => {});
       break;
     case "pause":
-      video?.pause();
+      if (!video || !firstPlayHandled) settings.autoplay = false;
+      // Todos os elementos: um <video> recriado pelo YouTube não pode seguir tocando
+      for (const el of mediaElements()) el.pause();
       break;
     case "seek":
       if (video && Number.isFinite(cmd.value)) {

@@ -115,13 +115,15 @@ async function fetchAccountWithInnertube(sessionData) {
     const { Innertube, UniversalCache } = require("youtubei.js");
     if (typeof sessionData === "object" && sessionData.type === "oauth" && sessionData.tokens) {
       yt = await Innertube.create({
-        cache: new UniversalCache(false)
+        cache: new UniversalCache(false),
+        retrieve_player: false // só perfil/biblioteca: sem baixar o player.js (trava o main ~200 ms)
       });
       await yt.session.signIn(sessionData.tokens);
     } else {
       yt = await Innertube.create({
         cookie: typeof sessionData === "string" ? sessionData : "",
-        cache: new UniversalCache(false)
+        cache: new UniversalCache(false),
+        retrieve_player: false // só perfil/biblioteca: sem baixar o player.js (trava o main ~200 ms)
       });
     }
   } catch (err) {
@@ -452,7 +454,7 @@ function startGoogleDeviceLogin() {
   return new Promise((resolve) => {
     (async () => {
       const { Innertube, UniversalCache } = require("youtubei.js");
-      const yt = await Innertube.create({ cache: new UniversalCache(false) });
+      const yt = await Innertube.create({ cache: new UniversalCache(false), retrieve_player: false });
 
       // Limite próprio: cancela se o usuário não concluir em 15 min
       const timeoutId = setTimeout(() => {

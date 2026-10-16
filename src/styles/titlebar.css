@@ -22,6 +22,20 @@
   -webkit-app-region: no-drag;
 }
 
+/* O Electron ignora z-index na região de arrasto: sem isto, clicar no topo de um overlay arrastava a
+   janela e o duplo-clique maximizava/restaurava (a janela inteira "piscava") */
+.eq-modal-backdrop,
+.visualizer-overlay-modal,
+.queue-drawer-backdrop,
+.lyrics-modal-backdrop,
+.np-backdrop,
+.atp-backdrop,
+.account-modal-backdrop,
+.dev-modal-overlay,
+.lock-screen {
+  -webkit-app-region: no-drag;
+}
+
 .titlebar-left {
   display: flex;
   align-items: center;

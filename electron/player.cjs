@@ -153,6 +153,9 @@ async function createWindow() {
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   w.webContents.on("render-process-gone", (_e, details) => {
     deps.onError(new Error(`Player encerrado: ${details?.reason || "motivo desconhecido"}`));
+    // Janela com renderer morto não responde a comando nenhum: descarta, o próximo load recria
+    if (win === w) win = null;
+    if (!w.isDestroyed()) w.destroy();
     sendToApp("player:state", sanitizeState({ error: "O player do YouTube Music foi encerrado." }));
   });
   // Uma janela antiga fechando não pode zerar a referência da janela nova
@@ -188,6 +191,9 @@ async function load(videoId, shouldAutoplay) {
 }
 
 function command(type, value) {
+  // Play/pause durante a navegação (página nova ainda sem preload) não se perde: o player:ready repassa
+  if (type === "play") autoplay = true;
+  if (type === "pause") autoplay = false;
   if (type === "volume") settings.volume = Math.max(0, Math.min(1, Number(value) || 0));
   if (type === "eq" && Array.isArray(value)) settings.eq = value.slice(0, 5).map((g) => Number(g) || 0);
   if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: type === "volume" ? settings.volume : type === "eq" ? settings.eq : value });

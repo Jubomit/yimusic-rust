@@ -4,7 +4,7 @@
 
 .mini-player-overlay {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(var(--playerbar-height) + 16px); /* não cobre volume/EQ/fila da PlayerBar */
   right: 24px;
   z-index: 500;
   animation: pop-widget 0.3s cubic-bezier(0.16, 1, 0.3, 1);
