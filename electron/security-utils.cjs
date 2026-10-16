@@ -47,28 +47,34 @@ function sanitizeSeek(v) {
 // Redação de segredos (logs)
 // ==========================================
 const SENSITIVE_COOKIE_NAMES =
-  "SAPISID|APISID|SSID|HSID|SIDCC|SID|OSID|LSID|NID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS|RTS)?|__Secure-[13]PSIDTS|__Secure-[13]PSIDCC|__Secure-[13]PSIDRTS|__Secure-ENID|__Secure-YEC|__Host-[\\w-]+|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF";
+  "SAPISID|APISID|SSID|HSID|SIDCC|SID|OSID|LSID|NID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS|RTS)?|__Secure-[13]PSIDTS|__Secure-[13]PSIDCC|__Secure-[13]PSIDRTS|__Secure-ENID|__Secure-YEC|__Host-[\\w-]+|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF|SOCS|__Secure-ROLLOUT_TOKEN|ROLLOUT_TOKEN";
 const SENSITIVE_KEYS =
   "access_token|accessToken|refresh_token|refreshToken|id_token|idToken|token|authorization|password|passwd|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret";
 
+// Prefixo opcional de chave composta (session_token, x-foo-key). `\b` não serve: `_` é caractere de
+// palavra, então não há fronteira entre `session_` e `token` e o segredo vazava nos logs.
+const KEY_PREFIX = "(?:[\\w-]*[_-])?";
+
 const REDACTIONS = [
   // Cabeçalhos
-  [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]+)\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
+  [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]+|x-youtube-[\w-]+)\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
   // Cabeçalhos despejados em JSON (ex.: HttpError do electron-updater): "set-cookie": [...] / "cookie": "..."
-  [/("(?:set-cookie|cookie|authorization|proxy-authorization|x-goog-[\w-]+)"\s*:\s*)(\[[^\]]*\]|"[^"]*")/gi, '$1"[REDACTED]"'],
+  [/("(?:set-cookie|cookie|authorization|proxy-authorization|x-goog-[\w-]+|x-youtube-[\w-]+)"\s*:\s*)(\[[^\]]*\]|"[^"]*")/gi, '$1"[REDACTED]"'],
   [/\b(SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+[\w-]+/gi, "$1 [REDACTED]"],
   [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, "$1 [REDACTED]"],
   // Cookies conhecidos: NOME=valor
   [new RegExp(`\\b(${SENSITIVE_COOKIE_NAMES})=[^;\\s"',}]+`, "gi"), "$1=[REDACTED]"],
   // JSON / pares chave: valor
-  [new RegExp(`("(?:${SENSITIVE_KEYS})"\\s*:\\s*)"[^"]*"`, "gi"), '$1"[REDACTED]"'],
-  [new RegExp(`\\b((?:${SENSITIVE_KEYS})=)[^&\\s"',;]+`, "gi"), "$1[REDACTED]"],
+  [new RegExp(`("${KEY_PREFIX}(?:${SENSITIVE_KEYS})"\\s*:\\s*)"[^"]*"`, "gi"), '$1"[REDACTED]"'],
+  [new RegExp(`(?<![A-Za-z0-9])(${KEY_PREFIX}(?:${SENSITIVE_KEYS})=)[^&\\s"',;]+`, "gi"), "$1[REDACTED]"],
   // Tokens com formato conhecido (Google OAuth access/refresh)
   [/\bya29\.[\w-]{10,}/g, "[REDACTED]"],
   [/\b1\/\/[\w-]{20,}/g, "[REDACTED]"],
   // Query string de qualquer URL (pode carregar assinatura/token)
   [/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[REDACTED]"]
 ];
+
+const SENSITIVE_KEY_RE = new RegExp(`^${KEY_PREFIX}(?:${SENSITIVE_KEYS})$`, "i");
 
 function redactSecrets(input) {
   if (input == null) return input;
@@ -85,7 +91,7 @@ function redactDeep(value, depth = 0) {
   if (typeof value === "object") {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = new RegExp(`^(?:${SENSITIVE_KEYS})$`, "i").test(k) ? "[REDACTED]" : redactDeep(v, depth + 1);
+      out[k] = SENSITIVE_KEY_RE.test(k) ? "[REDACTED]" : redactDeep(v, depth + 1);
     }
     return out;
   }

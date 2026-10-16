@@ -183,3 +183,23 @@ test("redactSecrets esconde cabeçalhos despejados em JSON", () => {
   for (const secret of ["_gh_sess=abc123", "_octo=GH1.1", "token xyz", "K123"]) assert.ok(!out.includes(secret), secret);
   assert.ok(out.includes('"content-type": "text/plain"'));
 });
+
+test("redactSecrets cobre chaves com prefixo (session_token, csrf_token) e cabeçalhos x-youtube-*", () => {
+  const out = redactSecrets(
+    'session_token=ABC123 oauth_token=ABC124&csrf_token=ABC125 {"session_token":"ABC126"} ' +
+      "x-youtube-identity-token: ABC127\nROLLOUT_TOKEN=ABC128; SOCS=ABC129"
+  );
+  assert.ok(!/ABC12\d/.test(out), out);
+});
+
+test("redactSecrets não redige chaves que só terminam igual (monkey, title)", () => {
+  const msg = "monkey=banana title=hello";
+  assert.equal(redactSecrets(msg), msg);
+});
+
+test("redactDeep redige chaves sensíveis com prefixo", () => {
+  const out = redactDeep({ session_token: "ABC123", "x-api-key": "K1", title: "ok" });
+  assert.equal(out.session_token, "[REDACTED]");
+  assert.equal(out["x-api-key"], "[REDACTED]");
+  assert.equal(out.title, "ok");
+});
