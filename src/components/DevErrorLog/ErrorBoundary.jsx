@@ -2,6 +2,7 @@ import React, { Component } from "react";
 import { devLogger } from "../../services/devLogger";
 import { AlertTriangle, RefreshCw, Copy, Check } from "lucide-react";
 import { copyText, formatDevError } from "./copyError";
+import { DEV_LOG_ENABLED } from "../../context/DevErrorContext";
 
 export class ErrorBoundary extends Component {
   constructor(props) {
@@ -63,14 +64,21 @@ export class ErrorBoundary extends Component {
               Falha de Renderização (React Error Boundary)
             </h1>
 
-            <p className="dev-boundary-subtitle">
-              Um erro ocorreu durante a execução de um componente React. O erro foi automaticamente registrado no <strong>Dev Error Log</strong>.
-            </p>
+            {DEV_LOG_ENABLED ? (
+              <p className="dev-boundary-subtitle">
+                Um erro ocorreu durante a execução de um componente React. O erro foi automaticamente registrado no <strong>Dev Error Log</strong>.
+              </p>
+            ) : (
+              <p className="dev-boundary-subtitle">Algo deu errado ao mostrar esta tela. Recarregar o aplicativo costuma resolver.</p>
+            )}
 
-            <div className="dev-boundary-stack">
-              <strong>{this.state.error?.toString()}</strong>
-              {this.state.error?.stack && `\n\n${this.state.error.stack}`}
-            </div>
+            {/* Pilha de chamadas só em dev: no app instalado vazaria caminhos e nomes internos */}
+            {DEV_LOG_ENABLED && (
+              <div className="dev-boundary-stack">
+                <strong>{this.state.error?.toString()}</strong>
+                {this.state.error?.stack && `\n\n${this.state.error.stack}`}
+              </div>
+            )}
 
             <div className="dev-boundary-actions">
               <button className="dev-boundary-btn-primary" onClick={this.handleReload}>

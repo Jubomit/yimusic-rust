@@ -34,7 +34,8 @@ export const SecurityProvider = ({ children }) => {
     security
       .getState()
       .then((s) => !cancelled && merge(s))
-      .catch(() => !cancelled && setState((prev) => ({ ...prev, ready: true })));
+      // Sem resposta do main não dá para saber se há PIN: falha fechada (a tela oferece tentar de novo / purga)
+      .catch(() => !cancelled && setState((prev) => ({ ...prev, ready: true, locked: true, unreadable: true })));
     const unsubscribe = security.onLockChange((locked) => {
       setState((prev) => ({ ...prev, locked }));
       if (!locked) invalidateYtmCache(); // consultas que falharam durante o bloqueio são refeitas

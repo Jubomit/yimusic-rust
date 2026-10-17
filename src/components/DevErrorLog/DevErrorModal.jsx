@@ -20,6 +20,7 @@ import {
   User
 } from "lucide-react";
 import { copyText, formatDevError, formatDevErrorReport } from "./copyError";
+import { useModalA11y } from "../../hooks/useModalA11y";
 
 export const DevErrorModal = () => {
   const { 
@@ -63,6 +64,9 @@ export const DevErrorModal = () => {
   }, [errors, activeTab, searchQuery]);
 
   const { userAccount, devAvatarOverride, setDevAvatarOverride } = useAudioPlayer();
+
+  // Esc, foco preso e pilha de modais (o cabeçalho já anuncia "Fechar (Esc)")
+  const dialogRef = useModalA11y(isModalOpen, closeDevModal);
 
   if (!isModalOpen) return null;
 
@@ -108,7 +112,7 @@ export const DevErrorModal = () => {
 
   return (
     <div className="dev-modal-overlay" onClick={closeDevModal}>
-      <div className="dev-modal-window" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Dev Error Log" className="dev-modal-window" onClick={(e) => e.stopPropagation()}>
         {/* Top Header */}
         <div className="dev-modal-header">
           <div className="dev-modal-title-group">

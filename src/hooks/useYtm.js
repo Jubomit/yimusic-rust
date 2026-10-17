@@ -100,7 +100,10 @@ export function useYtm(key, loader) {
     setNonce((n) => n + 1);
   }, [key]);
 
-  const { key: _stateKey, ...rest } = state;
+  const { key: stateKey, ...rest } = state;
+  // Chave acabou de mudar: o estado ainda é da anterior até o efeito rodar. Não mostra os dados dela
+  // como se fossem desta (título novo com faixas da playlist antiga por um quadro).
+  if (key && stateKey !== undefined && stateKey !== key) return { data: null, error: null, loading: true, reload };
   // Recarga com dados na tela (invalidação, desbloqueio): mantém o conteúdo em vez de piscar o skeleton
   return { ...rest, loading: rest.loading && !rest.data, reload };
 }

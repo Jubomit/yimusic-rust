@@ -17,10 +17,14 @@ const normalize = (s) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
+// Cada palavra da busca precisa aparecer (em qualquer ordem): "adele hello" acha "Hello" de Adele
 export const filterTracks = (tracks, query) => {
-  const q = normalize(query).trim();
-  if (!q) return tracks;
-  return tracks.filter((t) => normalize(`${t.title} ${t.artist} ${t.album}`).includes(q));
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return tracks;
+  return tracks.filter((t) => {
+    const hay = normalize(`${t.title} ${t.artist} ${t.album}`);
+    return words.every((w) => hay.includes(w));
+  });
 };
 
 const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });

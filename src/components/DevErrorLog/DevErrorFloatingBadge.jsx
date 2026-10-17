@@ -16,6 +16,8 @@ export const DevErrorFloatingBadge = () => {
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault(); // Espaço não rola a página nem chega ao atalho de play/pause
+          e.stopPropagation();
           openDevModal();
         }
       }}

@@ -54,6 +54,11 @@ export const AccountModal = () => {
   const isElectron = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
   const hasDevCookieMethod = typeof window !== "undefined" && typeof window.electronAPI?.devLoginWithCookie === "function";
 
+  // A confirmação da purga de pânico não pode ficar armada para a próxima abertura do modal
+  useEffect(() => {
+    if (!showAccountModal) setConfirmPanic(false);
+  }, [showAccountModal]);
+
   // Carrega status de segurança do cofre ao abrir o modal
   useEffect(() => {
     if (showAccountModal && isElectron && window.electronAPI?.getSecurityStatus) {

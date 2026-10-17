@@ -23,7 +23,7 @@ export const EqualizerModal = () => {
     { label: "250 Hz", sub: "Grave / Corpo" },
     { label: "1 kHz", sub: "Médios" },
     { label: "4 kHz", sub: "Clareza" },
-    { label: "16 kHz", sub: "Agudos / Ar" }
+    { label: "14 kHz", sub: "Agudos / Ar" }
   ];
 
   // Gerar pontos da curva de resposta de frequência para visualização SVG

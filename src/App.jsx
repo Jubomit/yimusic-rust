@@ -63,7 +63,7 @@ const MainApp = () => {
     showNowPlaying,
     userAccount
   } = useAudioPlayer();
-  const { locked } = useSecurity();
+  const { locked, ready } = useSecurity();
 
   const [activeTab, setActiveTab] = useState("home");
   const [selectedMood, setSelectedMood] = useState("all");
@@ -165,6 +165,9 @@ const MainApp = () => {
       />
     );
   };
+
+  // Até o main dizer se o app está bloqueado, nada da conta (avatar, fila, capa) aparece
+  if (!ready) return <div className="app-container" aria-busy="true" />;
 
   // Barreira Obrigatória e Rigorosa de Autenticação com a Conta Google
   if (!isAccountValid(userAccount)) {

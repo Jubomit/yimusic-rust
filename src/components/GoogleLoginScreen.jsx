@@ -126,6 +126,7 @@ export const GoogleLoginScreen = () => {
         return;
       }
       if (!result?.cancelled && result?.error) setLoginError(result.error);
+      else if (result?.success) setLoginError("O Google confirmou o login, mas o perfil recebido é inválido. Tente de novo.");
     } catch (err) {
       setLoginError(err?.message || "Não foi possível comunicar com o serviço de autenticação.");
     } finally {
