@@ -99,12 +99,8 @@ function registerAuthHandlers({ secureHandle }) {
   // Purga de Emergência (Panic Purge)
   secureHandle("auth:panic-purge", async () => {
     const report = await auth.purgeCredentials({ full: true, revoke: true });
-    writeDevErrorLog({
-      source: "BACKEND",
-      type: "PanicPurge",
-      message: "Purga de emergência executada: cofre destruído e sessões limpas.",
-      extra: report
-    });
+    // Só console: gravar no arquivo recriaria o log que a purga acabou de destruir
+    console.warn("[PanicPurge] Purga de emergência executada: cofre destruído e sessões limpas.");
     return { success: report.vaultRemoved, report };
   });
 

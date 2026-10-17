@@ -56,3 +56,15 @@ test("parseLrc aplica [offset:] (positivo = mais cedo) sem passar de 0", () => {
     { time: 9, text: "b" }
   ]);
 });
+
+test("parseLrc: linhas em branco em massa não travam (era O(n²) com \s* e flag m)", () => {
+  const t0 = Date.now();
+  parseLrc("\n".repeat(200_000) + "[00:01.00]x");
+  assert.ok(Date.now() - t0 < 500, "parseLrc demorou demais");
+});
+
+test("parseLrc: teto de linhas e offset ainda funciona", () => {
+  const big = Array.from({ length: 9000 }, (_, i) => `[00:${String(i % 60).padStart(2, "0")}.00]a`).join("\n");
+  assert.ok(parseLrc(big).length <= 5000);
+  assert.equal(parseLrc("[offset:+500]\n[00:10.00]x")[0].time, 9.5);
+});

@@ -122,8 +122,22 @@ function saveSecureSession(sessionPayload) {
   // Escrita atômica: grava em arquivo temporário e renomeia (evita cofre corrompido em queda de energia)
   const tmpFile = `${vaultFile}.${crypto.randomBytes(6).toString("hex")}.tmp`;
   fs.mkdirSync(path.dirname(vaultFile), { recursive: true });
-  fs.writeFileSync(tmpFile, encryptedBuffer, { mode: 0o600 });
-  fs.renameSync(tmpFile, vaultFile);
+  try {
+    // fsync antes do rename: queda de energia não deixa um vault.enc vazio (perderia a sessão)
+    const fd = fs.openSync(tmpFile, "w", 0o600);
+    try {
+      fs.writeSync(fd, encryptedBuffer);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmpFile, vaultFile);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpFile); // antivírus segurando o arquivo: não deixa o .tmp cifrado para trás
+    } catch {}
+    throw err;
+  }
 
   // Se existir o arquivo antigo em texto plano, destrói imediatamente para evitar vazamento
   try {

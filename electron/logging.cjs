@@ -35,7 +35,7 @@ function rotateLogIfNeeded() {
   try {
     if (!fs.existsSync(DEV_LOG_FILE) || fs.statSync(DEV_LOG_FILE).size < LOG_MAX_BYTES) return;
     const old = `${DEV_LOG_FILE}.1`;
-    if (fs.existsSync(old)) fs.unlinkSync(old);
+    if (fs.existsSync(old)) shredFile(old);
     fs.renameSync(DEV_LOG_FILE, old);
   } catch {}
 }
@@ -124,12 +124,16 @@ function installProcessHandlers() {
 
 // Sobrescreve e remove os arquivos de log (dev-errors.log e a rotação .1)
 function wipeLogs() {
-  try {
-    for (const file of [DEV_LOG_FILE, `${DEV_LOG_FILE}.1`]) shredFile(file);
-    return true;
-  } catch {
-    return false;
+  // Um try por arquivo: se o primeiro falhar (antivírus segurando) o rotacionado ainda é destruído
+  let ok = true;
+  for (const file of [DEV_LOG_FILE, `${DEV_LOG_FILE}.1`]) {
+    try {
+      shredFile(file);
+    } catch {
+      ok = false;
+    }
   }
+  return ok;
 }
 
 // IPC do Dev Error Log: só existe em modo dev (ausente em produção)

@@ -54,7 +54,8 @@ const SENSITIVE_KEYS =
 
 // Prefixo opcional de chave composta (session_token, x-foo-key). `\b` não serve: `_` é caractere de
 // palavra, então não há fronteira entre `session_` e `token` e o segredo vazava nos logs.
-const KEY_PREFIX = "(?:[\\w-]*[_-])?";
+// Limitado a 40: com `[\w-]*` sequências longas de `-`/`_` custavam O(n²).
+const KEY_PREFIX = "(?:[\\w-]{0,40}[_-])?";
 
 const REDACTIONS = [
   // Cabeçalhos
@@ -77,16 +78,22 @@ const REDACTIONS = [
 
 const SENSITIVE_KEY_RE = new RegExp(`^${KEY_PREFIX}(?:${SENSITIVE_KEYS})$`, "i");
 
+// Teto de entrada: as regex rodam no processo principal e um log não precisa de mais que isso
+const REDACT_MAX_CHARS = 64 * 1024;
+
 function redactSecrets(input) {
   if (input == null) return input;
   let text = typeof input === "string" ? input : String(input);
+  if (text.length > REDACT_MAX_CHARS) text = `${text.slice(0, REDACT_MAX_CHARS)}…[truncado]`;
   for (const [re, repl] of REDACTIONS) text = text.replace(re, repl);
   return text;
 }
 
 // Redige recursivamente strings dentro de um objeto (para o campo `extra` dos logs)
 function redactDeep(value, depth = 0) {
-  if (value == null || depth > 6) return value;
+  if (value == null) return value;
+  // Fundo demais: não devolve o valor cru (poderia carregar segredo) nem segue referência circular
+  if (depth > 6) return "[truncated]";
   if (typeof value === "string") return redactSecrets(value);
   if (Array.isArray(value)) return value.map((v) => redactDeep(v, depth + 1));
   if (typeof value === "object") {
@@ -149,6 +156,8 @@ const EXTERNAL_HOSTS = new Set([
   "music.youtube.com"
 ]);
 const GOOGLE_REDIRECT_PATH_RE = /^\/(?:url|amp|translate|search)(?:\/|$)/i;
+// Redirecionadores do YouTube (/redirect?q=<url>, /attribution_link?u=<url>) abrem sites de terceiros
+const YOUTUBE_REDIRECT_PATH_RE = /^\/(?:redirect|attribution_link)(?:\/|$)/i;
 
 function isExternalOpenAllowed(url) {
   try {
@@ -157,6 +166,7 @@ function isExternalOpenAllowed(url) {
     const host = u.hostname.toLowerCase();
     if (!EXTERNAL_HOSTS.has(host)) return false;
     if (host.endsWith("google.com") && GOOGLE_REDIRECT_PATH_RE.test(u.pathname)) return false;
+    if (YOUTUBE_REDIRECT_PATH_RE.test(u.pathname)) return false;
     return true;
   } catch {
     return false;

@@ -359,11 +359,37 @@ function plainLines(text) {
   return String(text).split(/\r?\n/).map((t, i) => ({ time: i, text: t }));
 }
 
+const LRCLIB_MAX_BYTES = 512 * 1024;
+
+// Lê o corpo com teto de bytes (o timeout sozinho deixaria um corpo gigante encher a memória do main)
+async function readCappedText(res, maxBytes) {
+  const declared = Number(res.headers.get("content-length"));
+  if (declared > maxBytes) throw new Error("Resposta grande demais.");
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      reader.cancel().catch(() => {});
+      throw new Error("Resposta grande demais.");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// 404 = sem letra para essa faixa (null); qualquer outra falha (5xx, 429, rede) lança, para o chamador
+// não guardar no cache um resultado rebaixado por erro passageiro
 async function lrclib(path, params) {
   const url = new URL(`https://lrclib.net/api/${path}`);
   for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, String(v).slice(0, 200));
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "YiMusic/1.0" } });
-  return res.ok ? res.json() : null;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error", headers: { "User-Agent": "YiMusic/1.0" } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`LRCLIB respondeu ${res.status}`);
+  return JSON.parse(await readCappedText(res, LRCLIB_MAX_BYTES));
 }
 
 // Cadeia: get exato → get com título/artista normalizados → search por duração mais próxima.
@@ -410,8 +436,9 @@ async function lyrics({ id, title, artist, album, duration }) {
     lyricsCache.set(cacheKey, cached);
     return cached;
   }
+  let lrclibFailed = false; // erro passageiro no LRCLIB: o fallback vale agora, mas não fica no cache
   const remember = (result) => {
-    if (cacheKey && result.lines.length) {
+    if (cacheKey && result.lines.length && !(lrclibFailed && !result.synced)) {
       lyricsCache.set(cacheKey, result);
       if (lyricsCache.size > LYRICS_CACHE_MAX) lyricsCache.delete(lyricsCache.keys().next().value);
     }
@@ -425,7 +452,7 @@ async function lyrics({ id, title, artist, album, duration }) {
       if (res?.synced) return remember(res);
       plainFromLrclib = res;
     } catch {
-      // segue para o fallback
+      lrclibFailed = true; // segue para o fallback
     }
   }
   if (plainFromLrclib) return remember(plainFromLrclib);

@@ -30,13 +30,19 @@ function pickLyricsResult(results, duration) {
   return best(near.filter((r) => r.syncedLyrics)) || best(near.filter((r) => r.plainLyrics));
 }
 
+// Teto de entrada/saída: a letra vem de um serviço de terceiros (LRCLIB aceita envios da comunidade)
+const LRC_MAX_CHARS = 512 * 1024;
+const LRC_MAX_LINES = 5000;
+
 function parseLrc(lrc) {
-  const text = String(lrc || "");
-  // [offset:+/-ms]: positivo = letra aparece mais cedo
-  const off = text.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im);
+  const text = String(lrc || "").slice(0, LRC_MAX_CHARS);
+  // [offset:+/-ms]: positivo = letra aparece mais cedo. `[ \t]*` e não `\s*`: com a flag m, `\s*` engole as
+  // quebras de linha e uma sequência de linhas em branco custava O(n²).
+  const off = text.match(/^[ \t]*\[offset:\s*([+-]?\d+)\s*\]/im);
   const offset = off ? Number(off[1]) / 1000 : 0;
   const lines = [];
   for (const raw of text.split(/\r?\n/)) {
+    if (lines.length >= LRC_MAX_LINES) break;
     // Uma linha pode ter vários carimbos: "[00:10.00][00:50.00]refrão"
     const m = raw.match(/^((?:\[\d+:\d+(?:\.\d+)?\])+)(.*)$/);
     if (!m) continue;

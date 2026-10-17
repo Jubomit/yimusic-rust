@@ -21,6 +21,7 @@ const desktop = require("./desktop.cjs");
 const { writeDevErrorLog } = logging;
 
 let mainWindow = null;
+let rendererCrashes = []; // instantes das quedas recentes do renderer (teto de recargas automáticas)
 const getMainWindow = () => mainWindow;
 
 ytmusic.init({
@@ -38,8 +39,9 @@ auth.init({ getMainWindow });
 
 // Produção: sem depuração remota/inspetor (qualquer processo local poderia ler memória e sessão do app)
 if (app.isPackaged) {
-  const debugFlag = process.argv.some((a) => /^--(remote-debugging-(port|pipe)|inspect(-brk|-port)?|js-flags)\b/i.test(a));
-  if (debugFlag || app.commandLine.hasSwitch("remote-debugging-port")) {
+  // No Windows o Chromium também lê "-switch" e "/switch", não só "--switch"
+  const debugFlag = process.argv.some((a) => /^(?:--?|\/)(remote-debugging-(port|pipe)|inspect(-brk|-port)?|js-flags)\b/i.test(a));
+  if (debugFlag || ["remote-debugging-port", "remote-debugging-pipe", "js-flags"].some((s) => app.commandLine.hasSwitch(s))) {
     console.error("[Segurança] Flags de depuração são recusadas no app instalado.");
     app.exit(1);
   }
@@ -118,7 +120,16 @@ function createMainWindow() {
   // Diagnóstico de "piscadas": renderer da interface caindo ou travando (antes não ficava registro)
   mainWindow.webContents.on("render-process-gone", (_e, details) => {
     writeDevErrorLog({ source: "BACKEND", type: "RendererGone", message: `Interface encerrada: ${details?.reason} (código ${details?.exitCode})` });
-    if (details?.reason !== "clean-exit" && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
+    if (details?.reason === "clean-exit" || !mainWindow || mainWindow.isDestroyed()) return;
+    // Queda logo ao abrir (memória, GPU...) recarregava para sempre: até 3 recargas por minuto
+    const now = Date.now();
+    rendererCrashes = rendererCrashes.filter((t) => now - t < 60_000);
+    if (rendererCrashes.length >= 3) {
+      writeDevErrorLog({ source: "BACKEND", type: "RendererCrashLoop", message: "Interface caiu 3 vezes em 1 minuto; sem nova recarga automática." });
+      return;
+    }
+    rendererCrashes.push(now);
+    mainWindow.webContents.reload();
   });
   // Botão maximizar/restaurar da TitleBar segue o estado real (duplo clique, Win+↑, Aero Snap...)
   const sendMaximized = () => {
@@ -205,6 +216,7 @@ app.whenReady().then(() => {
   lock.init({
     onLockChange: (locked) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("security:locked", locked);
+      desktop.refresh();
     }
   });
 
@@ -239,6 +251,7 @@ app.whenReady().then(() => {
   desktop.init({
     getMainWindow,
     isTrustedSender,
+    isLocked: () => lock.isLocked(),
     onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "DesktopError", message: err?.message || String(err) })
   });
   // Dev Error Log (somente modo dev; ausente em produção)
