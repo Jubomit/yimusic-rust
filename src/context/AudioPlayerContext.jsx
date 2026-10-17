@@ -4,6 +4,7 @@ import { player, isPlayerAvailable } from "../services/player";
 import { ytm } from "../services/ytm";
 import { isAccountValid } from "../utils/account";
 import { useToast } from "./ToastContext";
+import { useSecurity } from "./SecurityContext";
 import {
   EMPTY_TRACK,
   PREFS_KEY,
@@ -127,8 +128,21 @@ export const AudioPlayerProvider = ({ children }) => {
     },
     showToast
   });
-  const { userAccount } = account;
+  const { userAccount, setShowAccountModal } = account;
   const accountOk = isAccountValid(userAccount);
+
+  // App travou (PIN, auto-lock, Win+L): nada com título, letra ou conta fica aberto por trás da tela de PIN
+  const { locked } = useSecurity();
+  useEffect(() => {
+    if (!locked) return;
+    setShowLyrics(false);
+    setShowVisualizer(false);
+    setShowEqualizer(false);
+    setShowQueue(false);
+    setShowNowPlaying(false);
+    setIsMiniPlayer(false);
+    setShowAccountModal(false);
+  }, [locked, setShowAccountModal]);
 
   const likes = useLikes({
     findTrack: (id) => queue.find((t) => t.id === id) || history.find((t) => t.id === id),
