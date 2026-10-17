@@ -25,7 +25,6 @@ import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
 import { seekKeys } from "../utils/a11y";
-import { SleepTimerButton } from "./SleepTimerButton";
 
 export const PlayerBar = () => {
   const {
@@ -319,9 +318,6 @@ export const PlayerBar = () => {
         >
           <SlidersHorizontal size={18} />
         </button>
-
-        {/* Timer de desligar */}
-        <SleepTimerButton />
 
         {/* Fila de Espera */}
         <button 
