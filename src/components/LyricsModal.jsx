@@ -19,7 +19,7 @@ export const LyricsModal = () => {
   // Letra sem tempos (texto simples) não tem linha ativa
   const activeIndex = !lyricsSynced
     ? -1
-    : lyrics.reduce((latestIdx, line, idx) => (currentTime >= line.time ? idx : latestIdx), 0);
+    : lyrics.reduce((latestIdx, line, idx) => (currentTime >= line.time ? idx : latestIdx), -1); // -1: antes da 1ª linha (intro) nada destaca
 
   // Rolagem automática suave para manter a estrofe ativa centralizada
   useEffect(() => {
@@ -39,6 +39,11 @@ export const LyricsModal = () => {
       });
     }
   }, [activeIndex]);
+
+  // Faixa nova: letra simples não tem linha ativa, então a rolagem da faixa anterior ficaria onde estava
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [currentTrack.id]);
 
   const dialogRef = useModalA11y(showLyrics, () => setShowLyrics(false));
 

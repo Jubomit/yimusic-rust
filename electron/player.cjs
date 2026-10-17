@@ -2,6 +2,7 @@
 // O renderer comanda por IPC e recebe estado/espectro; cookies nunca saem do processo principal.
 const { BrowserWindow, session, ipcMain } = require("electron");
 const path = require("path");
+const crypto = require("crypto");
 const { parseCookieString, isVideoId } = require("./security-utils.cjs");
 
 const PARTITION = "ytm_player"; // sem "persist:" → cookies só em memória (Zero-Plaintext)
@@ -75,7 +76,8 @@ function syncCookies(ses) {
 async function doSyncCookies(ses) {
   const raw = deps.sessionProvider();
   const cookie = typeof raw === "string" ? raw : "";
-  const sig = cookie ? `${cookie.length}:${cookie.slice(-24)}` : "anon";
+  // Hash completo: tamanho + final do cookie colidia entre sessões (mesmo comprimento, mesmo último cookie)
+  const sig = cookie ? crypto.createHash("sha256").update(cookie).digest("hex") : "anon";
   if (sig === cookieSig) return;
 
   cookieSig = null; // só vale de novo depois de todos os cookies escritos

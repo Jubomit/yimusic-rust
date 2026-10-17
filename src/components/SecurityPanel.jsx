@@ -14,7 +14,8 @@ export const SecurityPanel = () => {
   const [pin2, setPin2] = useState("");
   const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
-  const [mode, setMode] = useState("idle"); // idle | set | change | remove | autolock-off
+  const [mode, setMode] = useState("idle"); // idle | set | change | remove | autolock-off (desligar ou afrouxar: pede o PIN)
+  const [pendingMinutes, setPendingMinutes] = useState(0);
 
   if (!sec.available) return null;
 
@@ -36,22 +37,32 @@ export const SecurityPanel = () => {
       mode === "remove"
         ? await sec.removePin(current)
         : mode === "autolock-off"
-          ? await sec.setAutoLock(0, current)
+          ? await sec.setAutoLock(pendingMinutes, current)
           : await sec.setPin(pin, sec.hasPin ? current : undefined);
     if (!res.success) {
       setError(res.error || "Não foi possível salvar o PIN.");
       return;
     }
-    showToast(mode === "remove" ? "PIN removido" : mode === "autolock-off" ? "Bloqueio automático desligado" : "PIN salvo", "success");
+    showToast(
+      mode === "remove"
+        ? "PIN removido"
+        : mode === "autolock-off"
+          ? pendingMinutes === 0
+            ? "Bloqueio automático desligado"
+            : "Bloqueio automático alterado"
+          : "PIN salvo",
+      "success"
+    );
     reset();
   };
 
   const changeAutoLock = async (e) => {
     const minutes = Number(e.target.value);
-    // Desligar exige o PIN atual (o main confere)
-    if (minutes === 0 && sec.autoLockMinutes > 0) {
+    // Desligar ou aumentar o tempo exige o PIN atual (o main confere)
+    if (sec.autoLockMinutes > 0 && (minutes === 0 || minutes > sec.autoLockMinutes)) {
       setError("");
       setCurrent("");
+      setPendingMinutes(minutes);
       setMode("autolock-off");
       return;
     }
@@ -119,7 +130,9 @@ export const SecurityPanel = () => {
               aria-label="PIN atual"
             />
           )}
-          {mode === "autolock-off" && <p className="sp-hint">Digite o PIN para desligar o bloqueio automático.</p>}
+          {mode === "autolock-off" && (
+            <p className="sp-hint">Digite o PIN para {pendingMinutes === 0 ? "desligar" : "aumentar o tempo d"}o bloqueio automático.</p>
+          )}
           {mode !== "remove" && mode !== "autolock-off" && (
             <>
               <input

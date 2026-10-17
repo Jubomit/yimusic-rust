@@ -39,7 +39,13 @@ export const useLikes = ({ findTrack, showToast }) => {
         if (e?.needsCookie) return;
         console.warn("Falha ao sincronizar curtida:", e?.message);
         // Reverte a mudança local se o YouTube Music recusou
-        setLikedTrackIds((prev) => (willLike ? prev.filter((x) => x !== id) : [...prev, id]));
+        setLikedTrackIds((prev) => (willLike ? prev.filter((x) => x !== id) : prev.includes(id) ? prev : [...prev, id]));
+        setLikedTracksData((prev) => {
+          const next = { ...prev };
+          if (willLike) delete next[id];
+          else if (track) next[id] = track;
+          return next;
+        });
         showToast(e?.offline ? "Sem conexão: não foi possível sincronizar a curtida" : "Não foi possível sincronizar a curtida", "error");
       });
     }

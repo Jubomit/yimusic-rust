@@ -7,6 +7,39 @@ const { isCoverUrl } = require("./security-utils.cjs");
 const HUE_BUCKETS = 24; // 15° cada
 const MAX_BYTES = 2 * 1024 * 1024;
 const CACHE_MAX = 200;
+const MAX_SIDE = 4096;
+const MAX_PIXELS = 16 * 1024 * 1024;
+
+// Largura/altura lidas do cabeçalho (PNG e JPEG), sem decodificar; null se não reconhecer o formato
+function imageSize(buf) {
+  if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
+      const marker = buf[i + 1];
+      if (marker === 0xff) {
+        i += 1;
+        continue;
+      }
+      // SOF0..SOF15 (menos DHT/JPG/DAC): [marker][len:2][precisão:1][altura:2][largura:2]
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+      }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        i += 2;
+        continue;
+      }
+      i += 2 + buf.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
 const NEUTRAL = Object.freeze({ color: "#a0a0a0", secondaryColor: "#707070" });
 
 function rgbToHsl(r, g, b) {
@@ -83,8 +116,26 @@ async function fetchAndExtract(url) {
   if (!res.ok) throw new Error(`Capa HTTP ${res.status}`);
   const len = Number(res.headers.get("content-length") || 0);
   if (len > MAX_BYTES) throw new Error("Capa grande demais.");
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > MAX_BYTES) throw new Error("Capa grande demais.");
+  // Sem content-length o corpo podia ser ilimitado (só o timeout de 5 s segurava): lê com teto de bytes
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      reader.cancel().catch(() => {});
+      throw new Error("Capa grande demais.");
+    }
+    chunks.push(value);
+  }
+  const buf = Buffer.concat(chunks);
+  // Imagem pequena em bytes pode ter bilhões de pixels (bomba de descompressão): confere antes de decodificar
+  const size = imageSize(buf);
+  if (size && (size.width > MAX_SIDE || size.height > MAX_SIDE || size.width * size.height > MAX_PIXELS)) {
+    throw new Error("Capa com dimensões grandes demais.");
+  }
   const img = nativeImage.createFromBuffer(buf);
   if (img.isEmpty()) throw new Error("Imagem da capa inválida.");
   const small = img.resize({ width: 32, height: 32, quality: "good" });
@@ -108,4 +159,4 @@ async function coverColors(url) {
   return p;
 }
 
-module.exports = { coverColors, dominantColors };
+module.exports = { coverColors, dominantColors, imageSize };

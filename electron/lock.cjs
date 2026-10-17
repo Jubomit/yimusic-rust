@@ -60,8 +60,24 @@ function save() {
   const file = filePath();
   const tmp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(tmp, safeStorage.encryptString(JSON.stringify(settings)), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    // fsync antes do rename: queda de energia não deixa um security.enc vazio (que abriria "ilegível")
+    const fd = fs.openSync(tmp, "w", 0o600);
+    try {
+      fs.writeSync(fd, safeStorage.encryptString(JSON.stringify(settings)));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp); // antivírus segurando o arquivo: não deixa o .tmp cifrado para trás
+    } catch {
+      // já não existe
+    }
+    throw err;
+  }
 }
 
 function hashPin(pin, saltHex) {
@@ -223,8 +239,9 @@ function setAutoLock(minutes, currentPin) {
   if (locked) return { success: false, error: LOCKED_ERROR };
   if (!AUTO_LOCK_OPTIONS.includes(minutes)) return { success: false, error: "Valor inválido." };
   if (minutes > 0 && !settings.pin) return { success: false, error: "Defina um PIN antes de ativar o bloqueio automático." };
-  // Desligar o bloqueio automático exige o PIN (senão quem pega o app aberto desliga a proteção)
-  if (minutes === 0 && settings.pin && settings.autoLockMinutes > 0) {
+  // Desligar ou aumentar o tempo do bloqueio automático exige o PIN (senão quem pega o app aberto
+  // afrouxa a proteção); ligar ou diminuir é livre
+  if (settings.pin && settings.autoLockMinutes > 0 && (minutes === 0 || minutes > settings.autoLockMinutes)) {
     const res = checkPin(currentPin);
     if (!res.ok) {
       return { success: false, needsPin: true, error: res.error || "Digite o PIN para desligar.", retryAfterMs: res.retryAfterMs };

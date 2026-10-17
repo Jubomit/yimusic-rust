@@ -211,3 +211,37 @@ test("redactDeep redige chaves sensíveis com prefixo", () => {
   assert.equal(out["x-api-key"], "[REDACTED]");
   assert.equal(out.title, "ok");
 });
+
+test("redactSecrets: sequências longas de - e _ não travam e o texto é truncado", () => {
+  const t0 = Date.now();
+  redactSecrets("-".repeat(80_000));
+  redactSecrets("_".repeat(80_000) + "=x");
+  assert.ok(Date.now() - t0 < 500, "redactSecrets demorou demais");
+  assert.ok(redactSecrets("a".repeat(200_000)).length < 70_000);
+  assert.match(redactSecrets("session_token=abc123"), /REDACTED/);
+});
+
+test("redactDeep: além da profundidade máxima não devolve o valor cru", () => {
+  let o = { k: "cookie: SAPISID=segredo" };
+  for (let i = 0; i < 10; i++) o = { n: o };
+  assert.ok(!JSON.stringify(redactDeep(o)).includes("segredo"));
+});
+
+test("isExternalOpenAllowed: redirecionadores do YouTube bloqueados", () => {
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com/redirect?q=https://evil.io"), false);
+  assert.equal(isExternalOpenAllowed("https://youtube.com/attribution_link?u=/x"), false);
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+});
+
+test("imageSize: lê dimensões de PNG e JPEG sem decodificar", () => {
+  const { imageSize } = require("../electron/cover-color.cjs");
+  const png = Buffer.alloc(32);
+  png.writeUInt32BE(0x89504e47, 0);
+  png.writeUInt32BE(50000, 16);
+  png.writeUInt32BE(40000, 20);
+  assert.deepEqual(imageSize(png), { width: 50000, height: 40000 });
+  // SOI + APP0(len 4) + SOF0: [FFC0][len=17][prec=8][h=480][w=640]
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x03, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(imageSize(jpg), { width: 640, height: 480 });
+  assert.equal(imageSize(Buffer.from("RIFFxxxxWEBP")), null);
+});

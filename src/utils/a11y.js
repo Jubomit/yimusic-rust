@@ -21,7 +21,8 @@ export const seekKeys = ({ current, duration, onSeek }) => ({
   "aria-valuemax": Math.round(duration || 0),
   "aria-valuenow": Math.round(current || 0),
   onKeyDown: (e) => {
-    if (!duration) return;
+    // Ctrl/Alt/Meta + seta é atalho global (próxima/anterior), não passo da barra
+    if (!duration || e.ctrlKey || e.altKey || e.metaKey) return;
     const step = e.shiftKey ? 15 : 5;
     let t = null;
     if (e.key === "ArrowRight") t = current + step;

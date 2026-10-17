@@ -30,6 +30,8 @@ export function useModalA11y(open, onClose) {
 
     const onKeyDown = (e) => {
       if (openModals[openModals.length - 1] !== self) return;
+      // App bloqueado (#root inerte): a tela de PIN vive fora do root e precisa de Tab/Esc livres
+      if (document.getElementById("root")?.inert) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         closeRef.current?.();

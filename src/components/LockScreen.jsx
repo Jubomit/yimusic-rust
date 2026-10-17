@@ -22,6 +22,11 @@ export const LockScreen = () => {
     }
   }, [locked]);
 
+  // Depois de errar o PIN o campo estava desabilitado (busy/espera) e o foco caía no body: refoca quando libera
+  useEffect(() => {
+    if (locked && !unreadable && !busy && waitMs <= 0) inputRef.current?.focus();
+  }, [locked, unreadable, busy, waitMs]);
+
   // Contagem regressiva do bloqueio após muitas tentativas erradas
   useEffect(() => {
     if (waitMs <= 0) return undefined;

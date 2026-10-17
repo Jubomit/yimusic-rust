@@ -28,7 +28,8 @@ export const PlaylistPickerProvider = ({ children }) => {
   return (
     <PlaylistPickerContext.Provider value={value}>
       {children}
-      <AddToPlaylistModal track={track} onClose={close} />
+      {/* key: cada faixa abre o seletor do zero (duplicata/novo nome da faixa anterior não sobram) */}
+      <AddToPlaylistModal key={track?.id ?? "closed"} track={track} onClose={close} />
     </PlaylistPickerContext.Provider>
   );
 };

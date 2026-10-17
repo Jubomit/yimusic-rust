@@ -31,7 +31,7 @@ export const NowPlaying = () => {
 
   const activeIndex = !lyricsSynced
     ? -1
-    : lyrics.reduce((latest, line, idx) => (currentTime + lyricsOffset >= line.time ? idx : latest), 0);
+    : lyrics.reduce((latest, line, idx) => (currentTime + lyricsOffset >= line.time ? idx : latest), -1); // -1: intro sem destaque
 
   // Esc, foco preso e pilha de modais (Esc fecha só o do topo)
   const dialogRef = useModalA11y(open, () => setShowNowPlaying(false));
@@ -45,6 +45,11 @@ export const NowPlaying = () => {
       behavior: "smooth"
     });
   }, [activeIndex, open]);
+
+  // Faixa nova: letra simples não tem linha ativa, então a rolagem da faixa anterior ficaria onde estava
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [currentTrack.id]);
 
   if (!open) return null;
 

@@ -59,8 +59,11 @@ function appIcon() {
   return img.isEmpty() ? nativeImage.createEmpty() : img.resize({ width: 16, height: 16, quality: "best" });
 }
 
+// Bloqueado por PIN: bandeja, miniatura e teclas de mídia não mostram nem comandam nada
+const isLocked = () => !!deps?.isLocked?.();
+
 function sendAction(action) {
-  if (!ACTIONS.has(action)) return;
+  if (!ACTIONS.has(action) || isLocked()) return;
   const w = deps.getMainWindow();
   if (w && !w.isDestroyed()) w.webContents.send("desktop:media-action", action);
 }
@@ -77,7 +80,7 @@ function updateThumbar() {
   const w = deps.getMainWindow();
   if (!w || w.isDestroyed() || process.platform !== "win32") return;
   const ic = getIcons();
-  const flags = playback.hasTrack ? [] : ["disabled"];
+  const flags = playback.hasTrack && !isLocked() ? [] : ["disabled"];
   try {
     w.setThumbarButtons([
       { tooltip: "Anterior", icon: ic.previous, flags, click: () => sendAction("previous") },
@@ -97,7 +100,7 @@ function updateThumbar() {
 function updateProgress() {
   const w = deps.getMainWindow();
   if (!w || w.isDestroyed()) return;
-  if (!prefs.taskbarProgress || !playback.hasTrack || playback.progress < 0) {
+  if (!prefs.taskbarProgress || !playback.hasTrack || playback.progress < 0 || isLocked()) {
     w.setProgressBar(-1);
     return;
   }
@@ -106,15 +109,21 @@ function updateProgress() {
 
 function updateTray() {
   if (!tray) return;
-  const label = playback.hasTrack ? `${playback.title}${playback.artist ? ` — ${playback.artist}` : ""}` : "Nada tocando";
+  const locked = isLocked();
+  const hasTrack = playback.hasTrack && !locked;
+  const label = locked
+    ? "Bloqueado"
+    : playback.hasTrack
+      ? `${playback.title}${playback.artist ? ` — ${playback.artist}` : ""}`
+      : "Nada tocando";
   tray.setToolTip(`YiMusic\n${label}`.slice(0, 127));
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: label.slice(0, 60), enabled: false },
       { type: "separator" },
-      { label: playback.playing ? "Pausar" : "Tocar", enabled: playback.hasTrack, click: () => sendAction("toggle") },
-      { label: "Próxima", enabled: playback.hasTrack, click: () => sendAction("next") },
-      { label: "Anterior", enabled: playback.hasTrack, click: () => sendAction("previous") },
+      { label: playback.playing ? "Pausar" : "Tocar", enabled: hasTrack, click: () => sendAction("toggle") },
+      { label: "Próxima", enabled: hasTrack, click: () => sendAction("next") },
+      { label: "Anterior", enabled: hasTrack, click: () => sendAction("previous") },
       { type: "separator" },
       { label: "Mostrar o YiMusic", click: showWindow },
       { label: "Sair", click: () => quit() }
@@ -187,6 +196,14 @@ function attachWindow(w) {
   w.webContents.on("did-finish-load", updateThumbar);
 }
 
+// O main avisa quando o app trava/destrava: esconde ou volta a mostrar título, botões e progresso
+function refresh() {
+  if (!deps) return;
+  updateThumbar();
+  updateTray();
+  updateProgress();
+}
+
 // Ação de mídia vinda da janela oculta do player (teclas de mídia / painel de mídia do Windows)
 const mediaAction = (action) => sendAction(action);
 
@@ -195,4 +212,4 @@ function destroy() {
   tray = null;
 }
 
-module.exports = { init, attachWindow, mediaAction, showWindow, destroy };
+module.exports = { init, attachWindow, mediaAction, showWindow, refresh, destroy };

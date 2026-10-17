@@ -99,12 +99,8 @@ function registerAuthHandlers({ secureHandle }) {
   // Purga de Emergência (Panic Purge)
   secureHandle("auth:panic-purge", async () => {
     const report = await auth.purgeCredentials({ full: true, revoke: true });
-    writeDevErrorLog({
-      source: "BACKEND",
-      type: "PanicPurge",
-      message: "Purga de emergência executada: cofre destruído e sessões limpas.",
-      extra: report
-    });
+    // Só console: gravar no arquivo recriaria o log que a purga acabou de destruir
+    console.warn("[PanicPurge] Purga de emergência executada: cofre destruído e sessões limpas.");
     return { success: report.vaultRemoved, report };
   });
 
@@ -246,15 +242,17 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
     }
   });
   // Comandos sem resposta: remetente confiável, app desbloqueado, taxa limitada e valor validado
-  const playerSend = (channel, fn) => {
+  // allowLocked: pausar, volume e EQ não expõem dados e precisam valer com o app bloqueado (timer de desligar,
+  // volume salvo enviado na abertura bloqueada); play/seek continuam recusados
+  const playerSend = (channel, fn, { allowLocked = false } = {}) => {
     const allow = createRateLimiter({ max: 200, windowMs: 1000 });
     ipcMain.on(channel, (event, arg) => {
-      if (!isTrustedSender(event) || lock.isLocked() || !allow()) return;
+      if (!isTrustedSender(event) || (!allowLocked && lock.isLocked()) || !allow()) return;
       fn(arg);
     });
   };
   playerSend("player:play", () => player.command("play"));
-  playerSend("player:pause", () => player.command("pause"));
+  playerSend("player:pause", () => player.command("pause"), { allowLocked: true });
   playerSend("player:seek", (s) => {
     const seconds = sanitizeSeek(s);
     if (seconds !== null) player.command("seek", seconds);
@@ -262,11 +260,11 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
   playerSend("player:volume", (v) => {
     const volume = sanitizeVolume(v);
     if (volume !== null) player.command("volume", volume);
-  });
+  }, { allowLocked: true });
   playerSend("player:eq", (gains) => {
     const eq = sanitizeEq(gains);
     if (eq) player.command("eq", eq);
-  });
+  }, { allowLocked: true });
 }
 
 // ==========================================

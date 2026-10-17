@@ -49,12 +49,14 @@ export const useAccount = ({ onDisconnect, showToast }) => {
       console.warn("[Segurança] Tentativa de conectar conta inválida ou adulterada.");
       return false;
     }
-    setUserAccount(accountData);
+    // Conta sem nome (Innertube nem sempre informa): mostra um padrão em vez de espaço vazio
+    const displayName = accountData.name.trim() ? accountData.name : "Usuário";
+    setUserAccount(accountData.name === displayName ? accountData : { ...accountData, name: displayName });
     try {
       // Persiste só o mínimo para abrir offline. A autorização real vive no processo principal
       // (cofre + canais IPC): este cache é só UX e é revalidado com o main a cada abertura.
-      const { isConnected, name, email, avatar, isPremium } = accountData;
-      localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ isConnected, name, email, avatar, isPremium: !!isPremium }));
+      const { isConnected, email, avatar, isPremium } = accountData;
+      localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ isConnected, name: displayName, email, avatar, isPremium: !!isPremium }));
     } catch (e) {
       console.warn("Erro ao salvar conta:", e);
     }
@@ -133,6 +135,7 @@ export const useAccount = ({ onDisconnect, showToast }) => {
         const res = await window.electronAPI.syncLibrary();
         if (res?.success && res.account && isAccountValid(res.account)) {
           connectAccount({ ...res.account, lastSync: "Agora mesmo" });
+          invalidateYtmCache(); // biblioteca e curtidas em cache ficaram velhas
           showToast("Biblioteca sincronizada", "success");
         } else if (res?.revoked) {
           setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");

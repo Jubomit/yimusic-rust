@@ -12,6 +12,10 @@ const readTheme = () => {
   }
 };
 
+// Aplica o tema salvo ao importar o módulo (antes do 1º render): o efeito do provider só roda depois do
+// primeiro quadro e o app abria por um instante no tema do sistema.
+if (typeof document !== "undefined") document.documentElement.dataset.theme = readTheme();
+
 const ThemeContext = createContext({ theme: "auto", setTheme: () => {} });
 
 export const ThemeProvider = ({ children }) => {
