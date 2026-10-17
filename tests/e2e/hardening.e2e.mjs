@@ -179,3 +179,44 @@ test("purga de pânico não recria o arquivo de log que acabou de destruir", { t
     await close();
   }
 });
+
+test("CoverImage: <img> e ícone de fallback ocupam a mesma caixa na Sidebar, no hero e no melhor resultado", { timeout: 60_000 }, async () => {
+  const { page, close } = await launch();
+  try {
+    const px = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+    const boxes = await page.evaluate((src) => {
+      const make = (html) => {
+        const host = document.createElement("div");
+        host.style.cssText = "position:fixed;left:0;top:0;z-index:99999";
+        host.innerHTML = html;
+        document.body.appendChild(host);
+        return host;
+      };
+      const size = (el) => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.width), Math.round(r.height)];
+      };
+      const cases = {
+        sidebar: (inner) => `<div class="playlist-thumb">${inner("playlist-thumb-img")}</div>`,
+        hero: (inner) => `<div class="hero-art-card art-2" style="position:relative">${inner("hero-art-img")}</div>`,
+        top: (inner) => `<div class="top-result-card">${inner("top-result-img")}</div>`
+      };
+      const out = {};
+      for (const [name, wrap] of Object.entries(cases)) {
+        const img = make(wrap((c) => `<img src="${src}" class="${c}" alt="">`));
+        const fb = make(wrap((c) => `<div class="cover-fallback ${c}" role="img"></div>`));
+        out[name] = { img: size(img.querySelector("img")), fallback: size(fb.querySelector(".cover-fallback")) };
+        img.remove();
+        fb.remove();
+      }
+      return out;
+    }, px);
+    for (const [name, b] of Object.entries(boxes)) {
+      assert.deepEqual(b.fallback, b.img, `${name}: fallback ${b.fallback} ≠ img ${b.img}`);
+    }
+    assert.deepEqual(boxes.sidebar.img, [36, 36]);
+    assert.deepEqual(boxes.top.img, [80, 80]);
+  } finally {
+    await close();
+  }
+});
