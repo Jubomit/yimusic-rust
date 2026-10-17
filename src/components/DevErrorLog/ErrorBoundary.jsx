@@ -33,6 +33,19 @@ export class ErrorBoundary extends Component {
     window.location.reload();
   };
 
+  // Erro que volta a cada render (estado local corrompido, chunk que falhou): recarregar sozinho não resolve.
+  // Apaga os dados locais do app (menos tema e preferências do Windows) e recarrega; a conta continua no cofre.
+  handleClearAndReload = () => {
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("ytm_") && k !== "ytm_theme" && k !== "ytm_desktop_prefs") localStorage.removeItem(k);
+      }
+    } catch {
+      /* sem armazenamento: só recarrega */
+    }
+    window.location.reload();
+  };
+
   handleReset = () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
   };
@@ -88,6 +101,10 @@ export class ErrorBoundary extends Component {
 
               <button className="dev-boundary-btn-secondary" onClick={this.handleReset}>
                 <span>Tentar Recuperar Tela</span>
+              </button>
+
+              <button className="dev-boundary-btn-secondary" onClick={this.handleClearAndReload}>
+                <span>Limpar dados locais e recarregar</span>
               </button>
 
               <button className="dev-boundary-btn-secondary" onClick={this.handleCopy}>
