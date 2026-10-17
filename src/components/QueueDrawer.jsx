@@ -36,7 +36,7 @@ export const QueueDrawer = () => {
           <div className="queue-header-title">
             <Disc3 size={18} className="text-red-500 mr-2" />
             <h3>Fila de Reprodução</h3>
-            <span className="queue-count-badge">{queue.length} faixas</span>
+            <span className="queue-count-badge">{queue.length} {queue.length === 1 ? "faixa" : "faixas"}</span>
           </div>
 
           <button 

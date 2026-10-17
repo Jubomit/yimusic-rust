@@ -166,8 +166,18 @@
   color: var(--tc-ff4d6d);
 }
 
+/* A seção ocupa o resto do drawer e a lista rola dentro dela; sem isso a lista crescia além do drawer
+   (por cima da PlayerBar e para fora da janela) e não rolava */
+.queue-upcoming-section {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .queue-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 

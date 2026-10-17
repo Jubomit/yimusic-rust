@@ -220,3 +220,25 @@ test("CoverImage: <img> e ícone de fallback ocupam a mesma caixa na Sidebar, no
     await close();
   }
 });
+
+test("fila de reprodução: a lista rola dentro do drawer em vez de vazar por baixo", { timeout: 60_000 }, async () => {
+  const { page, close } = await launch();
+  try {
+    const m = await page.evaluate(() => {
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:0;top:0;width:380px;height:600px;z-index:99999";
+      const items = Array.from({ length: 40 }, (_, i) => `<div class="queue-item" style="height:60px">${i}</div>`).join("");
+      host.innerHTML = `<aside class="queue-drawer"><div class="queue-now-playing-section"><span class="queue-section-label">TOCANDO AGORA</span></div><div class="queue-upcoming-section"><span class="queue-section-label">A SEGUIR</span><div class="queue-list">${items}</div></div></aside>`;
+      document.body.appendChild(host);
+      const d = host.querySelector(".queue-drawer").getBoundingClientRect();
+      const l = host.querySelector(".queue-list");
+      const out = { drawerBottom: Math.round(d.bottom), listBottom: Math.round(l.getBoundingClientRect().bottom), scrollH: l.scrollHeight, clientH: l.clientHeight };
+      host.remove();
+      return out;
+    });
+    assert.ok(m.listBottom <= m.drawerBottom, `lista vaza do drawer: ${JSON.stringify(m)}`);
+    assert.ok(m.scrollH > m.clientH, `lista não rola: ${JSON.stringify(m)}`);
+  } finally {
+    await close();
+  }
+});
