@@ -85,6 +85,17 @@ const MainApp = () => {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // Clique do mouse não deixa botões/barras focados: senão o próximo Espaço (play/pause global)
+  // liga o :focus-visible e o último item clicado ganha o contorno vermelho. Tab continua focando.
+  useEffect(() => {
+    const keepFocusOff = (e) => {
+      if (e.button !== 0) return;
+      if (e.target?.closest?.('button, [role="button"], [role="slider"]')) e.preventDefault();
+    };
+    document.addEventListener("mousedown", keepFocusOff);
+    return () => document.removeEventListener("mousedown", keepFocusOff);
+  }, []);
+
   // Atalhos de teclado globais desktop (Bloqueados se não autenticado)
   useEffect(() => {
     const handleKeyDown = (e) => {

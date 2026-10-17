@@ -58,6 +58,9 @@ app.userAgentFallback = CHROME_USER_AGENT;
 // Desabilita recursos de WebAuthentication que disparam o pop-up nativo do Windows de chave de segurança física (USB)
 app.commandLine.appendSwitch("disable-features", "WebAuthentication,WebAuthnExtensions,WebAuthenticationUI");
 
+// O player oculto só precisa do áudio: decodificar vídeo na GPU derrubava o processo de GPU a cada troca de faixa
+app.commandLine.appendSwitch("disable-accelerated-video-decode");
+
 // ==========================================
 // Janela Principal
 // ==========================================
