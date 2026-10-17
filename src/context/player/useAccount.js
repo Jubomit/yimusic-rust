@@ -133,6 +133,7 @@ export const useAccount = ({ onDisconnect, showToast }) => {
         const res = await window.electronAPI.syncLibrary();
         if (res?.success && res.account && isAccountValid(res.account)) {
           connectAccount({ ...res.account, lastSync: "Agora mesmo" });
+          invalidateYtmCache(); // biblioteca e curtidas em cache ficaram velhas
           showToast("Biblioteca sincronizada", "success");
         } else if (res?.revoked) {
           setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");

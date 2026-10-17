@@ -91,8 +91,12 @@ const MainApp = () => {
       // Bloqueio Total: se não estiver autenticado, nenhum comando de mídia é executado
       if (!isAccountValid(userAccount) || locked) return;
 
+      // Tecla segurada repetiria o comando ~30x/s (pular faixas, piscar play/mudo)
+      if (e.repeat) return;
       // Ignorar só onde se digita: o slider de volume (input range) não pode engolir Espaço/M
       if (isTextField(e.target)) return;
+      // Espaço marca/desmarca o checkbox ou radio focado (Configurações, Segurança)
+      if (e.code === "Space" && e.target?.tagName === "INPUT" && (e.target.type === "checkbox" || e.target.type === "radio")) return;
       // "Adicionar à playlist": Espaço/Enter escolhem a playlist focada, não mexem na reprodução.
       // Nos outros modais (letras, fila, EQ...) o atalho vale e o preventDefault impede o Espaço de
       // acionar o botão focado (era sempre o "Fechar").
@@ -107,16 +111,20 @@ const MainApp = () => {
       } else if (e.key === "ArrowLeft" && e.ctrlKey) {
         e.preventDefault();
         prevTrack();
+      } else if (e.ctrlKey || e.altKey || e.metaKey) {
+        // M/L com modificador pertencem a outros atalhos (ex.: Ctrl+Shift+L abre o Dev Error Log)
+        return;
       } else if (e.key.toLowerCase() === "m") {
         toggleMute();
       } else if (e.key.toLowerCase() === "l") {
-        setShowLyrics(!showLyrics);
+        // "Tocando agora" cobre as letras (z-index): abrir por baixo prenderia o foco num modal invisível
+        if (!showNowPlaying) setShowLyrics(!showLyrics);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, setShowLyrics, userAccount, locked]);
+  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, showNowPlaying, setShowLyrics, userAccount, locked]);
 
   const handleSelectPlaylist = (playlist) => {
     setSelectedPlaylist(playlist);

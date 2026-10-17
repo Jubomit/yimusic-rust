@@ -108,9 +108,25 @@ export const AudioPlayerProvider = ({ children }) => {
     setDuration(0);
     restoredRef.current = null;
     pendingSeekRef.current = null;
+    playedRef.current.clear();
+    // Overlays e mini player não voltam abertos para a próxima conta
+    setShowLyrics(false);
+    setShowVisualizer(false);
+    setShowEqualizer(false);
+    setShowQueue(false);
+    setShowNowPlaying(false);
+    setIsMiniPlayer(false);
   };
 
-  const account = useAccount({ onDisconnect: resetPlayback, showToast });
+  // Qualquer saída da conta (logout, pânico, sessão revogada, perfil fantasma) apaga também os dados locais
+  // do usuário: curtidas, playlists privadas, histórico... não vazam para a próxima conta
+  const account = useAccount({
+    onDisconnect: () => {
+      resetPlayback();
+      clearLocalUserData();
+    },
+    showToast
+  });
   const { userAccount } = account;
   const accountOk = isAccountValid(userAccount);
 
@@ -150,18 +166,36 @@ export const AudioPlayerProvider = ({ children }) => {
   const playingSinceRef = useRef(0); // desde quando o player oculto informa "tocando" sem parar
   // O player oculto falhou (erro de mídia ou processo encerrado): o próximo Play recarrega a faixa
   const needsReloadRef = useRef(false);
+  const pageReadyRef = useRef(true); // a página carregada no player oculto já é a da faixa atual
+  const queueRef = useRef(queue);
+  const playedRef = useRef(new Set()); // ids já sorteados no shuffle (repeat desligado termina quando acabam)
   useLayoutEffect(() => {
     currentTrackRef.current = currentTrack;
     isPlayingRef.current = isPlaying;
+    queueRef.current = queue;
   });
 
   // Carrega a faixa no player oculto. Falha de uma faixa que já foi trocada (troca rápida) é ignorada.
+  // pageReadyRef: false entre o pedido de carga e a página nova responder; a página antiga (mesmo videoId)
+  // ainda emite estado nesse intervalo e não pode consumir o seek pendente.
   const loadInPlayer = (id, title, autoplay) => {
-    player.load(id, autoplay).catch((err) => {
-      if (currentTrackRef.current.id !== id) return;
-      console.error(`Falha ao reproduzir "${title}" (${id}): ${err?.message}`);
-      setIsPlaying(false);
-    });
+    pageReadyRef.current = false;
+    player
+      .load(id, autoplay)
+      .then(() => {
+        if (currentTrackRef.current.id === id) pageReadyRef.current = true;
+      })
+      .catch((err) => {
+        if (currentTrackRef.current.id !== id) return;
+        console.error(`Falha ao reproduzir "${title}" (${id}): ${err?.message}`);
+        // O player oculto segue na faixa anterior (app bloqueado, limite de taxa, sem rede...): o próximo Play recarrega
+        pageReadyRef.current = true;
+        pendingSeekRef.current = null;
+        needsReloadRef.current = true;
+        player.pause();
+        setIsPlaying(false);
+        showToast("Não foi possível carregar a faixa. Toque em Play para tentar de novo.", "error");
+      });
   };
   // Faixa chegou ao fim (o player oculto silencia a página até recarregar)
   const trackFinished = () => duration > 0 && timeRef.current >= duration - 0.5;
@@ -184,6 +218,8 @@ export const AudioPlayerProvider = ({ children }) => {
       }
       if (s.playing) needsReloadRef.current = false; // o YouTube se recuperou sozinho
       if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
+      // Recarga com posição pendente: eventos da página antiga (mesmo videoId) não valem
+      if (pendingSeekRef.current && !pageReadyRef.current) return;
       // Faixa restaurada da última sessão: volta para onde parou assim que o vídeo estiver pronto
       if (pendingSeekRef.current && s.duration > 0) {
         const t = pendingSeekRef.current;
@@ -381,6 +417,7 @@ export const AudioPlayerProvider = ({ children }) => {
     }
 
     if (newQueue) {
+      playedRef.current.clear();
       setQueue(newQueue);
       const idx = newQueue.findIndex((t) => t.id === track.id);
       setCurrentTrackIndex(idx !== -1 ? idx : 0);
@@ -424,7 +461,26 @@ export const AudioPlayerProvider = ({ children }) => {
   const nextTrack = (auto = false) => {
     if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
-    if (auto === true && repeatMode === "off" && !isShuffle && currentTrackIndex >= queue.length - 1) {
+    // Shuffle: sorteia entre as faixas que ainda não saíram (a atual conta como já tocada)
+    let shuffleCandidates = null;
+    if (isShuffle && queue.length > 1) {
+      playedRef.current.add(currentTrack.id);
+      shuffleCandidates = [];
+      queue.forEach((t, i) => {
+        if (i !== currentTrackIndex && !playedRef.current.has(t.id)) shuffleCandidates.push(i);
+      });
+      if (!shuffleCandidates.length && repeatMode !== "off") {
+        // Todas tocaram: nova rodada, sem repetir a atual
+        playedRef.current.clear();
+        playedRef.current.add(currentTrack.id);
+        queue.forEach((_, i) => {
+          if (i !== currentTrackIndex) shuffleCandidates.push(i);
+        });
+      }
+    }
+
+    const reachedEnd = shuffleCandidates ? shuffleCandidates.length === 0 : currentTrackIndex >= queue.length - 1;
+    if (auto === true && repeatMode === "off" && reachedEnd) {
       if (autoRadio && currentTrack.id) {
         continueWithRadio();
         return;
@@ -435,8 +491,10 @@ export const AudioPlayerProvider = ({ children }) => {
     }
 
     let nextIdx;
-    if (isShuffle && queue.length > 1) {
-      // Sorteia entre as outras faixas (não repete a atual)
+    if (shuffleCandidates?.length) {
+      nextIdx = shuffleCandidates[Math.floor(Math.random() * shuffleCandidates.length)];
+    } else if (isShuffle && queue.length > 1) {
+      // Botão "Próxima" com tudo já tocado e repeat desligado: sorteia entre as outras
       nextIdx = Math.floor(Math.random() * (queue.length - 1));
       if (nextIdx >= currentTrackIndex) nextIdx += 1;
     } else {
@@ -461,11 +519,14 @@ export const AudioPlayerProvider = ({ children }) => {
       const { tracks } = await ytm.related(seed);
       // A faixa mudou enquanto buscava (usuário escolheu outra): não mexe na fila
       if (currentTrackRef.current.id !== seed) return;
-      const known = new Set(queue.map((t) => t.id));
+      // Fila mais recente (pode ter mudado durante a busca): o índice novo é o fim dela
+      const latest = queueRef.current;
+      const known = new Set(latest.map((t) => t.id));
       const fresh = (tracks || []).filter((t) => t?.id && !known.has(t.id)).slice(0, 25);
       if (!fresh.length) throw new Error("sem faixas");
-      setQueue((prev) => [...prev, ...fresh]);
-      setCurrentTrackIndex(queue.length);
+      setQueue([...latest, ...fresh]);
+      setCurrentTrackIndex(latest.length);
+      playedRef.current.clear();
       setIsPlaying(true);
       showToast("Fila acabou: tocando músicas parecidas", "info");
     } catch {
@@ -482,6 +543,12 @@ export const AudioPlayerProvider = ({ children }) => {
     if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
     if (timeRef.current > 4) {
+      // Faixa restaurada ainda não carregada: só zera a posição guardada para o 1º Play
+      if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
+        restoredRef.current.time = 0;
+        setCurrentTime(0);
+        return;
+      }
       if (trackFinished()) {
         restartCurrent();
         return;
@@ -511,7 +578,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   const seekTo = (seconds) => {
-    if (!accountOk || !isPlayerAvailable()) return;
+    if (!accountOk || !isPlayerAvailable() || isAd) return; // anúncio não pode ser pulado pela barra
     // Faixa restaurada ainda não carregada no player oculto: guarda a posição para o 1º Play
     if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
       restoredRef.current.time = Math.max(0, seconds);
