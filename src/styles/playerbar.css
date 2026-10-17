@@ -203,7 +203,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color var(--transition-fast);
 }
 
 .main-play-btn:hover {
@@ -211,8 +211,54 @@
   background: #f4f4f5;
 }
 
+.main-play-btn:active {
+  transform: scale(0.94);
+  transition-duration: 80ms;
+}
+
 .main-play-btn.is-playing {
   background: var(--c-white);
+}
+
+/* Ícones empilhados: troca por fade + escala (sem remontar o SVG) */
+.main-play-btn .play-icon,
+.main-play-btn .pause-icon {
+  position: absolute;
+  transition: opacity 160ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* O triângulo é mais "pesado" à esquerda: empurra 2px para centrar opticamente */
+.main-play-btn .play-icon {
+  margin-left: 2px;
+  opacity: 1;
+  transform: scale(1) rotate(0);
+}
+
+.main-play-btn .pause-icon {
+  opacity: 0;
+  transform: scale(0.6) rotate(-45deg);
+}
+
+.main-play-btn.is-playing .play-icon {
+  opacity: 0;
+  transform: scale(0.6) rotate(45deg);
+}
+
+.main-play-btn.is-playing .pause-icon {
+  opacity: 1;
+  transform: scale(1) rotate(0);
+}
+
+/* Carregando: anel girando em volta do botão */
+.main-play-btn.is-buffering::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--track-accent, var(--accent-red));
+  animation: spin 0.8s linear infinite;
+  pointer-events: none;
 }
 
 /* Brilho do espectro: camada própria, só opacity muda por quadro (sem repintar box-shadow) */
