@@ -300,8 +300,17 @@ async function setLike({ id, like }) {
   return { id, liked: !!like };
 }
 
-// Resposta do YouTube com diálogo de confirmação = a faixa já está na playlist (DEDUPE_OPTION_CHECK)
-const looksDuplicate = (data) => /confirmDialog|DEDUPE/i.test(JSON.stringify(data || {}).slice(0, 20000));
+// Com DEDUPE_OPTION_CHECK, duplicata volta como STATUS_FAILED sem playlistEditResults (sem diálogo; medido em 2026-10-17),
+// igual a outras falhas. Confirma lendo a playlist. Não procurar texto na resposta: o sucesso traz "confirmDialogRenderer"
+// na lista de renderers de frameworkUpdates
+async function isInPlaylist(pid, videoId) {
+  try {
+    const { tracks } = await playlist(pid);
+    return tracks.some((t) => t.id === videoId);
+  } catch {
+    return false;
+  }
+}
 
 async function addToPlaylist({ playlistId, videoId, force = false }) {
   // Só playlists criadas por usuário (PL...): álbuns (MPRE/OLAK), mixes (RD), curtidas (LM) e afins não aceitam faixas
@@ -317,13 +326,13 @@ async function addToPlaylist({ playlistId, videoId, force = false }) {
     actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: String(videoId), ...(force ? {} : { dedupeOption: "DEDUPE_OPTION_CHECK" }) }]
   });
   const ok = res?.success && (!res.data?.status || res.data.status === "STATUS_SUCCEEDED");
-  if (!force && looksDuplicate(res?.data)) {
+  if (ok) return { playlistId: pid, videoId };
+  if (!force && res?.data?.status === "STATUS_FAILED" && (await isInPlaylist(pid, String(videoId)))) {
     const err = new Error("A faixa já está nesta playlist.");
     err.duplicate = true;
     throw err;
   }
-  if (!ok) throw new Error("Não foi possível adicionar à playlist.");
-  return { playlistId: pid, videoId };
+  throw new Error("Não foi possível adicionar à playlist.");
 }
 
 // Nova playlist (privada) já com a faixa

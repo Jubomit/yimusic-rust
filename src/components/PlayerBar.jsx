@@ -206,14 +206,17 @@ export const PlayerBar = () => {
 
           {/* Play / Pause Principal com Brilho Pulsante */}
           <button 
-            className={`main-play-btn ${isPlaying ? "is-playing" : ""} ${isBuffering && !isAd ? "is-buffering" : ""}`}
+            className={`main-play-btn ${isPlaying ? "is-playing" : ""}`}
             title={isPlaying ? "Pausar (Espaço)" : "Reproduzir (Espaço)"}
             aria-label={isPlaying ? "Pausar" : "Reproduzir"}
             onClick={togglePlay}
             ref={playBtnRef}
           >
-            <Play size={22} fill="currentColor" className="play-icon" aria-hidden="true" />
-            <Pause size={22} fill="currentColor" className="pause-icon" aria-hidden="true" />
+            {isPlaying ? (
+              <Pause size={22} fill="currentColor" className="pause-icon" aria-hidden="true" />
+            ) : (
+              <Play size={22} fill="currentColor" className="play-icon" aria-hidden="true" />
+            )}
           </button>
 
           {/* Próxima */}
