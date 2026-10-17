@@ -14,6 +14,7 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
 import { pressable } from "../utils/a11y";
+import { CoverImage } from "./MainViews/shared";
 
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
@@ -107,7 +108,7 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
             {...pressable(() => onSelectPlaylist?.(pl))}
           >
             <div className="playlist-thumb">
-              <img src={pl.cover} alt={pl.title} loading="lazy" />
+              <CoverImage src={pl.cover} alt={pl.title} className="playlist-thumb-img" />
             </div>
             <div className="playlist-info">
               <span className="playlist-title">{pl.title}</span>

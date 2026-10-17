@@ -44,6 +44,7 @@
   padding: 36px 42px;
   background: linear-gradient(135deg, rgba(255, 0, 51, 0.12) 0%, rgba(121, 40, 202, 0.15) 100%), var(--bg-card-tint);
   border: 1px solid var(--border-glass);
+  backdrop-filter: none; /* mesmo motivo do .playlist-card */
   position: relative;
   overflow: hidden;
 }
@@ -147,10 +148,13 @@
   transition: transform var(--transition-smooth);
 }
 
-.hero-art-card img {
+/* .hero-art-img é a <img> do CoverImage e também o ícone de fallback quando a capa falha */
+.hero-art-card .hero-art-img {
   width: 100%;
   height: 100%;
+  min-height: 0;
   object-fit: cover;
+  border-radius: 0;
 }
 
 .hero-art-card.art-1 {
@@ -292,6 +296,9 @@
 
 .playlist-card {
   padding: 14px;
+  /* Sem blur: dezenas de cartões com backdrop-filter sobre a lista faziam a seção piscar
+     enquanto a PlayerBar atualiza ~30x/s (o fundo atrás é liso, o blur não mudava nada). */
+  backdrop-filter: none;
   cursor: pointer;
   transition: background var(--transition-smooth), border-color var(--transition-smooth);
   position: relative;

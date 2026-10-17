@@ -4,6 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useUpdate } from "../../context/UpdateContext";
 import { ThemeToggle } from "../ThemeToggle";
 import { SecurityPanel } from "../SecurityPanel";
+import { SleepTimerSetting } from "../SleepTimerSetting";
 import { updateLabel } from "../../utils/updateLabel";
 
 const Switch = ({ checked, onChange, label }) => (
@@ -52,6 +53,9 @@ export const SettingsView = () => {
           desc="Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar."
         >
           <Switch checked={autoRadio} onChange={setAutoRadio} label="Continuar com músicas parecidas" />
+        </Row>
+        <Row title="Timer de desligar" desc="Pausa a música depois de um tempo ou no fim da faixa atual. Desligado por padrão e some ao fechar o app.">
+          <SleepTimerSetting />
         </Row>
       </section>
 

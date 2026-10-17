@@ -15,36 +15,6 @@
   border-bottom: 1px solid var(--border-glass);
 }
 
-.header-nav-arrows {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: 18px;
-}
-
-.nav-arrow-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--ov-06);
-  border: none;
-  color: var(--c-white);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.nav-arrow-btn:hover:not(.disabled) {
-  background: var(--ov-12);
-}
-
-.nav-arrow-btn.disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
-
 .mood-chips-container {
   display: flex;
   align-items: center;
@@ -101,36 +71,6 @@
   font-weight: 700;
   color: #ffb703;
   letter-spacing: 0.05em;
-}
-
-.icon-action-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--ov-04);
-  border: 1px solid var(--border-glass);
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  position: relative;
-  transition: all var(--transition-fast);
-}
-
-.icon-action-btn:hover {
-  background: var(--ov-08);
-  color: var(--c-white);
-}
-
-.notif-badge {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-red);
 }
 
 .user-profile-avatar {

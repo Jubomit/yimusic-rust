@@ -3,7 +3,7 @@ import { Play, Sparkles, Shuffle } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackCard, PlaylistCard } from "./shared";
+import { AsyncState, TrackCard, PlaylistCard, CoverImage } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 
 // Cada humor vira uma busca no YouTube Music
@@ -75,7 +75,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
         <div className="hero-artwork-preview">
           {heroTracks.map((t, i) => (
             <div key={t.id} className={`hero-art-card art-${i + 1}`}>
-              <img src={t.cover} alt={t.title} />
+              <CoverImage src={t.cover} alt={t.title} className="hero-art-img" />
             </div>
           ))}
         </div>

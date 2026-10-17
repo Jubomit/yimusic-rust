@@ -108,8 +108,20 @@ try {
   for (const [re, label] of SECRET_PATTERNS) if (re.test(history)) fail(`possível ${label} no histórico do git (reescreva o histórico e REVOGUE o segredo)`)
   ok(`${tracked.length} arquivos rastreados e histórico do git varridos`)
 } catch (err) {
-  warn(`varredura git indisponível: ${err.message.split('\n')[0]}`)
+  // Sem a varredura do histórico não dá para afirmar que não há segredo: no pré-release (--strict) é falha
+  ;(strict ? fail : warn)(`varredura git indisponível: ${err.message.split('\n')[0]}`)
 }
+
+// ---------- 5b. Canais IPC e abertura externa só nos módulos conhecidos ----------
+// Um ipcMain novo fora destes arquivos escaparia do secureHandle (remetente, bloqueio, taxa, validação)
+const IPC_ALLOWED = new Set(['ipc-guard.cjs', 'ipc-handlers.cjs', 'desktop.cjs', 'player.cjs', 'logging.cjs', 'app-env.cjs'])
+const OPEN_EXTERNAL_ALLOWED = new Set(['app-env.cjs'])
+for (const f of fs.readdirSync(path.join(root, 'electron')).filter((x) => x.endsWith('.cjs'))) {
+  const code = read(`electron/${f}`).split(/\r?\n/).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
+  if (/ipcMain\.(?:handle|on|once)\s*\(/.test(code) && !IPC_ALLOWED.has(f)) fail(`electron/${f} registra canal IPC fora dos módulos conhecidos (use secureHandle em ipc-handlers.cjs)`)
+  if (/shell\.openExternal\s*\(/.test(code) && !OPEN_EXTERNAL_ALLOWED.has(f)) fail(`electron/${f} chama shell.openExternal direto (use openExternalSafe de app-env.cjs)`)
+}
+ok('canais IPC e abertura externa restritos aos módulos conhecidos')
 
 // ---------- 6. Electron atualizado ----------
 try {

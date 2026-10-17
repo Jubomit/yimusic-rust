@@ -1,15 +1,12 @@
 import React from "react";
 import { pressable } from "../utils/a11y";
 import { 
-  ChevronLeft, 
-  ChevronRight, 
   Sparkles, 
   Dumbbell, 
   Brain, 
   Coffee, 
   Car, 
   Zap, 
-  Bell, 
   Crown,
   LogIn
 } from "lucide-react";
@@ -33,16 +30,6 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
 
   return (
     <header className="main-header">
-      {/* Navegação Voltar / Avançar */}
-      <div className="header-nav-arrows">
-        <button className="nav-arrow-btn" title="Voltar">
-          <ChevronLeft size={18} />
-        </button>
-        <button className="nav-arrow-btn disabled" title="Avançar">
-          <ChevronRight size={18} />
-        </button>
-      </div>
-
       {/* Mood & Activity Filter Chips */}
       <div className="mood-chips-container custom-scrollbar-x">
         {MOOD_CATEGORIES.map((mood) => (
@@ -70,11 +57,6 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
             <span>PREMIUM</span>
           </div>
         )}
-
-        <button className="icon-action-btn" title="Notificações de Novos Lançamentos">
-          <Bell size={18} />
-          <span className="notif-badge"></span>
-        </button>
 
         {userAccount?.isConnected ? (
           <div 
