@@ -65,3 +65,6 @@
   cursor: pointer;
 }
 .lock-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.lock-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #d4d4d8; font-weight: 500; }
+.lock-btn-danger { background: #b91c1c; }
+.lock-card p { text-align: center; line-height: 1.45; }

@@ -3,6 +3,7 @@ import { TrendingUp, Sparkles, Flame, Disc } from "lucide-react";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackRow, PlaylistCard } from "./shared";
+import { pressable } from "../../utils/a11y";
 
 const GENRES = [
   { name: "Hip-Hop & Trap", query: "hip hop trap", gradient: "linear-gradient(135deg, #f12711 0%, #f5af19 100%)" },
@@ -38,7 +39,7 @@ export const ExploreView = ({ onSelectPlaylist }) => {
 
       <div className="explore-quick-buttons">
         {QUICK.map(({ title, desc, query, Icon, color }) => (
-          <div key={title} className="explore-btn-card" onClick={() => setSelected({ title, query })}>
+          <div key={title} className="explore-btn-card" {...pressable(() => setSelected({ title, query }))}>
             <Icon size={24} className={color} />
             <div>
               <h4>{title}</h4>
@@ -56,7 +57,7 @@ export const ExploreView = ({ onSelectPlaylist }) => {
               key={genre.name}
               className="genre-card"
               style={{ background: genre.gradient }}
-              onClick={() => setSelected({ title: genre.name, query: genre.query })}
+              {...pressable(() => setSelected({ title: genre.name, query: genre.query }))}
             >
               <div className="genre-content">
                 <h3 className="genre-title">{genre.name}</h3>

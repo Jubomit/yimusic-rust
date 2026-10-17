@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useEvent } from "../hooks/useEvent";
 import { player, isPlayerAvailable } from "../services/player";
+import { ytm } from "../services/ytm";
 import { isAccountValid } from "../utils/account";
 import { useToast } from "./ToastContext";
 import {
@@ -20,6 +21,33 @@ import { useLikes } from "./player/useLikes";
 import { usePrivatePlaylists, useDiscordPref } from "./player/useUserPrefs";
 import { useEqualizer } from "./player/useEqualizer";
 import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
+import { useDesktopPrefs } from "./player/useDesktopPrefs";
+import { resetLyricsOffsets } from "./player/lyricsOffset";
+
+// Valor do contexto com identidade estável: funções viram proxies fixos que chamam a versão mais recente
+// e o objeto só muda quando algum campo que não é função muda (comparação rasa). Sem isso todo render
+// do provider recriava o objeto (e as funções), e nenhum consumidor memoizado conseguia pular render.
+function useStableValue(value) {
+  const latest = useRef(value);
+  latest.current = value; // antes dos filhos renderizarem: isLiked() etc. leem o estado deste render
+  const proxies = useRef({});
+  const prev = useRef(null);
+  const next = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (typeof v === "function") {
+      proxies.current[k] ??= (...args) => latest.current[k](...args);
+      next[k] = proxies.current[k];
+    } else {
+      next[k] = v;
+    }
+  }
+  const p = prev.current;
+  if (p && Object.keys(next).length === Object.keys(p).length && Object.keys(next).every((k) => Object.is(next[k], p[k]))) {
+    return p;
+  }
+  prev.current = next;
+  return next;
+}
 
 // Estado global do player. Posição e espectro (alta frequência) não passam por aqui:
 // ver usePlaybackTime/useSpectrum em ./player/live.js.
@@ -41,6 +69,10 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isMuted, setIsMuted] = useState(initialPrefs.muted);
   const [repeatMode, setRepeatMode] = useState(initialPrefs.repeat); // 'off' | 'all' | 'one'
   const [isShuffle, setIsShuffle] = useState(initialPrefs.shuffle);
+  // Fila acabou com repeat desligado: continua com faixas parecidas (rádio)
+  const [autoRadio, setAutoRadio] = useState(initialPrefs.autoRadio);
+  // Timer de desligar: { endsAt } (pausa no horário) ou { endOfTrack: true } (pausa quando a faixa acabar)
+  const [sleepTimer, setSleepTimerState] = useState(null);
   // Faixa restaurada que o player oculto ainda não carregou: carrega só no primeiro Play
   const restoredRef = useRef(initialSession ? { id: initialSession.queue[initialSession.index].id, time: initialSession.time } : null);
   // Posição a retomar assim que a faixa restaurada começar a tocar
@@ -89,6 +121,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const privatePlaylists = usePrivatePlaylists();
   const discord = useDiscordPref();
   const equalizer = useEqualizer(initialPrefs);
+  const desktop = useDesktopPrefs();
 
   // Logout/pânico: esquece também os dados locais do usuário (curtidas e histórico) para não vazar para a próxima conta
   const clearLocalUserData = () => {
@@ -96,6 +129,8 @@ export const AudioPlayerProvider = ({ children }) => {
     setHistory([]);
     discord.resetDiscordPref();
     privatePlaylists.resetPrivatePlaylists();
+    resetLyricsOffsets();
+    setSleepTimerState(null);
     removeKeys(ACCOUNT_KEY, SESSION_KEY);
   };
 
@@ -228,8 +263,8 @@ export const AudioPlayerProvider = ({ children }) => {
   // Salva preferências do player
   const { eqPreset, eqGains } = equalizer;
   useEffect(() => {
-    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, eqPreset, eqGains });
-  }, [volume, isMuted, repeatMode, isShuffle, eqPreset, eqGains]);
+    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, autoRadio, eqPreset, eqGains });
+  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, eqPreset, eqGains]);
 
   // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida
   const sessionRef = useRef({ queue: [], index: 0, valid: false });
@@ -390,6 +425,10 @@ export const AudioPlayerProvider = ({ children }) => {
     if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
     if (auto === true && repeatMode === "off" && !isShuffle && currentTrackIndex >= queue.length - 1) {
+      if (autoRadio && currentTrack.id) {
+        continueWithRadio();
+        return;
+      }
       player.pause();
       setIsPlaying(false);
       return;
@@ -410,6 +449,33 @@ export const AudioPlayerProvider = ({ children }) => {
     }
     setCurrentTrackIndex(nextIdx);
     setIsPlaying(true);
+  };
+
+  // Rádio: busca o "A seguir" do YouTube Music para a última faixa e emenda o que ainda não está na fila
+  const radioBusyRef = useRef(false);
+  const continueWithRadio = async () => {
+    if (radioBusyRef.current) return;
+    radioBusyRef.current = true;
+    const seed = currentTrack.id;
+    try {
+      const { tracks } = await ytm.related(seed);
+      // A faixa mudou enquanto buscava (usuário escolheu outra): não mexe na fila
+      if (currentTrackRef.current.id !== seed) return;
+      const known = new Set(queue.map((t) => t.id));
+      const fresh = (tracks || []).filter((t) => t?.id && !known.has(t.id)).slice(0, 25);
+      if (!fresh.length) throw new Error("sem faixas");
+      setQueue((prev) => [...prev, ...fresh]);
+      setCurrentTrackIndex(queue.length);
+      setIsPlaying(true);
+      showToast("Fila acabou: tocando músicas parecidas", "info");
+    } catch {
+      if (currentTrackRef.current.id === seed) {
+        player.pause();
+        setIsPlaying(false);
+      }
+    } finally {
+      radioBusyRef.current = false;
+    }
   };
 
   const prevTrack = () => {
@@ -446,6 +512,12 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const seekTo = (seconds) => {
     if (!accountOk || !isPlayerAvailable()) return;
+    // Faixa restaurada ainda não carregada no player oculto: guarda a posição para o 1º Play
+    if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
+      restoredRef.current.time = Math.max(0, seconds);
+      setCurrentTime(seconds);
+      return;
+    }
     // Faixa já terminou (página silenciada, talvez com outra faixa do YouTube) ou o player falhou:
     // recarrega e aplica o seek quando o vídeo informar a duração
     if ((trackFinished() || needsReloadRef.current) && !restoredRef.current) {
@@ -468,9 +540,68 @@ export const AudioPlayerProvider = ({ children }) => {
 
   // Fim da faixa (avisado pelo player oculto)
   const handleEnded = () => {
+    if (sleepTimer?.endOfTrack) {
+      setSleepTimerState(null);
+      setIsPlaying(false);
+      showToast("Timer: reprodução pausada", "info");
+      return;
+    }
     if (repeatMode === "one") restartCurrent();
     else nextTrack(true);
   };
+
+  // Timer de desligar (minutos) — pausa no horário marcado
+  const setSleepTimer = (minutes) => {
+    if (minutes === "track") setSleepTimerState({ endOfTrack: true });
+    else if (Number.isFinite(minutes) && minutes > 0) setSleepTimerState({ endsAt: Date.now() + minutes * 60_000 });
+    else setSleepTimerState(null);
+  };
+  useEffect(() => {
+    if (!sleepTimer?.endsAt) return undefined;
+    const timer = setTimeout(() => {
+      setSleepTimerState(null);
+      if (isPlayingRef.current) {
+        if (isPlayerAvailable()) player.pause();
+        lastCmdRef.current = Date.now();
+        setIsPlaying(false);
+      }
+      showToast("Timer: reprodução pausada", "info");
+    }, Math.max(0, sleepTimer.endsAt - Date.now()));
+    return () => clearTimeout(timer);
+    // showToast é estável
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sleepTimer]);
+
+  // Teclas de mídia, painel de mídia do Windows, miniatura da barra de tarefas e bandeja
+  const onMediaAction = useEvent((action) => {
+    if (action === "toggle") togglePlay();
+    else if (action === "play" && !isPlaying) togglePlay();
+    else if (action === "pause" && isPlaying) togglePlay();
+    else if (action === "next") nextTrack();
+    else if (action === "previous") prevTrack();
+  });
+  useEffect(() => window.electronAPI?.desktop?.onMediaAction(onMediaAction), [onMediaAction]);
+
+  // Estado para a miniatura/bandeja/progresso do ícone (progresso a cada 1 s, só com o player ativo)
+  useEffect(() => {
+    const api = window.electronAPI?.desktop;
+    if (!api) return undefined;
+    const send = () => {
+      const t = currentTrackRef.current;
+      const dur = duration || t.duration || 0;
+      api.setPlayback({
+        playing: isPlaying,
+        hasTrack: !!t.id && accountOk,
+        title: t.id ? t.title : "",
+        artist: t.id ? t.artist : "",
+        progress: t.id && dur > 0 ? Math.min(1, timeRef.current / dur) : -1
+      });
+    };
+    send();
+    if (!isPlaying) return undefined;
+    const timer = setInterval(send, 1000);
+    return () => clearInterval(timer);
+  }, [isPlaying, currentTrack.id, currentTrack.title, currentTrack.artist, duration, accountOk]);
   useLayoutEffect(() => {
     handleEndedRef.current = handleEnded;
   });
@@ -489,10 +620,7 @@ export const AudioPlayerProvider = ({ children }) => {
     rowState.set({ currentTrackId: currentTrack.id, isPlaying, likedSet, privateSet });
   }, [currentTrack.id, isPlaying, likedSet, privateSet]);
 
-  return (
-    <TrackActionsContext.Provider value={trackActions}>
-    <AudioPlayerContext.Provider
-      value={{
+  const value = useStableValue({
         queue,
         setQueue,
         removeFromQueue,
@@ -506,6 +634,10 @@ export const AudioPlayerProvider = ({ children }) => {
         setRepeatMode,
         isShuffle,
         setIsShuffle,
+        autoRadio,
+        setAutoRadio,
+        sleepTimer,
+        setSleepTimer,
         togglePlay,
         playTrack: stablePlayTrack,
         nextTrack,
@@ -547,13 +679,16 @@ export const AudioPlayerProvider = ({ children }) => {
         // Discord RPC
         discordRpcEnabled: discord.discordRpcEnabled,
         setDiscordRpcEnabled: discord.setDiscordRpcEnabled,
+        // Windows: fechar para a bandeja, progresso no ícone (desktopPrefs, setDesktopPref)
+        ...desktop,
         // Conta de usuário & sincronização (userAccount, connectAccount, disconnectAccount, syncLibrary...)
         ...account,
         clearLocalUserData
-      }}
-    >
-      {children}
-    </AudioPlayerContext.Provider>
+  });
+
+  return (
+    <TrackActionsContext.Provider value={trackActions}>
+      <AudioPlayerContext.Provider value={value}>{children}</AudioPlayerContext.Provider>
     </TrackActionsContext.Provider>
   );
 };

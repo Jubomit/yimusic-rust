@@ -7,6 +7,9 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { formatTime } from "../utils/time";
+import { useModalA11y } from "../hooks/useModalA11y";
+import { seekKeys } from "../utils/a11y";
+import { useLyricsOffset } from "../context/player/lyricsOffset";
 
 export const NowPlaying = () => {
   const {
@@ -18,6 +21,7 @@ export const NowPlaying = () => {
   } = useAudioPlayer();
   const { openAddToPlaylist } = useAddToPlaylist();
   const currentTime = usePlaybackTime();
+  const [lyricsOffset] = useLyricsOffset(currentTrack.id);
 
   const [brokenCover, setBrokenCover] = useState(null);
   const activeLineRef = useRef(null);
@@ -27,16 +31,10 @@ export const NowPlaying = () => {
 
   const activeIndex = !lyricsSynced
     ? -1
-    : lyrics.reduce((latest, line, idx) => (currentTime >= line.time ? idx : latest), 0);
+    : lyrics.reduce((latest, line, idx) => (currentTime + lyricsOffset >= line.time ? idx : latest), 0);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => {
-      if (e.key === "Escape") setShowNowPlaying(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setShowNowPlaying]);
+  // Esc, foco preso e pilha de modais (Esc fecha só o do topo)
+  const dialogRef = useModalA11y(open, () => setShowNowPlaying(false));
 
   useEffect(() => {
     if (!open || !activeLineRef.current || !scrollRef.current) return;
@@ -66,7 +64,7 @@ export const NowPlaying = () => {
   const VolIcon = isMuted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   return (
-    <div className="np-backdrop animate-fade-in" role="dialog" aria-label="Tocando agora">
+    <div ref={dialogRef} className="np-backdrop animate-fade-in" role="dialog" aria-modal="true" aria-label="Tocando agora">
       {!coverBroken && (
         <div className="np-bg-img" style={{ backgroundImage: `url(${currentTrack.cover})` }} />
       )}
@@ -99,7 +97,7 @@ export const NowPlaying = () => {
 
           <div className="np-seek">
             <span className="np-time">{formatTime(currentTime)}</span>
-            <div className="np-seek-track" onClick={handleSeek}>
+            <div className="np-seek-track" onClick={handleSeek} {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}>
               <div className="np-seek-fill" style={{ width: `${progress}%` }} />
             </div>
             <span className="np-time">{formatTime(duration)}</span>
@@ -160,7 +158,7 @@ export const NowPlaying = () => {
                   key={idx}
                   ref={isActive ? activeLineRef : null}
                   className={`np-line ${cls}`}
-                  onClick={lyricsSynced ? () => seekTo(line.time) : undefined}
+                  onClick={lyricsSynced ? () => seekTo(Math.max(0, line.time - lyricsOffset)) : undefined}
                 >
                   {line.text}
                 </p>

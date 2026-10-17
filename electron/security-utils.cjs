@@ -13,8 +13,9 @@ const isBrowseId = (v) => typeof v === "string" && BROWSE_ID_RE.test(v);
 // Texto curto sem caracteres de controle; vazio se não for string
 function cleanText(v, max = 200) {
   if (typeof v !== "string") return "";
+  // Corta antes da regex: string gigante vinda do renderer não trava o main
   // eslint-disable-next-line no-control-regex
-  return v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+  return v.slice(0, max * 4).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 }
 
 const EQ_BANDS = 5;

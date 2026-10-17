@@ -22,6 +22,8 @@ export const ACCOUNT_KEY = "ytm_user_account";
 export const LIKED_KEY = "ytm_liked_tracks";
 export const PRIVATE_PLAYLISTS_KEY = "ytm_private_playlists";
 export const DISCORD_KEY = "ytm_discord_rpc";
+export const DESKTOP_PREFS_KEY = "ytm_desktop_prefs";
+export const LYRICS_OFFSETS_KEY = "ytm_lyrics_offsets";
 
 export const MAX_SAVED_QUEUE = 100;
 export const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
@@ -60,8 +62,9 @@ export const readStringArray = (key) => {
 // Preferências do player (volume, mudo, repeat, shuffle, EQ)
 export const loadPrefs = () => {
   const p = readJson(PREFS_KEY);
-  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
+  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, autoRadio: true, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
   if (!p || typeof p !== "object") return prefs;
+  if (typeof p.autoRadio === "boolean") prefs.autoRadio = p.autoRadio;
   if (typeof p.volume === "number" && p.volume >= 0 && p.volume <= 1) prefs.volume = p.volume;
   if (typeof p.muted === "boolean") prefs.muted = p.muted;
   if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
@@ -82,14 +85,24 @@ export const loadSession = () => {
     .slice(0, MAX_SAVED_QUEUE)
     .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([, v]) => v !== undefined)) }));
   if (!queue.length) return null;
-  const index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
+  let index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
+  // O índice salvo não bate com a faixa salva (fila editada/filtrada): procura pelo id
+  if (typeof s.currentId === "string" && queue[index]?.id !== s.currentId) {
+    const found = queue.findIndex((t) => t.id === s.currentId);
+    if (found !== -1) index = found;
+  }
   const time = Number.isFinite(s.time) && s.time > 0 ? s.time : 0;
   return { queue, index, time };
 };
 
-export const saveSession = ({ queue, index, time }) =>
+// Fila maior que o teto: salva uma janela de MAX_SAVED_QUEUE faixas em volta da atual
+// (antes cortava as 100 primeiras e a faixa 150 voltava como a 100)
+export const saveSession = ({ queue, index, time }) => {
+  const start = Math.max(0, Math.min(index - Math.floor(MAX_SAVED_QUEUE / 2), queue.length - MAX_SAVED_QUEUE));
   writeJson(SESSION_KEY, {
-    queue: queue.slice(0, MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
-    index: Math.min(index, MAX_SAVED_QUEUE - 1),
+    queue: queue.slice(start, start + MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
+    index: index - start,
+    currentId: queue[index]?.id || "",
     time: Math.floor(time)
   });
+};

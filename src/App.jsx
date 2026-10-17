@@ -1,16 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { AudioPlayerProvider, useAudioPlayer } from "./context/AudioPlayerContext";
 import { isAccountValid } from "./utils/account";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
 import { Header } from "./components/Header";
 import { PlayerBar } from "./components/PlayerBar";
-import { LyricsModal } from "./components/LyricsModal";
-import { EqualizerModal } from "./components/EqualizerModal";
-import { NowPlaying } from "./components/NowPlaying";
-import "./components/NowPlaying.css";
-import { VisualizerOverlay } from "./components/VisualizerOverlay";
-import { QueueDrawer } from "./components/QueueDrawer";
+import "./components/NowPlaying.css"; // também traz estilos globais (.tab-transition...)
 import { MiniPlayer } from "./components/MiniPlayer";
 import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
@@ -28,15 +23,22 @@ import {
   ErrorBoundary 
 } from "./components/DevErrorLog";
 
-// Vistas Principais
+// Vistas Principais: Início no pacote inicial; o resto (e os overlays) em chunks carregados na 1ª abertura
 import { HomeView } from "./components/MainViews/HomeView";
-import { ExploreView } from "./components/MainViews/ExploreView";
-import { LibraryView } from "./components/MainViews/LibraryView";
-import { LikedView } from "./components/MainViews/LikedView";
-import { SearchView } from "./components/MainViews/SearchView";
-import { DownloadsView } from "./components/MainViews/DownloadsView";
-import { SettingsView } from "./components/MainViews/SettingsView";
-import { PlaylistDetailView } from "./components/MainViews/PlaylistDetailView";
+import { AsyncState } from "./components/MainViews/shared";
+const named = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const ExploreView = named(() => import("./components/MainViews/ExploreView"), "ExploreView");
+const LibraryView = named(() => import("./components/MainViews/LibraryView"), "LibraryView");
+const LikedView = named(() => import("./components/MainViews/LikedView"), "LikedView");
+const SearchView = named(() => import("./components/MainViews/SearchView"), "SearchView");
+const DownloadsView = named(() => import("./components/MainViews/DownloadsView"), "DownloadsView");
+const SettingsView = named(() => import("./components/MainViews/SettingsView"), "SettingsView");
+const PlaylistDetailView = named(() => import("./components/MainViews/PlaylistDetailView"), "PlaylistDetailView");
+const LyricsModal = named(() => import("./components/LyricsModal"), "LyricsModal");
+const EqualizerModal = named(() => import("./components/EqualizerModal"), "EqualizerModal");
+const NowPlaying = named(() => import("./components/NowPlaying"), "NowPlaying");
+const VisualizerOverlay = named(() => import("./components/VisualizerOverlay"), "VisualizerOverlay");
+const QueueDrawer = named(() => import("./components/QueueDrawer"), "QueueDrawer");
 
 const TEXT_INPUT_TYPES = new Set(["text", "search", "password", "email", "number", "url", "tel"]);
 const isTextField = (el) =>
@@ -55,6 +57,10 @@ const MainApp = () => {
     showLyrics, 
     setShowLyrics,
     isMiniPlayer,
+    showEqualizer,
+    showVisualizer,
+    showQueue,
+    showNowPlaying,
     userAccount
   } = useAudioPlayer();
   const { locked } = useSecurity();
@@ -217,7 +223,7 @@ const MainApp = () => {
 
           <main className="content-container">
             <div key={`${activeTab}:${selectedPlaylist?.id ?? ""}`} className="tab-transition">
-              {renderActiveView()}
+              <Suspense fallback={<AsyncState loading variant="list" />}>{renderActiveView()}</Suspense>
             </div>
           </main>
         </div>
@@ -226,12 +232,14 @@ const MainApp = () => {
       {/* Barra de Reprodução Inferior */}
       <PlayerBar />
 
-      {/* Modais & Recursos Especiais */}
-      <LyricsModal />
-      <NowPlaying />
-      <EqualizerModal />
-      <VisualizerOverlay />
-      <QueueDrawer />
+      {/* Modais & Recursos Especiais (só montados quando abertos: o chunk carrega na 1ª vez) */}
+      <Suspense fallback={null}>
+        {showLyrics && <LyricsModal />}
+        {showNowPlaying && !isMiniPlayer && <NowPlaying />}
+        {showEqualizer && <EqualizerModal />}
+        {showVisualizer && <VisualizerOverlay />}
+        {showQueue && <QueueDrawer />}
+      </Suspense>
       <MiniPlayer />
       <AccountModal />
     </div>

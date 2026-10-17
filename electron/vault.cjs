@@ -21,6 +21,8 @@ const AUTH_COOKIE_MARKERS = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"
 
 // Última sessão decifrada, válida enquanto mtime+tamanho de vault.enc não mudarem (só em memória do main)
 let cached = null;
+// Última leitura do cofre falhou (arquivo existe mas não decifrou): diferente de "sem sessão"
+let lastLoadFailed = false;
 
 // Caminhos resolvidos sob demanda (app.getPath só é chamado quando necessário)
 function getVaultFile() {
@@ -166,6 +168,7 @@ function loadSecureSession() {
   if (migrated) return migrated;
 
   const vaultFile = getVaultFile();
+  lastLoadFailed = false;
   if (!fs.existsSync(vaultFile)) return null;
 
   if (!isEncryptionAvailable()) {
@@ -203,6 +206,7 @@ function loadSecureSession() {
   } catch (err) {
     // NÃO apaga o cofre: o erro pode ser transitório (DPAPI/disco). Um novo login sobrescreve o arquivo.
     cached = null;
+    lastLoadFailed = true;
     console.error("[Vault] Falha ao abrir a sessão (erro transitório, chave alterada ou arquivo corrompido):", err?.message);
     return null;
   }
@@ -243,5 +247,6 @@ module.exports = {
   hasSecureSession,
   isEncryptionAvailable,
   looksLikeAuthenticatedSession,
+  vaultLoadFailed: () => lastLoadFailed,
   shredFile
 };

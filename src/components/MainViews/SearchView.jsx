@@ -4,6 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackRow, PlaylistCard } from "./shared";
+import { pressable } from "../../utils/a11y";
 
 const SUGGESTIONS = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
 
@@ -55,7 +56,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
             <>
               <section className="content-section">
                 <h3 className="section-title text-lg">Melhor Resultado</h3>
-                <div className="top-result-card glass-panel" onClick={() => playTrack(tracks[0], tracks)}>
+                <div className="top-result-card glass-panel" {...pressable(() => playTrack(tracks[0], tracks))}>
                   <img src={tracks[0].cover} alt={tracks[0].title} className="top-result-img" />
                   <div className="top-result-info">
                     <span className="top-result-type">MÚSICA</span>

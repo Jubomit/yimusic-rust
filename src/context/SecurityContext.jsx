@@ -14,6 +14,7 @@ const INITIAL = {
   autoLockMinutes: 0,
   autoLockOptions: [0, 1, 5, 15, 30, 60],
   lyricsExternal: true,
+  unreadable: false,
   pinMin: 4,
   pinMax: 32
 };
@@ -78,7 +79,10 @@ export const SecurityProvider = ({ children }) => {
       },
       setPin: (pin, currentPin) => run(() => api().setPin(pin, currentPin)),
       removePin: (currentPin) => run(() => api().removePin(currentPin)),
-      setAutoLock: (minutes) => run(() => api().setAutoLock(minutes)),
+      setAutoLock: (minutes, currentPin) => run(() => api().setAutoLock(minutes, currentPin)),
+      retryLoad: () => run(() => api().retryLoad()),
+      // Só com security.enc ilegível o main aceita a purga com o app bloqueado
+      panicPurge: () => run(() => window.electronAPI.panicPurge()),
       setLyricsExternal: (enabled) => run(() => api().setLyricsExternal(enabled))
     }),
     [run]

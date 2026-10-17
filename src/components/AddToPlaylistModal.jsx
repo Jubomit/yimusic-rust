@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, ListPlus, Loader2, ListMusic } from "lucide-react";
+import { X, ListPlus, Loader2, ListMusic, Plus } from "lucide-react";
 import { ytm } from "../services/ytm";
 import { useYtm, invalidateYtmCache } from "../hooks/useYtm";
 import { useModalA11y } from "../hooks/useModalA11y";
@@ -7,9 +7,16 @@ import { useToast } from "../context/ToastContext";
 import { AsyncState, CoverImage } from "./MainViews/shared";
 import "../styles/addtoplaylist.css";
 
+const errorText = (e, fallback) =>
+  e.needsCookie ? "Entre pela janela do Google para editar playlists" : e.offline ? "Sem conexão com o YouTube Music" : fallback;
+
 export const AddToPlaylistModal = ({ track, onClose }) => {
   const { showToast } = useToast();
   const [busyId, setBusyId] = useState(null);
+  // Faixa já está na playlist: pergunta antes de adicionar de novo
+  const [duplicateOf, setDuplicateOf] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
   const dialogRef = useModalA11y(!!track, onClose);
   const { data, loading, error, reload } = useYtm(track ? "library" : null, () => ytm.library());
 
@@ -18,18 +25,34 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
   // Só playlists de usuário (PL...): álbuns, mixes (RD), curtidas (LM) etc. não aceitam faixas
   const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album" && /^PL/.test(pl.id));
 
-  const handlePick = async (pl) => {
+  const handlePick = async (pl, force = false) => {
     if (busyId) return;
     setBusyId(pl.id);
     try {
-      await ytm.addToPlaylist(pl.id, track.id);
+      await ytm.addToPlaylist(pl.id, track.id, force);
       invalidateYtmCache(`playlist:${pl.id}`);
       showToast(`Adicionada a "${pl.title}"`, "success");
       onClose();
     } catch (e) {
-      if (e.needsCookie) showToast("Entre pela janela do Google para editar playlists", "error");
-      else if (e.offline) showToast("Sem conexão com o YouTube Music", "error");
-      else showToast(`Não foi possível adicionar a "${pl.title}"`, "error");
+      if (e.duplicate) setDuplicateOf(pl);
+      else showToast(errorText(e, `Não foi possível adicionar a "${pl.title}"`), "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    const title = newName.trim();
+    if (!title || busyId) return;
+    setBusyId("new");
+    try {
+      await ytm.createPlaylist(title, track.id);
+      invalidateYtmCache("library");
+      showToast(`Playlist "${title}" criada`, "success");
+      onClose();
+    } catch (err) {
+      showToast(errorText(err, "Não foi possível criar a playlist"), "error");
     } finally {
       setBusyId(null);
     }
@@ -64,21 +87,66 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
           </div>
         </div>
 
-        <div className="atp-list custom-scrollbar">
-          {loading || error ? (
-            <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
-          ) : playlists.length === 0 ? (
-            <p className="atp-empty">Nenhuma playlist encontrada na sua biblioteca.</p>
-          ) : (
-            playlists.map((pl) => (
-              <button key={pl.browseId} className="atp-item" onClick={() => handlePick(pl)} disabled={!!busyId}>
-                <CoverImage src={pl.cover} alt={pl.title} className="atp-item-cover" />
-                <span className="atp-item-title">{pl.title}</span>
-                {busyId === pl.id ? <Loader2 size={16} className="animate-spin" /> : <ListMusic size={16} />}
+        {duplicateOf ? (
+          <div className="atp-confirm" role="alert">
+            <p>
+              Esta música já está em <strong>"{duplicateOf.title}"</strong>. Adicionar mesmo assim?
+            </p>
+            <div className="atp-confirm-actions">
+              <button className="am-btn" onClick={() => setDuplicateOf(null)} disabled={!!busyId}>
+                Cancelar
               </button>
-            ))
-          )}
-        </div>
+              <button className="am-btn am-btn-danger-solid" onClick={() => handlePick(duplicateOf, true)} disabled={!!busyId}>
+                {busyId ? <Loader2 size={14} className="animate-spin" /> : null}
+                <span>Adicionar de novo</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {creating ? (
+              <form className="atp-new-form" onSubmit={handleCreate}>
+                <input
+                  autoFocus
+                  type="text"
+                  maxLength={150}
+                  placeholder="Nome da nova playlist"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  aria-label="Nome da nova playlist"
+                />
+                <button type="button" className="am-btn" onClick={() => setCreating(false)} disabled={!!busyId}>
+                  Cancelar
+                </button>
+                <button type="submit" className="am-btn am-btn-danger-solid" disabled={!newName.trim() || !!busyId}>
+                  {busyId === "new" ? <Loader2 size={14} className="animate-spin" /> : "Criar"}
+                </button>
+              </form>
+            ) : (
+              <button className="atp-item atp-new" onClick={() => setCreating(true)} disabled={!!busyId}>
+                <span className="atp-item-cover atp-new-icon">
+                  <Plus size={18} />
+                </span>
+                <span className="atp-item-title">Nova playlist</span>
+              </button>
+            )}
+            <div className="atp-list custom-scrollbar">
+              {loading || error ? (
+                <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
+              ) : playlists.length === 0 ? (
+                <p className="atp-empty">Nenhuma playlist encontrada na sua biblioteca.</p>
+              ) : (
+                playlists.map((pl) => (
+                  <button key={pl.browseId} className="atp-item" onClick={() => handlePick(pl)} disabled={!!busyId}>
+                    <CoverImage src={pl.cover} alt={pl.title} className="atp-item-cover" />
+                    <span className="atp-item-title">{pl.title}</span>
+                    {busyId === pl.id ? <Loader2 size={16} className="animate-spin" /> : <ListMusic size={16} />}
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

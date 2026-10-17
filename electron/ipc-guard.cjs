@@ -8,13 +8,16 @@ const { writeDevErrorLog } = require("./logging.cjs");
 
 // Canais que continuam respondendo com o app bloqueado (PIN)
 const LOCK_EXEMPT = new Set(["auth:get-account", "auth:security-status", "update:get-version"]);
-const isLockExempt = (channel) => channel.startsWith("security:") || LOCK_EXEMPT.has(channel);
+// Purga de pânico responde bloqueado só com security.enc ilegível: única saída sem PIN (apaga, não expõe dados)
+const isLockExempt = (channel) =>
+  channel.startsWith("security:") || LOCK_EXEMPT.has(channel) || (channel === "auth:panic-purge" && lock.isUnreadable());
 
 // Limites de taxa por canal [máximo, janela em ms]
 const RATE_LIMITS = {
   "ytm:search": [15, 10_000],
   "ytm:like": [10, 10_000],
   "ytm:playlist-add": [10, 10_000],
+  "ytm:playlist-create": [5, 60_000],
   "ytm:lyrics": [20, 10_000],
   "ytm:cover-color": [20, 10_000],
   "player:load": [20, 10_000],
@@ -28,6 +31,7 @@ const RATE_LIMITS = {
   "auth:panic-purge": [6, 60_000],
   "update:check": [6, 60_000],
   "security:unlock": [10, 10_000],
+  "security:retry-load": [6, 60_000],
   "security:set-pin": [6, 60_000],
   "security:remove-pin": [6, 60_000],
   "security:set-autolock": [10, 10_000],

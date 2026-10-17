@@ -361,6 +361,31 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
   }
 });
 
+// Teclas de mídia e painel de mídia do Windows (SMTC) falam com esta página oculta. As ações passam pelo
+// app (fila, botão Play e fim de faixa coerentes): o YouTube não consegue trocar estes handlers.
+const MEDIA_TOKEN = Math.random().toString(36).slice(2);
+const MEDIA_ACTIONS = new Set(["play", "pause", "next", "previous"]);
+webFrame
+  .executeJavaScript(`(() => {
+    const ms = navigator.mediaSession;
+    if (!ms || typeof MediaSession === "undefined") return;
+    const orig = MediaSession.prototype.setActionHandler;
+    const ours = { play: "play", pause: "pause", stop: "pause", nexttrack: "next", previoustrack: "previous" };
+    const send = (action) => window.postMessage({ __yimusicMedia: "${MEDIA_TOKEN}", action }, location.origin);
+    MediaSession.prototype.setActionHandler = function (type, handler) {
+      if (Object.prototype.hasOwnProperty.call(ours, type)) return;
+      return orig.call(this, type, handler);
+    };
+    for (const [type, action] of Object.entries(ours)) {
+      try { orig.call(ms, type, () => send(action)); } catch {}
+    }
+  })()`)
+  .catch(() => {});
+window.addEventListener("message", (e) => {
+  if (e.source !== window || e.data?.__yimusicMedia !== MEDIA_TOKEN || !MEDIA_ACTIONS.has(e.data.action)) return;
+  ipcRenderer.send("player:media-action", e.data.action);
+});
+
 // Espera o <video> aparecer (a página monta o player depois do carregamento)
 async function boot() {
   try {

@@ -1,10 +1,17 @@
 import React from "react";
-import { Palette, Plug, RefreshCw, Info } from "lucide-react";
+import { Palette, Plug, RefreshCw, Info, Monitor, Radio } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useUpdate } from "../../context/UpdateContext";
 import { ThemeToggle } from "../ThemeToggle";
 import { SecurityPanel } from "../SecurityPanel";
 import { updateLabel } from "../../utils/updateLabel";
+
+const Switch = ({ checked, onChange, label }) => (
+  <label className="st-switch">
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
+    <span className="st-switch-track" />
+  </label>
+);
 
 const Row = ({ title, desc, children }) => (
   <div className="st-row">
@@ -17,7 +24,8 @@ const Row = ({ title, desc, children }) => (
 );
 
 export const SettingsView = () => {
-  const { discordRpcEnabled, setDiscordRpcEnabled } = useAudioPlayer();
+  const { discordRpcEnabled, setDiscordRpcEnabled, autoRadio, setAutoRadio, desktopPrefs, setDesktopPref } = useAudioPlayer();
+  const isDesktop = !!window.electronAPI?.desktop;
   const { version, status, checkForUpdates } = useUpdate();
   const busy = status.state === "disabled" || status.state === "checking" || status.state === "downloading";
 
@@ -36,6 +44,35 @@ export const SettingsView = () => {
           <ThemeToggle />
         </Row>
       </section>
+
+      <section className="st-card glass-panel">
+        <h2 className="st-card-title"><Radio size={16} />Reprodução</h2>
+        <Row
+          title="Continuar com músicas parecidas"
+          desc="Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar."
+        >
+          <Switch checked={autoRadio} onChange={setAutoRadio} label="Continuar com músicas parecidas" />
+        </Row>
+      </section>
+
+      {isDesktop && (
+        <section className="st-card glass-panel">
+          <h2 className="st-card-title"><Monitor size={16} />Windows</h2>
+          <Row
+            title="Fechar para a bandeja"
+            desc="O X esconde a janela e a música continua. Para sair, use o ícone do YiMusic perto do relógio."
+          >
+            <Switch checked={desktopPrefs.closeToTray} onChange={(v) => setDesktopPref("closeToTray", v)} label="Fechar para a bandeja" />
+          </Row>
+          <Row title="Progresso na barra de tarefas" desc="Mostra o andamento da faixa no ícone do YiMusic na barra de tarefas.">
+            <Switch
+              checked={desktopPrefs.taskbarProgress}
+              onChange={(v) => setDesktopPref("taskbarProgress", v)}
+              label="Progresso na barra de tarefas"
+            />
+          </Row>
+        </section>
+      )}
 
       <section className="st-card glass-panel">
         <h2 className="st-card-title"><Plug size={16} />Integrações</h2>

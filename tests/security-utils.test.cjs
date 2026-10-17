@@ -34,6 +34,14 @@ test("isBrowseId rejeita separadores e tamanho absurdo", () => {
   assert.equal(isBrowseId("x".repeat(65)), false);
 });
 
+test("cleanText corta antes da regex (string gigante não trava o main)", () => {
+  const huge = "\u0001".repeat(64 * 1024 * 1024) + "fim";
+  const started = Date.now();
+  assert.equal(cleanText(huge), "");
+  assert.equal(cleanText("  " + "b".repeat(300)).length, 200);
+  assert.ok(Date.now() - started < 500, "cleanText demorou demais com 64 MB");
+});
+
 test("cleanText remove controles e limita tamanho", () => {
   assert.equal(cleanText("  oi\u0000\nmundo "), "oi  mundo");
   assert.equal(cleanText("a".repeat(500), 10).length, 10);

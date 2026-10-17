@@ -101,11 +101,13 @@ export const useAccount = ({ onDisconnect, showToast }) => {
         } else if (res?.reason === "revoked") {
           setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
           disconnectAccount();
+        } else if (res?.reason === "vault-unreadable") {
+          showToast("Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.", "error");
         } else if (res?.reason === "no-session") {
           // Perfil local sem sessão no cofre = perfil fantasma
           disconnectAccount();
         }
-        // "offline" / "error" / "locked": mantém o perfil local até a próxima verificação
+        // "offline" / "error" / "locked" / "vault-unreadable": mantém o perfil local até a próxima verificação
       })
       .catch((e) => console.warn("Verificação de conta no Electron:", e));
     // Só na montagem (ver comentário acima dos efeitos)

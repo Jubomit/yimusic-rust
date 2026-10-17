@@ -14,7 +14,7 @@ export const SecurityPanel = () => {
   const [pin2, setPin2] = useState("");
   const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
-  const [mode, setMode] = useState("idle"); // idle | set | change | remove
+  const [mode, setMode] = useState("idle"); // idle | set | change | remove | autolock-off
 
   if (!sec.available) return null;
 
@@ -32,17 +32,30 @@ export const SecurityPanel = () => {
       setError("Os PINs não coincidem.");
       return;
     }
-    const res = mode === "remove" ? await sec.removePin(current) : await sec.setPin(pin, sec.hasPin ? current : undefined);
+    const res =
+      mode === "remove"
+        ? await sec.removePin(current)
+        : mode === "autolock-off"
+          ? await sec.setAutoLock(0, current)
+          : await sec.setPin(pin, sec.hasPin ? current : undefined);
     if (!res.success) {
       setError(res.error || "Não foi possível salvar o PIN.");
       return;
     }
-    showToast(mode === "remove" ? "PIN removido" : "PIN salvo", "success");
+    showToast(mode === "remove" ? "PIN removido" : mode === "autolock-off" ? "Bloqueio automático desligado" : "PIN salvo", "success");
     reset();
   };
 
   const changeAutoLock = async (e) => {
-    const res = await sec.setAutoLock(Number(e.target.value));
+    const minutes = Number(e.target.value);
+    // Desligar exige o PIN atual (o main confere)
+    if (minutes === 0 && sec.autoLockMinutes > 0) {
+      setError("");
+      setCurrent("");
+      setMode("autolock-off");
+      return;
+    }
+    const res = await sec.setAutoLock(minutes);
     if (!res.success) showToast(res.error || "Não foi possível alterar", "error");
   };
 
@@ -106,7 +119,8 @@ export const SecurityPanel = () => {
               aria-label="PIN atual"
             />
           )}
-          {mode !== "remove" && (
+          {mode === "autolock-off" && <p className="sp-hint">Digite o PIN para desligar o bloqueio automático.</p>}
+          {mode !== "remove" && mode !== "autolock-off" && (
             <>
               <input
                 type="password"
@@ -132,7 +146,7 @@ export const SecurityPanel = () => {
           <div className="sp-actions">
             <button type="button" className="am-btn" onClick={reset}>Cancelar</button>
             <button type="submit" className="am-btn am-btn-danger-solid">
-              {mode === "remove" ? "Remover" : "Salvar PIN"}
+              {mode === "remove" ? "Remover" : mode === "autolock-off" ? "Desligar" : "Salvar PIN"}
             </button>
           </div>
         </form>

@@ -30,6 +30,10 @@ function init(options) {
     if (!isPlayerSender(event)) return;
     sendToApp("player:state", sanitizeState(state));
   });
+  ipcMain.on("player:media-action", (event, action) => {
+    if (!isPlayerSender(event) || typeof action !== "string") return;
+    deps.onMediaAction?.(action);
+  });
   ipcMain.on("player:spectrum", (event, data) => {
     if (!isPlayerSender(event) || !(data instanceof Uint8Array) || data.length > 256) return;
     sendToApp("player:spectrum", data);

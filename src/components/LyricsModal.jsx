@@ -4,10 +4,14 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime } from "../context/player/live";
 import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { useLyricsOffset, LYRICS_OFFSET_STEP } from "../context/player/lyricsOffset";
 
 export const LyricsModal = () => {
   const { currentTrack, seekTo, isPlaying, showLyrics, setShowLyrics, lyrics, lyricsSynced, lyricsLoading } = useAudioPlayer();
-  const currentTime = usePlaybackTime();
+  const playbackTime = usePlaybackTime();
+  // Ajuste manual da sincronia (por faixa): a letra usa o tempo deslocado
+  const [offset, nudgeOffset, resetOffset] = useLyricsOffset(currentTrack.id);
+  const currentTime = playbackTime + offset;
   const activeLineRef = useRef(null);
   const scrollContainerRef = useRef(null);
 
@@ -63,6 +67,16 @@ export const LyricsModal = () => {
         </div>
 
         <div className="lyrics-header-actions">
+          {lyricsSynced && (
+            <div className="lyrics-offset" role="group" aria-label="Ajustar sincronia da letra">
+              <button type="button" onClick={() => nudgeOffset(-LYRICS_OFFSET_STEP)} title="Letra atrasada (−0,25 s)">−</button>
+              <button type="button" className="lyrics-offset-value" onClick={resetOffset} title="Zerar ajuste" disabled={!offset}>
+                {offset === 0 ? "0 s" : `${offset > 0 ? "+" : "−"}${Math.abs(offset).toFixed(2).replace(".", ",")} s`}
+              </button>
+              <button type="button" onClick={() => nudgeOffset(LYRICS_OFFSET_STEP)} title="Letra adiantada (+0,25 s)">+</button>
+            </div>
+          )}
+
           <div className="karaoke-badge">
             <Sparkles size={14} className="sparkle-icon" />
             <span>{lyricsSynced ? "SINCRONIZAÇÃO EM TEMPO REAL" : "LETRA"}</span>
@@ -90,7 +104,7 @@ export const LyricsModal = () => {
                 <p
                   key={idx}
                   ref={isActive ? activeLineRef : null}
-                  onClick={lyricsSynced ? () => seekTo(line.time) : undefined}
+                  onClick={lyricsSynced ? () => seekTo(Math.max(0, line.time - offset)) : undefined}
                   className={`lyrics-line ${!lyricsSynced ? "upcoming-line" : isActive ? "active-line" : isPast ? "past-line" : "upcoming-line"}`}
                   title={lyricsSynced ? "Clique para pular para esta estrofe" : undefined}
                 >

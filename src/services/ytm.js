@@ -13,6 +13,7 @@ async function call(method, ...args) {
     err.offline = !!res?.offline;
     err.revoked = !!res?.revoked;
     err.needsCookie = !!res?.needsCookie;
+    err.duplicate = !!res?.duplicate;
     throw err;
   }
   return res.data;
@@ -27,7 +28,9 @@ export const ytm = {
   album: (id) => call("album", id),
   related: (id) => call("related", id),
   like: (id, like) => call("like", id, like),
-  addToPlaylist: (playlistId, videoId) => call("addToPlaylist", playlistId, videoId),
+  addToPlaylist: (playlistId, videoId, force = false) => call("addToPlaylist", playlistId, videoId, force),
+  // Playlist nova (privada) já com a faixa: { playlistId, title }
+  createPlaylist: (title, videoId) => call("createPlaylist", title, videoId),
   lyrics: (track) =>
     call("lyrics", { id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }),
   // { color, secondaryColor } em hex, extraídas da capa (processo main)

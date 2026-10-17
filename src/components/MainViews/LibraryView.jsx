@@ -4,6 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard } from "./shared";
+import { pressable } from "../../utils/a11y";
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   const { likedTrackIds, likedSet, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
@@ -24,7 +25,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
       </div>
 
       <div className="library-quick-cards">
-        <div className="lib-card liked-gradient" onClick={() => setActiveTab("liked")}>
+        <div className="lib-card liked-gradient" {...pressable(() => setActiveTab("liked"))}>
           <div className="lib-card-icon">
             <Heart size={32} fill="#ffffff" />
           </div>
@@ -44,7 +45,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           </button>
         </div>
 
-        <div className="lib-card download-gradient" onClick={() => setActiveTab("downloads")}>
+        <div className="lib-card download-gradient" {...pressable(() => setActiveTab("downloads"))}>
           <div className="lib-card-icon">
             <DownloadCloud size={32} />
           </div>

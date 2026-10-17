@@ -16,6 +16,7 @@ const logging = require("./logging.cjs");
 const auth = require("./auth.cjs");
 const { createIpcGuard } = require("./ipc-guard.cjs");
 const { registerIpcHandlers } = require("./ipc-handlers.cjs");
+const desktop = require("./desktop.cjs");
 
 const { writeDevErrorLog } = logging;
 
@@ -47,12 +48,7 @@ if (app.isPackaged) {
 // Instância única: um segundo processo não pode abrir outra janela sobre o mesmo cofre (só em produção)
 const HAS_INSTANCE_LOCK = IS_DEV || app.requestSingleInstanceLock();
 if (!HAS_INSTANCE_LOCK) app.quit();
-app.on("second-instance", () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  }
-});
+app.on("second-instance", () => desktop.showWindow());
 
 // Configura o User-Agent padrão global do Electron antes da criação de janelas
 app.userAgentFallback = CHROME_USER_AGENT;
@@ -124,6 +120,14 @@ function createMainWindow() {
     writeDevErrorLog({ source: "BACKEND", type: "RendererGone", message: `Interface encerrada: ${details?.reason} (código ${details?.exitCode})` });
     if (details?.reason !== "clean-exit" && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload();
   });
+  // Botão maximizar/restaurar da TitleBar segue o estado real (duplo clique, Win+↑, Aero Snap...)
+  const sendMaximized = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("window:maximized", mainWindow.isMaximized());
+  };
+  mainWindow.on("maximize", sendMaximized);
+  mainWindow.on("unmaximize", sendMaximized);
+  desktop.attachWindow(mainWindow);
+
   mainWindow.on("unresponsive", () => {
     writeDevErrorLog({ source: "BACKEND", type: "WindowUnresponsive", message: "A interface parou de responder." });
   });
@@ -225,10 +229,18 @@ app.whenReady().then(() => {
     isDev: IS_DEV,
     // Só em dev: YIMUSIC_SHOW_PLAYER=1 mostra a janela do player para depurar
     showWindow: IS_DEV && process.env.YIMUSIC_SHOW_PLAYER === "1",
+    // Teclas de mídia / painel de mídia do Windows chegam à página oculta: o app decide o que fazer
+    onMediaAction: (action) => desktop.mediaAction(action),
     onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "PlayerError", message: err?.message || String(err) })
   });
 
   registerIpcHandlers({ secureHandle, isTrustedSender, getMainWindow });
+  // Bandeja, miniatura da barra de tarefas e fechar para a bandeja
+  desktop.init({
+    getMainWindow,
+    isTrustedSender,
+    onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "DesktopError", message: err?.message || String(err) })
+  });
   // Dev Error Log (somente modo dev; ausente em produção)
   logging.registerDevLogIpc({ secureHandle, isTrustedSender });
 
@@ -243,6 +255,7 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   player.destroy();
+  desktop.destroy();
 });
 
 app.on("window-all-closed", () => {

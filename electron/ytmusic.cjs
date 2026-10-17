@@ -225,8 +225,10 @@ function playlistHeader(pl) {
   };
 }
 
-const PLAYLIST_MAX_TRACKS = 500;
-const PLAYLIST_MAX_PAGES = 10;
+// Curtidas e playlists grandes: as linhas fora da tela não renderizam (content-visibility), o teto é a rede
+const PLAYLIST_MAX_TRACKS = 1500;
+const PLAYLIST_MAX_PAGES = 16;
+const LIBRARY_MAX_PAGES = 10;
 
 // Segue as continuações da playlist (cada página traz ~100 faixas)
 async function playlist(id) {
@@ -264,10 +266,23 @@ async function likedSongs() {
 }
 
 // A biblioteca vem como seções (Grid/MusicShelf); os cards ficam em grid.items / shelf.contents
+// Segue as continuações (antes só a 1ª página: bibliotecas grandes ficavam incompletas)
 async function libraryPlaylists(client) {
-  const lib = await client.music.getLibrary();
-  const items = (lib.contents || []).flatMap((section) => section?.items || section?.contents || []);
-  return items.map(toPlaylistCard).filter(Boolean);
+  let page = await client.music.getLibrary();
+  const flat = (sections) => (sections || []).flatMap((section) => section?.items || section?.contents || []);
+  let items = flat(page.contents);
+  for (let n = 0; page.has_continuation && n < LIBRARY_MAX_PAGES; n++) {
+    try {
+      page = await page.getContinuation();
+    } catch (err) {
+      console.warn("[YTM] Continuação da biblioteca falhou:", err?.message);
+      break;
+    }
+    const c = page.contents;
+    items = items.concat(c?.items || c?.contents || []);
+  }
+  const seen = new Set();
+  return items.map(toPlaylistCard).filter((pl) => pl && !seen.has(pl.browseId) && seen.add(pl.browseId));
 }
 
 async function library() {
@@ -285,7 +300,10 @@ async function setLike({ id, like }) {
   return { id, liked: !!like };
 }
 
-async function addToPlaylist({ playlistId, videoId }) {
+// Resposta do YouTube com diálogo de confirmação = a faixa já está na playlist (DEDUPE_OPTION_CHECK)
+const looksDuplicate = (data) => /confirmDialog|DEDUPE/i.test(JSON.stringify(data || {}).slice(0, 20000));
+
+async function addToPlaylist({ playlistId, videoId, force = false }) {
   // Só playlists criadas por usuário (PL...): álbuns (MPRE/OLAK), mixes (RD), curtidas (LM) e afins não aceitam faixas
   const pid = String(playlistId).replace(/^VL/, "");
   if (!/^PL[\w-]{2,62}$/.test(pid)) throw new Error("Playlist inválida.");
@@ -293,14 +311,36 @@ async function addToPlaylist({ playlistId, videoId }) {
   requirePersonal();
   const client = await getClient();
   // Chamada direta (não `playlist.addVideos`): ela descarta o `status` do corpo e uma resposta 200 com falha pareceria sucesso
+  // Sem force o YouTube confere duplicata (como o site); com force adiciona mesmo assim
   const res = await client.actions.execute("/browse/edit_playlist", {
     playlistId: pid,
-    actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: String(videoId) }]
+    actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: String(videoId), ...(force ? {} : { dedupeOption: "DEDUPE_OPTION_CHECK" }) }]
   });
-  if (!res?.success || (res.data?.status && res.data.status !== "STATUS_SUCCEEDED")) {
-    throw new Error("Não foi possível adicionar à playlist.");
+  const ok = res?.success && (!res.data?.status || res.data.status === "STATUS_SUCCEEDED");
+  if (!force && looksDuplicate(res?.data)) {
+    const err = new Error("A faixa já está nesta playlist.");
+    err.duplicate = true;
+    throw err;
   }
+  if (!ok) throw new Error("Não foi possível adicionar à playlist.");
   return { playlistId: pid, videoId };
+}
+
+// Nova playlist (privada) já com a faixa
+async function createPlaylist({ title, videoId }) {
+  const name = String(title || "").trim().slice(0, 150);
+  if (!name) throw new Error("Dê um nome à playlist.");
+  if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
+  requirePersonal();
+  const client = await getClient();
+  const res = await client.actions.execute("/playlist/create", {
+    title: name,
+    privacyStatus: "PRIVATE",
+    videoIds: [String(videoId)]
+  });
+  const id = res?.data?.playlistId;
+  if (!res?.success || typeof id !== "string") throw new Error("Não foi possível criar a playlist.");
+  return { playlistId: id, title: name };
 }
 
 async function related(videoId) {
@@ -415,5 +455,6 @@ module.exports = {
   related,
   setLike,
   addToPlaylist,
+  createPlaylist,
   lyrics
 };

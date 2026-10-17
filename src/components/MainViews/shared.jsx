@@ -1,10 +1,11 @@
 import React, { memo, useEffect, useRef, useState } from "react";
 import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X, ArrowUpDown, ChevronDown, Check } from "lucide-react";
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
-import { useTrackFlags, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
+import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
 import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
 import { formatDuration } from "../../utils/time";
 import { SORT_OPTIONS } from "../../utils/trackFilter";
+import { pressable } from "../../utils/a11y";
 import "../../styles/skeleton.css";
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
@@ -142,7 +143,7 @@ export const TrackCard = memo(function TrackCard({ track, queue }) {
   return (
     <div
       className={`quick-pick-item ${active ? "is-active" : ""}`}
-      onClick={() => playTrack(track, queue)}
+      {...pressable(() => playTrack(track, queue))}
       onContextMenu={(e) => {
         e.preventDefault();
         openAddToPlaylist(track);
@@ -173,6 +174,26 @@ export const TrackCard = memo(function TrackCard({ track, queue }) {
 });
 
 // Linha de tabela de faixas
+// Mini barras da faixa tocando, guiadas pelo espectro real (escreve no DOM, sem re-render)
+const SpectrumBars = () => {
+  const ref = useRef(null);
+  useSpectrumFrames(true, (data) => {
+    const bars = ref.current?.children;
+    if (!bars) return;
+    const level = (v, div) => Math.min(1, Math.max(0.2, (v || 0) / div / 100)).toFixed(3);
+    bars[0].style.transform = `scaleY(${level(data[2], 2.5)})`;
+    bars[1].style.transform = `scaleY(${level(data[6], 2.2)})`;
+    bars[2].style.transform = `scaleY(${level(data[12], 2.8)})`;
+  });
+  return (
+    <div className="mini-bars-playing" ref={ref}>
+      <span></span>
+      <span></span>
+      <span></span>
+    </div>
+  );
+};
+
 export const TrackRow = memo(function TrackRow({ track, queue, index }) {
   const { playTrack, toggleLike } = useTrackActions();
   const { openAddToPlaylist } = useAddToPlaylist();
@@ -183,7 +204,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
   return (
     <div
       className={`top-track-row ${active ? "is-active" : ""}`}
-      onClick={() => playTrack(track, queue)}
+      {...pressable(() => playTrack(track, queue))}
       onContextMenu={(e) => {
         e.preventDefault();
         openAddToPlaylist(track);
@@ -191,11 +212,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
     >
       <span className="rank-num">
         {isPlaying ? (
-          <div className="mini-bars-playing">
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
+          <SpectrumBars />
         ) : (
           index !== undefined && index + 1
         )}
@@ -319,7 +336,7 @@ export const PlaylistCard = ({ playlist, onOpen, showPrivate = false }) => {
   const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
   return (
-    <div className="playlist-card glass-panel" onClick={() => onOpen(playlist)}>
+    <div className="playlist-card glass-panel" {...pressable(() => onOpen(playlist))}>
       <div className="card-thumb-wrap">
         <CoverImage src={playlist.cover} alt={playlist.title} />
         {isPrivate && (

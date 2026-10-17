@@ -118,6 +118,7 @@ function getState() {
     autoLockMinutes: settings.autoLockMinutes,
     autoLockOptions: AUTO_LOCK_OPTIONS,
     lyricsExternal: settings.lyricsExternal,
+    unreadable: prefsUnreadable,
     pinMin: PIN_MIN,
     pinMax: PIN_MAX
   };
@@ -126,8 +127,9 @@ function getState() {
 function init({ onLockChange }) {
   onChange = onLockChange || (() => {});
   load();
-  // Com PIN + auto-lock ativos, o app já abre bloqueado
-  locked = !!settings.pin && settings.autoLockMinutes > 0;
+  // Com PIN + auto-lock ativos, o app já abre bloqueado. Preferências ilegíveis = falha fechada:
+  // não dá para saber se havia PIN, então abre bloqueado (sai com "Tentar de novo" ou purga de pânico)
+  locked = prefsUnreadable || (!!settings.pin && settings.autoLockMinutes > 0);
 
   const lockIfEnabled = () => {
     if (settings.pin && settings.autoLockMinutes > 0) setLocked(true);
@@ -147,6 +149,7 @@ function init({ onLockChange }) {
 }
 
 const isLocked = () => locked;
+const isUnreadable = () => prefsUnreadable;
 
 function lock() {
   if (!settings.pin) return { success: false, error: "Defina um PIN antes de bloquear." };
@@ -156,7 +159,20 @@ function lock() {
 
 const LOCKED_ERROR = "Desbloqueie o app antes de alterar as preferências de segurança.";
 
+const UNREADABLE_ERROR =
+  "As preferências de segurança não puderam ser lidas. Tente de novo, reinicie o app ou use a purga de pânico (apaga a sessão salva).";
+
+// Preferências ilegíveis: tenta ler de novo (o DPAPI pode ter voltado). Legíveis e sem PIN = libera
+function retryLoad() {
+  if (!prefsUnreadable) return { success: true, state: getState() };
+  load();
+  if (prefsUnreadable) return { success: false, error: UNREADABLE_ERROR };
+  if (!settings.pin) setLocked(false);
+  return { success: true, state: getState() };
+}
+
 function unlock(pin) {
+  if (prefsUnreadable) return { success: false, error: UNREADABLE_ERROR };
   const res = checkPin(pin);
   if (res.ok) {
     setLocked(false);
@@ -203,10 +219,17 @@ function removePin({ currentPin }) {
   return out;
 }
 
-function setAutoLock(minutes) {
+function setAutoLock(minutes, currentPin) {
   if (locked) return { success: false, error: LOCKED_ERROR };
   if (!AUTO_LOCK_OPTIONS.includes(minutes)) return { success: false, error: "Valor inválido." };
   if (minutes > 0 && !settings.pin) return { success: false, error: "Defina um PIN antes de ativar o bloqueio automático." };
+  // Desligar o bloqueio automático exige o PIN (senão quem pega o app aberto desliga a proteção)
+  if (minutes === 0 && settings.pin && settings.autoLockMinutes > 0) {
+    const res = checkPin(currentPin);
+    if (!res.ok) {
+      return { success: false, needsPin: true, error: res.error || "Digite o PIN para desligar.", retryAfterMs: res.retryAfterMs };
+    }
+  }
   return commit(() => {
     settings.autoLockMinutes = minutes;
   });
@@ -259,6 +282,8 @@ module.exports = {
   init,
   getState,
   isLocked,
+  isUnreadable,
+  retryLoad,
   lock,
   unlock,
   setPin,

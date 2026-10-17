@@ -124,6 +124,51 @@
   padding: 20px 0;
 }
 
+/* Nova playlist e confirmação de duplicata */
+.atp-new {
+  margin-bottom: 8px;
+}
+
+.atp-new-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ov-06);
+}
+
+.atp-new-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.atp-new-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ov-10);
+  background: var(--ov-05);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.atp-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 2px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.atp-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Botões "Adicionar à playlist" sem faixa tocando */
 .quick-pip-btn:disabled,
 .np-btn:disabled,

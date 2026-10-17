@@ -450,14 +450,31 @@ function startGoogleDeviceLogin() {
   cancelDeviceLogin();
 
   let cancelled = false;
+  let timeoutId = null;
+  // O youtubei.js consulta o token num setInterval que ele não expõe: depois de cancelar, toda requisição
+  // responde "access_denied" e o próprio laço para (antes seguia consultando o Google até expirar)
+  const stoppableFetch = (input, init) =>
+    cancelled
+      ? Promise.resolve(new Response(JSON.stringify({ error: "access_denied" }), { status: 400, headers: { "content-type": "application/json" } }))
+      : fetch(input, init);
 
   return new Promise((resolve) => {
+    // Cancelar vale desde já: também durante o Innertube.create (antes o cancelamento era ignorado aqui)
+    activeDeviceAuth = {
+      cancel: () => {
+        cancelled = true;
+        clearTimeout(timeoutId);
+        resolve({ success: false, cancelled: true });
+      }
+    };
+
     (async () => {
       const { Innertube, UniversalCache } = require("youtubei.js");
-      const yt = await Innertube.create({ cache: new UniversalCache(false), retrieve_player: false });
+      const yt = await Innertube.create({ cache: new UniversalCache(false), retrieve_player: false, fetch: stoppableFetch });
+      if (cancelled) return;
 
       // Limite próprio: cancela se o usuário não concluir em 15 min
-      const timeoutId = setTimeout(() => {
+      timeoutId = setTimeout(() => {
         if (cancelled) return;
         cancelled = true;
         activeDeviceAuth = null;
@@ -465,14 +482,6 @@ function startGoogleDeviceLogin() {
         sendToMain("auth:device-login-error", msg);
         resolve({ success: false, error: msg });
       }, 15 * 60 * 1000);
-
-      activeDeviceAuth = {
-        cancel: () => {
-          cancelled = true;
-          clearTimeout(timeoutId);
-          resolve({ success: false, cancelled: true });
-        }
-      };
 
       yt.session.on("auth-pending", (data) => {
         if (cancelled) return;
@@ -501,6 +510,7 @@ function startGoogleDeviceLogin() {
 
       yt.session.on("auth", async ({ credentials }) => {
         if (cancelled) return;
+        cancelled = true; // terminou: o laço de consulta do youtubei.js não volta a chamar o Google
         clearTimeout(timeoutId);
         activeDeviceAuth = null;
 
@@ -527,6 +537,7 @@ function startGoogleDeviceLogin() {
 
       yt.session.on("auth-error", (err) => {
         if (cancelled) return;
+        cancelled = true;
         clearTimeout(timeoutId);
         activeDeviceAuth = null;
         const msg = err?.message || "Erro na autorização do dispositivo no Google.";
@@ -541,6 +552,8 @@ function startGoogleDeviceLogin() {
         resolve({ success: false, error: err?.message || "Falha ao iniciar autenticação oficial com o Google." });
       });
     })().catch((err) => {
+      if (cancelled) return;
+      cancelled = true;
       activeDeviceAuth = null;
       resolve({ success: false, error: err?.message || "Erro ao conectar com o serviço de autenticação do Google." });
     });

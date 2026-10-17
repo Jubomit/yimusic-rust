@@ -1,4 +1,5 @@
 import React from "react";
+import { pressable } from "../utils/a11y";
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -62,7 +63,7 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
           <div 
             className="premium-badge-pill" 
             title="Assinatura YouTube Music Premium Ativa"
-            onClick={() => setShowAccountModal(true)}
+            {...pressable(() => setShowAccountModal(true))}
             style={{ cursor: "pointer" }}
           >
             <Crown size={14} className="crown-icon" />
@@ -79,7 +80,8 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
           <div 
             className="user-profile-avatar-btn" 
             title={`Conectado como ${userAccount.name} • Clique para gerenciar conta`}
-            onClick={() => setShowAccountModal(true)}
+            aria-label="Gerenciar conta"
+            {...pressable(() => setShowAccountModal(true))}
           >
             <Avatar src={userAccount.avatar} alt={userAccount.name} />
             <span className="user-online-pip"></span>

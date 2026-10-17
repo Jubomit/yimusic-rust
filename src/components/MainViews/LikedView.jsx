@@ -93,6 +93,7 @@ export const LikedView = () => {
           <div className="top-tracks-table">
             <div className="tracks-table-header">
               <span className="th-num">#</span>
+              <span className="th-cover"></span>
               <span className="th-title">TÍTULO</span>
               <span className="th-album">ÁLBUM</span>
               <span className="th-time">

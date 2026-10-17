@@ -24,6 +24,8 @@ import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
+import { seekKeys } from "../utils/a11y";
+import { SleepTimerButton } from "./SleepTimerButton";
 
 export const PlayerBar = () => {
   const {
@@ -249,6 +251,7 @@ export const PlayerBar = () => {
           <div 
             className="timeline-track-wrapper"
             onClick={handleTimelineClick}
+            {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}
             onMouseEnter={() => setIsHoveringTimeline(true)}
             onMouseLeave={() => {
               setIsHoveringTimeline(false);
@@ -316,6 +319,9 @@ export const PlayerBar = () => {
         >
           <SlidersHorizontal size={18} />
         </button>
+
+        {/* Timer de desligar */}
+        <SleepTimerButton />
 
         {/* Fila de Espera */}
         <button 

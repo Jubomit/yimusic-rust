@@ -20,6 +20,7 @@
     "postrelease": "npm run sbom && npm run hashes",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "test:security": "node --test \"tests/*.test.cjs\"",
+    "test:e2e": "vite build && node --test \"tests/e2e/*.e2e.mjs\"",
     "security:check": "node scripts/security-check.mjs",
     "sbom": "npx --yes @cyclonedx/cyclonedx-npm@1 --omit dev --output-format JSON --output-file release/sbom.json",
     "hashes": "node scripts/release-hashes.mjs"
@@ -39,6 +40,7 @@
     "files": [
       "dist/**",
       "electron/**",
+      "build/icon.png",
       "package.json",
       "!node_modules/react/**",
       "!node_modules/react-dom/**",
@@ -93,6 +95,7 @@
     "electron": "^44.5.1",
     "electron-builder": "^26.0.12",
     "oxlint": "^1.81.0",
+    "playwright-core": "1.55.1",
     "vite": "^8.3.0"
   }
 }

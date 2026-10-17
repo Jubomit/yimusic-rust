@@ -176,3 +176,39 @@
   100% { transform: scale(1.2); opacity: 1; }
 }
 
+
+/* Ajuste manual da sincronia (sempre escuro, como o resto da tela de letras) */
+.lyrics-offset {
+  display: flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.lyrics-offset button {
+  min-width: 30px;
+  padding: 5px 8px;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lyrics-offset button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.lyrics-offset .lyrics-offset-value {
+  min-width: 58px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lyrics-offset .lyrics-offset-value:disabled {
+  cursor: default;
+  color: rgba(255, 255, 255, 0.6);
+}

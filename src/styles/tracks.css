@@ -275,18 +275,14 @@
   height: 14px;
 }
 
+/* Barras seguem o espectro real (SpectrumBars, ~30 fps, só transform). Antes: animação infinita
+   de height (layout a cada quadro do monitor, ~0,35 núcleo de GPU tocando) */
 .mini-bars-playing span {
   width: 3px;
+  height: 100%;
   background: var(--accent-red);
-  animation: mini-bounce 0.8s infinite ease-in-out alternate;
-}
-
-.mini-bars-playing span:nth-child(1) { height: 100%; animation-delay: 0.1s; }
-.mini-bars-playing span:nth-child(2) { height: 60%; animation-delay: 0.3s; }
-.mini-bars-playing span:nth-child(3) { height: 80%; animation-delay: 0.2s; }
-
-@keyframes mini-bounce {
-  0% { height: 20%; }
-  100% { height: 100%; }
+  transform: scaleY(0.2);
+  transform-origin: bottom;
+  will-change: transform;
 }
 

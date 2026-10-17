@@ -42,7 +42,8 @@ const api = {
     album: (id) => ipcRenderer.invoke("ytm:album", id),
     related: (id) => ipcRenderer.invoke("ytm:related", id),
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
-    addToPlaylist: (playlistId, videoId) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId }),
+    addToPlaylist: (playlistId, videoId, force) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId, force }),
+    createPlaylist: (title, videoId) => ipcRenderer.invoke("ytm:playlist-create", { title, videoId }),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),
     coverColor: (url) => ipcRenderer.invoke("ytm:cover-color", url)
   },
@@ -72,7 +73,8 @@ const api = {
     unlock: (pin) => ipcRenderer.invoke("security:unlock", pin),
     setPin: (pin, currentPin) => ipcRenderer.invoke("security:set-pin", { pin, currentPin }),
     removePin: (currentPin) => ipcRenderer.invoke("security:remove-pin", { currentPin }),
-    setAutoLock: (minutes) => ipcRenderer.invoke("security:set-autolock", minutes),
+    setAutoLock: (minutes, currentPin) => ipcRenderer.invoke("security:set-autolock", { minutes, currentPin }),
+    retryLoad: () => ipcRenderer.invoke("security:retry-load"),
     setLyricsExternal: (enabled) => ipcRenderer.invoke("security:set-lyrics-external", enabled),
     onLockChange: (callback) => {
       const handler = (_event, locked) => callback(locked === true);
@@ -91,10 +93,26 @@ const api = {
     ipcRenderer.on("update:status", handler);
     return () => ipcRenderer.removeListener("update:status", handler);
   },
+  // Integração com o Windows: bandeja, miniatura da barra de tarefas, teclas de mídia
+  desktop: {
+    setPlayback: (state) => ipcRenderer.send("desktop:playback", state),
+    setPrefs: (prefs) => ipcRenderer.send("desktop:prefs", prefs),
+    onMediaAction: (callback) => {
+      const handler = (_event, action) => callback(action);
+      ipcRenderer.on("desktop:media-action", handler);
+      return () => ipcRenderer.removeListener("desktop:media-action", handler);
+    }
+  },
   // Controles de Janela do Windows 11
   minimize: () => ipcRenderer.send("window-minimize"),
   maximize: () => ipcRenderer.send("window-maximize"),
-  close: () => ipcRenderer.send("window-close")
+  close: () => ipcRenderer.send("window-close"),
+  isMaximized: () => ipcRenderer.invoke("window-is-maximized"),
+  onMaximizedChange: (callback) => {
+    const handler = (_event, maximized) => callback(maximized === true);
+    ipcRenderer.on("window:maximized", handler);
+    return () => ipcRenderer.removeListener("window:maximized", handler);
+  }
 };
 
 // [SOMENTE DESENVOLVIMENTO] Dev Error Log e importação manual de cookie (React → Main).

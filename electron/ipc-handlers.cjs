@@ -7,7 +7,8 @@ const {
   clearSecureSession,
   hasSecureSession,
   isEncryptionAvailable,
-  looksLikeAuthenticatedSession
+  looksLikeAuthenticatedSession,
+  vaultLoadFailed
 } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
@@ -39,6 +40,10 @@ function registerWindowControls({ isTrustedSender, getMainWindow }) {
   ipcMain.on("window-minimize", withWindow((w) => w.minimize()));
   ipcMain.on("window-maximize", withWindow((w) => (w.isMaximized() ? w.unmaximize() : w.maximize())));
   ipcMain.on("window-close", withWindow((w) => w.close()));
+  ipcMain.handle("window-is-maximized", (event) => {
+    const mainWindow = getMainWindow();
+    return isTrustedSender(event) && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized();
+  });
 }
 
 // ==========================================
@@ -52,6 +57,10 @@ function registerAuthHandlers({ secureHandle }) {
       // Cofre existe mas o DPAPI está indisponível: não desconectar à força
       if (hasSecureSession() && !isEncryptionAvailable()) {
         return { isConnected: false, reason: "locked" };
+      }
+      // Cofre existe mas não abriu (disco/arquivo corrompido/chave trocada): não é "sem sessão", não desloga
+      if (hasSecureSession() && vaultLoadFailed()) {
+        return { isConnected: false, reason: "vault-unreadable" };
       }
       return { isConnected: false, reason: "no-session" };
     }
@@ -169,6 +178,7 @@ function registerYtmHandlers({ secureHandle }) {
         const status = auth.classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
+        if (err?.duplicate) return { success: false, duplicate: true, error: err.message };
         writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}\n${String(err?.stack || "").split("\n").slice(1, 6).join("\n")}` });
         return {
           success: false,
@@ -203,8 +213,12 @@ function registerYtmHandlers({ secureHandle }) {
   ytmHandle("ytm:related", (id) => ytmusic.related(needVideoId(id)));
   ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: needVideoId(a?.id), like: a?.like === true }));
   ytmHandle("ytm:playlist-add", (a) =>
-    ytmusic.addToPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId) })
+    ytmusic.addToPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId), force: a?.force === true })
   );
+  ytmHandle("ytm:playlist-create", (a) => {
+    const title = cleanText(a?.title, 150);
+    return title ? ytmusic.createPlaylist({ title, videoId: needVideoId(a?.videoId) }) : invalid();
+  });
   ytmHandle("ytm:cover-color", (url) => (isCoverUrl(url) ? coverColors(url) : invalid()));
   ytmHandle("ytm:lyrics", (t) =>
     ytmusic.lyrics({
@@ -265,7 +279,10 @@ function registerSecurityHandlers({ secureHandle }) {
   secHandle("security:unlock", (pin) => lock.unlock(typeof pin === "string" ? pin : ""));
   secHandle("security:set-pin", (a) => lock.setPin({ pin: a?.pin, currentPin: a?.currentPin }));
   secHandle("security:remove-pin", (a) => lock.removePin({ currentPin: a?.currentPin }));
-  secHandle("security:set-autolock", (minutes) => lock.setAutoLock(Number(minutes)));
+  secHandle("security:set-autolock", (a) =>
+    lock.setAutoLock(Number(a?.minutes), typeof a?.currentPin === "string" ? a.currentPin : "")
+  );
+  secHandle("security:retry-load", () => lock.retryLoad());
   secHandle("security:set-lyrics-external", (enabled) => lock.setLyricsExternal(enabled === true));
 
   // Abrir links externos no navegador padrão do sistema (Chrome, Edge, etc.)

@@ -5,6 +5,7 @@ import { CoverImage } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { formatDuration } from "../utils/time";
+import { pressable } from "../utils/a11y";
 
 export const QueueDrawer = () => {
   const { openAddToPlaylist } = useAddToPlaylist();
@@ -83,7 +84,7 @@ export const QueueDrawer = () => {
                 <div
                   key={`${track.id}-${idx}`}
                   className="queue-item"
-                  onClick={() => playTrack(track, queue)}
+                  {...pressable(() => playTrack(track, queue))}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     openAddToPlaylist(track);

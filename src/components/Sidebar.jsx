@@ -13,6 +13,7 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
+import { pressable } from "../utils/a11y";
 
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
@@ -103,7 +104,7 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
           <div
             key={pl.browseId}
             className={`playlist-item ${activeTab === "playlist-detail" && selectedPlaylist?.id === pl.id ? "active" : ""}`}
-            onClick={() => onSelectPlaylist?.(pl)}
+            {...pressable(() => onSelectPlaylist?.(pl))}
           >
             <div className="playlist-thumb">
               <img src={pl.cover} alt={pl.title} loading="lazy" />
@@ -120,7 +121,7 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
       <div className="sidebar-footer">
         <div 
           className="audio-engine-card"
-          onClick={() => setShowEqualizer(true)}
+          {...pressable(() => setShowEqualizer(true))}
           title="Clique para abrir o Equalizador"
         >
           <div className="engine-status">

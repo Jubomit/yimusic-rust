@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { 
   Play, 
   Minus, 
@@ -14,6 +14,7 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { useDevError, DEV_LOG_ENABLED } from "../context/DevErrorContext";
 import { useUpdate } from "../context/UpdateContext";
+import { pressable } from "../utils/a11y";
 
 export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTab = "home", setActiveTab = () => {}, isLogin = false }) => {
   const {
@@ -25,17 +26,20 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
   const { errors, openDevModal } = useDevError();
   const { status, installUpdate } = useUpdate();
 
+  // Segue a janela real (duplo clique na barra, Win+↑, Aero Snap), não só o clique no botão
   const [isMaximized, setIsMaximized] = useState(false);
-
-  const toggleMaximize = () => {
-    setIsMaximized(!isMaximized);
-  };
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.onMaximizedChange) return undefined;
+    api.isMaximized?.().then((m) => setIsMaximized(m === true)).catch(() => {});
+    return api.onMaximizedChange(setIsMaximized);
+  }, []);
 
   return (
     <header className={`titlebar select-none ${isLogin ? "titlebar-login-mode" : ""}`}>
       {/* Lado Esquerdo: Logo & Marca */}
       <div className="titlebar-left">
-        <div className="titlebar-logo" onClick={() => !isLogin && setActiveTab("home")}>
+        <div className="titlebar-logo" aria-label="Início" {...pressable(() => !isLogin && setActiveTab("home"))}>
           <div className="logo-badge">
             <Play size={14} fill="currentColor" strokeWidth={0} />
           </div>
@@ -133,12 +137,7 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
           <button 
             className="win-btn win-maximize" 
             title={isMaximized ? "Restaurar" : "Maximizar"}
-            onClick={() => {
-              if (window.electronAPI?.maximize) {
-                window.electronAPI.maximize();
-              }
-              toggleMaximize();
-            }}
+            onClick={() => window.electronAPI?.maximize?.()}
           >
             <Square size={12} />
           </button>

@@ -8,8 +8,8 @@ const { redactSecrets, redactDeep } = require("./security-utils.cjs");
 const { IS_DEV } = require("./app-env.cjs");
 
 // Diretório e arquivo persistente de Dev Error Logs
-// Empacotado (asar) é somente leitura: usa userData
-const LOGS_DIR = app.isPackaged
+// Empacotado (asar) é somente leitura: usa userData. Teste E2E também (a purga do teste não apaga o log do repo)
+const LOGS_DIR = app.isPackaged || process.env.YIMUSIC_TEST_USER_DATA
   ? path.join(app.getPath("userData"), "logs")
   : path.join(__dirname, "../logs");
 const DEV_LOG_FILE = path.join(LOGS_DIR, "dev-errors.log");
