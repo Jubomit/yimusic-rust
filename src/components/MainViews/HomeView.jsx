@@ -29,7 +29,7 @@ const mergeCoversIntoRecommended = (sections) => {
         ? {
             ...s,
             tracks: dedupeBy([...s.tracks, ...covers.tracks], "id"),
-            playlists: dedupeBy([...s.playlists, ...covers.playlists], "browseId")
+            playlists: dedupeBy([...s.playlists, ...covers.playlists], "id")
           }
         : s
     );
@@ -68,7 +68,8 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
     : feedSections;
   const state = moodQuery ? mood : feed;
 
-  const allTracks = sections.flatMap((s) => s.tracks);
+  // A mesma faixa pode estar em duas seções: a fila não pode ter cópias (clicar na 2ª pularia para a 1ª)
+  const allTracks = dedupeBy(sections.flatMap((s) => s.tracks), "id");
   const heroTracks = allTracks.slice(0, 3);
 
   return (
@@ -124,13 +125,13 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
         </div>
       )}
 
-      {sections.map((section) => {
+      {sections.map((section, sectionIndex) => {
         const isRecommended = !moodQuery && isRecommendedTitle(section.title);
         const canCollapse = isRecommended && section.tracks.length > RECOMMENDED_COLLAPSED;
         const shownTracks =
           canCollapse && !showAllRecommended ? section.tracks.slice(0, RECOMMENDED_COLLAPSED) : section.tracks;
         return (
-        <section key={section.title} className="content-section">
+        <section key={`${sectionIndex}-${section.title}`} className="content-section">
           <div className="section-header">
             <h2 className="section-title">{section.title}</h2>
             {canCollapse && (
@@ -156,7 +157,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
           {section.playlists.length > 0 && (
             <div className="playlists-grid">
               {section.playlists.map((pl) => (
-                <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} />
+                <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
               ))}
             </div>
           )}

@@ -75,6 +75,16 @@ const MainApp = () => {
     scrollRef.current?.scrollTo(0, 0);
   }, [activeTab, selectedPlaylist?.id]);
 
+  // Saiu da conta (logout, sessão revogada, pânico): a próxima conta não herda aba, playlist aberta nem busca
+  const accountOkNav = isAccountValid(userAccount);
+  useEffect(() => {
+    if (accountOkNav) return;
+    setActiveTab("home");
+    setSelectedMood("all");
+    setSearchQuery("");
+    setSelectedPlaylist(null);
+  }, [accountOkNav]);
+
   // Sidebar: recolhe sozinha em janelas estreitas (<900px); o botão alterna manualmente
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 900px)").matches);
   useEffect(() => {

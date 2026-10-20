@@ -88,11 +88,30 @@ export const GoogleLoginScreen = () => {
 
   const handleCopyCode = async () => {
     if (!deviceAuthData?.userCode) return;
+    let copied = false;
     try {
       await navigator.clipboard.writeText(deviceAuthData.userCode);
+      copied = true;
+    } catch {
+      // Sem permissão da área de transferência: tenta o caminho antigo
+      try {
+        const field = document.createElement("textarea");
+        field.value = deviceAuthData.userCode;
+        field.setAttribute("readonly", "");
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        copied = document.execCommand("copy");
+        field.remove();
+      } catch {
+        /* sem como copiar: o código continua visível na tela */
+      }
+    }
+    if (copied) {
       setCodeCopied(true);
       setTimeout(() => setCodeCopied(false), 2500);
-    } catch {}
+    }
   };
 
   const handleOpenAuthUrl = () => {

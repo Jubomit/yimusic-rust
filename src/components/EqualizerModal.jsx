@@ -39,7 +39,7 @@ export const EqualizerModal = () => {
   const pathD = `M 20,${svgHeight / 2} ` + points.map((p) => `L ${p}`).join(" ");
 
   return (
-    <div className="eq-modal-backdrop animate-fade-in" onClick={() => setShowEqualizer(false)}>
+    <div className="eq-modal-backdrop animate-fade-in" onClick={(e) => e.target === e.currentTarget && setShowEqualizer(false)}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Equalizador" className="eq-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
         {/* Cabeçalho */}
         <div className="eq-header">

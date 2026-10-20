@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { X, ListPlus, Loader2, ListMusic, Plus } from "lucide-react";
 import { ytm } from "../services/ytm";
 import { useYtm, invalidateYtmCache } from "../hooks/useYtm";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useToast } from "../context/ToastContext";
+import { useAudioPlayer } from "../context/AudioPlayerContext";
+import { isUserPlaylist } from "../utils/playlists";
 import { AsyncState, CoverImage } from "./MainViews/shared";
 import "../styles/addtoplaylist.css";
 
@@ -12,7 +14,10 @@ const errorText = (e, fallback) =>
 
 export const AddToPlaylistModal = ({ track, onClose }) => {
   const { showToast } = useToast();
+  const { isPlaylistPrivate } = useAudioPlayer();
   const [busyId, setBusyId] = useState(null);
+  // Trava síncrona: dois envios antes do re-render (duplo clique, Enter repetido) criariam duas playlists/adições
+  const inFlightRef = useRef(false);
   // Faixa já está na playlist: pergunta antes de adicionar de novo
   const [duplicateOf, setDuplicateOf] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -22,11 +27,12 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
 
   if (!track) return null;
 
-  // Só playlists de usuário (PL...): álbuns, mixes (RD), curtidas (LM) etc. não aceitam faixas
-  const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album" && /^PL/.test(pl.id));
+  // Só playlists de usuário (PL...): álbuns, mixes (RD), curtidas (LM) etc. não aceitam faixas; as ocultas no app ficam fora
+  const playlists = (data?.playlists || []).filter((pl) => isUserPlaylist(pl) && !isPlaylistPrivate(pl.id));
 
   const handlePick = async (pl, force = false) => {
-    if (busyId) return;
+    if (busyId || inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusyId(pl.id);
     try {
       await ytm.addToPlaylist(pl.id, track.id, force);
@@ -37,6 +43,7 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
       if (e.duplicate) setDuplicateOf(pl);
       else showToast(errorText(e, `Não foi possível adicionar a "${pl.title}"`), "error");
     } finally {
+      inFlightRef.current = false;
       setBusyId(null);
     }
   };
@@ -44,7 +51,8 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
   const handleCreate = async (e) => {
     e.preventDefault();
     const title = newName.trim();
-    if (!title || busyId) return;
+    if (!title || busyId || inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusyId("new");
     try {
       await ytm.createPlaylist(title, track.id);
@@ -54,12 +62,13 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
     } catch (err) {
       showToast(errorText(err, "Não foi possível criar a playlist"), "error");
     } finally {
+      inFlightRef.current = false;
       setBusyId(null);
     }
   };
 
   return (
-    <div className="atp-backdrop" onClick={onClose}>
+    <div className="atp-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -137,7 +146,7 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
                 <p className="atp-empty">Nenhuma playlist encontrada na sua biblioteca.</p>
               ) : (
                 playlists.map((pl) => (
-                  <button key={pl.browseId} className="atp-item" onClick={() => handlePick(pl)} disabled={!!busyId}>
+                  <button key={pl.id} className="atp-item" onClick={() => handlePick(pl)} disabled={!!busyId}>
                     <CoverImage src={pl.cover} alt={pl.title} className="atp-item-cover" />
                     <span className="atp-item-title">{pl.title}</span>
                     {busyId === pl.id ? <Loader2 size={16} className="animate-spin" /> : <ListMusic size={16} />}

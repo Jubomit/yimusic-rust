@@ -49,6 +49,9 @@ function registerWindowControls({ isTrustedSender, getMainWindow }) {
 // ==========================================
 // Autenticação Segura
 // ==========================================
+// Veredito "revogada" de uma consulta antiga não vale se o cofre mudou (login novo) ou há login em andamento
+const staleVerdict = (checkedCookie) => loadSecureSession() !== checkedCookie || auth.isLoginInProgress();
+
 function registerAuthHandlers({ secureHandle }) {
   // Verificar se há uma conta já salva no cofre ao iniciar
   secureHandle("auth:get-account", async () => {
@@ -70,7 +73,8 @@ function registerAuthHandlers({ secureHandle }) {
       return { isConnected: true, account: result.account };
     }
     if (result.status === "revoked") {
-      await auth.purgeCredentials({ full: false });
+      // A consulta levou segundos: só purga se o cofre ainda é a sessão consultada e nenhum login novo começou
+      if (!staleVerdict(savedCookie)) await auth.purgeCredentials({ full: false });
       return { isConnected: false, reason: "revoked", message: auth.REVOKED_SESSION_MESSAGE };
     }
     // offline / erro temporário: mantém a sessão e o perfil local
@@ -115,7 +119,7 @@ function registerAuthHandlers({ secureHandle }) {
       return { success: true, account: result.account };
     }
     if (result.status === "revoked") {
-      await auth.purgeCredentials({ full: false });
+      if (!staleVerdict(savedCookie)) await auth.purgeCredentials({ full: false });
       return { success: false, revoked: true, error: auth.REVOKED_SESSION_MESSAGE };
     }
     if (result.status === "offline") {

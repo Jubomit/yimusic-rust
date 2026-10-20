@@ -179,11 +179,12 @@ function isAbortError(err) {
 async function load(videoId, shouldAutoplay) {
   if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
   const gen = ++loadGen;
+  // Antes dos awaits: um pause/play dado enquanto a janela abre vale mais que o pedido de carga (não pode ser sobrescrito depois)
+  autoplay = shouldAutoplay !== false;
   const w = await ensureWindow();
   await syncCookies(session.fromPartition(PARTITION)); // troca de conta entre faixas
   if (gen !== loadGen) return; // pedido mais novo assumiu: o último vence
   if (w.isDestroyed()) throw new Error("O player foi encerrado.");
-  autoplay = shouldAutoplay !== false;
   try {
     await w.loadURL(WATCH_URL + videoId);
   } catch (err) {

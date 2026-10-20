@@ -83,7 +83,7 @@ export const ExploreView = ({ onSelectPlaylist }) => {
         {playlists.length > 0 && (
           <div className="playlists-grid" style={{ marginTop: 24 }}>
             {playlists.map((pl) => (
-              <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} />
+              <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
             ))}
           </div>
         )}

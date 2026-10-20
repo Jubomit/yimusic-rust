@@ -645,8 +645,14 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   return report;
 }
 
+// Há login em andamento (janela do Google aberta ou código de dispositivo pendente)?
+function isLoginInProgress() {
+  return !!pendingLogin || !!activeDeviceAuth || !!(activeAuthWindow && !activeAuthWindow.isDestroyed());
+}
+
 module.exports = {
   init,
+  isLoginInProgress,
   REVOKED_SESSION_MESSAGE,
   buildFallbackProfile,
   classifyInnertubeError,

@@ -1,7 +1,7 @@
 // Processo principal: inicialização, endurecimento do Electron e janela principal.
 // Lógica por área: auth.cjs (login/purga), ipc-guard.cjs + ipc-handlers.cjs (IPC), logging.cjs (Dev Error Log),
 // app-env.cjs (modo dev, origens confiáveis), player.cjs, ytmusic.cjs, vault.cjs, lock.cjs.
-const { app, BrowserWindow, session, Menu } = require("electron");
+const { app, BrowserWindow, session, Menu, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { loadSecureSession } = require("./vault.cjs");
@@ -89,20 +89,25 @@ function createMainWindow() {
   const indexPath = path.join(__dirname, "../dist/index.html");
 
   if (IS_DEV) {
-    mainWindow.loadURL(DEV_URL);
+    mainWindow.loadURL(DEV_URL).catch(() => {}); // o did-fail-load abaixo tenta de novo
 
     // Se o Vite demorar alguns milissegundos a mais na primeira inicialização, tenta reconectar
     mainWindow.webContents.on("did-fail-load", () => {
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.loadURL(DEV_URL);
+          mainWindow.loadURL(DEV_URL).catch(() => {});
         }
       }, 500);
     });
   } else if (fs.existsSync(indexPath)) {
-    mainWindow.loadFile(indexPath);
+    mainWindow.loadFile(indexPath).catch((err) =>
+      writeDevErrorLog({ source: "BACKEND", type: "LoadError", message: `Falha ao abrir a interface: ${err?.message || err}` })
+    );
   } else {
-    mainWindow.loadURL(DEV_URL);
+    // Instalado sem dist/: nunca cair no localhost (qualquer processo local na porta 5173 desenharia a interface, e a tela de PIN)
+    writeDevErrorLog({ source: "BACKEND", type: "LoadError", message: "dist/index.html não encontrado." });
+    dialog.showErrorBox("YiMusic", "Arquivos do aplicativo não encontrados. Reinstale o YiMusic.");
+    app.quit();
   }
 
   // Links externos abrem no navegador do sistema; a janela do app nunca carrega sites de terceiros
@@ -175,8 +180,15 @@ function hardenMainSession() {
   // Janela principal (sessão padrão): nenhuma permissão de dispositivo/página é concedida
   // (câmera, microfone, geolocalização, notificações, USB/HID/serial...) e nada é baixado em disco.
   const mainSession = session.defaultSession;
-  mainSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  mainSession.setPermissionCheckHandler(() => false);
+  // Única exceção: copiar texto para a área de transferência (botão "copiar" do código de login), só da janela principal
+  const allowPermission = (wc, permission) => {
+    if (permission !== "clipboard-sanitized-write" || !wc || !mainWindow || mainWindow.isDestroyed()) return false;
+    if (wc !== mainWindow.webContents) return false;
+    const url = wc.getURL();
+    return isAppFileUrl(url) || isDevOrigin(url);
+  };
+  mainSession.setPermissionRequestHandler((wc, permission, callback) => callback(allowPermission(wc, permission)));
+  mainSession.setPermissionCheckHandler((wc, permission) => allowPermission(wc, permission));
   mainSession.setDevicePermissionHandler(() => false);
   mainSession.on("will-download", (event) => event.preventDefault());
 

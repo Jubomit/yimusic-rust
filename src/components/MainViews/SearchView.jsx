@@ -88,7 +88,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
               <h3 className="section-title text-lg">Playlists</h3>
               <div className="playlists-grid">
                 {playlists.map((pl) => (
-                  <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} />
+                  <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
                 ))}
               </div>
             </section>

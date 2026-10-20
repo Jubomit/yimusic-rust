@@ -75,6 +75,10 @@ export const loadPrefs = () => {
   return prefs;
 };
 
+// Campo salvo só vale com o mesmo tipo do padrão (um localStorage editado não pode derrubar a renderização)
+const isValidTrackField = (key, value) =>
+  value !== undefined && typeof value === typeof EMPTY_TRACK[key] && (typeof value !== "number" || Number.isFinite(value));
+
 // Última sessão (fila, faixa, tempo)
 export const loadSession = () => {
   const s = readJson(SESSION_KEY);
@@ -82,7 +86,7 @@ export const loadSession = () => {
   const queue = s.queue
     .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
     .slice(0, MAX_SAVED_QUEUE)
-    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([, v]) => v !== undefined)) }));
+    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v))) }));
   if (!queue.length) return null;
   let index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
   // O índice salvo não bate com a faixa salva (fila editada/filtrada): procura pelo id

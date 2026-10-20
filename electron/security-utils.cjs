@@ -59,9 +59,9 @@ const KEY_PREFIX = "(?:[\\w-]{0,40}[_-])?";
 
 const REDACTIONS = [
   // Cabeçalhos
-  [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]+|x-youtube-[\w-]+)\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
+  [/(\b(?:authorization|cookie|set-cookie|x-goog-[\w-]{1,64}|x-youtube-[\w-]{1,64})\s*[:=]\s*)[^\r\n]+/gi, "$1[REDACTED]"],
   // Cabeçalhos despejados em JSON (ex.: HttpError do electron-updater): "set-cookie": [...] / "cookie": "..."
-  [/("(?:set-cookie|cookie|authorization|proxy-authorization|x-goog-[\w-]+|x-youtube-[\w-]+)"\s*:\s*)(\[[^\]]*\]|"[^"]*")/gi, '$1"[REDACTED]"'],
+  [/("(?:set-cookie|cookie|authorization|proxy-authorization|x-goog-[\w-]{1,64}|x-youtube-[\w-]{1,64})"\s*:\s*)(\[[^\]]*\]|"[^"]*")/gi, '$1"[REDACTED]"'],
   [/\b(SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+[\w-]+/gi, "$1 [REDACTED]"],
   [/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, "$1 [REDACTED]"],
   // Cookies conhecidos: NOME=valor
@@ -73,7 +73,8 @@ const REDACTIONS = [
   [/\bya29\.[\w-]{10,}/g, "[REDACTED]"],
   [/\b1\/\/[\w-]{20,}/g, "[REDACTED]"],
   // Query string de qualquer URL (pode carregar assinatura/token)
-  [/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[REDACTED]"]
+  // (host+caminho limitado: sem teto o regex era quadrático em textos com muitos "http://" seguidos)
+  [/(https?:\/\/[^\s?#"'<>]{1,1024})\?[^\s"'<>]*/gi, "$1?[REDACTED]"]
 ];
 
 const SENSITIVE_KEY_RE = new RegExp(`^${KEY_PREFIX}(?:${SENSITIVE_KEYS})$`, "i");
@@ -165,8 +166,15 @@ function isExternalOpenAllowed(url) {
     if (u.protocol !== "https:" || u.username || u.password) return false;
     const host = u.hostname.toLowerCase();
     if (!EXTERNAL_HOSTS.has(host)) return false;
-    if (host.endsWith("google.com") && GOOGLE_REDIRECT_PATH_RE.test(u.pathname)) return false;
-    if (YOUTUBE_REDIRECT_PATH_RE.test(u.pathname)) return false;
+    // Decodifica antes de testar: "/%72edirect" é "/redirect" para o servidor
+    let pathname;
+    try {
+      pathname = decodeURIComponent(u.pathname);
+    } catch {
+      return false;
+    }
+    if (host.endsWith("google.com") && GOOGLE_REDIRECT_PATH_RE.test(pathname)) return false;
+    if (YOUTUBE_REDIRECT_PATH_RE.test(pathname)) return false;
     return true;
   } catch {
     return false;
@@ -176,7 +184,8 @@ function isExternalOpenAllowed(url) {
 // Navegação da janela de login: Google/YouTube/gstatic (qualquer subdomínio, o login usa vários),
 // exceto subdomínios que servem conteúdo de terceiros
 const LOGIN_NAV_HOST_RE = /^(?:[a-z0-9-]+\.)*(?:google\.com|google\.com\.br|youtube\.com|gstatic\.com)$/i;
-const USER_CONTENT_HOST_RE = /^(?:sites|script|docs|drive|translate|groups|blogger|storage|firebase|appspot)\./i;
+// Em qualquer posição: "evil.script.google.com" também serve conteúdo de terceiros
+const USER_CONTENT_HOST_RE = /(?:^|\.)(?:sites|script|docs|drive|translate|groups|blogger|storage|firebase|appspot)\./i;
 
 function isLoginNavHost(url) {
   try {

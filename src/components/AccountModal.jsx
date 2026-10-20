@@ -213,7 +213,7 @@ export const AccountModal = () => {
 
   if (userAccount?.isConnected) {
     return (
-      <div className="account-modal-backdrop animate-fade-in" onClick={() => setShowAccountModal(false)}>
+      <div className="account-modal-backdrop animate-fade-in" onClick={(e) => e.target === e.currentTarget && setShowAccountModal(false)}>
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Conta" className="account-modal-card glass-panel am-card" onClick={(e) => e.stopPropagation()}>
           <div className="am-head">
             <div className="am-head-title">
@@ -323,7 +323,7 @@ export const AccountModal = () => {
 
 
   return (
-    <div className="account-modal-backdrop animate-fade-in" onClick={() => setShowAccountModal(false)}>
+    <div className="account-modal-backdrop animate-fade-in" onClick={(e) => e.target === e.currentTarget && setShowAccountModal(false)}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Conta" className="account-modal-card glass-panel" onClick={(e) => e.stopPropagation()}>
         {/* Cabeçalho do Modal */}
         <div className="account-header">

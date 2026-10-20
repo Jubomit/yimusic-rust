@@ -14,13 +14,15 @@ import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
 import { pressable } from "../utils/a11y";
+import { isSystemPlaylist } from "../utils/playlists";
 import { CoverImage } from "./MainViews/shared";
 
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
   const { likedTrackIds, setShowEqualizer, isPlaylistPrivate } = useAudioPlayer();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
-  const playlists = (data?.playlists || []).filter((pl) => !isPlaylistPrivate(pl.id));
+  // Só playlists de verdade: Curtidas (LM) e Episódios (SE) já têm entrada própria e álbuns ficam na Biblioteca
+  const playlists = (data?.playlists || []).filter((pl) => pl.kind === "playlist" && !isSystemPlaylist(pl) && !isPlaylistPrivate(pl.id));
 
   return (
     <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
@@ -103,7 +105,7 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
       <div className="playlists-list custom-scrollbar">
         {playlists.map((pl) => (
           <div
-            key={pl.browseId}
+            key={pl.id}
             className={`playlist-item ${activeTab === "playlist-detail" && selectedPlaylist?.id === pl.id ? "active" : ""}`}
             {...pressable(() => onSelectPlaylist?.(pl))}
           >

@@ -8,9 +8,14 @@ let epoch = 0; // sobe a cada invalidação: respostas de antes dela não entram
 const listeners = new Set();
 
 // Esquece o cache sem recarregar nada (ex.: após curtir/descurtir, para a próxima visita buscar dados novos)
+// Respostas em andamento que começaram antes (ex.: curtidas pedidas antes de descurtir) são descartadas e refeitas
 export const dropYtmCache = (prefix = "") => {
+  epoch += 1;
   for (const key of cache.keys()) {
     if (key.startsWith(prefix)) cache.delete(key);
+  }
+  for (const key of inflight.keys()) {
+    if (key.startsWith(prefix)) inflight.delete(key);
   }
 };
 
@@ -78,11 +83,15 @@ export function useYtm(key, loader) {
     }
 
     let cancelled = false;
+    const startedAt = epoch;
     // Trocar de chave não mostra os dados da chave anterior como se fossem desta
     setState((prev) => ({ data: prev.key === key ? prev.data : null, key, error: null, loading: true }));
     fetchShared(key, () => loaderRef.current())
       .then((data) => {
-        if (!cancelled) setState({ data, key, error: null, loading: false });
+        if (cancelled) return;
+        // Houve invalidação durante a consulta: a resposta pode estar velha, busca de novo
+        if (startedAt !== epoch) setNonce((n) => n + 1);
+        else setState({ data, key, error: null, loading: false });
       })
       .catch((error) => {
         if (!cancelled) setState({ data: null, key, error, loading: false });

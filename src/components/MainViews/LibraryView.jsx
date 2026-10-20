@@ -5,12 +5,14 @@ import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard } from "./shared";
 import { pressable } from "../../utils/a11y";
+import { isSystemPlaylist } from "../../utils/playlists";
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   const { likedTrackIds, likedSet, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
   const [showPrivate, setShowPrivate] = useState(false);
   const { data, loading, error, reload } = useYtm("library", () => ytm.library());
-  const allPlaylists = data?.playlists || [];
+  // Curtidas (LM) e Episódios (SE) têm card/entrada própria: não repetir na grade
+  const allPlaylists = (data?.playlists || []).filter((pl) => !isSystemPlaylist(pl));
   const privateCount = allPlaylists.filter((pl) => isPlaylistPrivate(pl.id)).length;
   const playlists = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
   const likedTracks = Object.values(likedTracksData).filter((t) => likedSet.has(t.id));
@@ -35,8 +37,16 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           </div>
           <button
             className="lib-play-hover"
-            onClick={(e) => {
+            onClick={async (e) => {
               e.stopPropagation();
+              // Toca todas as curtidas da conta (não só as da sessão); sem rede/lista, cai nas locais ou abre a tela
+              try {
+                const liked = await ytm.liked();
+                const tracks = (liked?.tracks || []).filter((t) => likedSet.has(t.id) || !likedTrackIds.length);
+                if (tracks.length > 0) return playTrack(tracks[0], tracks);
+              } catch {
+                /* usa as locais */
+              }
               if (likedTracks.length > 0) playTrack(likedTracks[0], likedTracks);
               else setActiveTab("liked");
             }}
@@ -95,7 +105,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
         )}
         <div className="playlists-grid">
           {playlists.map((pl) => (
-            <PlaylistCard key={pl.browseId} playlist={pl} onOpen={onSelectPlaylist} showPrivate={showPrivate} />
+            <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} showPrivate={showPrivate} />
           ))}
         </div>
       </section>

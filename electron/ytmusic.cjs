@@ -3,6 +3,8 @@
 // A reprodução fica em electron/player.cjs (janela oculta do YouTube Music); cookies/tokens nunca saem daqui.
 const crypto = require("crypto");
 const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc } = require("./lyrics-utils.cjs");
+const { stripVl, dedupeCards } = require("./playlist-utils.cjs");
+const { vaultLoadFailed } = require("./vault.cjs");
 
 let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
@@ -92,6 +94,8 @@ function reset() {
 // Dados pessoais (biblioteca, curtidas) exigem sessão por cookie
 function requirePersonal() {
   if (!cookieSession()) {
+    // Cofre que existe mas não abriu agora (disco ocupado, arquivo travado): não mandar o usuário logar de novo
+    if (vaultLoadFailed()) throw new Error("Não foi possível abrir a sessão salva agora. Tente de novo em instantes.");
     const err = new Error(
       "Biblioteca e curtidas da conta exigem entrar pela janela do Google (login com cookies). O login por código só libera busca, reprodução e playlists públicas."
     );
@@ -161,7 +165,7 @@ function toPlaylistCard(item) {
   const type = item.item_type;
   if (type && type !== "playlist" && type !== "album") return null;
   return {
-    id: String(rawId).replace(/^VL/, ""),
+    id: stripVl(rawId),
     kind: type === "album" ? "album" : "playlist",
     browseId: String(rawId),
     title: txt(item.title) || "Playlist",
@@ -198,7 +202,7 @@ async function search(query) {
   const plItems = playlists?.contents?.[0]?.contents || [];
   return {
     tracks: dedupeTracks(songItems.map((i) => toTrack(i))),
-    playlists: plItems.map(toPlaylistCard).filter(Boolean)
+    playlists: dedupeCards(plItems.map(toPlaylistCard))
   };
 }
 
@@ -210,7 +214,7 @@ async function home() {
     const title = txt(section.header?.title);
     const items = section.contents || [];
     const tracks = dedupeTracks(items.map((i) => (i.item_type === "song" || i.item_type === "video" || i.video_id ? toTrack(i) : null)));
-    const playlists = items.map(toPlaylistCard).filter(Boolean);
+    const playlists = dedupeCards(items.map(toPlaylistCard));
     if (title && (tracks.length || playlists.length)) sections.push({ title, tracks, playlists });
   }
   return { sections };
@@ -281,8 +285,7 @@ async function libraryPlaylists(client) {
     const c = page.contents;
     items = items.concat(c?.items || c?.contents || []);
   }
-  const seen = new Set();
-  return items.map(toPlaylistCard).filter((pl) => pl && !seen.has(pl.browseId) && seen.add(pl.browseId));
+  return dedupeCards(items.map(toPlaylistCard));
 }
 
 async function library() {

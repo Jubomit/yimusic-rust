@@ -245,3 +245,25 @@ test("imageSize: lê dimensões de PNG e JPEG sem decodificar", () => {
   assert.deepEqual(imageSize(jpg), { width: 640, height: 480 });
   assert.equal(imageSize(Buffer.from("RIFFxxxxWEBP")), null);
 });
+
+test("open-external: redirecionador com caminho codificado também é recusado", () => {
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com/%72edirect?q=https://evil.com"), false);
+  assert.equal(isExternalOpenAllowed("https://www.google.com/%75rl?q=https://evil.com"), false);
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com/%E0%A4%A"), false);
+  assert.equal(isExternalOpenAllowed("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), true);
+});
+
+test("login: subdomínio de conteúdo de terceiros é recusado em qualquer posição", () => {
+  assert.equal(isLoginNavHost("https://evil.script.google.com/a"), false);
+  assert.equal(isLoginNavHost("https://script.google.com/a"), false);
+  assert.equal(isLoginNavHost("https://accounts.google.com/signin"), true);
+});
+
+test("redactSecrets: texto patológico de 64 KB não trava o processo principal", () => {
+  for (const text of ["http://".repeat(9362), "https://a".repeat(7000), "x-goog-".repeat(9000), "x-youtube-".repeat(6000)]) {
+    const started = Date.now();
+    redactSecrets(text);
+    assert.ok(Date.now() - started < 250, `redactSecrets lento (${Date.now() - started} ms)`);
+  }
+  assert.equal(redactSecrets("x-goog-api-key: SECRET"), "x-goog-api-key: [REDACTED]");
+});

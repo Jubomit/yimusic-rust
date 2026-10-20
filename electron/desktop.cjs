@@ -192,6 +192,10 @@ function attachWindow(w) {
       w.hide();
     }
   });
+  // Logoff/desligamento do Windows: não segura o encerramento com "fechar para a bandeja"
+  w.on("session-end", () => {
+    quitting = true;
+  });
   w.once("ready-to-show", updateThumbar);
   w.webContents.on("did-finish-load", updateThumbar);
 }
