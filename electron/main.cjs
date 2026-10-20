@@ -60,6 +60,11 @@ app.commandLine.appendSwitch("disable-features", "WebAuthentication,WebAuthnExte
 // O player oculto só precisa do áudio: decodificar vídeo na GPU derrubava o processo de GPU a cada troca de faixa
 app.commandLine.appendSwitch("disable-accelerated-video-decode");
 
+// Cada faixa é um loadURL no mesmo processo oculto e o V8 adia a coleta das páginas antigas do YouTube Music
+// (+~75 MB por troca; 60 trocas = ~4 GB). Com teto de heap o player estabiliza em ~700 MB.
+// Vem depois da recusa de --js-flags acima: aquela checagem só barra flags passadas de fora.
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=384");
+
 // ==========================================
 // Janela Principal
 // ==========================================

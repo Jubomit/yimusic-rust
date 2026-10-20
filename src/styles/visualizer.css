@@ -2,6 +2,8 @@
 .visualizer-card {
   width: 700px;
   background: rgba(14, 14, 20, 0.95);
+  /* Fundo quase opaco: o blur do .glass-panel não aparece e era refeito a cada quadro do canvas */
+  backdrop-filter: none;
   padding: 24px;
   border-radius: var(--radius-lg);
 }

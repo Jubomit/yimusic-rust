@@ -22,6 +22,11 @@ export const VisualizerOverlay = () => {
     let animationId;
     let width = 640;
     let height = 220;
+    // Só redesenha com espectro novo (~30/s): a cada quadro (144 Hz) custava ~1 núcleo de GPU
+    let dirty = true;
+    const unsub = spectrum.subscribe(() => {
+      dirty = true;
+    });
 
     // Ajusta o canvas ao container, respeitando devicePixelRatio
     const resize = () => {
@@ -38,12 +43,16 @@ export const VisualizerOverlay = () => {
         canvas.height = h;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dirty = true;
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
 
     const render = () => {
+      animationId = requestAnimationFrame(render);
+      if (!dirty || document.hidden) return;
+      dirty = false;
       ctx.clearRect(0, 0, width, height);
       const frequencyData = spectrum.get();
       const currentTrack = trackRef.current;
@@ -79,8 +88,6 @@ export const VisualizerOverlay = () => {
         ctx.arc(x + barWidth / 2, y - 4, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      animationId = requestAnimationFrame(render);
     };
 
     render();
@@ -88,6 +95,7 @@ export const VisualizerOverlay = () => {
     return () => {
       cancelAnimationFrame(animationId);
       observer.disconnect();
+      unsub();
     };
   }, [showVisualizer]);
 
@@ -123,7 +131,7 @@ export const VisualizerOverlay = () => {
             <span className="pill-dot"></span>
             <span>{currentTrack.title} — {currentTrack.artist}</span>
           </div>
-          <span className="visualizer-hint">Processamento FFT Web Audio a 60 FPS</span>
+          <span className="visualizer-hint">Processamento FFT Web Audio a 30 FPS</span>
         </div>
       </div>
     </div>

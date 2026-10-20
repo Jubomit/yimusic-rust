@@ -178,6 +178,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const playingSinceRef = useRef(0); // desde quando o player oculto informa "tocando" sem parar
   // O player oculto falhou (erro de mídia ou processo encerrado): o próximo Play recarrega a faixa
   const needsReloadRef = useRef(false);
+  const mediaErrorIdRef = useRef(""); // faixa cujo erro de mídia já foi tratado (o preload repete o estado)
   const pageReadyRef = useRef(true); // a página carregada no player oculto já é a da faixa atual
   const queueRef = useRef(queue);
   const playedRef = useRef(new Set()); // ids já sorteados no shuffle (repeat desligado termina quando acabam)
@@ -222,12 +223,23 @@ export const AudioPlayerProvider = ({ children }) => {
       setIsAd(s.ad);
       setIsBuffering(s.buffering);
       if (s.error) {
-        console.error(`Falha ao reproduzir "${track.title}" (${track.id}): ${s.error}`);
         needsReloadRef.current = true;
         playingSinceRef.current = 0;
+        if (mediaErrorIdRef.current === track.id) return;
+        mediaErrorIdRef.current = track.id;
+        console.error(`Falha ao reproduzir "${track.title}" (${track.id}): ${s.error}`);
+        // Algumas faixas dão erro de mídia perto do fim: vale como fim (antes a música parava sem aviso
+        // e cada Play recarregava no mesmo ponto e falhava de novo)
+        const at = Math.max(timeRef.current, s.currentTime);
+        if (s.duration > 0 && at >= s.duration - 15) {
+          handleEndedRef.current();
+          return;
+        }
         setIsPlaying(false);
+        showToast("Erro ao tocar esta faixa. Toque em Play para tentar de novo.", "error");
         return;
       }
+      if (s.playing) mediaErrorIdRef.current = "";
       if (s.playing) needsReloadRef.current = false; // o YouTube se recuperou sozinho
       if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
       // Recarga com posição pendente: eventos da página antiga (mesmo videoId) não valem
