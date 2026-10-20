@@ -11,7 +11,7 @@ export const SORT_OPTIONS = [
 ];
 
 // Minúsculas e sem acento: "Açaí" casa com "acai"
-const normalize = (s) =>
+export const normalize = (s) =>
   String(s || "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")

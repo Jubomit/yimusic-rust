@@ -1,10 +1,39 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Play, Sparkles, Shuffle } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, TrackCard, PlaylistCard, CoverImage } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
+import { normalize } from "../../utils/trackFilter";
+
+const COVERS_TITLE = "covers e remixes";
+// No feed real a seção vem como "Vídeos de música recomendados"
+const isRecommendedTitle = (title) => /recomendad/.test(normalize(title));
+const RECOMMENDED_COLLAPSED = 16;
+
+const dedupeBy = (list, key) => {
+  const seen = new Set();
+  return list.filter((x) => !seen.has(x[key]) && seen.add(x[key]));
+};
+
+// "Covers e remixes" sai; suas faixas entram em "Músicas recomendadas"
+const mergeCoversIntoRecommended = (sections) => {
+  const isTitle = (s, title) => normalize(s.title).trim() === title;
+  const covers = sections.find((s) => isTitle(s, COVERS_TITLE));
+  if (!covers) return sections;
+  return sections
+    .filter((s) => s !== covers)
+    .map((s) =>
+      isRecommendedTitle(s.title)
+        ? {
+            ...s,
+            tracks: dedupeBy([...s.tracks, ...covers.tracks], "id"),
+            playlists: dedupeBy([...s.playlists, ...covers.playlists], "browseId")
+          }
+        : s
+    );
+};
 
 // Cada humor vira uma busca no YouTube Music
 const MOOD_QUERIES = {
@@ -22,6 +51,12 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
   const feed = useYtm(moodQuery ? null : "home", () => ytm.home());
   const mood = useYtm(moodQuery ? `search:${moodQuery}` : null, () => ytm.search(moodQuery));
 
+  const [showAllRecommended, setShowAllRecommended] = useState(false);
+
+  const feedSections = useMemo(
+    () => mergeCoversIntoRecommended(feed.data?.sections || []),
+    [feed.data]
+  );
   const sections = moodQuery
     ? [
         {
@@ -30,7 +65,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
           playlists: mood.data?.playlists || []
         }
       ]
-    : feed.data?.sections || [];
+    : feedSections;
   const state = moodQuery ? mood : feed;
 
   const allTracks = sections.flatMap((s) => s.tracks);
@@ -89,15 +124,30 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
         </div>
       )}
 
-      {sections.map((section) => (
+      {sections.map((section) => {
+        const isRecommended = !moodQuery && isRecommendedTitle(section.title);
+        const canCollapse = isRecommended && section.tracks.length > RECOMMENDED_COLLAPSED;
+        const shownTracks =
+          canCollapse && !showAllRecommended ? section.tracks.slice(0, RECOMMENDED_COLLAPSED) : section.tracks;
+        return (
         <section key={section.title} className="content-section">
           <div className="section-header">
             <h2 className="section-title">{section.title}</h2>
+            {canCollapse && (
+              <button
+                type="button"
+                className="section-more-btn"
+                aria-expanded={showAllRecommended}
+                onClick={() => setShowAllRecommended((v) => !v)}
+              >
+                {showAllRecommended ? "Ver menos" : `Ver mais (${section.tracks.length - RECOMMENDED_COLLAPSED})`}
+              </button>
+            )}
           </div>
 
-          {section.tracks.length > 0 && (
+          {shownTracks.length > 0 && (
             <div className="quick-picks-grid">
-              {section.tracks.map((track) => (
+              {shownTracks.map((track) => (
                 <TrackCard key={track.id} track={track} queue={section.tracks} />
               ))}
             </div>
@@ -111,7 +161,8 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
             </div>
           )}
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 };

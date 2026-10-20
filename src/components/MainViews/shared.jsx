@@ -10,7 +10,7 @@ import "../../styles/skeleton.css";
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
 // falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
-const COVER_RETRY_DELAYS = [1500, 4000];
+const COVER_RETRY_DELAYS = [1500, 4000, 8000, 15000, 30000];
 
 // Capa com fallback (ícone) quando a imagem falha ou não existe
 export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
