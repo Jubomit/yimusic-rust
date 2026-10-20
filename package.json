@@ -4,7 +4,7 @@
   "author": "Junior",
   "description": "YiMusic - Player desktop moderno para YouTube Music desenvolvido por Junior",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
