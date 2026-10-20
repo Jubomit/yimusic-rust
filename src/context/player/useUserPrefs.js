@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { PRIVATE_PLAYLISTS_KEY, DISCORD_KEY, readStringArray, writeJson, removeKeys } from "./storage";
+import { PRIVATE_PLAYLISTS_KEY, readStringArray, writeJson, removeKeys } from "./storage";
 
 // Playlists privadas: ocultas só no app (nada muda no YouTube)
 export const usePrivatePlaylists = () => {
@@ -24,31 +24,4 @@ export const usePrivatePlaylists = () => {
   };
 
   return { privatePlaylistIds, privateSet, isPlaylistPrivate, togglePrivatePlaylist, resetPrivatePlaylists };
-};
-
-// Discord RPC: só preferência salva (sem integração ainda); desativado por padrão
-export const useDiscordPref = () => {
-  const [discordRpcEnabled, setDiscordRpcState] = useState(() => {
-    try {
-      return localStorage.getItem(DISCORD_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
-
-  const setDiscordRpcEnabled = (enabled) => {
-    setDiscordRpcState(!!enabled);
-    try {
-      localStorage.setItem(DISCORD_KEY, enabled ? "true" : "false");
-    } catch {
-      /* sem armazenamento: vale só nesta sessão */
-    }
-  };
-
-  const resetDiscordPref = () => {
-    setDiscordRpcState(false);
-    removeKeys(DISCORD_KEY);
-  };
-
-  return { discordRpcEnabled, setDiscordRpcEnabled, resetDiscordPref };
 };

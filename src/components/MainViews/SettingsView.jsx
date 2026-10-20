@@ -1,11 +1,9 @@
-import React from "react";
-import { Palette, Plug, RefreshCw, Info, Monitor, Radio } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Palette, Info, Monitor, Radio } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
-import { useUpdate } from "../../context/UpdateContext";
 import { ThemeToggle } from "../ThemeToggle";
 import { SecurityPanel } from "../SecurityPanel";
 import { SleepTimerSetting } from "../SleepTimerSetting";
-import { updateLabel } from "../../utils/updateLabel";
 
 const Switch = ({ checked, onChange, label }) => (
   <label className="st-switch">
@@ -25,10 +23,20 @@ const Row = ({ title, desc, children }) => (
 );
 
 export const SettingsView = () => {
-  const { discordRpcEnabled, setDiscordRpcEnabled, autoRadio, setAutoRadio, desktopPrefs, setDesktopPref } = useAudioPlayer();
+  const { autoRadio, setAutoRadio, desktopPrefs, setDesktopPref } = useAudioPlayer();
   const isDesktop = !!window.electronAPI?.desktop;
-  const { version, status, checkForUpdates } = useUpdate();
-  const busy = status.state === "disabled" || status.state === "checking" || status.state === "downloading";
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    window.electronAPI
+      ?.getAppVersion?.()
+      .then((r) => alive && setVersion(typeof r?.version === "string" ? r.version : ""))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
     <div className="settings-view animate-fade-in">
@@ -79,40 +87,15 @@ export const SettingsView = () => {
       )}
 
       <section className="st-card glass-panel">
-        <h2 className="st-card-title"><Plug size={16} />Integrações</h2>
-        <Row
-          title="Discord Rich Presence"
-          desc="Mostrar a faixa atual no seu perfil do Discord. Integração ainda não disponível: a preferência fica salva."
-        >
-          <label className="st-switch">
-            <input
-              type="checkbox"
-              checked={discordRpcEnabled}
-              onChange={(e) => setDiscordRpcEnabled(e.target.checked)}
-              aria-label="Discord Rich Presence"
-            />
-            <span className="st-switch-track" />
-          </label>
-        </Row>
-      </section>
-
-      <section className="st-card glass-panel">
         <SecurityPanel />
       </section>
 
       <section className="st-card glass-panel">
-        <h2 className="st-card-title"><RefreshCw size={16} />Atualizações</h2>
-        <Row title={version ? `Versão ${version}` : "Versão"} desc={updateLabel(status)}>
-          <button type="button" className="storage-btn" onClick={checkForUpdates} disabled={busy}>
-            <RefreshCw size={15} />
-            <span>Verificar atualizações</span>
-          </button>
-        </Row>
-      </section>
-
-      <section className="st-card glass-panel">
         <h2 className="st-card-title"><Info size={16} />Sobre</h2>
-        <Row title="YiMusic Pro" desc="Player desktop para YouTube Music • por Junior" />
+        <Row
+          title={version ? `YiMusic Pro v${version}` : "YiMusic Pro"}
+          desc="Player desktop para YouTube Music • por Junior"
+        />
       </section>
     </div>
   );

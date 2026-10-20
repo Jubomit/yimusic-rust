@@ -40,7 +40,7 @@ O YiMusic (`productName`; pacote `yimusic`, autor Junior) usa **dados reais do Y
 - Curtir sincroniza com a conta (sessão por cookie); o histórico da conta é registrado pelo próprio YouTube.
 
 ### Navegação
-- **Início** (recomendações reais + humores), **Explorar** (paradas, lançamentos e 8 gêneros), **Biblioteca**, **Músicas Curtidas**, **Busca** (debounce de 400 ms), **Detalhe de playlist/álbum**, **Configurações** (tema, Discord RPC [só preferência], bloqueio/privacidade, atualizações, sobre).
+- **Início** (recomendações reais + humores), **Explorar** (paradas, lançamentos e 8 gêneros), **Biblioteca**, **Músicas Curtidas**, **Busca** (debounce de 400 ms), **Detalhe de playlist/álbum**, **Configurações** (tema, bloqueio/privacidade, sobre com a versão).
 - **Downloads offline:** ainda não implementado (tela "em breve").
 
 ### Segurança e privacidade
@@ -133,14 +133,13 @@ Youtube-Music APP/
 │  ├─ vault.cjs               # Cofre criptografado (safeStorage/DPAPI)
 │  ├─ lock.cjs                # PIN (scrypt), auto-lock, preferências (security.enc)
 │  ├─ security-utils.cjs      # Validação, redação, rate limiter, hosts, cookies (puro)
-│  ├─ csp.cjs                 # Fonte única da CSP
-│  └─ updater.cjs             # Auto-update (electron-updater)
+│  └─ csp.cjs                 # Fonte única da CSP
 ├─ scripts/                   # security-check.mjs, release-hashes.mjs
 ├─ tests/                     # security-utils / lyrics-utils (node --test, 23 testes)
 ├─ src/
 │  ├─ main.jsx, App.jsx, index.css
-│  ├─ context/                # AudioPlayer (+ player/: hooks e stores), PlaylistPicker, Security, Theme, Toast, Update, DevError
-│  ├─ utils/                  # account, time, shuffle, updateLabel
+│  ├─ context/                # AudioPlayer (+ player/: hooks e stores), PlaylistPicker, Security, Theme, Toast, DevError
+│  ├─ utils/                  # account, time, shuffle
 │  ├─ components/             # TitleBar, Sidebar, Header, PlayerBar, MiniPlayer, NowPlaying, QueueDrawer,
 │  │                          # LyricsModal, EqualizerModal, VisualizerOverlay, AccountModal, GoogleLoginScreen,
 │  │                          # CookieImportForm, LockScreen, SecurityPanel, Avatar, ThemeToggle, ToastHost
@@ -172,9 +171,6 @@ Youtube-Music APP/
 | `npm run electron:dev` | Electron `--dev` (precisa do Vite) |
 | `npm run start:desktop` | Electron em modo produção (`dist/`) |
 | `npm run dist` | Build + instalador NSIS em `release/` (sem publicar) |
-| `npm run release` | Build + publica em `Jubomit/YiMusic-releases` (exige `GH_TOKEN`) |
-| `npm run prerelease` | `audit:prod` + `test:security` + `security:check --strict` (automático antes do release) |
-| `npm run postrelease` | `sbom` + `hashes` (automático depois do release) |
 | `npm run test:security` | 12 testes das funções puras de segurança |
 | `npm run security:check` | Auditoria estática (`--strict` no release) |
 | `npm run audit:prod` | `npm audit --omit=dev --audit-level=high` |
@@ -186,7 +182,7 @@ Não há testes de UI: verifique mudanças com `npm run lint`, `npm run build` e
 
 ## 🎛️ Tecnologias
 
-React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • `electron-updater` / `electron-builder` • fontes locais `@fontsource` (Plus Jakarta Sans, Outfit) • Web Audio API (na janela do player) • `oxlint` • CSS puro com tokens.
+React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • `electron-builder` • fontes locais `@fontsource` (Plus Jakarta Sans, Outfit) • Web Audio API (na janela do player) • `oxlint` • CSS puro com tokens.
 
 ---
 
@@ -212,7 +208,7 @@ React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • 
 | [docs/FRONTEND_REFERENCE.md](./docs/FRONTEND_REFERENCE.md) | Contextos, telas, textos |
 | [docs/UI_UX_DESIGN_SYSTEM.md](./docs/UI_UX_DESIGN_SYSTEM.md) | Tokens, temas, CSS |
 | [docs/DEV_ERROR_LOG.md](./docs/DEV_ERROR_LOG.md) | Dev Error Log |
-| [docs/RELEASE_AND_UPDATES.md](./docs/RELEASE_AND_UPDATES.md) | Release e auto-update |
+| [docs/RELEASE_AND_UPDATES.md](./docs/RELEASE_AND_UPDATES.md) | Build e instalador local |
 | [docs/GLOSSARY_AND_TROUBLESHOOTING.md](./docs/GLOSSARY_AND_TROUBLESHOOTING.md) | Glossário e problemas comuns |
 | [implementation.md](./implementation.md) | Desenho inicial do login seguro (histórico) |
 
@@ -220,7 +216,7 @@ React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • 
 
 ## ⚠️ Limitações conhecidas
 
-Downloads offline não existem; Discord Rich Presence é só preferência; troca de faixa leva ~1–2 s (sem gapless); anúncios podem aparecer em contas sem Premium; login por código não acessa biblioteca; setas do Header e sino ainda sem função.
+Downloads offline não existem; troca de faixa leva ~1–2 s (sem gapless); anúncios podem aparecer em contas sem Premium; login por código não acessa biblioteca; setas do Header e sino ainda sem função.
 
 ## 👨‍💻 Autor
 

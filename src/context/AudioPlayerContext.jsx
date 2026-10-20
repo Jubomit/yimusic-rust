@@ -19,7 +19,7 @@ import {
 import { playbackTime, spectrum, rowState } from "./player/live";
 import { useAccount } from "./player/useAccount";
 import { useLikes } from "./player/useLikes";
-import { usePrivatePlaylists, useDiscordPref } from "./player/useUserPrefs";
+import { usePrivatePlaylists } from "./player/useUserPrefs";
 import { useEqualizer } from "./player/useEqualizer";
 import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
 import { useDesktopPrefs } from "./player/useDesktopPrefs";
@@ -149,7 +149,6 @@ export const AudioPlayerProvider = ({ children }) => {
     showToast
   });
   const privatePlaylists = usePrivatePlaylists();
-  const discord = useDiscordPref();
   const equalizer = useEqualizer(initialPrefs);
   const desktop = useDesktopPrefs();
 
@@ -157,7 +156,6 @@ export const AudioPlayerProvider = ({ children }) => {
   const clearLocalUserData = () => {
     likes.resetLikes();
     setHistory([]);
-    discord.resetDiscordPref();
     privatePlaylists.resetPrivatePlaylists();
     resetLyricsOffsets();
     setSleepTimerState(null);
@@ -757,9 +755,6 @@ export const AudioPlayerProvider = ({ children }) => {
         privatePlaylistIds: privatePlaylists.privatePlaylistIds,
         isPlaylistPrivate: privatePlaylists.isPlaylistPrivate,
         togglePrivatePlaylist: privatePlaylists.togglePrivatePlaylist,
-        // Discord RPC
-        discordRpcEnabled: discord.discordRpcEnabled,
-        setDiscordRpcEnabled: discord.setDiscordRpcEnabled,
         // Windows: fechar para a bandeja, progresso no ícone (desktopPrefs, setDesktopPref)
         ...desktop,
         // Conta de usuário & sincronização (userAccount, connectAccount, disconnectAccount, syncLibrary...)

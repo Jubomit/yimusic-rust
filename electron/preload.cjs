@@ -84,15 +84,7 @@ const api = {
   },
   // Utilitários
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
-  // Auto-update
-  getAppVersion: () => ipcRenderer.invoke("update:get-version"),
-  checkForUpdates: () => ipcRenderer.invoke("update:check"),
-  installUpdate: () => ipcRenderer.invoke("update:install"),
-  onUpdateStatus: (callback) => {
-    const handler = (_event, status) => callback(status);
-    ipcRenderer.on("update:status", handler);
-    return () => ipcRenderer.removeListener("update:status", handler);
-  },
+  getAppVersion: () => ipcRenderer.invoke("app:get-version"),
   // Integração com o Windows: bandeja, miniatura da barra de tarefas, teclas de mídia
   desktop: {
     setPlayback: (state) => ipcRenderer.send("desktop:playback", state),

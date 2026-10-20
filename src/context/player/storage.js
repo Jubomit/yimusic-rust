@@ -21,7 +21,6 @@ export const SESSION_KEY = "ytm_player_session";
 export const ACCOUNT_KEY = "ytm_user_account";
 export const LIKED_KEY = "ytm_liked_tracks";
 export const PRIVATE_PLAYLISTS_KEY = "ytm_private_playlists";
-export const DISCORD_KEY = "ytm_discord_rpc";
 export const DESKTOP_PREFS_KEY = "ytm_desktop_prefs";
 export const LYRICS_OFFSETS_KEY = "ytm_lyrics_offsets";
 

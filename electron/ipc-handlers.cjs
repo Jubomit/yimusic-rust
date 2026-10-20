@@ -1,6 +1,6 @@
 // Canais IPC do app (referência completa em docs/IPC_REFERENCE.md).
 // Toda entrada vinda do renderer é tratada como não confiável e validada aqui.
-const { ipcMain } = require("electron");
+const { app, ipcMain } = require("electron");
 const {
   saveSecureSession,
   loadSecureSession,
@@ -282,6 +282,9 @@ function registerSecurityHandlers({ secureHandle }) {
   );
   secHandle("security:retry-load", () => lock.retryLoad());
   secHandle("security:set-lyrics-external", (enabled) => lock.setLyricsExternal(enabled === true));
+
+  // Versão do app (Configurações → Sobre)
+  secureHandle("app:get-version", () => ({ version: app.getVersion() }));
 
   // Abrir links externos no navegador padrão do sistema (Chrome, Edge, etc.)
   secureHandle("open-external", async (_event, url) => {

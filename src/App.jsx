@@ -10,7 +10,6 @@ import { MiniPlayer } from "./components/MiniPlayer";
 import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider, DEV_LOG_ENABLED } from "./context/DevErrorContext";
-import { UpdateProvider } from "./context/UpdateContext";
 import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
 import { ToastProvider } from "./context/ToastContext";
 import { SecurityProvider, useSecurity } from "./context/SecurityContext";
@@ -276,11 +275,9 @@ export default function App() {
         <ToastProvider>
         <SecurityProvider>
         <AudioPlayerProvider>
-          <UpdateProvider>
-            <PlaylistPickerProvider>
-              <MainApp />
-            </PlaylistPickerProvider>
-          </UpdateProvider>
+          <PlaylistPickerProvider>
+            <MainApp />
+          </PlaylistPickerProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
           {DEV_LOG_ENABLED && (
             <>

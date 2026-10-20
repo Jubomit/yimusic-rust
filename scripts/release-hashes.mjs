@@ -1,5 +1,4 @@
-// Gera release/SHA512SUMS.txt com o SHA-512 do instalador e do latest.yml (para conferência manual).
-// O electron-updater já valida o sha512 publicado no latest.yml antes de instalar uma atualização.
+// Gera release/SHA512SUMS.txt com o SHA-512 do instalador e dos demais arquivos de release (para conferência manual).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

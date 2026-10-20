@@ -8,7 +8,6 @@ const { loadSecureSession } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
 const lock = require("./lock.cjs");
-const { registerUpdater } = require("./updater.cjs");
 const { PROD_CSP_HEADER, DEV_CSP } = require("./csp.cjs");
 const { isPlayerHost } = require("./security-utils.cjs");
 const { IS_DEV, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe } = require("./app-env.cjs");
@@ -226,14 +225,6 @@ app.whenReady().then(() => {
   createMainWindow();
 
   const { secureHandle, isTrustedSender } = createIpcGuard({ getMainWindow });
-
-  // Auto-update (só app instalado)
-  registerUpdater({
-    secureHandle,
-    getWindow: getMainWindow,
-    enabled: app.isPackaged && !IS_DEV,
-    onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "UpdaterError", message: err?.message || String(err) })
-  });
 
   // Player: janela oculta do YouTube Music
   player.init({

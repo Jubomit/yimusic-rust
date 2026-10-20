@@ -1,6 +1,6 @@
 // Verificação estática de segurança do YiMusic. Uso:
 //   node scripts/security-check.mjs            → relatório (falhas = exit 1; avisos não bloqueiam)
-//   node scripts/security-check.mjs --strict   → usado no `prerelease`: Electron defasado e token PAT clássico também bloqueiam
+//   node scripts/security-check.mjs --strict   → rodar antes de gerar o instalador: Electron defasado e varredura git indisponível também bloqueiam
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -134,15 +134,8 @@ try {
   warn('não foi possível consultar a versão mais recente do Electron (offline?)')
 }
 
-// ---------- 7. Assinatura de código e token de release ----------
+// ---------- 7. Assinatura de código ----------
 if (!process.env.CSC_LINK && !process.env.WIN_CSC_LINK) warn('sem certificado de assinatura (CSC_LINK): o instalador sairá sem assinatura — veja SECURITY.md')
-const token = process.env.GH_TOKEN || ''
-if (token) {
-  if (/^ghp_/.test(token)) {
-    const msg = 'GH_TOKEN é um PAT clássico (escopo amplo). Use um fine-grained só com contents:write no repo YiMusic-releases.'
-    ;(strict && !process.argv.includes('--allow-classic-token') ? fail : warn)(msg)
-  } else ok('GH_TOKEN não é um PAT clássico')
-}
 
 // ---------- Relatório ----------
 for (const m of oks) console.log(`  ok    ${m}`)
