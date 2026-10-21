@@ -56,6 +56,35 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
     assert.equal(bad.external.success, false);
     assert.equal(bad.create.success, false);
 
+    // Edição de playlist: ids malformados, playlists que não são do usuário (LM, RD, álbum) e setVideoId inválido
+    // são recusados antes de qualquer pedido ao YouTube (sem conta, nada mais responderia sucesso)
+    const editBad = await page.evaluate(async () => {
+      const y = window.electronAPI.ytm;
+      const ok = "dQw4w9WgXcQ";
+      return {
+        removeBadPl: await y.removeFromPlaylist("../x", ok),
+        removeLm: await y.removeFromPlaylist("LM", ok),
+        removeRd: await y.removeFromPlaylist("RDAMVMdQw4w9WgXcQ", ok),
+        removeBadVid: await y.removeFromPlaylist("PLabcdef", "curto"),
+        removeBadSet: await y.removeFromPlaylist("PLabcdef", ok, "a b<script>"),
+        removeObjSet: await y.removeFromPlaylist("PLabcdef", ok, { x: 1 }),
+        dedupeLm: await y.removeDuplicates("LM"),
+        dedupeBad: await y.removeDuplicates(""),
+        addLm: await y.addToPlaylist("LM", ok),
+        addAlbum: await y.addToPlaylist("MPREb_abc", ok),
+        addBadVid: await y.addToPlaylist("PLabcdef", "x".repeat(500)),
+        // só existe no perfil de teste (YIMUSIC_TEST_USER_DATA), e também valida
+        deleteType: typeof y.deletePlaylist,
+        deleteLm: await y.deletePlaylist?.("LM")
+      };
+    });
+    for (const [k, v] of Object.entries(editBad)) {
+      if (k === "deleteType") continue;
+      assert.equal(v?.success, false, `${k} deveria ser recusado: ${JSON.stringify(v)}`);
+      assert.notEqual(v?.duplicate, true, `${k} não é duplicata`);
+    }
+    assert.equal(editBad.deleteType, "function");
+
     const sec = await page.evaluate(() => window.electronAPI.security.getState());
     assert.equal(sec.locked, false);
     assert.equal(sec.unreadable, false);

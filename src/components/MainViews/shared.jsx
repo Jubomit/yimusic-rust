@@ -218,18 +218,20 @@ const SpectrumBars = () => {
   );
 };
 
-export const TrackRow = memo(function TrackRow({ track, queue, index }) {
+// menuCtx (opcional, estável): playlist editável onde a linha está → menu ganha "Remover desta playlist"
+export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx }) {
   const { playTrack, toggleLike } = useTrackActions();
   const { openTrackMenu } = useTrackMenu();
   const flags = useTrackFlags(track.id);
   const active = !!(flags & FLAG_ACTIVE);
   const isPlaying = !!(flags & FLAG_PLAYING);
   const liked = !!(flags & FLAG_LIKED);
+  const copies = track.copies > 1 ? track.copies : 0;
   return (
     <div
       className={`top-track-row ${active ? "is-active" : ""}`}
       {...pressable(() => playTrack(track, queue))}
-      onContextMenu={(e) => openTrackMenu(track, e)}
+      onContextMenu={(e) => openTrackMenu(track, e, menuCtx)}
     >
       <span className="rank-num">
         {isPlaying ? (
@@ -240,7 +242,14 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
       </span>
       <CoverImage src={track.cover} alt={track.title} className="track-row-thumb" />
       <div className="track-row-meta">
-        <span className="track-row-title">{track.title}</span>
+        <span className="track-row-title">
+          {track.title}
+          {copies > 0 && (
+            <span className="track-copies-badge" title={`Está ${copies} vezes nesta playlist`}>
+              {copies}×
+            </span>
+          )}
+        </span>
         <span className="track-row-artist">{track.artist}</span>
       </div>
       <span className="track-row-album">{track.album}</span>
@@ -260,7 +269,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
           className="track-more-btn"
           onClick={(e) => {
             e.stopPropagation();
-            openTrackMenu(track, e);
+            openTrackMenu(track, e, menuCtx);
           }}
           title="Mais ações"
           aria-label={`Mais ações: ${track.title}`}

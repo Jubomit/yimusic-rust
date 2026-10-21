@@ -18,7 +18,8 @@ export const TrackMenuProvider = ({ children }) => {
     if (!sessionOk || locked) setMenu(null);
   }, [sessionOk, locked]);
 
-  const openTrackMenu = useCallback((track, e) => {
+  // ctx opcional: { playlistId, editable } da playlist onde a faixa foi aberta
+  const openTrackMenu = useCallback((track, e, ctx = null) => {
     if (!track?.id) return;
     let x = e.clientX;
     let y = e.clientY;
@@ -29,7 +30,7 @@ export const TrackMenuProvider = ({ children }) => {
       x = box.left;
       y = box.bottom + 4;
     }
-    setMenu({ track, x, y });
+    setMenu({ track, x, y, ctx });
   }, []);
   const close = useCallback(() => setMenu(null), []);
 
@@ -38,7 +39,7 @@ export const TrackMenuProvider = ({ children }) => {
   return (
     <TrackMenuContext.Provider value={value}>
       {children}
-      {menu && <TrackMenu key={menu.track.id} track={menu.track} x={menu.x} y={menu.y} onClose={close} />}
+      {menu && <TrackMenu key={menu.track.id} track={menu.track} ctx={menu.ctx} x={menu.x} y={menu.y} onClose={close} />}
     </TrackMenuContext.Provider>
   );
 };

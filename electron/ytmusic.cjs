@@ -3,7 +3,18 @@
 // A reprodução fica em electron/player.cjs (janela oculta do YouTube Music); cookies/tokens nunca saem daqui.
 const crypto = require("crypto");
 const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc } = require("./lyrics-utils.cjs");
-const { stripVl, dedupeCards } = require("./playlist-utils.cjs");
+const {
+  stripVl,
+  dedupeCards,
+  findRemoveAction,
+  groupPlaylistItems,
+  versionIdsFromUpNext,
+  findDuplicate,
+  interpretEditResponse,
+  parseAddedTimes,
+  findContinuationToken,
+  copiesToRemove
+} = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
 
 let yt = null; // Innertube em cache
@@ -89,6 +100,8 @@ function reset() {
   ytKey = null;
   ytPromise = null;
   lyricsCache.clear();
+  members.clear();
+  recentlyRemoved.clear();
 }
 
 // Dados pessoais (biblioteca, curtidas) exigem sessão por cookie
@@ -249,25 +262,40 @@ const PLAYLIST_MAX_TRACKS = 1500;
 const PLAYLIST_MAX_PAGES = 16;
 const LIBRARY_MAX_PAGES = 10;
 
-// Segue as continuações da playlist (cada página traz ~100 faixas)
+// Item da playlist → faixa + setVideoId da cópia (do menu "Remover da playlist", só em playlist do próprio usuário)
+function playlistEntry(item, cover) {
+  const track = toTrack(item, { cover });
+  if (!track) return null;
+  const remove = findRemoveAction((item.menu?.items || []).map((m) => m?.endpoint?.payload));
+  return { track, setVideoId: remove?.setVideoId || null };
+}
+
+// Segue as continuações da playlist (cada página traz ~100 faixas). Faixas únicas (a fila não aceita id repetido),
+// com as cópias em `setVideoIds`/`copies`; `editable` = playlist do usuário (os itens têm "Remover da playlist")
 async function playlist(id) {
   const pid = String(id || "").replace(/^VL/, "");
   if (!/^[\w-]{2,64}$/.test(pid)) throw new Error("Playlist inválida.");
   const client = await getClient();
   let pl = await client.music.getPlaylist(pid);
   const header = playlistHeader(pl);
-  let tracks = dedupeTracks((pl.items || []).map((i) => toTrack(i, { cover: header.cover })));
+  const entries = (pl.items || []).map((i) => playlistEntry(i, header.cover)).filter(Boolean);
+  const unique = () => new Set(entries.map((e) => e.track.id)).size;
+  let complete = !pl.has_continuation;
   // Teto de páginas + tolerância: falha numa continuação devolve o que já foi lido
-  for (let page = 0; pl.has_continuation && tracks.length < PLAYLIST_MAX_TRACKS && page < PLAYLIST_MAX_PAGES; page++) {
+  for (let page = 0; pl.has_continuation && unique() < PLAYLIST_MAX_TRACKS && page < PLAYLIST_MAX_PAGES; page++) {
     try {
       pl = await pl.getContinuation();
     } catch (err) {
       console.warn("[YTM] Continuação da playlist falhou:", err?.message);
       break;
     }
-    tracks = dedupeTracks([...tracks, ...(pl.items || []).map((i) => toTrack(i, { cover: header.cover }))]);
+    entries.push(...(pl.items || []).map((i) => playlistEntry(i, header.cover)).filter(Boolean));
+    complete = !pl.has_continuation;
   }
-  return { id: pid, ...header, tracks };
+  const editable = /^PL/.test(pid) && entries.some((e) => e.setVideoId);
+  const { tracks, duplicates } = groupPlaylistItems(withoutRecentlyRemoved(pid, entries));
+  if (/^PL/.test(pid)) members.set(pid, { tracks, at: Date.now() });
+  return { id: pid, ...header, tracks, duplicates, editable, complete };
 }
 
 // Álbum: o Innertube devolve outra estrutura (contents = faixas)
@@ -318,39 +346,216 @@ async function setLike({ id, like }) {
   return { id, liked: !!like };
 }
 
-// Com DEDUPE_OPTION_CHECK, duplicata volta como STATUS_FAILED sem playlistEditResults (sem diálogo; medido em 2026-10-17),
-// igual a outras falhas. Confirma lendo a playlist. Não procurar texto na resposta: o sucesso traz "confirmDialogRenderer"
-// na lista de renderers de frameworkUpdates
-async function isInPlaylist(pid, videoId) {
+// ==========================================
+// Edição de playlists
+// ==========================================
+// Membros conhecidos por playlist (leitura recente + o que o app adicionou depois): pré-checagem de duplicata
+// sem ler a playlist inteira a cada adição. Escrita feita fora do app há menos de 60 s escapa do cache, mas o
+// DEDUPE_OPTION_CHECK do YouTube ainda pega o id idêntico.
+const MEMBERS_TTL_MS = 60_000;
+const members = new Map(); // pid → { tracks, at }
+const playlistLocks = new Map(); // pid → fim da última operação
+
+// Leitura logo depois de remover ainda pode trazer a cópia removida (medido em 2026-10-21), e o YouTube aceita remover
+// de novo uma cópia que já saiu sem dar erro: o que o app removeu fica fora das leituras por 2 min
+const REMOVED_TTL_MS = 120_000;
+const recentlyRemoved = new Map(); // pid → Map(setVideoId → quando)
+
+function markRemoved(pid, setVideoIds) {
+  const now = Date.now();
+  const map = recentlyRemoved.get(pid) || new Map();
+  for (const [id, at] of map) if (now - at > REMOVED_TTL_MS) map.delete(id);
+  for (const id of setVideoIds) map.set(id, now);
+  recentlyRemoved.set(pid, map);
+}
+
+function withoutRecentlyRemoved(pid, entries) {
+  const map = recentlyRemoved.get(pid);
+  if (!map) return entries;
+  const now = Date.now();
+  return entries.filter((e) => !(e.setVideoId && map.has(e.setVideoId) && now - map.get(e.setVideoId) <= REMOVED_TTL_MS));
+}
+
+// Operações na mesma playlist em série: duas adições simultâneas da mesma faixa não passam juntas pela checagem
+function withPlaylistLock(pid, fn) {
+  const prev = playlistLocks.get(pid) || Promise.resolve();
+  const run = prev.then(fn);
+  const tail = run.catch(() => {});
+  playlistLocks.set(pid, tail);
+  tail.then(() => {
+    if (playlistLocks.get(pid) === tail) playlistLocks.delete(pid);
+  });
+  return run;
+}
+
+// Só playlists criadas por usuário (PL...): álbuns (MPRE/OLAK), mixes (RD), curtidas (LM) e afins não aceitam faixas
+function userPlaylistId(playlistId) {
+  const pid = String(playlistId).replace(/^VL/, "");
+  if (!/^PL[\w-]{2,62}$/.test(pid)) throw new Error("Playlist inválida.");
+  return pid;
+}
+
+function needVideo(videoId) {
+  if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
+  return String(videoId);
+}
+
+async function knownMembers(pid, { fresh = false } = {}) {
+  const cached = members.get(pid);
+  if (!fresh && cached && Date.now() - cached.at < MEMBERS_TTL_MS) return cached.tracks;
+  return (await playlist(pid)).tracks;
+}
+
+// Outras versões da mesma música (versão "música" × videoclipe). Medido em 2026-10-21: com a música na playlist,
+// adicionar o videoclipe dela volta STATUS_SUCCEEDED mesmo com DEDUPE_OPTION_CHECK, e o YouTube Music mostra os dois
+// itens como a música (a mesma faixa 2x). Falha aqui só tira essa camada.
+async function versionIds(videoId) {
   try {
-    const { tracks } = await playlist(pid);
-    return tracks.some((t) => t.id === videoId);
-  } catch {
-    return false;
+    const client = await getClient();
+    const up = await client.music.getUpNext(videoId);
+    return versionIdsFromUpNext(up.contents?.[0], videoId);
+  } catch (err) {
+    console.warn("[YTM] Versões da faixa indisponíveis:", err?.message);
+    return [];
   }
 }
 
+// null = não está. Leitura que falha não bloqueia a adição (o YouTube ainda confere o id idêntico)
+async function existingCopy(pid, videoId, opts) {
+  let tracks;
+  try {
+    tracks = await knownMembers(pid, opts);
+  } catch (err) {
+    console.warn("[YTM] Leitura da playlist para checar duplicata falhou:", err?.message);
+    return null;
+  }
+  return findDuplicate(tracks, videoId) || findDuplicate(tracks, videoId, await versionIds(videoId));
+}
+
+function duplicateError(dup) {
+  const title = dup.track?.title || "";
+  const err = new Error(
+    dup.kind === "version"
+      ? `Outra versão desta música${title ? ` ("${title}")` : ""} já está nesta playlist.`
+      : "A faixa já está nesta playlist."
+  );
+  err.duplicate = true;
+  err.version = dup.kind === "version";
+  err.existingTitle = title;
+  return err;
+}
+
+// O app acabou de adicionar: entra no cache sem reler (a leitura logo depois da escrita pode vir sem a faixa)
+function rememberAdded(pid, videoId) {
+  const cached = members.get(pid);
+  if (cached && !cached.tracks.some((t) => t.id === videoId)) {
+    cached.tracks = [...cached.tracks, { id: videoId, title: "", setVideoIds: [], copies: 1 }];
+  }
+}
+
+// Chamada direta (não `playlist.addVideos/removeVideos`): elas descartam o `status` e um 200 com falha pareceria sucesso
+async function editPlaylist(pid, actions) {
+  const client = await getClient();
+  return interpretEditResponse(await client.actions.execute("/browse/edit_playlist", { playlistId: pid, actions }));
+}
+
 async function addToPlaylist({ playlistId, videoId, force = false }) {
-  // Só playlists criadas por usuário (PL...): álbuns (MPRE/OLAK), mixes (RD), curtidas (LM) e afins não aceitam faixas
-  const pid = String(playlistId).replace(/^VL/, "");
-  if (!/^PL[\w-]{2,62}$/.test(pid)) throw new Error("Playlist inválida.");
-  if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
+  const pid = userPlaylistId(playlistId);
+  const vid = needVideo(videoId);
+  requirePersonal();
+  return withPlaylistLock(pid, async () => {
+    // Sem force: o app confere antes (id e outras versões) e o YouTube confere de novo (DEDUPE_OPTION_CHECK)
+    if (!force) {
+      const dup = await existingCopy(pid, vid);
+      if (dup) throw duplicateError(dup);
+    }
+    const result = await editPlaylist(pid, [
+      { action: "ACTION_ADD_VIDEO", addedVideoId: vid, ...(force ? {} : { dedupeOption: "DEDUPE_OPTION_CHECK" }) }
+    ]);
+    if (result === "ok") {
+      rememberAdded(pid, vid);
+      return { playlistId: pid, videoId: vid };
+    }
+    members.delete(pid);
+    // Recusado com DEDUPE_OPTION_CHECK: confirma lendo (a duplicata volta igual a outras falhas, sem diálogo)
+    if (!force) {
+      const dup = await existingCopy(pid, vid, { fresh: true });
+      if (dup) throw duplicateError(dup);
+    }
+    throw new Error("Não foi possível adicionar à playlist.");
+  });
+}
+
+// Remove uma cópia (setVideoId); sem setVideoId, a última cópia da faixa. Confere numa leitura nova que a cópia
+// ainda existe: remover de novo o mesmo setVideoId não pode parecer sucesso
+async function removeFromPlaylist({ playlistId, videoId, setVideoId }) {
+  const pid = userPlaylistId(playlistId);
+  const vid = needVideo(videoId);
+  requirePersonal();
+  return withPlaylistLock(pid, async () => {
+    const { tracks, editable } = await playlist(pid);
+    if (!editable) throw new Error("Só dá para remover faixas das suas playlists.");
+    const copies = tracks.find((t) => t.id === vid)?.setVideoIds || [];
+    const target = setVideoId ? (copies.includes(setVideoId) ? setVideoId : null) : copies.at(-1);
+    if (!target) throw new Error("A faixa já não está nesta playlist.");
+    members.delete(pid);
+    const result = await editPlaylist(pid, [{ action: "ACTION_REMOVE_VIDEO", setVideoId: target, removedVideoId: vid }]);
+    if (result !== "ok") throw new Error("Não foi possível remover da playlist.");
+    markRemoved(pid, [target]);
+    return { playlistId: pid, videoId: vid, setVideoId: target };
+  });
+}
+
+// Horário em que cada cópia entrou (voteSortValue), da resposta crua: o youtubei.js não guarda o playlistItemData
+async function addedTimes(pid) {
+  const client = await getClient();
+  const times = new Map();
+  let res = await client.actions.execute("/browse", { browseId: "VL" + pid, client: "YTMUSIC", parse: false });
+  for (let page = 0; page <= PLAYLIST_MAX_PAGES; page++) {
+    const text = JSON.stringify(res?.data || {});
+    for (const [k, v] of parseAddedTimes(text)) times.set(k, v);
+    const token = findContinuationToken(text);
+    if (!token) break;
+    res = await client.actions.execute("/browse", { continuation: token, client: "YTMUSIC", parse: false });
+  }
+  return times;
+}
+
+// Tira as cópias repetidas num pedido só; fica a mais antiga de cada faixa (a original)
+async function removeDuplicates({ playlistId }) {
+  const pid = userPlaylistId(playlistId);
+  requirePersonal();
+  return withPlaylistLock(pid, async () => {
+    const { tracks, editable } = await playlist(pid);
+    if (!editable) throw new Error("Só dá para editar as suas playlists.");
+    const repeated = tracks.filter((t) => t.setVideoIds.length > 1);
+    if (repeated.length === 0) return { playlistId: pid, removed: 0 };
+    let times = null;
+    try {
+      times = await addedTimes(pid);
+    } catch (err) {
+      console.warn("[YTM] Horário das cópias indisponível:", err?.message);
+    }
+    const actions = repeated.flatMap((t) =>
+      copiesToRemove(t.setVideoIds, times).map((setVideoId) => ({ action: "ACTION_REMOVE_VIDEO", setVideoId, removedVideoId: t.id }))
+    );
+    members.delete(pid);
+    const result = await editPlaylist(pid, actions);
+    if (result !== "ok") throw new Error("Não foi possível remover as repetidas.");
+    markRemoved(pid, actions.map((a) => a.setVideoId));
+    return { playlistId: pid, removed: actions.length };
+  });
+}
+
+// Só para os testes apagarem a playlist temporária (canal registrado só no perfil de teste)
+async function deletePlaylist({ playlistId }) {
+  const pid = userPlaylistId(playlistId);
   requirePersonal();
   const client = await getClient();
-  // Chamada direta (não `playlist.addVideos`): ela descarta o `status` do corpo e uma resposta 200 com falha pareceria sucesso
-  // Sem force o YouTube confere duplicata (como o site); com force adiciona mesmo assim
-  const res = await client.actions.execute("/browse/edit_playlist", {
-    playlistId: pid,
-    actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: String(videoId), ...(force ? {} : { dedupeOption: "DEDUPE_OPTION_CHECK" }) }]
-  });
-  const ok = res?.success && (!res.data?.status || res.data.status === "STATUS_SUCCEEDED");
-  if (ok) return { playlistId: pid, videoId };
-  if (!force && res?.data?.status === "STATUS_FAILED" && (await isInPlaylist(pid, String(videoId)))) {
-    const err = new Error("A faixa já está nesta playlist.");
-    err.duplicate = true;
-    throw err;
-  }
-  throw new Error("Não foi possível adicionar à playlist.");
+  const res = await client.actions.execute("/playlist/delete", { playlistId: pid });
+  members.delete(pid);
+  if (!res?.success) throw new Error("Não foi possível apagar a playlist.");
+  return { playlistId: pid };
 }
 
 // Nova playlist (privada) já com a faixa
@@ -509,6 +714,9 @@ module.exports = {
   related,
   setLike,
   addToPlaylist,
+  removeFromPlaylist,
+  removeDuplicates,
+  deletePlaylist,
   createPlaylist,
   lyrics
 };

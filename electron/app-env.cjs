@@ -9,7 +9,8 @@ const IS_DEV = process.argv.includes("--dev") && !app.isPackaged;
 // Dev usa outro perfil (%APPDATA%\yimusic-dev): não mexe no cofre, PIN nem prefs do app instalado
 if (IS_DEV) app.setPath("userData", path.join(app.getPath("appData"), "yimusic-dev"));
 // Testes E2E (só fora do app instalado): perfil descartável, nunca o do usuário
-else if (!app.isPackaged && process.env.YIMUSIC_TEST_USER_DATA) app.setPath("userData", process.env.YIMUSIC_TEST_USER_DATA);
+const IS_TEST_PROFILE = !IS_DEV && !app.isPackaged && !!process.env.YIMUSIC_TEST_USER_DATA;
+if (IS_TEST_PROFILE) app.setPath("userData", process.env.YIMUSIC_TEST_USER_DATA);
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
 
 // User-Agent padrão do Google Chrome para a janela principal do app
@@ -39,4 +40,4 @@ function openExternalSafe(url) {
   return true;
 }
 
-module.exports = { IS_DEV, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe };
+module.exports = { IS_DEV, IS_TEST_PROFILE, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe };

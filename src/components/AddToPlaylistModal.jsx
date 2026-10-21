@@ -44,7 +44,7 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
       showToast(`Adicionada a "${pl.title}"`, "success");
       onClose();
     } catch (e) {
-      if (e.duplicate) setDuplicateOf(pl);
+      if (e.duplicate) setDuplicateOf({ ...pl, version: e.version, existingTitle: e.existingTitle });
       else showToast(errorText(e, `Não foi possível adicionar a "${pl.title}"`), "error");
     } finally {
       inFlightRef.current = false;
@@ -102,8 +102,18 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
 
         {duplicateOf ? (
           <div className="atp-confirm" role="alert">
+            {/* Outra versão = a versão "música" e o videoclipe têm ids diferentes, mas o YouTube Music mostra as duas iguais */}
             <p>
-              Esta música já está em <strong>"{duplicateOf.title}"</strong>. Adicionar mesmo assim?
+              {duplicateOf.version ? (
+                <>
+                  Outra versão desta música{duplicateOf.existingTitle ? ` (“${duplicateOf.existingTitle}”)` : ""} já está em{" "}
+                  <strong>"{duplicateOf.title}"</strong>. Adicionar mesmo assim?
+                </>
+              ) : (
+                <>
+                  Esta música já está em <strong>"{duplicateOf.title}"</strong>. Adicionar mesmo assim?
+                </>
+              )}
             </p>
             <div className="atp-confirm-actions">
               <button className="am-btn" onClick={() => setDuplicateOf(null)} disabled={!!busyId}>

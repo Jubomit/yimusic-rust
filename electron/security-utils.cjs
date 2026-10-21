@@ -9,6 +9,8 @@ const BROWSE_ID_RE = /^[\w-]{2,64}$/;
 
 const isVideoId = (v) => typeof v === "string" && VIDEO_ID_RE.test(v);
 const isBrowseId = (v) => typeof v === "string" && BROWSE_ID_RE.test(v);
+// Id de uma cópia dentro da playlist (playlistSetVideoId, ex. "56B44F6D10557CC6")
+const isSetVideoId = (v) => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
 
 // Texto curto sem caracteres de controle; vazio se não for string
 function cleanText(v, max = 200) {
@@ -236,6 +238,7 @@ function parseCookieString(cookie) {
 module.exports = {
   isVideoId,
   isBrowseId,
+  isSetVideoId,
   cleanText,
   sanitizeEq,
   sanitizeVolume,

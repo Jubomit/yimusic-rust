@@ -43,6 +43,9 @@ const api = {
     related: (id) => ipcRenderer.invoke("ytm:related", id),
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
     addToPlaylist: (playlistId, videoId, force) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId, force }),
+    removeFromPlaylist: (playlistId, videoId, setVideoId) =>
+      ipcRenderer.invoke("ytm:playlist-remove", { playlistId, videoId, setVideoId }),
+    removeDuplicates: (playlistId) => ipcRenderer.invoke("ytm:playlist-dedupe", { playlistId }),
     createPlaylist: (title, videoId) => ipcRenderer.invoke("ytm:playlist-create", { title, videoId }),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),
     coverColor: (url) => ipcRenderer.invoke("ytm:cover-color", url)
@@ -123,6 +126,11 @@ if (IS_DEV) {
     getDevLogInfo: () => ipcRenderer.invoke("dev-error-get-info"),
     devLoginWithCookie: (cookie) => ipcRenderer.invoke("auth:dev-login-with-cookie", cookie)
   });
+}
+
+// Perfil de teste E2E (main não empacotado + YIMUSIC_TEST_USER_DATA): os testes logados apagam a playlist temporária
+if (Array.isArray(process?.argv) && process.argv.includes("--yimusic-test")) {
+  api.ytm.deletePlaylist = (playlistId) => ipcRenderer.invoke("ytm:playlist-delete", { playlistId });
 }
 
 contextBridge.exposeInMainWorld("electronAPI", Object.freeze(api));

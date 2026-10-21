@@ -287,3 +287,16 @@
   will-change: transform;
 }
 
+
+/* Faixa repetida na playlist (2x, 3x...) */
+.track-copies-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--warning);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}

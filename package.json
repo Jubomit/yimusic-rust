@@ -19,6 +19,7 @@
     "test:security": "node --test \"tests/*.test.cjs\"",
     "test:e2e": "vite build && node --test \"tests/e2e/*.e2e.mjs\"",
     "test:e2e:account": "vite build && node --test tests/e2e/account.live.mjs",
+    "test:e2e:playlist": "vite build && node --test tests/e2e/playlist.live.mjs",
     "security:check": "node scripts/security-check.mjs",
     "sbom": "npx --yes @cyclonedx/cyclonedx-npm@1 --omit dev --output-format JSON --output-file release/sbom.json",
     "hashes": "node scripts/release-hashes.mjs"

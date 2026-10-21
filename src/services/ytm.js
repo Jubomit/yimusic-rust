@@ -14,6 +14,8 @@ async function call(method, ...args) {
     err.revoked = !!res?.revoked;
     err.needsCookie = !!res?.needsCookie;
     err.duplicate = !!res?.duplicate;
+    err.version = !!res?.version;
+    err.existingTitle = res?.existingTitle || "";
     throw err;
   }
   return res.data;
@@ -29,6 +31,10 @@ export const ytm = {
   related: (id) => call("related", id),
   like: (id, like) => call("like", id, like),
   addToPlaylist: (playlistId, videoId, force = false) => call("addToPlaylist", playlistId, videoId, force),
+  // Remove uma cópia (setVideoId; sem ele, a última cópia da faixa)
+  removeFromPlaylist: (playlistId, videoId, setVideoId) => call("removeFromPlaylist", playlistId, videoId, setVideoId),
+  // Tira as cópias repetidas da playlist: { removed }
+  removeDuplicates: (playlistId) => call("removeDuplicates", playlistId),
   // Playlist nova (privada) já com a faixa: { playlistId, title }
   createPlaylist: (title, videoId) => call("createPlaylist", title, videoId),
   lyrics: (track) =>

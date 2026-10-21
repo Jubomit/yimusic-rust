@@ -383,3 +383,38 @@
   border-color: var(--accent-border);
   color: var(--c-white);
 }
+
+/* Playlist com faixas repetidas */
+.detail-duplicates {
+  color: var(--warning);
+}
+
+.detail-dedupe-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--warning);
+  background: transparent;
+  color: var(--warning);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-ui);
+}
+
+.detail-dedupe-btn:hover {
+  background: var(--ov-08);
+}
+
+.detail-dedupe-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}

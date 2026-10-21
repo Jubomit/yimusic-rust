@@ -10,7 +10,7 @@ const player = require("./player.cjs");
 const lock = require("./lock.cjs");
 const { PROD_CSP_HEADER, DEV_CSP } = require("./csp.cjs");
 const { isPlayerHost } = require("./security-utils.cjs");
-const { IS_DEV, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe } = require("./app-env.cjs");
+const { IS_DEV, IS_TEST_PROFILE, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe } = require("./app-env.cjs");
 const logging = require("./logging.cjs");
 const auth = require("./auth.cjs");
 const { createIpcGuard } = require("./ipc-guard.cjs");
@@ -86,7 +86,7 @@ function createMainWindow() {
       // DevTools só em dev: no app instalado permitiria contornar o bloqueio por PIN pelo console
       devTools: IS_DEV,
       // Sinaliza ao preload que ferramentas de desenvolvimento podem ser expostas
-      additionalArguments: IS_DEV ? ["--yimusic-dev"] : []
+      additionalArguments: IS_DEV ? ["--yimusic-dev"] : IS_TEST_PROFILE ? ["--yimusic-test"] : []
     }
   });
 

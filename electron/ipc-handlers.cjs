@@ -17,6 +17,7 @@ const { coverColors } = require("./cover-color.cjs");
 const {
   isVideoId,
   isBrowseId,
+  isSetVideoId,
   cleanText,
   sanitizeEq,
   sanitizeVolume,
@@ -25,7 +26,7 @@ const {
   createRateLimiter,
   isCoverUrl
 } = require("./security-utils.cjs");
-const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
+const { IS_DEV, IS_TEST_PROFILE, openExternalSafe } = require("./app-env.cjs");
 const { writeDevErrorLog } = require("./logging.cjs");
 const auth = require("./auth.cjs");
 
@@ -178,7 +179,9 @@ function registerYtmHandlers({ secureHandle }) {
         const status = auth.classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
-        if (err?.duplicate) return { success: false, duplicate: true, error: err.message };
+        if (err?.duplicate) {
+          return { success: false, duplicate: true, version: !!err.version, existingTitle: err.existingTitle || "", error: err.message };
+        }
         writeDevErrorLog({ source: "BACKEND", type: "YtmError", message: `${channel}: ${err?.message || String(err)}\n${String(err?.stack || "").split("\n").slice(1, 6).join("\n")}` });
         return {
           success: false,
@@ -215,6 +218,16 @@ function registerYtmHandlers({ secureHandle }) {
   ytmHandle("ytm:playlist-add", (a) =>
     ytmusic.addToPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId), force: a?.force === true })
   );
+  ytmHandle("ytm:playlist-remove", (a) => {
+    // setVideoId opcional (sem ele sai a última cópia); presente e malformado é recusado
+    const setVideoId = a?.setVideoId == null ? undefined : isSetVideoId(a.setVideoId) ? a.setVideoId : invalid();
+    return ytmusic.removeFromPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId), setVideoId });
+  });
+  ytmHandle("ytm:playlist-dedupe", (a) => ytmusic.removeDuplicates({ playlistId: needBrowseId(a?.playlistId) }));
+  // Apagar playlist: só no perfil de teste (IS_TEST_PROFILE: não empacotado + YIMUSIC_TEST_USER_DATA), para os testes limparem a playlist temporária
+  if (IS_TEST_PROFILE) {
+    ytmHandle("ytm:playlist-delete", (a) => ytmusic.deletePlaylist({ playlistId: needBrowseId(a?.playlistId) }));
+  }
   ytmHandle("ytm:playlist-create", (a) => {
     const title = cleanText(a?.title, 150);
     return title ? ytmusic.createPlaylist({ title, videoId: needVideoId(a?.videoId) }) : invalid();

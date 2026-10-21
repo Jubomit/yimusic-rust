@@ -1,8 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SkipForward, ListEnd, ListPlus, Heart, Link2, ExternalLink } from "lucide-react";
+import { SkipForward, ListEnd, ListPlus, ListMinus, Heart, Link2, ExternalLink } from "lucide-react";
 import { useAudioPlayer, useTrackActions } from "../context/AudioPlayerContext";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { useToast } from "../context/ToastContext";
+import { ytm } from "../services/ytm";
+import { invalidateYtmCache } from "../hooks/useYtm";
 import { copyText } from "./DevErrorLog/copyError";
 import "../styles/trackmenu.css";
 
@@ -10,8 +12,12 @@ const EDGE = 8;
 
 const trackUrl = (track) => `https://music.youtube.com/watch?v=${encodeURIComponent(track.id)}`;
 
+const editErrorText = (e, fallback) =>
+  e.needsCookie ? "Entre pela janela do Google para editar playlists" : e.offline ? "Sem conexão com o YouTube Music" : fallback;
+
 // Menu de ações de uma faixa (botão ⋯ ou clique direito); aberto por useTrackMenu()
-export const TrackMenu = ({ track, x, y, onClose }) => {
+// ctx: { playlistId, editable } quando aberto numa playlist do usuário (habilita "Remover desta playlist")
+export const TrackMenu = ({ track, ctx, x, y, onClose }) => {
   const { playNext, addToQueue, toggleLike } = useTrackActions();
   const { isLiked } = useAudioPlayer();
   const { openAddToPlaylist } = useAddToPlaylist();
@@ -95,6 +101,29 @@ export const TrackMenu = ({ track, x, y, onClose }) => {
     const ok = await copyText(trackUrl(track));
     showToast(ok ? "Link copiado" : "Não foi possível copiar o link", ok ? "success" : "error");
   };
+  // Tira a última cópia (a faixa pode estar repetida); "Desfazer" adiciona de novo (vai para o fim da playlist)
+  const handleRemove = async () => {
+    const pid = ctx.playlistId;
+    const refresh = () => invalidateYtmCache(`playlist:${pid}`);
+    try {
+      await ytm.removeFromPlaylist(pid, track.id, track.setVideoIds?.at(-1));
+      refresh();
+      showToast(track.copies > 1 ? "Uma cópia removida da playlist" : "Removida da playlist", "info", {
+        label: "Desfazer",
+        onClick: async () => {
+          try {
+            await ytm.addToPlaylist(pid, track.id, true);
+            refresh();
+          } catch (e) {
+            showToast(editErrorText(e, "Não foi possível adicionar de volta"), "error");
+          }
+        }
+      });
+    } catch (e) {
+      refresh();
+      showToast(editErrorText(e, e.message || "Não foi possível remover da playlist"), "error");
+    }
+  };
   const handleOpen = () => {
     const url = trackUrl(track);
     if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
@@ -123,6 +152,12 @@ export const TrackMenu = ({ track, x, y, onClose }) => {
         <ListPlus size={16} aria-hidden="true" />
         <span>Adicionar à playlist</span>
       </button>
+      {ctx?.editable && (
+        <button type="button" role="menuitem" onClick={run(handleRemove)}>
+          <ListMinus size={16} aria-hidden="true" />
+          <span>{track.copies > 1 ? "Remover uma cópia" : "Remover desta playlist"}</span>
+        </button>
+      )}
       <button type="button" role="menuitem" onClick={run(() => toggleLike(track))}>
         <Heart size={16} fill={liked ? "currentColor" : "none"} aria-hidden="true" />
         <span>{liked ? "Remover das curtidas" : "Curtir"}</span>
