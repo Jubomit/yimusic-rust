@@ -206,11 +206,26 @@ async function search(query) {
   };
 }
 
+// A 1ª página da Início traz só ~3 seções e o YouTube muda quais (os recomendados vêm no fim):
+// segue as continuações até o feed acabar (~4 páginas, ~13 seções); 8 é só o teto
+const HOME_MAX_PAGES = 8;
+
 async function home() {
   const client = await getClient();
-  const feed = await client.music.getHomeFeed();
+  let feed = await client.music.getHomeFeed();
+  const raw = [...(feed.sections || [])];
+  // Falha numa continuação devolve o que já foi lido
+  for (let page = 0; feed.has_continuation && page < HOME_MAX_PAGES; page++) {
+    try {
+      feed = await feed.getContinuation();
+    } catch (err) {
+      console.warn("[YTM] Continuação da Início falhou:", err?.message);
+      break;
+    }
+    raw.push(...(feed.sections || []));
+  }
   const sections = [];
-  for (const section of feed.sections || []) {
+  for (const section of raw) {
     const title = txt(section.header?.title);
     const items = section.contents || [];
     const tracks = dedupeTracks(items.map((i) => (i.item_type === "song" || i.item_type === "video" || i.video_id ? toTrack(i) : null)));

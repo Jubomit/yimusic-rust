@@ -17,22 +17,24 @@ const dedupeBy = (list, key) => {
   return list.filter((x) => !seen.has(x[key]) && seen.add(x[key]));
 };
 
-// "Covers e remixes" sai; suas faixas entram em "Músicas recomendadas"
+const RECOMMENDED_FALLBACK_TITLE = "Músicas recomendadas";
+
+// "Covers e remixes" sai; suas faixas entram em "Músicas recomendadas", que fica no lugar dela (no alto;
+// os recomendados costumam vir no fim do feed). O feed muda: sem seção de recomendados, a de covers vira
+// ela (antes era apagada e as faixas sumiam)
 const mergeCoversIntoRecommended = (sections) => {
   const isTitle = (s, title) => normalize(s.title).trim() === title;
   const covers = sections.find((s) => isTitle(s, COVERS_TITLE));
   if (!covers) return sections;
-  return sections
-    .filter((s) => s !== covers)
-    .map((s) =>
-      isRecommendedTitle(s.title)
-        ? {
-            ...s,
-            tracks: dedupeBy([...s.tracks, ...covers.tracks], "id"),
-            playlists: dedupeBy([...s.playlists, ...covers.playlists], "id")
-          }
-        : s
-    );
+  const recommended = sections.find((s) => isRecommendedTitle(s.title));
+  const merged = recommended
+    ? {
+        ...recommended,
+        tracks: dedupeBy([...recommended.tracks, ...covers.tracks], "id"),
+        playlists: dedupeBy([...recommended.playlists, ...covers.playlists], "id")
+      }
+    : { ...covers, title: RECOMMENDED_FALLBACK_TITLE };
+  return sections.filter((s) => s !== recommended).map((s) => (s === covers ? merged : s));
 };
 
 // Cada humor vira uma busca no YouTube Music

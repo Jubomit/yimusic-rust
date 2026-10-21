@@ -12,6 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = process.env.YIMUSIC_SESSION_SOURCE || path.join(process.env.APPDATA || "", "yimusic-dev");
 const FILES = ["vault.enc", "security.enc", "Local State"];
 
+const TEST_VOLUME = 0.05; // volume dos testes logados (5%)
+
 export function hasSavedSession() {
   return fs.existsSync(path.join(SOURCE, "vault.enc"));
 }
@@ -33,7 +35,18 @@ export async function launchLoggedIn() {
   const page = await app.firstWindow();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
+  // Testes tocam áudio de verdade: volume fixo em 5% (o padrão do app é 80%) a cada carga da página
+  await page.addInitScript((volume) => {
+    try {
+      const k = "ytm_player_prefs";
+      const p = JSON.parse(localStorage.getItem(k) || "{}");
+      localStorage.setItem(k, JSON.stringify({ ...p, volume, muted: false }));
+    } catch {
+      // sem localStorage: segue com o padrão
+    }
+  }, TEST_VOLUME);
   await page.waitForLoadState("domcontentloaded");
+  await page.reload({ waitUntil: "domcontentloaded" });
   const close = async () => {
     await page.evaluate(() => window.electronAPI?.player?.pause()).catch(() => {});
     await app.close().catch(() => {});
