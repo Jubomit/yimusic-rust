@@ -10,7 +10,11 @@ import { normalize } from "../../utils/trackFilter";
 const COVERS_TITLE = "covers e remixes";
 // No feed real a seção vem como "Vídeos de música recomendados"
 const isRecommendedTitle = (title) => /recomendad/.test(normalize(title));
-const RECOMMENDED_COLLAPSED = 16;
+// Faixas visíveis antes do "Ver mais": "Ouvir de novo" curta, recomendados em destaque
+const RECOMMENDED_COLLAPSED = 24;
+const LISTEN_AGAIN_COLLAPSED = 6;
+const collapsedLimit = (title) =>
+  isRecommendedTitle(title) ? RECOMMENDED_COLLAPSED : normalize(title).trim() === "ouvir de novo" ? LISTEN_AGAIN_COLLAPSED : 0;
 
 const dedupeBy = (list, key) => {
   const seen = new Set();
@@ -53,7 +57,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
   const feed = useYtm(moodQuery ? null : "home", () => ytm.home());
   const mood = useYtm(moodQuery ? `search:${moodQuery}` : null, () => ytm.search(moodQuery));
 
-  const [showAllRecommended, setShowAllRecommended] = useState(false);
+  const [expanded, setExpanded] = useState({}); // título da seção → "Ver mais" aberto
 
   const feedSections = useMemo(
     () => mergeCoversIntoRecommended(feed.data?.sections || []),
@@ -128,10 +132,10 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
       )}
 
       {sections.map((section, sectionIndex) => {
-        const isRecommended = !moodQuery && isRecommendedTitle(section.title);
-        const canCollapse = isRecommended && section.tracks.length > RECOMMENDED_COLLAPSED;
-        const shownTracks =
-          canCollapse && !showAllRecommended ? section.tracks.slice(0, RECOMMENDED_COLLAPSED) : section.tracks;
+        const limit = moodQuery ? 0 : collapsedLimit(section.title);
+        const canCollapse = limit > 0 && section.tracks.length > limit;
+        const isOpen = !!expanded[section.title];
+        const shownTracks = canCollapse && !isOpen ? section.tracks.slice(0, limit) : section.tracks;
         return (
         <section key={`${sectionIndex}-${section.title}`} className="content-section">
           <div className="section-header">
@@ -140,10 +144,10 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
               <button
                 type="button"
                 className="section-more-btn"
-                aria-expanded={showAllRecommended}
-                onClick={() => setShowAllRecommended((v) => !v)}
+                aria-expanded={isOpen}
+                onClick={() => setExpanded((e) => ({ ...e, [section.title]: !isOpen }))}
               >
-                {showAllRecommended ? "Ver menos" : `Ver mais (${section.tracks.length - RECOMMENDED_COLLAPSED})`}
+                {isOpen ? "Ver menos" : `Ver mais (${section.tracks.length - limit})`}
               </button>
             )}
           </div>
