@@ -1,20 +1,27 @@
 import React, { useState } from "react";
-import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff } from "lucide-react";
+import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackCard, PlaylistCard } from "./shared";
+import { AsyncState, EmptyState, TrackCard, PlaylistCard } from "./shared";
 import { pressable } from "../../utils/a11y";
 import { isSystemPlaylist } from "../../utils/playlists";
+import { normalize } from "../../utils/trackFilter";
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   const { likedTrackIds, likedSet, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
   const [showPrivate, setShowPrivate] = useState(false);
+  const [query, setQuery] = useState("");
+  const [sortAz, setSortAz] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const { data, loading, error, reload } = useYtm("library", () => ytm.library());
   // Curtidas (LM) e Episódios (SE) têm card/entrada própria: não repetir na grade
   const allPlaylists = (data?.playlists || []).filter((pl) => !isSystemPlaylist(pl));
   const privateCount = allPlaylists.filter((pl) => isPlaylistPrivate(pl.id)).length;
-  const playlists = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
+  const visible = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
+  const q = normalize(query.trim());
+  const filtered = q ? visible.filter((pl) => normalize(pl.title || "").includes(q)) : visible;
+  const playlists = sortAz ? [...filtered].sort((a, b) => (a.title || "").localeCompare(b.title || "", "pt-BR")) : filtered;
   const likedTracks = Object.values(likedTracksData).filter((t) => likedSet.has(t.id));
 
   return (
@@ -73,9 +80,14 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
               <Clock size={18} className="text-gray-400" />
               <h2 className="section-title text-xl">Tocadas Recentemente</h2>
             </div>
+            {history.length > 4 && (
+              <button type="button" className="search-tag-chip" onClick={() => setShowAllRecent((v) => !v)} aria-expanded={showAllRecent}>
+                {showAllRecent ? "Ver menos" : `Ver tudo (${history.length})`}
+              </button>
+            )}
           </div>
           <div className="quick-picks-grid">
-            {history.slice(0, 4).map((track) => (
+            {history.slice(0, showAllRecent ? history.length : 4).map((track) => (
               <TrackCard key={`hist-${track.id}`} track={track} queue={history} />
             ))}
           </div>
@@ -97,11 +109,37 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
             </button>
           )}
         </div>
+        {allPlaylists.length > 1 && (
+          <div className="tracks-toolbar">
+            <div className="tracks-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))}
+                placeholder="Buscar playlists e álbuns"
+                aria-label="Buscar playlists e álbuns"
+                maxLength={100}
+              />
+              {query && (
+                <button type="button" className="tracks-search-clear" onClick={() => setQuery("")} aria-label="Limpar busca">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <button type="button" className={`search-tag-chip${sortAz ? " active" : ""}`} onClick={() => setSortAz((v) => !v)} aria-pressed={sortAz}>
+              A–Z
+            </button>
+          </div>
+        )}
         <AsyncState loading={loading} error={error} onRetry={reload} />
         {!loading && !error && playlists.length === 0 && (
-          <div className="empty-state-box">
-            <h3>Nenhuma playlist na sua biblioteca.</h3>
-          </div>
+          query.trim() ? (
+            <EmptyState icon={Search} title="Nenhuma playlist encontrada" text={`Nada em “${query.trim()}”.`} />
+          ) : (
+            <EmptyState icon={ListMusic} title="Nenhuma playlist na sua biblioteca" text="Crie uma playlist pelo menu de uma faixa ou salve uma no YouTube Music." />
+          )
         )}
         <div className="playlists-grid">
           {playlists.map((pl) => (

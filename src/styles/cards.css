@@ -118,13 +118,13 @@
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 4px 20px var(--accent-glow);
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .hero-play-btn:hover {
   background: var(--accent-red-hover);
   transform: translateY(-2px);
-  box-shadow: 0 6px 24px rgba(255, 0, 51, 0.5);
+  box-shadow: 0 6px 24px var(--accent-glow-strong);
 }
 
 .hero-shuffle-btn {
@@ -139,7 +139,7 @@
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .hero-shuffle-btn:hover {
@@ -226,7 +226,7 @@
 
 .quick-pick-item.is-active {
   border-color: var(--accent-red);
-  background: rgba(255, 0, 51, 0.08);
+  background: var(--accent-soft);
 }
 
 .qp-thumb-wrap {
@@ -293,7 +293,7 @@
   cursor: pointer;
   padding: 6px;
   border-radius: 50%;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .qp-fav-btn:hover {

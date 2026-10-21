@@ -9,7 +9,7 @@ textarea:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--accent-red) !important;
   outline-offset: 1px;
-  box-shadow: 0 0 0 3px rgba(255, 0, 51, 0.25);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .lyrics-line.past-line {
@@ -29,4 +29,47 @@ select:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Feedback de clique: só transform (barato, sem repintar) */
+.ctrl-btn:active,
+.tool-icon-btn:active,
+.like-btn:active,
+.quick-pip-btn:active,
+.track-row-like-btn:active,
+.qp-fav-btn:active,
+.mood-chip:active,
+.nav-item:active,
+.hero-play-btn:active,
+.hero-shuffle-btn:active,
+.top-result-play-btn:active,
+.explore-btn-card:active,
+.search-tag-chip:active {
+  transform: scale(0.96);
+}
+
+/* Alvos de toque/clique de pelo menos 36px */
+.like-btn,
+.quick-pip-btn {
+  min-width: 36px;
+  min-height: 36px;
+  justify-content: center;
+}
+
+.track-row-like-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 50%;
+}
+
+/* Menus e popovers entram com fade curto */
+.tracks-sort-menu {
+  animation: popIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

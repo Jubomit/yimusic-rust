@@ -18,7 +18,7 @@
   padding: 16px 20px;
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .explore-btn-card:hover {
@@ -54,7 +54,7 @@
 }
 
 .genre-card:hover {
-  transform: scale(1.03);
+  transform: translateY(-2px);
 }
 
 .genre-title {
@@ -214,7 +214,7 @@
   opacity: 0;
   transform: translateY(10px);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .lib-card:hover .lib-play-hover {
@@ -258,7 +258,7 @@
   padding: 4px 12px;
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .search-tag-chip:hover {
@@ -272,7 +272,7 @@
   padding: 18px 24px;
   gap: 20px;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .top-result-card:hover {
@@ -359,3 +359,27 @@
   align-items: center;
 }
 
+
+/* Explorar: parada/gênero escolhido */
+.explore-btn-card.is-selected {
+  border-color: var(--accent-red);
+  background: var(--accent-soft);
+}
+
+.genre-card.is-selected {
+  box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--c-white);
+}
+
+/* Busca: abas de tipo e chip ativo */
+.search-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.search-tag-chip.active {
+  background: var(--accent-tint);
+  border-color: var(--accent-border);
+  color: var(--c-white);
+}

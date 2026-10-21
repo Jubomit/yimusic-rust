@@ -70,8 +70,8 @@
 }
 
 .queue-item.current {
-  background: rgba(255, 0, 51, 0.1);
-  border: 1px solid rgba(255, 0, 51, 0.25);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-ring);
 }
 
 .queue-item-thumb {
@@ -149,13 +149,13 @@
   top: 50%;
   transform: translateY(-50%);
   padding: 6px;
-  background: var(--bg-card, #1a1a1a);
-  border-radius: 6px;
+  background: var(--bg-card);
+  border-radius: var(--radius-xs);
   border: none;
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .queue-item:hover .queue-remove-btn {

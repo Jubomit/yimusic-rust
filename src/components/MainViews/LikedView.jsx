@@ -3,7 +3,7 @@ import { Heart, Play, Shuffle, Clock, Music, SearchX } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackRow, TrackToolbar } from "./shared";
+import { AsyncState, EmptyState, TrackRow, TrackToolbar } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
@@ -82,11 +82,7 @@ export const LikedView = () => {
           />
         )}
         {likedTracks.length > 0 && visibleTracks.length === 0 && (
-          <div className="empty-state-box">
-            <SearchX size={48} className="empty-icon" />
-            <h3>Nenhuma música encontrada</h3>
-            <p>Nada em “{query.trim()}”. Tente outro título, artista ou álbum.</p>
-          </div>
+          <EmptyState icon={SearchX} title="Nenhuma música encontrada" text={`Nada em “${query.trim()}”. Tente outro título, artista ou álbum.`} />
         )}
         {likedTracks.length > 0 ? (
           visibleTracks.length > 0 && (
@@ -109,11 +105,7 @@ export const LikedView = () => {
         ) : (
           !loading &&
           !error && (
-            <div className="empty-state-box">
-              <Music size={48} className="empty-icon" />
-              <h3>Nenhuma música curtida ainda</h3>
-              <p>Clique no coração de uma música para salvá-la aqui e na sua conta.</p>
-            </div>
+            <EmptyState icon={Music} title="Nenhuma música curtida ainda" text="Clique no coração de uma música para salvá-la aqui e na sua conta." />
           )
         )}
       </div>

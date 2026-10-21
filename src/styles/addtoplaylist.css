@@ -177,3 +177,27 @@
   cursor: default;
   pointer-events: none;
 }
+
+.atp-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0 12px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  background: var(--ov-06);
+  border: 1px solid var(--border-glass);
+  color: var(--text-muted);
+}
+
+.atp-filter input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none !important;
+  box-shadow: none !important;
+  color: var(--c-white);
+  font-size: 13px;
+}

@@ -1,15 +1,24 @@
 import React, { useEffect, useState } from "react";
-import { Search, Play, Music } from "lucide-react";
+import { Search, Play, Music, X } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackRow, PlaylistCard, CoverImage } from "./shared";
+import { useSearchHistory } from "../../hooks/useSearchHistory";
+import { AsyncState, EmptyState, TrackListSection, PlaylistCard, CoverImage } from "./shared";
 import { pressable } from "../../utils/a11y";
 
 const SUGGESTIONS = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
 
+const TABS = [
+  { key: "all", label: "Tudo" },
+  { key: "tracks", label: "Músicas" },
+  { key: "albums", label: "Álbuns" },
+  { key: "playlists", label: "Playlists" }
+];
+
 export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) => {
   const { playTrack } = useAudioPlayer();
+  const { history, remember, clear: clearHistory } = useSearchHistory();
 
   // Espera o usuário parar de digitar antes de consultar
   const [debounced, setDebounced] = useState(searchQuery.trim());
@@ -20,7 +29,22 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
   const { data, loading, error, reload } = useYtm(debounced ? `search:${debounced}` : null, () => ytm.search(debounced));
   const tracks = data?.tracks || [];
-  const playlists = data?.playlists || [];
+  const albums = (data?.playlists || []).filter((pl) => pl.kind === "album");
+  const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album");
+  const hasResults = tracks.length + albums.length + playlists.length > 0;
+
+  // Só termos que renderam resultado entram nos recentes
+  useEffect(() => {
+    if (debounced && hasResults) remember(debounced);
+  }, [debounced, hasResults, remember]);
+
+  // A aba vale para o termo atual; outro termo volta para "Tudo"
+  const [tabState, setTabState] = useState({ term: "", tab: "all" });
+  const tab = tabState.term === debounced ? tabState.tab : "all";
+  const counts = { all: 1, tracks: tracks.length, albums: albums.length, playlists: playlists.length };
+  const showTracks = tab === "all" || tab === "tracks";
+  const showAlbums = tab === "all" || tab === "albums";
+  const showPlaylists = tab === "all" || tab === "playlists";
 
   return (
     <div className="search-view animate-fade-in">
@@ -30,6 +54,20 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
           <h1 className="section-title">{debounced ? `Resultados para "${debounced}"` : "Explorar Pesquisa"}</h1>
         </div>
       </div>
+
+      {history.length > 0 && (
+        <div className="search-suggestions-row">
+          <span className="text-xs text-gray-400 font-semibold mr-2">RECENTES:</span>
+          {history.map((term) => (
+            <button key={term} className="search-tag-chip" onClick={() => setSearchQuery(term)}>
+              {term}
+            </button>
+          ))}
+          <button className="search-tag-chip" onClick={clearHistory} aria-label="Limpar buscas recentes" title="Limpar buscas recentes">
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       <div className="search-suggestions-row">
         <span className="text-xs text-gray-400 font-semibold mr-2">POPULARES:</span>
@@ -44,46 +82,80 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
         <>
           <AsyncState loading={loading} error={error} onRetry={reload} label="Buscando no YouTube Music..." variant="list" />
 
-          {!loading && !error && tracks.length === 0 && playlists.length === 0 && (
-            <div className="empty-state-box">
-              <Search size={48} className="empty-icon" />
-              <h3>Nenhum resultado encontrado para "{debounced}"</h3>
-              <p>Tente procurar por outro artista, título ou gênero musical.</p>
+          {!loading && !error && !hasResults && (
+            <EmptyState
+              icon={Search}
+              title={`Nenhum resultado encontrado para "${debounced}"`}
+              text="Tente procurar por outro artista, título ou gênero musical."
+            />
+          )}
+
+          {hasResults && (
+            <div className="search-tabs" role="tablist" aria-label="Tipo de resultado">
+              {TABS.filter((t) => counts[t.key] > 0).map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.key}
+                  className={`search-tag-chip${tab === t.key ? " active" : ""}`}
+                  onClick={() => setTabState({ term: debounced, tab: t.key })}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
           )}
 
-          {tracks.length > 0 && (
+          {showTracks && tracks.length > 0 && (
             <>
-              <section className="content-section">
-                <h3 className="section-title text-lg">Melhor Resultado</h3>
-                <div className="top-result-card glass-panel" {...pressable(() => playTrack(tracks[0], tracks))}>
-                  <CoverImage src={tracks[0].cover} alt={tracks[0].title} className="top-result-img" />
-                  <div className="top-result-info">
-                    <span className="top-result-type">MÚSICA</span>
-                    <h2 className="top-result-title">{tracks[0].title}</h2>
-                    <p className="top-result-artist">
-                      {tracks[0].artist}
-                      {tracks[0].album ? ` • ${tracks[0].album}` : ""}
-                    </p>
+              {tab === "all" && (
+                <section className="content-section">
+                  <h3 className="section-title text-lg">Melhor Resultado</h3>
+                  <div className="top-result-card glass-panel" {...pressable(() => playTrack(tracks[0], tracks))}>
+                    <CoverImage src={tracks[0].cover} alt={tracks[0].title} className="top-result-img" />
+                    <div className="top-result-info">
+                      <span className="top-result-type">MÚSICA</span>
+                      <h2 className="top-result-title">{tracks[0].title}</h2>
+                      <p className="top-result-artist">
+                        {tracks[0].artist}
+                        {tracks[0].album ? ` • ${tracks[0].album}` : ""}
+                      </p>
+                    </div>
+                    <button
+                      className="top-result-play-btn"
+                      title="Tocar"
+                      aria-label="Tocar"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTrack(tracks[0], tracks);
+                      }}
+                    >
+                      <Play size={22} fill="currentColor" />
+                    </button>
                   </div>
-                  <button className="top-result-play-btn" title="Tocar">
-                    <Play size={22} fill="currentColor" />
-                  </button>
-                </div>
-              </section>
+                </section>
+              )}
 
               <section className="content-section">
                 <h3 className="section-title text-lg">Músicas ({tracks.length})</h3>
-                <div className="top-tracks-table">
-                  {tracks.map((track) => (
-                    <TrackRow key={track.id} track={track} queue={tracks} />
-                  ))}
-                </div>
+                <TrackListSection key={debounced} tracks={tracks} />
               </section>
             </>
           )}
 
-          {playlists.length > 0 && (
+          {showAlbums && albums.length > 0 && (
+            <section className="content-section">
+              <h3 className="section-title text-lg">Álbuns</h3>
+              <div className="playlists-grid">
+                {albums.map((pl) => (
+                  <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {showPlaylists && playlists.length > 0 && (
             <section className="content-section">
               <h3 className="section-title text-lg">Playlists</h3>
               <div className="playlists-grid">

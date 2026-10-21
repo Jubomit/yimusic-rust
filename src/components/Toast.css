@@ -28,6 +28,17 @@
 .app-toast-success svg:first-child { color: var(--tc-4ade80); }
 .app-toast-error svg:first-child { color: var(--tc-ff5470); }
 .app-toast-info svg:first-child { color: var(--tc-7cb7ff); }
+.app-toast-action {
+  background: none;
+  border: none;
+  color: var(--accent-red);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+}
+.app-toast-action:hover { background: var(--accent-soft); }
 .app-toast-close {
   background: none;
   border: none;

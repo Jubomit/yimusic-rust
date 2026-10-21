@@ -82,7 +82,8 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
           title="Downloads Offline"
         >
           <DownloadCloud size={20} className="nav-icon" />
-          <span>Downloads Offline</span>
+          <span>Downloads</span>
+          <span className="nav-badge nav-badge-soon">Em breve</span>
         </button>
 
         <button
@@ -103,6 +104,7 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
       </div>
 
       <div className="playlists-list custom-scrollbar">
+        {data && playlists.length === 0 && <p className="sidebar-empty-hint">Nenhuma playlist ainda</p>}
         {playlists.map((pl) => (
           <div
             key={pl.id}

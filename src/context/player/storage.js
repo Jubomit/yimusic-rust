@@ -23,6 +23,7 @@ export const LIKED_KEY = "ytm_liked_tracks";
 export const PRIVATE_PLAYLISTS_KEY = "ytm_private_playlists";
 export const DESKTOP_PREFS_KEY = "ytm_desktop_prefs";
 export const LYRICS_OFFSETS_KEY = "ytm_lyrics_offsets";
+export const SEARCH_HISTORY_KEY = "ytm_search_history";
 
 export const MAX_SAVED_QUEUE = 100;
 export const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];

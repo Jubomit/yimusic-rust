@@ -1,11 +1,12 @@
 import React, { useRef, useState } from "react";
-import { X, ListPlus, Loader2, ListMusic, Plus } from "lucide-react";
+import { X, ListPlus, Loader2, ListMusic, Plus, Search } from "lucide-react";
 import { ytm } from "../services/ytm";
 import { useYtm, invalidateYtmCache } from "../hooks/useYtm";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useToast } from "../context/ToastContext";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { isUserPlaylist } from "../utils/playlists";
+import { normalize } from "../utils/trackFilter";
 import { AsyncState, CoverImage } from "./MainViews/shared";
 import "../styles/addtoplaylist.css";
 
@@ -22,13 +23,16 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
   const [duplicateOf, setDuplicateOf] = useState(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [filter, setFilter] = useState("");
   const dialogRef = useModalA11y(!!track, onClose);
   const { data, loading, error, reload } = useYtm(track ? "library" : null, () => ytm.library());
 
   if (!track) return null;
 
   // Só playlists de usuário (PL...): álbuns, mixes (RD), curtidas (LM) etc. não aceitam faixas; as ocultas no app ficam fora
-  const playlists = (data?.playlists || []).filter((pl) => isUserPlaylist(pl) && !isPlaylistPrivate(pl.id));
+  const allPlaylists = (data?.playlists || []).filter((pl) => isUserPlaylist(pl) && !isPlaylistPrivate(pl.id));
+  const q = normalize(filter.trim());
+  const playlists = q ? allPlaylists.filter((pl) => normalize(pl.title || "").includes(q)) : allPlaylists;
 
   const handlePick = async (pl, force = false) => {
     if (busyId || inFlightRef.current) return;
@@ -139,11 +143,24 @@ export const AddToPlaylistModal = ({ track, onClose }) => {
                 <span className="atp-item-title">Nova playlist</span>
               </button>
             )}
+            {allPlaylists.length > 6 && (
+              <label className="atp-filter">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="text"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder="Buscar playlist"
+                  aria-label="Buscar playlist"
+                  maxLength={100}
+                />
+              </label>
+            )}
             <div className="atp-list custom-scrollbar">
               {loading || error ? (
                 <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
               ) : playlists.length === 0 ? (
-                <p className="atp-empty">Nenhuma playlist encontrada na sua biblioteca.</p>
+                <p className="atp-empty">{q ? "Nenhuma playlist com esse nome." : "Nenhuma playlist encontrada na sua biblioteca."}</p>
               ) : (
                 playlists.map((pl) => (
                   <button key={pl.id} className="atp-item" onClick={() => handlePick(pl)} disabled={!!busyId}>

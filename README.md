@@ -85,9 +85,6 @@ sequenceDiagram
 | Atalho | Ação |
 | :--- | :--- |
 | <kbd>Espaço</kbd> | Play / pause |
-| <kbd>Ctrl</kbd> + <kbd>→</kbd> / <kbd>←</kbd> | Próxima / anterior |
-| <kbd>M</kbd> | Mudo |
-| <kbd>L</kbd> | Letras |
 | <kbd>Esc</kbd> | Fecha modal / "Tocando agora" |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Dev Error Log (só dev) |
 

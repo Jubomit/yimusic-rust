@@ -10,6 +10,7 @@ import {
   PREFS_KEY,
   ACCOUNT_KEY,
   SESSION_KEY,
+  SEARCH_HISTORY_KEY,
   loadPrefs,
   loadSession,
   saveSession,
@@ -159,7 +160,7 @@ export const AudioPlayerProvider = ({ children }) => {
     privatePlaylists.resetPrivatePlaylists();
     resetLyricsOffsets();
     setSleepTimerState(null);
-    removeKeys(ACCOUNT_KEY, SESSION_KEY);
+    removeKeys(ACCOUNT_KEY, SESSION_KEY, SEARCH_HISTORY_KEY);
   };
 
   // Estados do player oculto
@@ -601,6 +602,43 @@ export const AudioPlayerProvider = ({ children }) => {
     setCurrentTrackIndex(nextIndex);
   };
 
+  // Desfazer a remoção: devolve a faixa ao lugar e mantém o índice da faixa atual coerente
+  const restoreQueueItem = (track, index) => {
+    if (!track?.id || queue.some((t) => t.id === track.id)) return;
+    const at = Math.max(0, Math.min(index, queue.length));
+    setQueue([...queue.slice(0, at), track, ...queue.slice(at)]);
+    if (at <= currentTrackIndex) setCurrentTrackIndex(currentTrackIndex + 1);
+  };
+
+  // "Tocar a seguir" / "Adicionar à fila": devolvem "ok", "current" (já tocando) ou "exists" (já na fila).
+  // Sem nada tocando, a faixa simplesmente começa. A fila nunca guarda o mesmo id duas vezes.
+  const playNext = (track) => {
+    if (!track?.id) return "ignored";
+    if (!currentTrack.id || queue.length === 0) {
+      playTrack(track);
+      return "ok";
+    }
+    if (track.id === currentTrack.id) return "current";
+    const rest = queue.filter((t) => t.id !== track.id);
+    const curIdx = rest.findIndex((t) => t.id === currentTrack.id);
+    const at = curIdx === -1 ? Math.min(currentTrackIndex, rest.length - 1) : curIdx;
+    setQueue([...rest.slice(0, at + 1), track, ...rest.slice(at + 1)]);
+    setCurrentTrackIndex(at);
+    return "ok";
+  };
+
+  const addToQueue = (track) => {
+    if (!track?.id) return "ignored";
+    if (!currentTrack.id || queue.length === 0) {
+      playTrack(track);
+      return "ok";
+    }
+    if (track.id === currentTrack.id) return "current";
+    if (queue.some((t) => t.id === track.id)) return "exists";
+    setQueue([...queue, track]);
+    return "ok";
+  };
+
   const seekTo = (seconds) => {
     if (!accountOk || !isPlayerAvailable() || isAd) return; // anúncio não pode ser pulado pela barra
     // Faixa restaurada ainda não carregada no player oculto: guarda a posição para o 1º Play
@@ -699,9 +737,11 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const stablePlayTrack = useEvent(playTrack);
   const stableToggleLike = useEvent(likes.toggleLike);
+  const stablePlayNext = useEvent(playNext);
+  const stableAddToQueue = useEvent(addToQueue);
   const trackActions = useMemo(
-    () => ({ playTrack: stablePlayTrack, toggleLike: stableToggleLike }),
-    [stablePlayTrack, stableToggleLike]
+    () => ({ playTrack: stablePlayTrack, toggleLike: stableToggleLike, playNext: stablePlayNext, addToQueue: stableAddToQueue }),
+    [stablePlayTrack, stableToggleLike, stablePlayNext, stableAddToQueue]
   );
 
   // Linhas de lista leem isto (useTrackFlags) em vez do contexto inteiro
@@ -715,6 +755,7 @@ export const AudioPlayerProvider = ({ children }) => {
         queue,
         setQueue,
         removeFromQueue,
+        restoreQueueItem,
         currentTrack,
         currentTrackIndex,
         isPlaying,

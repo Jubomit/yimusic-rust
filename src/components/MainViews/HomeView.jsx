@@ -3,7 +3,7 @@ import { Play, Sparkles, Shuffle } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackCard, PlaylistCard, CoverImage } from "./shared";
+import { AsyncState, EmptyState, TrackCard, PlaylistCard, CoverImage } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { normalize } from "../../utils/trackFilter";
 
@@ -126,9 +126,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
       <AsyncState loading={state.loading} error={state.error} onRetry={state.reload} />
 
       {!state.loading && !state.error && sections.length === 0 && (
-        <div className="empty-state-box">
-          <h3>Nada para mostrar por aqui ainda.</h3>
-        </div>
+        <EmptyState title="Nada para mostrar por aqui ainda" text="Toque algumas músicas e o YouTube Music monta recomendações para você." />
       )}
 
       {sections.map((section, sectionIndex) => {

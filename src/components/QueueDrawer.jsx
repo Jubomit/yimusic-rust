@@ -1,14 +1,16 @@
 import React from "react";
 import { X, Play, Trash2, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
-import { CoverImage } from "./MainViews/shared";
+import { CoverImage, EmptyState } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
-import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { useTrackMenu } from "../context/TrackMenuContext";
+import { useToast } from "../context/ToastContext";
 import { formatDuration } from "../utils/time";
 import { pressable } from "../utils/a11y";
 
 export const QueueDrawer = () => {
-  const { openAddToPlaylist } = useAddToPlaylist();
+  const { openTrackMenu } = useTrackMenu();
+  const { showToast } = useToast();
   const { 
     showQueue, 
     setShowQueue, 
@@ -17,6 +19,7 @@ export const QueueDrawer = () => {
     currentTrack, 
     playTrack, 
     removeFromQueue,
+    restoreQueueItem,
     isPlaying
   } = useAudioPlayer();
 
@@ -26,7 +29,9 @@ export const QueueDrawer = () => {
 
   const handleRemoveTrack = (indexToRemove, e) => {
     e.stopPropagation();
+    const removed = queue[indexToRemove];
     removeFromQueue(indexToRemove);
+    if (removed) showToast("Removida da fila", "info", { label: "Desfazer", onClick: () => restoreQueueItem(removed, indexToRemove) });
   };
 
   return (
@@ -53,10 +58,7 @@ export const QueueDrawer = () => {
           <span className="queue-section-label">TOCANDO AGORA</span>
           <div
             className="queue-item current"
-            onContextMenu={(e) => {
-              e.preventDefault();
-              openAddToPlaylist(currentTrack);
-            }}
+            onContextMenu={(e) => openTrackMenu(currentTrack, e)}
           >
             <div className="queue-item-thumb">
               <CoverImage src={currentTrack.cover} alt={currentTrack.title} />
@@ -78,6 +80,7 @@ export const QueueDrawer = () => {
         <div className="queue-upcoming-section">
           <span className="queue-section-label">A SEGUIR</span>
           <div className="queue-list custom-scrollbar">
+            {queue.length <= 1 && <EmptyState icon={Disc3} title="Nada a seguir" text="Toque uma playlist ou use o rádio automático para continuar." />}
             {queue.map((track, idx) => {
               if (idx === currentTrackIndex) return null;
               return (
@@ -85,10 +88,7 @@ export const QueueDrawer = () => {
                   key={`${track.id}-${idx}`}
                   className="queue-item"
                   {...pressable(() => playTrack(track, queue))}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    openAddToPlaylist(track);
-                  }}
+                  onContextMenu={(e) => openTrackMenu(track, e)}
                 >
                   <div className="queue-item-thumb">
                     <CoverImage src={track.cover} alt={track.title} />

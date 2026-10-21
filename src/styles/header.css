@@ -37,7 +37,7 @@
   border-radius: var(--radius-full);
   cursor: pointer;
   white-space: nowrap;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .mood-chip:hover {
@@ -69,7 +69,7 @@
   border-radius: var(--radius-full);
   font-size: 11px;
   font-weight: 700;
-  color: #ffb703;
+  color: var(--warning);
   letter-spacing: 0.05em;
 }
 

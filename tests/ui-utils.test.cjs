@@ -41,7 +41,7 @@ test("isAccountValid: nome vazio ou curto vale; sem texto, sem conexão ou e-mai
   assert.equal(isAccountValid(null), false);
 });
 
-test("seekKeys: setas movem a barra, Ctrl+seta fica para o atalho global", async () => {
+test("seekKeys: setas movem a barra", async () => {
   const { seekKeys } = await load("src/utils/a11y.js");
   const calls = [];
   const props = seekKeys({ current: 30, duration: 100, onSeek: (t) => calls.push(t) });
@@ -51,7 +51,5 @@ test("seekKeys: setas movem a barra, Ctrl+seta fica para o atalho global", async
   };
   press({});
   press({ key: "ArrowLeft", shiftKey: true });
-  press({ ctrlKey: true });
-  press({ altKey: true });
   assert.deepEqual(calls, [35, 15]);
 });

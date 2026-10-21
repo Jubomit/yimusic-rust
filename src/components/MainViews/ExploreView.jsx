@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { TrendingUp, Sparkles, Flame, Disc } from "lucide-react";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, TrackRow, PlaylistCard } from "./shared";
+import { AsyncState, TrackListSection, PlaylistCard } from "./shared";
 import { pressable } from "../../utils/a11y";
 
 const GENRES = [
@@ -24,6 +24,13 @@ const QUICK = [
 
 export const ExploreView = ({ onSelectPlaylist }) => {
   const [selected, setSelected] = useState({ title: "Top Paradas", query: QUICK[0].query });
+  const resultsRef = useRef(null);
+  // Escolher um gênero/parada troca a lista lá embaixo: leva a vista até ela
+  const choose = (next) => {
+    setSelected(next);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }));
+  };
   const { data, loading, error, reload } = useYtm(`search:${selected.query}`, () => ytm.search(selected.query));
   const tracks = data?.tracks || [];
   const playlists = data?.playlists || [];
@@ -39,7 +46,12 @@ export const ExploreView = ({ onSelectPlaylist }) => {
 
       <div className="explore-quick-buttons">
         {QUICK.map(({ title, desc, query, Icon, color }) => (
-          <div key={title} className="explore-btn-card" {...pressable(() => setSelected({ title, query }))}>
+          <div
+            key={title}
+            className={`explore-btn-card${selected.query === query ? " is-selected" : ""}`}
+            {...pressable(() => choose({ title, query }))}
+            aria-pressed={selected.query === query}
+          >
             <Icon size={24} className={color} />
             <div>
               <h4>{title}</h4>
@@ -55,9 +67,10 @@ export const ExploreView = ({ onSelectPlaylist }) => {
           {GENRES.map((genre) => (
             <div
               key={genre.name}
-              className="genre-card"
+              className={`genre-card${selected.query === genre.query ? " is-selected" : ""}`}
               style={{ background: genre.gradient }}
-              {...pressable(() => setSelected({ title: genre.name, query: genre.query }))}
+              {...pressable(() => choose({ title: genre.name, query: genre.query }))}
+              aria-pressed={selected.query === genre.query}
             >
               <div className="genre-content">
                 <h3 className="genre-title">{genre.name}</h3>
@@ -70,16 +83,10 @@ export const ExploreView = ({ onSelectPlaylist }) => {
         </div>
       </section>
 
-      <section className="content-section">
+      <section className="content-section" ref={resultsRef}>
         <h2 className="section-title">{selected.title}</h2>
         <AsyncState loading={loading} error={error} onRetry={reload} />
-        {tracks.length > 0 && (
-          <div className="top-tracks-table">
-            {tracks.map((track, i) => (
-              <TrackRow key={track.id} track={track} queue={tracks} index={i} />
-            ))}
-          </div>
-        )}
+        <TrackListSection key={selected.query} tracks={tracks} />
         {playlists.length > 0 && (
           <div className="playlists-grid" style={{ marginTop: 24 }}>
             {playlists.map((pl) => (

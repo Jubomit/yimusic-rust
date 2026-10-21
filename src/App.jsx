@@ -11,6 +11,7 @@ import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider, DEV_LOG_ENABLED } from "./context/DevErrorContext";
 import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
+import { TrackMenuProvider } from "./context/TrackMenuContext";
 import { ToastProvider } from "./context/ToastContext";
 import { SecurityProvider, useSecurity } from "./context/SecurityContext";
 import { LockScreen } from "./components/LockScreen";
@@ -49,12 +50,8 @@ const isTextField = (el) =>
 const MainApp = () => {
   const { 
     currentTrack, 
-    togglePlay, 
-    nextTrack, 
-    prevTrack, 
-    toggleMute, 
-    showLyrics, 
-    setShowLyrics,
+    togglePlay,
+    showLyrics,
     isMiniPlayer,
     showEqualizer,
     showVisualizer,
@@ -125,26 +122,12 @@ const MainApp = () => {
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
-      } else if (e.key === "ArrowRight" && e.ctrlKey) {
-        e.preventDefault();
-        nextTrack();
-      } else if (e.key === "ArrowLeft" && e.ctrlKey) {
-        e.preventDefault();
-        prevTrack();
-      } else if (e.ctrlKey || e.altKey || e.metaKey) {
-        // M/L com modificador pertencem a outros atalhos (ex.: Ctrl+Shift+L abre o Dev Error Log)
-        return;
-      } else if (e.key.toLowerCase() === "m") {
-        toggleMute();
-      } else if (e.key.toLowerCase() === "l") {
-        // "Tocando agora" cobre as letras (z-index): abrir por baixo prenderia o foco num modal invisível
-        if (!showNowPlaying) setShowLyrics(!showLyrics);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, nextTrack, prevTrack, toggleMute, showLyrics, showNowPlaying, setShowLyrics, userAccount, locked]);
+  }, [togglePlay, userAccount, locked]);
 
   const handleSelectPlaylist = (playlist) => {
     setSelectedPlaylist(playlist);
@@ -286,7 +269,9 @@ export default function App() {
         <SecurityProvider>
         <AudioPlayerProvider>
           <PlaylistPickerProvider>
-            <MainApp />
+            <TrackMenuProvider>
+              <MainApp />
+            </TrackMenuProvider>
           </PlaylistPickerProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
           {DEV_LOG_ENABLED && (

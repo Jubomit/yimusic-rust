@@ -3,7 +3,7 @@
    ========================================================================== */
 
 .top-tracks-table {
-  --track-cols: 28px 40px minmax(0, 2fr) minmax(0, 1fr) 56px 32px;
+  --track-cols: 28px 40px minmax(0, 2fr) minmax(0, 1fr) 56px 68px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -187,7 +187,8 @@
 }
 
 .top-track-row.is-active {
-  background: rgba(255, 0, 51, 0.08);
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent-red);
 }
 
 .top-track-row.is-active .track-row-title {

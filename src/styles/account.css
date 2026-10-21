@@ -68,7 +68,7 @@
   cursor: pointer;
   padding: 6px;
   border-radius: 50%;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .account-close-btn:hover {
@@ -134,7 +134,7 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .cookie-submit-btn:hover:not(:disabled) {
@@ -187,7 +187,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #00ff88;
+  background: var(--success);
   border: 2px solid var(--bg-base);
 }
 
@@ -202,7 +202,7 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-ui);
 }
 
 .header-login-btn:hover {

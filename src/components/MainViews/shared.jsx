@@ -1,10 +1,11 @@
-import React, { memo, useEffect, useRef, useState } from "react";
-import { Play, Heart, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, X, ArrowUpDown, ChevronDown, Check } from "lucide-react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock } from "lucide-react";
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
-import { useAddToPlaylist } from "../../context/PlaylistPickerContext";
+import { useTrackMenu } from "../../context/TrackMenuContext";
 import { formatDuration } from "../../utils/time";
-import { SORT_OPTIONS } from "../../utils/trackFilter";
+import { SORT_OPTIONS, filterTracks, sortTracks } from "../../utils/trackFilter";
+import { shuffleList } from "../../utils/shuffle";
 import { pressable } from "../../utils/a11y";
 import "../../styles/skeleton.css";
 
@@ -77,6 +78,20 @@ export const SkeletonList = ({ count = 8 }) => (
   </div>
 );
 
+// Estado vazio padrão: ícone, título, texto e ação opcional ({ label, onClick })
+export const EmptyState = ({ icon: Icon = Music, title, text, action }) => (
+  <div className="empty-state-box">
+    <Icon size={48} className="empty-icon" />
+    <h3>{title}</h3>
+    {text && <p>{text}</p>}
+    {action && (
+      <button className="storage-btn" onClick={action.onClick}>
+        <span>{action.label}</span>
+      </button>
+    )}
+  </div>
+);
+
 // Estados de carregamento / erro de qualquer consulta ao YouTube Music
 export const AsyncState = ({ loading, error, onRetry, label = "Carregando do YouTube Music...", variant = "grid" }) => {
   if (loading) {
@@ -135,7 +150,7 @@ const ReconnectNotice = ({ message }) => {
 // Cartão "escolha rápida"
 export const TrackCard = memo(function TrackCard({ track, queue }) {
   const { playTrack, toggleLike } = useTrackActions();
-  const { openAddToPlaylist } = useAddToPlaylist();
+  const { openTrackMenu } = useTrackMenu();
   const flags = useTrackFlags(track.id);
   const active = !!(flags & FLAG_ACTIVE);
   const isPlaying = !!(flags & FLAG_PLAYING);
@@ -144,10 +159,7 @@ export const TrackCard = memo(function TrackCard({ track, queue }) {
     <div
       className={`quick-pick-item ${active ? "is-active" : ""}`}
       {...pressable(() => playTrack(track, queue))}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openAddToPlaylist(track);
-      }}
+      onContextMenu={(e) => openTrackMenu(track, e)}
     >
       <div className="qp-thumb-wrap">
         <CoverImage src={track.cover} alt={track.title} />
@@ -168,6 +180,18 @@ export const TrackCard = memo(function TrackCard({ track, queue }) {
         title="Favoritar"
       >
         <Heart size={16} fill={liked ? "currentColor" : "none"} />
+      </button>
+      <button
+        className="track-more-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          openTrackMenu(track, e);
+        }}
+        title="Mais ações"
+        aria-label={`Mais ações: ${track.title}`}
+        aria-haspopup="menu"
+      >
+        <Ellipsis size={16} />
       </button>
     </div>
   );
@@ -196,7 +220,7 @@ const SpectrumBars = () => {
 
 export const TrackRow = memo(function TrackRow({ track, queue, index }) {
   const { playTrack, toggleLike } = useTrackActions();
-  const { openAddToPlaylist } = useAddToPlaylist();
+  const { openTrackMenu } = useTrackMenu();
   const flags = useTrackFlags(track.id);
   const active = !!(flags & FLAG_ACTIVE);
   const isPlaying = !!(flags & FLAG_PLAYING);
@@ -205,10 +229,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
     <div
       className={`top-track-row ${active ? "is-active" : ""}`}
       {...pressable(() => playTrack(track, queue))}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        openAddToPlaylist(track);
-      }}
+      onContextMenu={(e) => openTrackMenu(track, e)}
     >
       <span className="rank-num">
         {isPlaying ? (
@@ -224,16 +245,30 @@ export const TrackRow = memo(function TrackRow({ track, queue, index }) {
       </div>
       <span className="track-row-album">{track.album}</span>
       <span className="track-row-plays">{formatDuration(track.duration)}</span>
-      <button
-        className={`track-row-like-btn ${liked ? "liked" : ""}`}
-        title={liked ? "Remover das curtidas" : "Curtir"}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggleLike(track);
-        }}
-      >
-        <Heart size={16} fill={liked ? "currentColor" : "none"} />
-      </button>
+      <span className="track-row-actions">
+        <button
+          className={`track-row-like-btn ${liked ? "liked" : ""}`}
+          title={liked ? "Remover das curtidas" : "Curtir"}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleLike(track);
+          }}
+        >
+          <Heart size={16} fill={liked ? "currentColor" : "none"} />
+        </button>
+        <button
+          className="track-more-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            openTrackMenu(track, e);
+          }}
+          title="Mais ações"
+          aria-label={`Mais ações: ${track.title}`}
+          aria-haspopup="menu"
+        >
+          <Ellipsis size={16} />
+        </button>
+      </span>
     </div>
   );
 });
@@ -266,6 +301,60 @@ export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => 
     )}
   </div>
 );
+
+// Lista de faixas completa: Tocar/Aleatório, busca, ordenação, cabeçalho e linhas.
+// O estado de busca/ordem é local: use `key` para zerar ao trocar de lista.
+export const TrackListSection = ({ tracks }) => {
+  const { playTrack } = useAudioPlayer();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("default");
+  const visible = useMemo(() => sortTracks(filterTracks(tracks, query), sort), [tracks, query, sort]);
+  if (tracks.length === 0) return null;
+  return (
+    <>
+      <div className="detail-actions-row" style={{ marginBottom: 12 }}>
+        {visible.length > 0 && (
+          <>
+            <button className="hero-play-btn" onClick={() => playTrack(visible[0], visible)}>
+              <Play size={18} fill="currentColor" />
+              <span>Reproduzir Tudo</span>
+            </button>
+            <button
+              className="hero-shuffle-btn"
+              onClick={() => {
+                const shuffled = shuffleList(visible);
+                playTrack(shuffled[0], shuffled);
+              }}
+            >
+              <Shuffle size={18} />
+              <span>Aleatório</span>
+            </button>
+          </>
+        )}
+      </div>
+      <TrackToolbar query={query} onQuery={setQuery} sort={sort} onSort={setSort} shown={visible.length} total={tracks.length} />
+      {visible.length === 0 ? (
+        <EmptyState icon={SearchX} title="Nenhuma música encontrada" text={`Nada em “${query.trim()}”. Tente outro título, artista ou álbum.`} />
+      ) : (
+        <div className="top-tracks-table">
+          <div className="tracks-table-header">
+            <span className="th-num">#</span>
+            <span className="th-cover"></span>
+            <span className="th-title">TÍTULO</span>
+            <span className="th-album">ÁLBUM</span>
+            <span className="th-time">
+              <Clock size={15} />
+            </span>
+            <span className="th-action"></span>
+          </div>
+          {visible.map((track, idx) => (
+            <TrackRow key={track.id} track={track} queue={visible} index={idx} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
 
 // Menu de ordenação no tema do app (o <select> nativo fica fora do estilo)
 const SortMenu = ({ sort, onSort }) => {
