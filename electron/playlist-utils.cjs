@@ -92,6 +92,26 @@ function interpretEditResponse(res) {
   return "unknown";
 }
 
+// setVideoId da cópia que o ADD acabou de criar: vem em `playlistEditResults[].playlistEditVideoAddedResultData`
+// (formato do ytmusicapi). null = a resposta não trouxe (quem chama relê a playlist)
+function setVideoIdFromAddResponse(data, videoId) {
+  const results = Array.isArray(data?.playlistEditResults) ? data.playlistEditResults : [];
+  for (const r of results) {
+    const added = r?.playlistEditVideoAddedResultData;
+    if (added && added.videoId === videoId && SET_VIDEO_ID_RE.test(String(added.setVideoId || ""))) return added.setVideoId;
+  }
+  return null;
+}
+
+// Substituir = a faixa nova (já adicionada, no fim ou no topo) vai para antes da antiga, que sai. Um pedido só:
+// a posição da antiga é o ponto de referência, então o move vem antes do remove
+function buildReplaceActions({ newSetVideoId, oldSetVideoId, oldVideoId }) {
+  return [
+    { action: "ACTION_MOVE_VIDEO_BEFORE", setVideoId: newSetVideoId, movedSetVideoIdSuccessor: oldSetVideoId },
+    { action: "ACTION_REMOVE_VIDEO", setVideoId: oldSetVideoId, removedVideoId: oldVideoId }
+  ];
+}
+
 // Resposta crua da playlist (JSON em texto) → setVideoId → voteSortValue. Medido em 2026-10-21: voteSortValue é o
 // horário (unix, s) em que a cópia entrou; a ordem exibida não serve (em algumas playlists a faixa nova entra no topo)
 function parseAddedTimes(text) {
@@ -136,5 +156,7 @@ module.exports = {
   versionIdsFromUpNext,
   findDuplicate,
   interpretEditResponse,
+  setVideoIdFromAddResponse,
+  buildReplaceActions,
   SET_VIDEO_ID_RE
 };

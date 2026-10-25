@@ -223,6 +223,15 @@ function registerYtmHandlers({ secureHandle }) {
     const setVideoId = a?.setVideoId == null ? undefined : isSetVideoId(a.setVideoId) ? a.setVideoId : invalid();
     return ytmusic.removeFromPlaylist({ playlistId: needBrowseId(a?.playlistId), videoId: needVideoId(a?.videoId), setVideoId });
   });
+  ytmHandle("ytm:playlist-replace", (a) =>
+    ytmusic.replaceInPlaylist({
+      playlistId: needBrowseId(a?.playlistId),
+      oldVideoId: needVideoId(a?.oldVideoId),
+      oldSetVideoId: a?.oldSetVideoId == null ? undefined : isSetVideoId(a.oldSetVideoId) ? a.oldSetVideoId : invalid(),
+      newVideoId: needVideoId(a?.newVideoId),
+      force: a?.force === true
+    })
+  );
   ytmHandle("ytm:playlist-dedupe", (a) => ytmusic.removeDuplicates({ playlistId: needBrowseId(a?.playlistId) }));
   // Apagar playlist: só no perfil de teste (IS_TEST_PROFILE: não empacotado + YIMUSIC_TEST_USER_DATA), para os testes limparem a playlist temporária
   if (IS_TEST_PROFILE) {

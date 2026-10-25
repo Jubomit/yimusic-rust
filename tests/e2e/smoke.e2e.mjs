@@ -73,6 +73,12 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
         addLm: await y.addToPlaylist("LM", ok),
         addAlbum: await y.addToPlaylist("MPREb_abc", ok),
         addBadVid: await y.addToPlaylist("PLabcdef", "x".repeat(500)),
+        // no máximo 5 chamadas: o canal tem limite de 5 por 10 s
+        replaceLm: await y.replaceInPlaylist("LM", ok, undefined, "fJ9rUzIMcZQ"),
+        replaceBadOld: await y.replaceInPlaylist("PLabcdef", "curto", undefined, "fJ9rUzIMcZQ"),
+        replaceBadNew: await y.replaceInPlaylist("PLabcdef", ok, undefined, "x".repeat(500)),
+        replaceBadSet: await y.replaceInPlaylist("PLabcdef", ok, "a b<script>", "fJ9rUzIMcZQ"),
+        replaceSame: await y.replaceInPlaylist("PLabcdef", ok, undefined, ok),
         // só existe no perfil de teste (YIMUSIC_TEST_USER_DATA), e também valida
         deleteType: typeof y.deletePlaylist,
         deleteLm: await y.deletePlaylist?.("LM")

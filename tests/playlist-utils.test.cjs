@@ -169,3 +169,31 @@ test("copiesToRemove: sem horário de todas fica a primeira; 1 cópia não remov
   assert.deepEqual(copiesToRemove(["S1"], new Map()), []);
   assert.deepEqual(copiesToRemove(undefined, null), []);
 });
+
+const { setVideoIdFromAddResponse, buildReplaceActions } = require("../electron/playlist-utils.cjs");
+
+test("setVideoIdFromAddResponse: lê o setVideoId da cópia criada, só da faixa pedida", () => {
+  const data = {
+    status: "STATUS_SUCCEEDED",
+    playlistEditResults: [
+      { playlistEditVideoAddedResultData: { videoId: B, setVideoId: "AAA111" } },
+      { playlistEditVideoAddedResultData: { videoId: A, setVideoId: "BBB222" } }
+    ]
+  };
+  assert.equal(setVideoIdFromAddResponse(data, A), "BBB222");
+  assert.equal(setVideoIdFromAddResponse(data, V), null);
+});
+
+test("setVideoIdFromAddResponse: resposta sem resultado ou com id malformado → null", () => {
+  assert.equal(setVideoIdFromAddResponse(undefined, A), null);
+  assert.equal(setVideoIdFromAddResponse({ playlistEditResults: "x" }, A), null);
+  assert.equal(setVideoIdFromAddResponse({ playlistEditResults: [{ playlistEditVideoAddedResultData: { videoId: A, setVideoId: "a b" } }] }, A), null);
+});
+
+test("buildReplaceActions: move a nova para antes da antiga e só depois remove a antiga", () => {
+  const actions = buildReplaceActions({ newSetVideoId: "NEW", oldSetVideoId: "OLD", oldVideoId: A });
+  assert.deepEqual(actions, [
+    { action: "ACTION_MOVE_VIDEO_BEFORE", setVideoId: "NEW", movedSetVideoIdSuccessor: "OLD" },
+    { action: "ACTION_REMOVE_VIDEO", setVideoId: "OLD", removedVideoId: A }
+  ]);
+});

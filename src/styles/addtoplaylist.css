@@ -41,6 +41,7 @@
 }
 
 .atp-track {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -117,6 +118,14 @@
   min-width: 0;
 }
 
+/* Título + artista empilhados (Substituir música) */
+.atp-item-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
 .atp-empty {
   font-size: 13px;
   color: var(--text-muted);
@@ -179,6 +188,7 @@
 }
 
 .atp-filter {
+  flex-shrink: 0; /* no card em coluna com lista longa a barra encolhia */
   display: flex;
   align-items: center;
   gap: 8px;

@@ -19,6 +19,7 @@ const RATE_LIMITS = {
   "ytm:playlist-add": [10, 10_000],
   "ytm:playlist-create": [5, 60_000],
   "ytm:playlist-remove": [10, 10_000],
+  "ytm:playlist-replace": [5, 10_000],
   "ytm:playlist-dedupe": [3, 60_000],
   "ytm:playlist-delete": [5, 60_000],
   "ytm:lyrics": [20, 10_000],

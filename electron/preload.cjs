@@ -45,6 +45,8 @@ const api = {
     addToPlaylist: (playlistId, videoId, force) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId, force }),
     removeFromPlaylist: (playlistId, videoId, setVideoId) =>
       ipcRenderer.invoke("ytm:playlist-remove", { playlistId, videoId, setVideoId }),
+    replaceInPlaylist: (playlistId, oldVideoId, oldSetVideoId, newVideoId, force) =>
+      ipcRenderer.invoke("ytm:playlist-replace", { playlistId, oldVideoId, oldSetVideoId, newVideoId, force }),
     removeDuplicates: (playlistId) => ipcRenderer.invoke("ytm:playlist-dedupe", { playlistId }),
     createPlaylist: (title, videoId) => ipcRenderer.invoke("ytm:playlist-create", { title, videoId }),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),

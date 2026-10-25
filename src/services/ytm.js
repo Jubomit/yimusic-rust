@@ -33,6 +33,9 @@ export const ytm = {
   addToPlaylist: (playlistId, videoId, force = false) => call("addToPlaylist", playlistId, videoId, force),
   // Remove uma cópia (setVideoId; sem ele, a última cópia da faixa)
   removeFromPlaylist: (playlistId, videoId, setVideoId) => call("removeFromPlaylist", playlistId, videoId, setVideoId),
+  // Troca uma cópia por outra faixa na mesma posição: { oldSetVideoId, newSetVideoId, ... } (para o "Desfazer")
+  replaceInPlaylist: (playlistId, oldVideoId, oldSetVideoId, newVideoId, force = false) =>
+    call("replaceInPlaylist", playlistId, oldVideoId, oldSetVideoId, newVideoId, force),
   // Tira as cópias repetidas da playlist: { removed }
   removeDuplicates: (playlistId) => call("removeDuplicates", playlistId),
   // Playlist nova (privada) já com a faixa: { playlistId, title }

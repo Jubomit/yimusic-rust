@@ -136,6 +136,31 @@ test("logado: adicionar/remover em playlist (temporária)", { timeout: 600_000, 
     assert.equal(r.success, true, `10. B depois de removida: ${JSON.stringify(r)}`);
     await waitFor(pid, (p) => copiesOf(p, B) === 1, "10. B de volta");
 
+    // 10b. substituir: a faixa nova assume a posição exata da antiga; "Desfazer" (substituir de volta) restaura
+    const D = s.data.tracks.map((t) => t.id).filter((id) => ![A, V, B, C].includes(id))[2];
+    assert.ok(D, "busca sem faixa extra para substituir");
+    pl = await read(pid);
+    const order = () => pl.tracks.map((t) => t.id);
+    const before = order();
+    assert.ok(before.length >= 3, `10b. playlist com ${before.length} faixas`);
+    const victim = before[1]; // a do meio: a posição só vale se não for fim nem topo por acaso
+    const victimSet = pl.tracks[1].setVideoIds[0];
+    r = await api("replaceInPlaylist", pid, victim, victimSet, victim);
+    assert.equal(r.success, false, "10b. substituir por si mesma é recusado");
+    r = await api("replaceInPlaylist", pid, victim, victimSet, before[0]);
+    assert.equal(r.duplicate, true, `10b. nova já na playlist → duplicata: ${JSON.stringify(r)}`);
+    r = await api("replaceInPlaylist", pid, victim, victimSet, D);
+    assert.equal(r.success, true, `10b. ${r.error}`);
+    const { newSetVideoId } = r.data;
+    pl = await waitFor(pid, (p) => copiesOf(p, D) === 1 && copiesOf(p, victim) === 0, "10b. D no lugar de " + victim);
+    const expected = [...before];
+    expected[1] = D;
+    assert.deepEqual(order(), expected, "10b. mesma posição, resto da ordem intacta");
+    r = await api("replaceInPlaylist", pid, D, newSetVideoId, victim, true);
+    assert.equal(r.success, true, `10b. desfazer: ${r.error}`);
+    pl = await waitFor(pid, (p) => copiesOf(p, victim) === 1 && copiesOf(p, D) === 0, "10b. desfeito");
+    assert.deepEqual(order(), before, "10b. desfazer restaura a ordem original");
+
     // 11. recusas: curtidas, playlist de outro dono
     r = await api("addToPlaylist", "LM", B);
     assert.equal(r.success, false, "11. LM recusada");
@@ -146,6 +171,8 @@ test("logado: adicionar/remover em playlist (temporária)", { timeout: 600_000, 
       if (fpl.tracks[0]) {
         r = await api("removeFromPlaylist", foreign.id, fpl.tracks[0].id);
         assert.equal(r.success, false, "11. remover de playlist de terceiros falha");
+        r = await api("replaceInPlaylist", foreign.id, fpl.tracks[0].id, undefined, B);
+        assert.equal(r.success, false, "11. substituir em playlist de terceiros falha");
       }
     }
 

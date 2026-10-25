@@ -13,7 +13,9 @@ const {
   interpretEditResponse,
   parseAddedTimes,
   findContinuationToken,
-  copiesToRemove
+  copiesToRemove,
+  setVideoIdFromAddResponse,
+  buildReplaceActions
 } = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
 
@@ -454,9 +456,14 @@ function rememberAdded(pid, videoId) {
 }
 
 // Chamada direta (não `playlist.addVideos/removeVideos`): elas descartam o `status` e um 200 com falha pareceria sucesso
-async function editPlaylist(pid, actions) {
+async function editPlaylistRaw(pid, actions) {
   const client = await getClient();
-  return interpretEditResponse(await client.actions.execute("/browse/edit_playlist", { playlistId: pid, actions }));
+  const res = await client.actions.execute("/browse/edit_playlist", { playlistId: pid, actions });
+  return { result: interpretEditResponse(res), data: res?.data };
+}
+
+async function editPlaylist(pid, actions) {
+  return (await editPlaylistRaw(pid, actions)).result;
 }
 
 async function addToPlaylist({ playlistId, videoId, force = false }) {
@@ -503,6 +510,54 @@ async function removeFromPlaylist({ playlistId, videoId, setVideoId }) {
     if (result !== "ok") throw new Error("Não foi possível remover da playlist.");
     markRemoved(pid, [target]);
     return { playlistId: pid, videoId: vid, setVideoId: target };
+  });
+}
+
+// Troca uma cópia por outra faixa na MESMA posição (vale também no YouTube Music do navegador: é a playlist da conta).
+// Adiciona a nova, move para antes da antiga e (pedido seguinte) remove a antiga. Se mover/remover falha, tira a nova (não deixa as duas).
+// Devolve os setVideoId para o "Desfazer" (substituir de volta).
+async function replaceInPlaylist({ playlistId, oldVideoId, oldSetVideoId, newVideoId, force = false }) {
+  const pid = userPlaylistId(playlistId);
+  const oldVid = needVideo(oldVideoId);
+  const newVid = needVideo(newVideoId);
+  if (oldVid === newVid) throw new Error("Escolha uma música diferente da atual.");
+  requirePersonal();
+  return withPlaylistLock(pid, async () => {
+    const { tracks, editable } = await playlist(pid);
+    if (!editable) throw new Error("Só dá para substituir faixas das suas playlists.");
+    const oldCopies = tracks.find((t) => t.id === oldVid)?.setVideoIds || [];
+    const oldSet = oldSetVideoId ? (oldCopies.includes(oldSetVideoId) ? oldSetVideoId : null) : oldCopies.at(-1);
+    if (!oldSet) throw new Error("A faixa já não está nesta playlist.");
+    if (!force) {
+      const dup = findDuplicate(tracks, newVid) || findDuplicate(tracks, newVid, await versionIds(newVid));
+      if (dup) throw duplicateError(dup);
+    }
+    const before = new Set(tracks.find((t) => t.id === newVid)?.setVideoIds || []);
+    members.delete(pid);
+    const added = await editPlaylistRaw(pid, [{ action: "ACTION_ADD_VIDEO", addedVideoId: newVid }]);
+    if (added.result !== "ok") throw new Error("Não foi possível adicionar a nova música à playlist.");
+    // setVideoId da cópia nova: na resposta do add; se faltar, relê (a leitura logo após a escrita pode vir sem ela)
+    let newSet = setVideoIdFromAddResponse(added.data, newVid);
+    for (let i = 0; !newSet && i < 6; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 1000));
+      const copies = (await playlist(pid)).tracks.find((t) => t.id === newVid)?.setVideoIds || [];
+      newSet = copies.find((s) => !before.has(s)) || null;
+    }
+    if (!newSet) throw new Error("A nova música entrou na playlist, mas não deu para posicioná-la. Remova-a à mão se sobrar.");
+    // Move e remove em pedidos separados: num pedido só a ordem de aplicação não é garantida, e remover a antiga antes
+    // de mover deixaria o move sem referência (a nova ficaria no fim)
+    const [move, remove] = buildReplaceActions({ newSetVideoId: newSet, oldSetVideoId: oldSet, oldVideoId: oldVid });
+    const failSwap = async () => {
+      // Desfaz o add para não ficar com as duas (a antiga continua no lugar)
+      const undone = await editPlaylist(pid, [{ action: "ACTION_REMOVE_VIDEO", setVideoId: newSet, removedVideoId: newVid }]).catch(() => "failed");
+      if (undone === "ok") markRemoved(pid, [newSet]);
+      throw new Error("Não foi possível substituir a música.");
+    };
+    if ((await editPlaylist(pid, [move]).catch(() => "failed")) !== "ok") await failSwap();
+    if ((await editPlaylist(pid, [remove]).catch(() => "failed")) !== "ok") await failSwap();
+    markRemoved(pid, [oldSet]);
+    members.delete(pid);
+    return { playlistId: pid, oldVideoId: oldVid, oldSetVideoId: oldSet, newVideoId: newVid, newSetVideoId: newSet };
   });
 }
 
@@ -715,6 +770,7 @@ module.exports = {
   setLike,
   addToPlaylist,
   removeFromPlaylist,
+  replaceInPlaylist,
   removeDuplicates,
   deletePlaylist,
   createPlaylist,
