@@ -23,9 +23,9 @@ const dedupeBy = (list, key) => {
 
 const RECOMMENDED_FALLBACK_TITLE = "Músicas recomendadas";
 
-// "Covers e remixes" sai; suas faixas entram em "Músicas recomendadas", que fica no lugar dela (no alto;
-// os recomendados costumam vir no fim do feed). O feed muda: sem seção de recomendados, a de covers vira
-// ela (antes era apagada e as faixas sumiam)
+// "Covers e remixes" sai; suas faixas entram em "Músicas recomendadas", que desce para abaixo das playlists
+// (ver `placeBelowPlaylists`). O feed muda: sem seção de recomendados, a de covers vira ela (antes era
+// apagada e as faixas sumiam)
 const mergeCoversIntoRecommended = (sections) => {
   const isTitle = (s, title) => normalize(s.title).trim() === title;
   const covers = sections.find((s) => isTitle(s, COVERS_TITLE));
@@ -38,7 +38,19 @@ const mergeCoversIntoRecommended = (sections) => {
         playlists: dedupeBy([...recommended.playlists, ...covers.playlists], "id")
       }
     : { ...covers, title: RECOMMENDED_FALLBACK_TITLE };
-  return sections.filter((s) => s !== recommended).map((s) => (s === covers ? merged : s));
+  return placeBelowPlaylists(sections.filter((s) => s !== recommended).map((s) => (s === covers ? merged : s)), merged);
+};
+
+// Recomendados descem para logo abaixo das playlists (seções só de playlists) que vêm depois de "Ouvir de novo".
+// Sem "Ouvir de novo" no feed, a ordem fica como está
+const placeBelowPlaylists = (sections, recommended) => {
+  const listenAgain = sections.findIndex((s) => normalize(s.title).trim() === "ouvir de novo");
+  if (listenAgain < 0) return sections;
+  const rest = sections.filter((s) => s !== recommended);
+  const base = rest.findIndex((s) => normalize(s.title).trim() === "ouvir de novo");
+  let at = base + 1;
+  while (at < rest.length && rest[at].tracks.length === 0 && rest[at].playlists.length > 0) at++;
+  return [...rest.slice(0, at), recommended, ...rest.slice(at)];
 };
 
 // Cada humor vira uma busca no YouTube Music

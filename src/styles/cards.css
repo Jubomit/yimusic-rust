@@ -305,6 +305,10 @@
 }
 
 /* Playlists Grid */
+.quick-picks-grid + .playlists-grid {
+  margin-top: 28px;
+}
+
 .playlists-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

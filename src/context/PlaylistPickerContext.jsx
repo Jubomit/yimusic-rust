@@ -39,8 +39,8 @@ export const PlaylistPickerProvider = ({ children }) => {
     <PlaylistPickerContext.Provider value={value}>
       {children}
       {/* key: cada faixa abre o seletor do zero (duplicata/novo nome da faixa anterior não sobram) */}
-      <AddToPlaylistModal key={track?.id ?? "closed"} track={track} onClose={close} />
-      <ReplaceTrackModal key={replace?.track.id ?? "closed"} track={replace?.track} ctx={replace?.ctx} onClose={closeReplace} />
+      <AddToPlaylistModal key={track?.id ?? "add-closed"} track={track} onClose={close} />
+      <ReplaceTrackModal key={replace?.track.id ?? "replace-closed"} track={replace?.track} ctx={replace?.ctx} onClose={closeReplace} />
     </PlaylistPickerContext.Provider>
   );
 };
