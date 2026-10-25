@@ -5,7 +5,6 @@ import {
   Library, 
   Heart, 
   DownloadCloud,
-  Sliders,
   PanelLeftClose,
   PanelLeftOpen,
   Settings
@@ -19,7 +18,7 @@ import { CoverImage } from "./MainViews/shared";
 
 
 export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
-  const { likedTrackIds, setShowEqualizer, isPlaylistPrivate } = useAudioPlayer();
+  const { likedTrackIds, isPlaylistPrivate } = useAudioPlayer();
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   // Só playlists de verdade: Curtidas (LM) e Episódios (SE) já têm entrada própria e álbuns ficam na Biblioteca
   const playlists = (data?.playlists || []).filter((pl) => pl.kind === "playlist" && !isSystemPlaylist(pl) && !isPlaylistPrivate(pl.id));
@@ -124,21 +123,6 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
 
       {/* Rodapé da Sidebar: Recursos Desktop */}
       <div className="sidebar-footer">
-        <div 
-          className="audio-engine-card"
-          {...pressable(() => setShowEqualizer(true))}
-          title="Clique para abrir o Equalizador"
-        >
-          <div className="engine-status">
-            <span className="status-indicator live"></span>
-            <span className="engine-name">Hi-Res Audio Engine</span>
-          </div>
-          <div className="engine-desc">
-            <span>24-bit / 48kHz • DSP Ativo</span>
-            <Sliders size={14} className="engine-icon" />
-          </div>
-        </div>
-
         {/* Assinatura do Desenvolvedor */}
         <div className="sidebar-author-badge">
           <span>YiMusic Pro</span>

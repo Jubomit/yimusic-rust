@@ -153,50 +153,6 @@
   border-top: 1px solid var(--border-glass);
 }
 
-.audio-engine-card {
-  background: var(--ov-03);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: var(--transition-ui);
-}
-
-.audio-engine-card:hover {
-  background: var(--ov-06);
-  border-color: var(--ov-15);
-}
-
-.engine-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.status-indicator.live {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 8px var(--success);
-}
-
-.engine-name {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--c-white);
-}
-
-.engine-desc {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-
 /* "Em breve" e lista de playlists vazia */
 .nav-badge.nav-badge-soon {
   font-size: 9px;
