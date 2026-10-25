@@ -15,7 +15,7 @@ const errorText = (e, fallback) =>
 // no YouTube Music do navegador). track = faixa atual; ctx = { playlistId }
 export const ReplaceTrackModal = ({ track, ctx, onClose }) => {
   const { showToast } = useToast();
-  const initial = track ? `${track.title} ${track.artist || ""}`.trim() : "";
+  const initial = track ? track.title.trim() : "";
   const [text, setText] = useState(initial);
   const [query, setQuery] = useState(initial);
   const [busyId, setBusyId] = useState(null);
