@@ -9,6 +9,8 @@ const BROWSE_ID_RE = /^[\w-]{2,64}$/;
 
 const isVideoId = (v) => typeof v === "string" && VIDEO_ID_RE.test(v);
 const isBrowseId = (v) => typeof v === "string" && BROWSE_ID_RE.test(v);
+// Id de canal/artista do YouTube Music (UC + 22 caracteres)
+const isChannelId = (v) => typeof v === "string" && /^UC[\w-]{22}$/.test(v);
 // Id de uma cópia dentro da playlist (playlistSetVideoId, ex. "56B44F6D10557CC6")
 const isSetVideoId = (v) => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
 
@@ -238,6 +240,7 @@ function parseCookieString(cookie) {
 module.exports = {
   isVideoId,
   isBrowseId,
+  isChannelId,
   isSetVideoId,
   cleanText,
   sanitizeEq,

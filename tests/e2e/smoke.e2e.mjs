@@ -84,6 +84,20 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
         deleteLm: await y.deletePlaylist?.("LM")
       };
     });
+    // Perfil de artista: só id de canal (UC + 22); tudo o mais é recusado antes de qualquer pedido
+    const artistBad = await page.evaluate(async () => {
+      const y = window.electronAPI.ytm;
+      return {
+        empty: await y.artist(""),
+        traversal: await y.artist("../x"),
+        playlist: await y.artist("LM"),
+        short: await y.artist("UCshort"),
+        long: await y.artist("UC" + "a".repeat(500)),
+        object: await y.artist({ id: "x" })
+      };
+    });
+    for (const [k, v] of Object.entries(artistBad)) assert.equal(v?.success, false, `artist.${k} deveria ser recusado: ${JSON.stringify(v)}`);
+
     for (const [k, v] of Object.entries(editBad)) {
       if (k === "deleteType") continue;
       assert.equal(v?.success, false, `${k} deveria ser recusado: ${JSON.stringify(v)}`);

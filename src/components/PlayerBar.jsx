@@ -22,7 +22,7 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
-import { CoverImage } from "./MainViews/shared";
+import { ArtistLink, CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
 import { seekKeys } from "../utils/a11y";
 
@@ -144,9 +144,7 @@ export const PlayerBar = () => {
             </span>
           </div>
           <div className="track-artist-row">
-            <span className="player-artist" title={currentTrack.artist}>
-              {currentTrack.artist}
-            </span>
+            <ArtistLink track={currentTrack} className="player-artist" />
             <span className="bullet-sep">•</span>
             <span className="player-album">{currentTrack.album}</span>
           </div>

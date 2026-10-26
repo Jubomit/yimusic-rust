@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   isVideoId,
   isBrowseId,
+  isChannelId,
   cleanText,
   sanitizeEq,
   sanitizeVolume,
@@ -266,4 +267,11 @@ test("redactSecrets: texto patológico de 64 KB não trava o processo principal"
     assert.ok(Date.now() - started < 250, `redactSecrets lento (${Date.now() - started} ms)`);
   }
   assert.equal(redactSecrets("x-goog-api-key: SECRET"), "x-goog-api-key: [REDACTED]");
+});
+
+test("isChannelId: só UC + 22 caracteres do alfabeto de id", () => {
+  assert.equal(isChannelId("UCfM3zsQsOnfWNUppiycmBuw"), true);
+  for (const bad of ["", "UC", "UCshort", "PLfM3zsQsOnfWNUppiycmBuw", "UCfM3zsQsOnfWNUppiycmBuwX", "UC../../etc/passwd/xxxxx", "UCfM3zsQsOnfWNUppiycmBu ", 123, null, undefined, { x: 1 }]) {
+    assert.equal(isChannelId(bad), false, String(bad));
+  }
 });

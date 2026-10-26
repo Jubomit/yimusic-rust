@@ -1,7 +1,7 @@
 import React from "react";
 import { X, Play, Trash2, Disc3 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
-import { CoverImage, EmptyState } from "./MainViews/shared";
+import { ArtistLink, CoverImage, EmptyState } from "./MainViews/shared";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useTrackMenu } from "../context/TrackMenuContext";
 import { useToast } from "../context/ToastContext";
@@ -70,7 +70,7 @@ export const QueueDrawer = () => {
             </div>
             <div className="queue-item-info">
               <span className="queue-item-title">{currentTrack.title}</span>
-              <span className="queue-item-artist">{currentTrack.artist}</span>
+              <ArtistLink track={currentTrack} className="queue-item-artist" />
             </div>
             <span className="queue-item-time">{formatDuration(currentTrack.duration)}</span>
           </div>
@@ -98,7 +98,7 @@ export const QueueDrawer = () => {
                   </div>
                   <div className="queue-item-info">
                     <span className="queue-item-title">{track.title}</span>
-                    <span className="queue-item-artist">{track.artist}</span>
+                    <ArtistLink track={track} className="queue-item-artist" />
                   </div>
                   <span className="queue-item-time">{formatDuration(track.duration)}</span>
 

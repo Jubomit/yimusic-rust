@@ -4,7 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
-import { AsyncState, EmptyState, TrackListSection, PlaylistCard, CoverImage } from "./shared";
+import { ArtistLink, AsyncState, EmptyState, TrackListSection, PlaylistCard, CoverImage } from "./shared";
 import { pressable } from "../../utils/a11y";
 
 const SUGGESTIONS = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
@@ -118,7 +118,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
                       <span className="top-result-type">MÚSICA</span>
                       <h2 className="top-result-title">{tracks[0].title}</h2>
                       <p className="top-result-artist">
-                        {tracks[0].artist}
+                        <ArtistLink track={tracks[0]} />
                         {tracks[0].album ? ` • ${tracks[0].album}` : ""}
                       </p>
                     </div>

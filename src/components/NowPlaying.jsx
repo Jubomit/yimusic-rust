@@ -6,6 +6,7 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { ArtistLink } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { seekKeys } from "../utils/a11y";
@@ -96,7 +97,7 @@ export const NowPlaying = () => {
 
           <div className="np-meta">
             <h1 className="np-title" title={currentTrack.title}>{currentTrack.title}</h1>
-            <p className="np-artist">{currentTrack.artist}</p>
+            <p className="np-artist"><ArtistLink track={currentTrack} /></p>
             {currentTrack.album && <p className="np-album">{currentTrack.album}</p>}
           </div>
 

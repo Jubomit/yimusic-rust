@@ -147,6 +147,8 @@ function parseClock(s) {
   return s.trim().split(":").reduce((acc, n) => acc * 60 + Number(n), 0);
 }
 
+const CHANNEL_ID_RE = /^UC[\w-]{22}$/;
+
 function toTrack(item, fallback = {}) {
   const id = item?.id || item?.video_id || item?.endpoint?.payload?.videoId;
   if (!id || typeof id !== "string" || id.length !== 11) return null;
@@ -155,11 +157,16 @@ function toTrack(item, fallback = {}) {
   const artistList = nonEmpty(item.artists) || nonEmpty(item.authors) || (item.author ? [item.author] : []);
   const artist =
     artistList.map((a) => a?.name || txt(a)).filter(Boolean).join(", ") || fallback.artist || "Artista desconhecido";
+  // Cada artista com o id do canal (UC…), para abrir o perfil; sem id o nome fica só como texto
+  const artists = artistList
+    .map((a) => ({ name: a?.name || txt(a), id: CHANNEL_ID_RE.test(a?.channel_id || a?.id || "") ? a.channel_id || a.id : "" }))
+    .filter((a) => a.name);
   const [color, secondaryColor] = colorFromId(id);
   return {
     id,
     title: txt(item.title) || fallback.title || "Sem título",
     artist,
+    artists,
     album: txt(item.album?.name) || fallback.album || "",
     duration:
       item.duration?.seconds ||
@@ -207,18 +214,35 @@ async function search(query) {
       failures.push(err);
       return null;
     });
-  const [songs, playlists] = await Promise.all([
+  // "Músicas" do YouTube Music não traz videoclipes, covers, remixes nem uploads: eles são "Vídeos"
+  const [songs, videos, playlists] = await Promise.all([
     settle(client.music.search(q, { type: "song" })),
+    settle(client.music.search(q, { type: "video" })),
     settle(client.music.search(q, { type: "playlist" }))
   ]);
-  // As duas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
-  if (failures.length === 2) throw failures[0];
+  // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
+  if (failures.length === 3) throw failures[0];
   const songItems = songs?.songs?.contents || songs?.contents?.[0]?.contents || [];
+  const videoItems = videos?.videos?.contents || videos?.contents?.[0]?.contents || [];
   const plItems = playlists?.contents?.[0]?.contents || [];
+  const songTracks = songItems.map((i) => toTrack(i));
+  const videoTracks = videoItems.map((i) => toTrack(i));
+  // Vídeo com o título exatamente buscado vem antes das músicas; os demais vídeos, depois
+  const wanted = normalizeQuery(q);
+  const exact = videoTracks.filter((t) => t && normalizeQuery(t.title) === wanted);
   return {
-    tracks: dedupeTracks(songItems.map((i) => toTrack(i))),
+    tracks: dedupeTracks([...exact, ...songTracks, ...videoTracks]),
     playlists: dedupeCards(plItems.map(toPlaylistCard))
   };
+}
+
+function normalizeQuery(s) {
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // A 1ª página da Início traz só ~3 seções e o YouTube muda quais (os recomendados vêm no fim):
@@ -630,6 +654,46 @@ async function createPlaylist({ title, videoId }) {
   return { playlistId: id, title: name };
 }
 
+// Perfil de artista: cabeçalho, TODAS as músicas (a prateleira "Músicas" abre uma playlist completa, com continuações)
+// e as demais prateleiras (álbuns, singles, vídeos...) com o título que o YouTube devolve (localizado).
+async function artist(channelId) {
+  const id = String(channelId || "");
+  if (!CHANNEL_ID_RE.test(id)) throw new Error("Artista inválido.");
+  const client = await getClient();
+  const page = await client.music.getArtist(id);
+  const h = page.header;
+  const name = txt(h?.title) || "Artista";
+  const out = { id, name, description: txt(h?.description), cover: pickThumb(h) || "", tracks: [], sections: [] };
+
+  for (const section of page.sections || []) {
+    try {
+      if (section.type === "MusicShelf") {
+        if (out.tracks.length) continue; // só a 1ª prateleira de músicas
+        const own = dedupeTracks((section.contents || []).map((i) => toTrack(i, { artist: name })));
+        const browseId = section.endpoint?.payload?.browseId;
+        let all = [];
+        if (typeof browseId === "string" && browseId) {
+          try {
+            all = (await playlist(browseId)).tracks;
+          } catch (err) {
+            console.warn("[YTM] Músicas do artista (ver tudo) falharam:", err?.message);
+          }
+        }
+        out.tracks = all.length >= own.length ? all : own;
+      } else {
+        const items = section.contents || [];
+        const title = txt(section.header?.title);
+        const tracks = dedupeTracks(items.map((i) => (i.item_type === "video" || i.item_type === "song" ? toTrack(i, { artist: name }) : null)));
+        const playlists = dedupeCards(items.map(toPlaylistCard));
+        if (title && (tracks.length || playlists.length)) out.sections.push({ title, tracks, playlists });
+      }
+    } catch (err) {
+      console.warn("[YTM] Seção do artista ignorada:", err?.message);
+    }
+  }
+  return out;
+}
+
 async function related(videoId) {
   if (!/^[\w-]{11}$/.test(String(videoId))) return { tracks: [] };
   const client = await getClient();
@@ -771,6 +835,7 @@ module.exports = {
   addToPlaylist,
   removeFromPlaylist,
   replaceInPlaylist,
+  artist,
   removeDuplicates,
   deletePlaylist,
   createPlaylist,

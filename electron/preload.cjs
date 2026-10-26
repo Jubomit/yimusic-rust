@@ -40,6 +40,7 @@ const api = {
     liked: () => ipcRenderer.invoke("ytm:liked"),
     playlist: (id) => ipcRenderer.invoke("ytm:playlist", id),
     album: (id) => ipcRenderer.invoke("ytm:album", id),
+    artist: (id) => ipcRenderer.invoke("ytm:artist", id),
     related: (id) => ipcRenderer.invoke("ytm:related", id),
     like: (id, like) => ipcRenderer.invoke("ytm:like", { id, like }),
     addToPlaylist: (playlistId, videoId, force) => ipcRenderer.invoke("ytm:playlist-add", { playlistId, videoId, force }),

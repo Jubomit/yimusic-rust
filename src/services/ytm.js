@@ -28,6 +28,8 @@ export const ytm = {
   liked: () => call("liked"),
   playlist: (id) => call("playlist", id),
   album: (id) => call("album", id),
+  // Perfil do artista: { id, name, description, cover, tracks (todas, até onde o YouTube Music lista), sections: [{title, tracks, playlists}] }
+  artist: (id) => call("artist", id),
   related: (id) => call("related", id),
   like: (id, like) => call("like", id, like),
   addToPlaylist: (playlistId, videoId, force = false) => call("addToPlaylist", playlistId, videoId, force),

@@ -12,6 +12,7 @@ import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider, DEV_LOG_ENABLED } from "./context/DevErrorContext";
 import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
 import { TrackMenuProvider } from "./context/TrackMenuContext";
+import { ArtistNavProvider, useArtistOpener } from "./context/ArtistNavContext";
 import { ToastProvider } from "./context/ToastContext";
 import { SecurityProvider, useSecurity } from "./context/SecurityContext";
 import { LockScreen } from "./components/LockScreen";
@@ -34,6 +35,7 @@ const SearchView = named(() => import("./components/MainViews/SearchView"), "Sea
 const DownloadsView = named(() => import("./components/MainViews/DownloadsView"), "DownloadsView");
 const SettingsView = named(() => import("./components/MainViews/SettingsView"), "SettingsView");
 const PlaylistDetailView = named(() => import("./components/MainViews/PlaylistDetailView"), "PlaylistDetailView");
+const ArtistView = named(() => import("./components/MainViews/ArtistView"), "ArtistView");
 const LyricsModal = named(() => import("./components/LyricsModal"), "LyricsModal");
 const EqualizerModal = named(() => import("./components/EqualizerModal"), "EqualizerModal");
 const NowPlaying = named(() => import("./components/NowPlaying"), "NowPlaying");
@@ -57,6 +59,12 @@ const MainApp = () => {
     showVisualizer,
     showQueue,
     showNowPlaying,
+    setShowLyrics,
+    setShowEqualizer,
+    setShowVisualizer,
+    setShowQueue,
+    setShowNowPlaying,
+    setIsMiniPlayer,
     userAccount
   } = useAudioPlayer();
   const { locked, ready } = useSecurity();
@@ -65,12 +73,14 @@ const MainApp = () => {
   const [selectedMood, setSelectedMood] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
+  const [selectedArtist, setSelectedArtist] = useState(null); // { id, name }
+  const [artistReturn, setArtistReturn] = useState(null); // onde o usuário estava antes de abrir o artista
   const scrollRef = useRef(null);
 
-  // Nova aba/playlist começa no topo
+  // Nova aba/playlist/artista começa no topo
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
-  }, [activeTab, selectedPlaylist?.id]);
+  }, [activeTab, selectedPlaylist?.id, selectedArtist?.id]);
 
   // Saiu da conta (logout, sessão revogada, pânico): a próxima conta não herda aba, playlist aberta nem busca
   const accountOkNav = isAccountValid(userAccount);
@@ -80,6 +90,8 @@ const MainApp = () => {
     setSelectedMood("all");
     setSearchQuery("");
     setSelectedPlaylist(null);
+    setSelectedArtist(null);
+    setArtistReturn(null);
   }, [accountOkNav]);
 
   // Sidebar: recolhe sozinha em janelas estreitas (<900px); o botão alterna manualmente
@@ -134,6 +146,29 @@ const MainApp = () => {
     setActiveTab("playlist-detail");
   };
 
+  // Abre o perfil de um artista (clique no nome, menu ⋯). Fecha os overlays que cobririam a tela e guarda de onde veio
+  // (só da 1ª vez: artista → artista volta para a tela original)
+  const handleSelectArtist = (artist) => {
+    if (!artist?.id) return;
+    setShowLyrics(false);
+    setShowEqualizer(false);
+    setShowVisualizer(false);
+    setShowQueue(false);
+    setShowNowPlaying(false);
+    setIsMiniPlayer(false);
+    if (activeTab !== "artist-detail") setArtistReturn({ tab: activeTab, playlist: selectedPlaylist });
+    setSelectedArtist({ id: artist.id, name: artist.name || "" });
+    setActiveTab("artist-detail");
+  };
+  useArtistOpener(handleSelectArtist);
+
+  const handleBackFromArtist = () => {
+    const back = artistReturn;
+    if (back?.tab === "playlist-detail" && back.playlist) setSelectedPlaylist(back.playlist);
+    setActiveTab(back?.tab && back.tab !== "artist-detail" && (back.tab !== "playlist-detail" || back.playlist) ? back.tab : "home");
+    setArtistReturn(null);
+  };
+
   const renderActiveView = () => {
     if (activeTab === "search") {
       return <SearchView searchQuery={searchQuery} setSearchQuery={setSearchQuery} onSelectPlaylist={handleSelectPlaylist} />;
@@ -160,6 +195,9 @@ const MainApp = () => {
     }
     if (activeTab === "playlist-detail" && selectedPlaylist) {
       return <PlaylistDetailView playlist={selectedPlaylist} />;
+    }
+    if (activeTab === "artist-detail" && selectedArtist) {
+      return <ArtistView artist={selectedArtist} onBack={handleBackFromArtist} onSelectPlaylist={handleSelectPlaylist} />;
     }
     return (
       <HomeView 
@@ -236,7 +274,7 @@ const MainApp = () => {
           />
 
           <main className="content-container">
-            <div key={`${activeTab}:${selectedPlaylist?.id ?? ""}`} className="tab-transition">
+            <div key={`${activeTab}:${selectedPlaylist?.id ?? ""}:${selectedArtist?.id ?? ""}`} className="tab-transition">
               <Suspense fallback={<AsyncState loading variant="list" />}>{renderActiveView()}</Suspense>
             </div>
           </main>
@@ -269,9 +307,11 @@ export default function App() {
         <SecurityProvider>
         <AudioPlayerProvider>
           <PlaylistPickerProvider>
-            <TrackMenuProvider>
-              <MainApp />
-            </TrackMenuProvider>
+            <ArtistNavProvider>
+              <TrackMenuProvider>
+                <MainApp />
+              </TrackMenuProvider>
+            </ArtistNavProvider>
           </PlaylistPickerProvider>
           {/* Sistema de Dev Error Log (Toast, Pílula Flutuante e Painel Modal) */}
           {DEV_LOG_ENABLED && (

@@ -1,13 +1,15 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock } from "lucide-react";
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
 import { useTrackMenu } from "../../context/TrackMenuContext";
+import { useOpenArtist } from "../../context/ArtistNavContext";
 import { formatDuration } from "../../utils/time";
 import { SORT_OPTIONS, filterTracks, sortTracks } from "../../utils/trackFilter";
 import { shuffleList } from "../../utils/shuffle";
 import { pressable } from "../../utils/a11y";
 import "../../styles/skeleton.css";
+import "../../styles/artist.css"; // .artist-link vale no pacote principal (PlayerBar, linhas); o resto é do perfil
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
 // falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
@@ -147,6 +149,38 @@ const ReconnectNotice = ({ message }) => {
   );
 };
 
+// Nome(s) do artista da faixa: cada um com id do canal vira link para o perfil (o clique não toca a faixa);
+// sem id (faixa salva antes do recurso, vídeo de canal sem artista) fica o texto simples
+export const ArtistLink = ({ track, className }) => {
+  const openArtist = useOpenArtist();
+  const list = track?.artists;
+  if (!list?.some((a) => a.id)) return <span className={className}>{track?.artist}</span>;
+  return (
+    <span className={className} title={track.artist}>
+      {list.map((a, i) => (
+        <Fragment key={`${a.id}|${a.name}|${i}`}>
+          {i > 0 && ", "}
+          {a.id ? (
+            <button
+              type="button"
+              className="artist-link"
+              onClick={(e) => {
+                e.stopPropagation();
+                openArtist(a);
+              }}
+              onContextMenu={(e) => e.stopPropagation()}
+            >
+              {a.name}
+            </button>
+          ) : (
+            a.name
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+};
+
 // Cartão "escolha rápida"
 export const TrackCard = memo(function TrackCard({ track, queue }) {
   const { playTrack, toggleLike } = useTrackActions();
@@ -169,7 +203,7 @@ export const TrackCard = memo(function TrackCard({ track, queue }) {
       </div>
       <div className="qp-details">
         <span className="qp-title">{track.title}</span>
-        <span className="qp-artist">{track.artist}</span>
+        <ArtistLink track={track} className="qp-artist" />
       </div>
       <button
         className={`qp-fav-btn ${liked ? "liked" : ""}`}
@@ -250,7 +284,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
             </span>
           )}
         </span>
-        <span className="track-row-artist">{track.artist}</span>
+        <ArtistLink track={track} className="track-row-artist" />
       </div>
       <span className="track-row-album">{track.album}</span>
       <span className="track-row-plays">{formatDuration(track.duration)}</span>

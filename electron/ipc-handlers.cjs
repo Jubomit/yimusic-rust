@@ -18,6 +18,7 @@ const {
   isVideoId,
   isBrowseId,
   isSetVideoId,
+  isChannelId,
   cleanText,
   sanitizeEq,
   sanitizeVolume,
@@ -212,6 +213,7 @@ function registerYtmHandlers({ secureHandle }) {
   ytmHandle("ytm:library", () => ytmusic.library());
   ytmHandle("ytm:liked", () => ytmusic.likedSongs());
   ytmHandle("ytm:playlist", (id) => ytmusic.playlist(needBrowseId(id)));
+  ytmHandle("ytm:artist", (id) => (isChannelId(id) ? ytmusic.artist(id) : invalid()));
   ytmHandle("ytm:album", (id) => ytmusic.album(needBrowseId(id)));
   ytmHandle("ytm:related", (id) => ytmusic.related(needVideoId(id)));
   ytmHandle("ytm:like", (a) => ytmusic.setLike({ id: needVideoId(a?.id), like: a?.like === true }));

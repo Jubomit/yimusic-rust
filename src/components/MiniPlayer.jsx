@@ -13,7 +13,7 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
-import { CoverImage } from "./MainViews/shared";
+import { ArtistLink, CoverImage } from "./MainViews/shared";
 
 export const MiniPlayer = () => {
   const {
@@ -84,7 +84,7 @@ export const MiniPlayer = () => {
 
           <div className="mini-details">
             <h4 className="mini-title" title={currentTrack.title}>{currentTrack.title}</h4>
-            <p className="mini-artist" title={currentTrack.artist}>{currentTrack.artist}</p>
+            <p className="mini-artist"><ArtistLink track={currentTrack} /></p>
 
             <div className="mini-controls-row">
               <button 

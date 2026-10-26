@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink } from "lucide-react";
+import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink, UserRound } from "lucide-react";
 import { useAudioPlayer, useTrackActions } from "../context/AudioPlayerContext";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { useOpenArtist } from "../context/ArtistNavContext";
 import { useToast } from "../context/ToastContext";
 import { ytm } from "../services/ytm";
 import { invalidateYtmCache } from "../hooks/useYtm";
@@ -21,6 +22,9 @@ export const TrackMenu = ({ track, ctx, x, y, onClose }) => {
   const { playNext, addToQueue, toggleLike } = useTrackActions();
   const { isLiked } = useAudioPlayer();
   const { openAddToPlaylist, openReplaceTrack } = useAddToPlaylist();
+  const openArtist = useOpenArtist();
+  // Vários artistas: o primeiro com id (os nomes ficam clicáveis nas linhas)
+  const artist = track.artists?.find((a) => a.id);
   const { showToast } = useToast();
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -162,6 +166,12 @@ export const TrackMenu = ({ track, ctx, x, y, onClose }) => {
         <button type="button" role="menuitem" onClick={run(handleRemove)}>
           <ListMinus size={16} aria-hidden="true" />
           <span>{track.copies > 1 ? "Remover uma cópia" : "Remover desta playlist"}</span>
+        </button>
+      )}
+      {artist && (
+        <button type="button" role="menuitem" onClick={run(() => openArtist(artist))}>
+          <UserRound size={16} aria-hidden="true" />
+          <span>Ir para o artista</span>
         </button>
       )}
       <button type="button" role="menuitem" onClick={run(() => toggleLike(track))}>
