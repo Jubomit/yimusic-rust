@@ -120,16 +120,6 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
           </div>
         ))}
       </div>
-
-      {/* Rodapé da Sidebar: Recursos Desktop */}
-      <div className="sidebar-footer">
-        {/* Assinatura do Desenvolvedor */}
-        <div className="sidebar-author-badge">
-          <span>YiMusic Pro</span>
-          <span className="bullet-sep">•</span>
-          <span>por Junior</span>
-        </div>
-      </div>
     </aside>
   );
 };

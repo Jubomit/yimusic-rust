@@ -149,12 +149,6 @@
   text-overflow: ellipsis;
 }
 
-.sidebar-footer {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-glass);
-}
-
 /* "Em breve" e lista de playlists vazia */
 .nav-badge.nav-badge-soon {
   font-size: 9px;

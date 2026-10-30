@@ -185,7 +185,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
         <div className="search-landing-prompt">
           <div className="landing-card glass-panel">
             <Music size={42} />
-            <h3>Busca Universal no YouTube Music</h3>
+            <h3>Busca no YouTube Music</h3>
             <p>Digite o nome de uma música, artista, álbum ou gênero para ouvir instantaneamente.</p>
           </div>
         </div>

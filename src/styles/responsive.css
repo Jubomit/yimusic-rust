@@ -57,12 +57,10 @@
 /* Textos não quebram linha enquanto a largura anima (senão os itens crescem e tudo abaixo pula) */
 .sidebar .nav-item > span,
 .sidebar-section-header,
-.playlist-count,
-.sidebar-author-badge { white-space: nowrap; }
+.playlist-count { white-space: nowrap; }
 .sidebar .nav-item > span:not(.nav-badge) { overflow: hidden; text-overflow: ellipsis; }
 /* Recolhida: blocos com altura própria ficam invisíveis mas mantêm o espaço (sem salto vertical) */
-.sidebar.collapsed .sidebar-section-header,
-.sidebar.collapsed .sidebar-author-badge { visibility: hidden; }
+.sidebar.collapsed .sidebar-section-header { visibility: hidden; }
 
 @media (max-width: 900px) {
   .titlebar-left { min-width: 0; }

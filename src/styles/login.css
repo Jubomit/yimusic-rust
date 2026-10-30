@@ -187,22 +187,3 @@
   line-height: 1.45;
 }
 
-/* Badge de Autoria do YiMusic */
-
-.sidebar-author-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 10.5px;
-  color: #71717a;
-  padding: 6px 0 2px 0;
-  margin-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
-}
-
-.sidebar-author-badge span:first-child {
-  font-weight: 600;
-  color: #a1a1aa;
-}
-
