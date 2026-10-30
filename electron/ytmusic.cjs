@@ -18,6 +18,7 @@ const {
   buildReplaceActions
 } = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
+const { rankSearchTracks, shelfItems } = require("./search-utils.cjs");
 
 let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
@@ -222,27 +223,15 @@ async function search(query) {
   ]);
   // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
   if (failures.length === 3) throw failures[0];
-  const songItems = songs?.songs?.contents || songs?.contents?.[0]?.contents || [];
-  const videoItems = videos?.videos?.contents || videos?.contents?.[0]?.contents || [];
-  const plItems = playlists?.contents?.[0]?.contents || [];
+  const songItems = shelfItems(songs, "songs");
+  const videoItems = shelfItems(videos, "videos");
+  const plItems = shelfItems(playlists, "playlists");
   const songTracks = songItems.map((i) => toTrack(i));
   const videoTracks = videoItems.map((i) => toTrack(i));
-  // Vídeo com o título exatamente buscado vem antes das músicas; os demais vídeos, depois
-  const wanted = normalizeQuery(q);
-  const exact = videoTracks.filter((t) => t && normalizeQuery(t.title) === wanted);
   return {
-    tracks: dedupeTracks([...exact, ...songTracks, ...videoTracks]),
+    tracks: rankSearchTracks(q, songTracks, videoTracks),
     playlists: dedupeCards(plItems.map(toPlaylistCard))
   };
-}
-
-function normalizeQuery(s) {
-  return String(s || "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 // A 1ª página da Início traz só ~3 seções e o YouTube muda quais (os recomendados vêm no fim):
