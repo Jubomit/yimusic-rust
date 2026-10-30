@@ -5,7 +5,7 @@ const PROD_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
-  "img-src 'self' data: blob: https:",
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com",
   "media-src 'self' blob:",
   "connect-src 'self'",
   "object-src 'none'",

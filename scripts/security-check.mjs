@@ -30,7 +30,11 @@ const FORBIDDEN = [
   [/webviewTag\s*:\s*true/, 'webviewTag: true'],
   [/enableRemoteModule/, 'enableRemoteModule'],
   [/ELECTRON_RUN_AS_NODE/, 'ELECTRON_RUN_AS_NODE'],
-  [/--no-sandbox|disable-web-security|ignore-certificate-errors/, 'flag de linha de comando insegura']
+  // Uso da flag (--x ou appendSwitch); o nome solto aparece na lista de flags recusadas do main.cjs
+  [
+    /--(?:no-sandbox|disable-web-security|ignore-certificate-errors)|appendSwitch\(\s*["'](?:no-sandbox|disable-web-security|ignore-certificate-errors)/,
+    'flag de linha de comando insegura'
+  ]
 ]
 let prefBlocks = 0
 for (const file of electronFiles) {

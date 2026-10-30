@@ -39,9 +39,24 @@ auth.init({ getMainWindow });
 // Produção: sem depuração remota/inspetor (qualquer processo local poderia ler memória e sessão do app)
 if (app.isPackaged) {
   // No Windows o Chromium também lê "-switch" e "/switch", não só "--switch"
-  const debugFlag = process.argv.some((a) => /^(?:--?|\/)(remote-debugging-(port|pipe)|inspect(-brk|-port)?|js-flags)\b/i.test(a));
-  if (debugFlag || ["remote-debugging-port", "remote-debugging-pipe", "js-flags"].some((s) => app.commandLine.hasSwitch(s))) {
-    console.error("[Segurança] Flags de depuração são recusadas no app instalado.");
+  // Também flags de rede/TLS: com proxy próprio e certificado ignorado, os cookies da conta seriam interceptáveis
+  const BLOCKED_SWITCHES = [
+    "remote-debugging-port",
+    "remote-debugging-pipe",
+    "js-flags",
+    "ignore-certificate-errors",
+    "ignore-certificate-errors-spki-list",
+    "proxy-server",
+    "proxy-pac-url",
+    "host-resolver-rules",
+    "host-rules",
+    "disable-web-security",
+    "allow-insecure-localhost"
+  ];
+  const flagRe = /^(?:--?|\/)(remote-debugging-(port|pipe)|inspect(-brk|-port)?|js-flags|ignore-certificate-errors(-spki-list)?|proxy-server|proxy-pac-url|host-resolver-rules|host-rules|disable-web-security|allow-insecure-localhost)\b/i;
+  const debugFlag = process.argv.some((a) => flagRe.test(a));
+  if (debugFlag || BLOCKED_SWITCHES.some((s) => app.commandLine.hasSwitch(s))) {
+    console.error("[Segurança] Flags de depuração e de rede são recusadas no app instalado.");
     app.exit(1);
   }
 }
@@ -196,6 +211,10 @@ function hardenMainSession() {
   mainSession.setPermissionCheckHandler((wc, permission) => allowPermission(wc, permission));
   mainSession.setDevicePermissionHandler(() => false);
   mainSession.on("will-download", (event) => event.preventDefault());
+  // A página do app é file://: sem filtro ela lia qualquer arquivo do disco (fetch/XHR/<img>). Só dist/
+  mainSession.webRequest.onBeforeRequest({ urls: ["file://*/*"] }, (details, callback) =>
+    callback({ cancel: !isAppFileUrl(details.url) })
+  );
 
   // CSP também por cabeçalho (cobre o dev server e adiciona frame-ancestors, que <meta> ignora)
   mainSession.webRequest.onHeadersReceived((details, callback) => {

@@ -224,6 +224,8 @@ function setPin({ pin, currentPin }) {
 }
 
 function removePin({ currentPin }) {
+  // security.enc ilegível: sem PIN carregado não há o que remover (antes respondia sucesso com qualquer PIN)
+  if (prefsUnreadable) return { success: false, error: UNREADABLE_ERROR };
   if (!settings.pin) return { success: true, state: getState() };
   const res = checkPin(currentPin);
   if (!res.ok) return { success: false, error: res.error || "PIN atual incorreto.", retryAfterMs: res.retryAfterMs };

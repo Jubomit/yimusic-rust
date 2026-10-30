@@ -173,7 +173,8 @@ function isExternalOpenAllowed(url) {
     // Decodifica antes de testar: "/%72edirect" é "/redirect" para o servidor
     let pathname;
     try {
-      pathname = decodeURIComponent(u.pathname);
+      // Barras repetidas também: o servidor redireciona "//url" e "/%2F%2Fredirect" para o redirecionador
+      pathname = decodeURIComponent(u.pathname).replace(/\/{2,}/g, "/");
     } catch {
       return false;
     }

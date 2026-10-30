@@ -254,6 +254,14 @@ test("open-external: redirecionador com caminho codificado também é recusado",
   assert.equal(isExternalOpenAllowed("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), true);
 });
 
+test("open-external: redirecionador com barras repetidas também é recusado", () => {
+  assert.equal(isExternalOpenAllowed("https://www.google.com//url?q=https://evil.example"), false);
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com//redirect?q=https://evil.example"), false);
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com/%2F%2Fredirect?q=https://evil.example"), false);
+  assert.equal(isExternalOpenAllowed("https://www.youtube.com///attribution_link?u=/x"), false);
+  assert.equal(isExternalOpenAllowed("https://music.youtube.com//watch?v=dQw4w9WgXcQ"), true);
+});
+
 test("login: subdomínio de conteúdo de terceiros é recusado em qualquer posição", () => {
   assert.equal(isLoginNavHost("https://evil.script.google.com/a"), false);
   assert.equal(isLoginNavHost("https://script.google.com/a"), false);
