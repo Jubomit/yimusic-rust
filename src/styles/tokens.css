@@ -54,6 +54,7 @@
   --bg-playerbar: rgba(12, 12, 16, 0.85);
   --bg-modal: rgba(16, 16, 22, 0.96);
   --bg-modal-soft: rgba(14, 14, 20, 0.72);
+  --scrim: rgba(0, 0, 0, 0.7); /* fundo atrás dos modais */
   --bg-card-tint: rgba(20, 20, 28, 0.5);
   --text-soft: #d4d4d8;
   --c-white: #ffffff;

@@ -3,6 +3,8 @@
   position: fixed;
   z-index: 960; /* acima do seletor de playlist (950); abaixo de toasts e da tela de bloqueio */
   min-width: 220px;
+  max-height: calc(100vh - 16px); /* janela baixa: rola em vez de cortar itens */
+  overflow-y: auto;
   padding: 6px;
   border-radius: var(--radius-md);
   background: var(--bg-modal);

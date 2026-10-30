@@ -127,7 +127,7 @@ export const ReplaceTrackModal = ({ track, ctx, onClose }) => {
             <form className="atp-filter" onSubmit={handleSearch} role="search">
               <Search size={14} aria-hidden="true" />
               <input
-                autoFocus
+                data-autofocus
                 type="text"
                 value={text}
                 onChange={(e) => setText(e.target.value)}

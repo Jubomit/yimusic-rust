@@ -283,7 +283,8 @@
   transition: height var(--transition-fast);
 }
 
-.timeline-track-wrapper:hover .timeline-track-bg {
+.timeline-track-wrapper:hover .timeline-track-bg,
+.timeline-track-wrapper:focus-visible .timeline-track-bg {
   height: 6px;
 }
 
@@ -311,7 +312,8 @@
   margin-right: -6px;
 }
 
-.timeline-track-wrapper:hover .timeline-scrubber-handle {
+.timeline-track-wrapper:hover .timeline-scrubber-handle,
+.timeline-track-wrapper:focus-visible .timeline-scrubber-handle {
   opacity: 1;
   transform: scale(1);
 }

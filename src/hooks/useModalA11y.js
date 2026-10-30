@@ -8,6 +8,7 @@ const openModals = [];
 
 // Acessibilidade de modal: Esc fecha, foco preso dentro, foco volta ao elemento anterior.
 // Use: const ref = useModalA11y(open, onClose); <div ref={ref} role="dialog" aria-modal="true" aria-label="...">
+// Foco inicial: o 1º elemento com data-autofocus, senão o 1º focável.
 export function useModalA11y(open, onClose) {
   const ref = useRef(null);
   const closeRef = useRef(onClose);
@@ -20,7 +21,8 @@ export function useModalA11y(open, onClose) {
     const self = {};
     openModals.push(self);
     if (node) {
-      const first = node.querySelector(FOCUSABLE);
+      // data-autofocus escolhe o campo inicial (o autoFocus do React roda antes e seria desfeito aqui)
+      const first = node.querySelector("[data-autofocus]") || node.querySelector(FOCUSABLE);
       if (first) first.focus();
       else {
         node.setAttribute("tabindex", "-1");

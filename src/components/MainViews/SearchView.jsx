@@ -5,7 +5,6 @@ import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { ArtistLink, AsyncState, EmptyState, TrackListSection, PlaylistCard, CoverImage } from "./shared";
-import { pressable } from "../../utils/a11y";
 
 const SUGGESTIONS = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
 
@@ -17,7 +16,7 @@ const TABS = [
 ];
 
 export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) => {
-  const { playTrack } = useAudioPlayer();
+  const { playTrack, isPlaylistPrivate } = useAudioPlayer();
   const { history, remember, clear: clearHistory } = useSearchHistory();
 
   // Espera o usuário parar de digitar antes de consultar
@@ -29,8 +28,10 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
   const { data, loading, error, reload } = useYtm(debounced ? `search:${debounced}` : null, () => ytm.search(debounced));
   const tracks = data?.tracks || [];
-  const albums = (data?.playlists || []).filter((pl) => pl.kind === "album");
-  const playlists = (data?.playlists || []).filter((pl) => pl.kind !== "album");
+  // Playlists ocultas no app não aparecem (o PlaylistCard já as esconde; aqui elas também não contam nas abas)
+  const visibleCards = (data?.playlists || []).filter((pl) => pl.kind === "album" || !isPlaylistPrivate(pl.id));
+  const albums = visibleCards.filter((pl) => pl.kind === "album");
+  const playlists = visibleCards.filter((pl) => pl.kind !== "album");
   const hasResults = tracks.length + albums.length + playlists.length > 0;
 
   // Só termos que renderam resultado entram nos recentes
@@ -103,13 +104,12 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
           )}
 
           {hasResults && (
-            <div className="search-tabs" role="tablist" aria-label="Tipo de resultado">
+            <div className="search-tabs" role="group" aria-label="Tipo de resultado">
               {TABS.filter((t) => counts[t.key] > 0).map((t) => (
                 <button
                   key={t.key}
                   type="button"
-                  role="tab"
-                  aria-selected={tab === t.key}
+                  aria-pressed={tab === t.key}
                   className={`search-tag-chip${tab === t.key ? " active" : ""}`}
                   onClick={() => setTabState({ term: debounced, tab: t.key })}
                 >
@@ -124,10 +124,11 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
               {tab === "all" && (
                 <section className="content-section">
                   <h3 className="section-title text-lg">Melhor Resultado</h3>
-                  <div className="top-result-card glass-panel" {...pressable(() => playTrack(tracks[0], tracks))}>
+                  {/* Clique no cartão toca (mouse); pelo teclado, o botão Play. Sem role=button: há links dentro */}
+                  <div className="top-result-card glass-panel" onClick={() => playTrack(tracks[0], tracks)}>
                     <CoverImage src={tracks[0].cover} alt={tracks[0].title} className="top-result-img" />
                     <div className="top-result-info">
-                      <span className="top-result-type">MÚSICA</span>
+                      <span className="top-result-type">{tracks[0].kind === "video" ? "VÍDEO" : "MÚSICA"}</span>
                       <h2 className="top-result-title">{tracks[0].title}</h2>
                       <p className="top-result-artist">
                         <ArtistLink track={tracks[0]} />

@@ -345,6 +345,8 @@ export const PlayerBar = () => {
             value={isMuted ? 0 : volume}
             onChange={(e) => changeVolume(parseFloat(e.target.value))}
             className="volume-slider"
+            aria-label="Volume"
+            aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
             style={{
               "--volume-percent": `${(isMuted ? 0 : volume) * 100}%`
             }}

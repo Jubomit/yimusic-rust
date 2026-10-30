@@ -2,8 +2,9 @@
 .atp-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--scrim);
   backdrop-filter: blur(10px);
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   z-index: 950; /* acima da NowPlaying (900); abaixo de toasts e da tela de bloqueio */
   display: flex;
   align-items: center;
@@ -11,6 +12,7 @@
 }
 
 .atp-card {
+  animation: modalEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
   width: 400px;
   max-width: calc(100vw - 32px);
   max-height: 80vh;
@@ -199,6 +201,10 @@
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
   color: var(--text-muted);
+}
+
+.atp-filter:focus-within {
+  border-color: var(--accent-red);
 }
 
 .atp-filter input {

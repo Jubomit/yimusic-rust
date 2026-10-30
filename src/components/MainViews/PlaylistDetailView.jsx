@@ -4,7 +4,7 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useToast } from "../../context/ToastContext";
 import { ytm } from "../../services/ytm";
 import { useYtm, invalidateYtmCache } from "../../hooks/useYtm";
-import { AsyncState, CoverImage, TrackRow, TrackToolbar } from "./shared";
+import { AsyncState, CoverImage, EmptyState, TrackRow, TrackToolbar } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
@@ -127,6 +127,9 @@ export const PlaylistDetailView = ({ playlist }) => {
 
       <div className="tracks-table-container">
         <AsyncState loading={loading} error={error} onRetry={reload} variant="list" />
+        {!loading && !error && data && tracks.length === 0 && (
+          <EmptyState title="Playlist vazia" text="Nenhuma música nesta playlist ainda." />
+        )}
         {tracks.length > 0 && (
           <TrackToolbar
             query={query}

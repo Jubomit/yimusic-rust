@@ -14,7 +14,8 @@ import Avatar from "./Avatar";
 import { MOOD_CATEGORIES } from "../data/mockData";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 
-export const Header = ({ selectedMood, setSelectedMood }) => {
+// showMoods: os chips só filtram a Início; nas outras abas o clique não mudaria nada na tela
+export const Header = ({ selectedMood, setSelectedMood, showMoods = true }) => {
   const { userAccount, setShowAccountModal } = useAudioPlayer();
 
   const getIcon = (iconName) => {
@@ -32,10 +33,11 @@ export const Header = ({ selectedMood, setSelectedMood }) => {
     <header className="main-header">
       {/* Mood & Activity Filter Chips */}
       <div className="mood-chips-container custom-scrollbar-x">
-        {MOOD_CATEGORIES.map((mood) => (
+        {showMoods && MOOD_CATEGORIES.map((mood) => (
           <button
             key={mood.id}
             className={`mood-chip ${selectedMood === mood.id ? "active" : ""}`}
+            aria-pressed={selectedMood === mood.id}
             onClick={() => setSelectedMood(mood.id)}
           >
             {getIcon(mood.icon)}

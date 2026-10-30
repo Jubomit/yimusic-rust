@@ -162,7 +162,7 @@
   cursor: pointer;
   position: relative;
   overflow: hidden;
-  transition: all var(--transition-smooth);
+  transition: var(--transition-ui);
 }
 
 .lib-card:hover {

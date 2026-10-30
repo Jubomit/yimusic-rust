@@ -52,6 +52,7 @@ test("seekKeys: setas movem a barra", async () => {
   press({});
   press({ key: "ArrowLeft", shiftKey: true });
   assert.deepEqual(calls, [35, 15]);
+  assert.equal(props["aria-valuetext"], "0:30 de 1:40");
 });
 
 test("cleanArtists: aceita só {name, id de canal}, corta e descarta o resto", async () => {

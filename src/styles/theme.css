@@ -31,6 +31,7 @@
   --bg-playerbar: rgba(255, 255, 255, 0.9);
   --bg-modal: rgba(255, 255, 255, 0.98);
   --bg-modal-soft: rgba(255, 255, 255, 0.85);
+  --scrim: rgba(20, 20, 28, 0.38);
   --bg-card-tint: rgba(255, 255, 255, 0.6);
   --c-white: #111114;
   --c-black: #ffffff;
@@ -96,6 +97,7 @@
     --bg-playerbar: rgba(255, 255, 255, 0.9);
     --bg-modal: rgba(255, 255, 255, 0.98);
     --bg-modal-soft: rgba(255, 255, 255, 0.85);
+    --scrim: rgba(20, 20, 28, 0.38);
     --bg-card-tint: rgba(255, 255, 255, 0.6);
     --c-white: #111114;
     --c-black: #ffffff;
@@ -136,6 +138,7 @@
 .mini-player-overlay,
 .np-backdrop {
   color-scheme: dark;
+  --scrim: rgba(0, 0, 0, 0.7);
   --text-primary: #ffffff;
   --text-secondary: #a1a1aa;
   --text-muted: #9a9aa6;

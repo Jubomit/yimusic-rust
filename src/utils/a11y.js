@@ -1,3 +1,5 @@
+import { formatTime } from "./time.js";
+
 // Torna um <div>/<span> clicável acessível pelo teclado: foco por Tab, Enter/Espaço acionam.
 // O Espaço não chega ao atalho global de play/pause (stopPropagation): ele aciona o item focado.
 export const pressable = (onActivate) => ({
@@ -20,6 +22,8 @@ export const seekKeys = ({ current, duration, onSeek }) => ({
   "aria-valuemin": 0,
   "aria-valuemax": Math.round(duration || 0),
   "aria-valuenow": Math.round(current || 0),
+  // Leitor de tela lê "1:23 de 3:45" em vez de segundos crus
+  "aria-valuetext": `${formatTime(current)} de ${formatTime(duration)}`,
   onKeyDown: (e) => {
     if (!duration) return;
     const step = e.shiftKey ? 15 : 5;

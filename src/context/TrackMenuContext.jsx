@@ -23,14 +23,16 @@ export const TrackMenuProvider = ({ children }) => {
     if (!track?.id) return;
     let x = e.clientX;
     let y = e.clientY;
+    let flipY = y; // onde o menu termina quando precisa abrir para cima
     if (e.type === "contextmenu") e.preventDefault();
-    // Botão ⋯ ou tecla de menu: ancora no elemento
+    // Botão ⋯ ou tecla de menu: ancora no elemento (para cima, acima dele, sem cobri-lo)
     if (e.type !== "contextmenu" || (!x && !y)) {
       const box = e.currentTarget.getBoundingClientRect();
       x = box.left;
       y = box.bottom + 4;
+      flipY = box.top - 4;
     }
-    setMenu({ track, x, y, ctx });
+    setMenu({ track, x, y, flipY, ctx });
   }, []);
   const close = useCallback(() => setMenu(null), []);
 
@@ -39,7 +41,7 @@ export const TrackMenuProvider = ({ children }) => {
   return (
     <TrackMenuContext.Provider value={value}>
       {children}
-      {menu && <TrackMenu key={menu.track.id} track={menu.track} ctx={menu.ctx} x={menu.x} y={menu.y} onClose={close} />}
+      {menu && <TrackMenu key={menu.track.id} track={menu.track} ctx={menu.ctx} x={menu.x} y={menu.y} flipY={menu.flipY} onClose={close} />}
     </TrackMenuContext.Provider>
   );
 };

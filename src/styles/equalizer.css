@@ -4,7 +4,7 @@
 .eq-modal-backdrop, .visualizer-overlay-modal, .queue-drawer-backdrop {
   position: fixed;
   inset: 0 0 var(--playerbar-height) 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--scrim);
   backdrop-filter: blur(10px);
   z-index: 210;
   display: flex;
@@ -13,6 +13,7 @@
 }
 
 .eq-modal-card {
+  animation: modalEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
   width: 620px;
   background: var(--bg-modal);
   padding: 28px;

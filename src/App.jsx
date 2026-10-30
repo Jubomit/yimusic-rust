@@ -271,6 +271,7 @@ const MainApp = () => {
           <Header 
             selectedMood={selectedMood} 
             setSelectedMood={setSelectedMood} 
+            showMoods={activeTab === "home"}
           />
 
           <main className="content-container">

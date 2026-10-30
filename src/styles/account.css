@@ -5,7 +5,7 @@
 .account-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
+  background: var(--scrim);
   backdrop-filter: blur(12px);
   z-index: 220;
   display: flex;
@@ -15,6 +15,7 @@
 }
 
 .account-modal-card {
+  animation: modalEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
   width: 620px;
   max-width: 95vw;
   background: var(--bg-modal);

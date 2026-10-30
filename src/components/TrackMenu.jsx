@@ -18,7 +18,7 @@ const editErrorText = (e, fallback) =>
 
 // Menu de ações de uma faixa (botão ⋯ ou clique direito); aberto por useTrackMenu()
 // ctx: { playlistId, editable } quando aberto numa playlist do usuário (habilita "Remover desta playlist")
-export const TrackMenu = ({ track, ctx, x, y, onClose }) => {
+export const TrackMenu = ({ track, ctx, x, y, flipY = y, onClose }) => {
   const { playNext, addToQueue, toggleLike } = useTrackActions();
   const { isLiked } = useAudioPlayer();
   const { openAddToPlaylist, openReplaceTrack } = useAddToPlaylist();
@@ -35,9 +35,9 @@ export const TrackMenu = ({ track, ctx, x, y, onClose }) => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     const left = Math.max(EDGE, Math.min(x, window.innerWidth - box.width - EDGE));
-    const top = y + box.height > window.innerHeight - EDGE ? Math.max(EDGE, y - box.height) : y;
+    const top = y + box.height > window.innerHeight - EDGE ? Math.max(EDGE, flipY - box.height) : y;
     setPos({ left, top });
-  }, [x, y]);
+  }, [x, y, flipY]);
 
   useEffect(() => {
     const opener = document.activeElement;

@@ -169,6 +169,8 @@ function toTrack(item, fallback = {}) {
     title: txt(item.title) || fallback.title || "Sem título",
     artist,
     artists,
+    // Videoclipe/upload ("Vídeos" do YouTube Music) ou faixa de áudio; o "Melhor resultado" mostra o tipo
+    kind: item.item_type === "video" ? "video" : "song",
     album: txt(item.album?.name) || fallback.album || "",
     duration:
       item.duration?.seconds ||
@@ -217,7 +219,8 @@ function cardTrack(card) {
   // Subtítulo: "Vídeo • Artista • 53 mil visualizações • 2:57"
   const parts = txt(card.subtitle).split(" • ");
   const clock = parts.find((p) => parseClock(p));
-  return toTrack({ id, title: card.title, artists, duration: { text: clock || "" }, thumbnail: card.thumbnail }, { artist: parts[1] || "" });
+  const item_type = /^v[ií]deo$/i.test(parts[0] || "") ? "video" : "song";
+  return toTrack({ id, item_type, title: card.title, artists, duration: { text: clock || "" }, thumbnail: card.thumbnail }, { artist: parts[1] || "" });
 }
 
 // Link colado na busca: a faixa do link e nada mais (texto de URL não rende resultado útil)
