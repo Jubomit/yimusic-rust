@@ -73,6 +73,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isShuffle, setIsShuffle] = useState(initialPrefs.shuffle);
   // Fila acabou com repeat desligado: continua com faixas parecidas (rádio)
   const [autoRadio, setAutoRadio] = useState(initialPrefs.autoRadio);
+  const [normalizeVolume, setNormalizeVolume] = useState(initialPrefs.normalize);
   // Timer de desligar: { endsAt } (pausa no horário) ou { endOfTrack: true } (pausa quando a faixa acabar)
   const [sleepTimer, setSleepTimerState] = useState(null);
   // Faixa restaurada que o player oculto ainda não carregou: carrega só no primeiro Play
@@ -321,6 +322,10 @@ export const AudioPlayerProvider = ({ children }) => {
   useEffect(() => {
     if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume);
   }, [volume, isMuted]);
+  // Normalização de volume (loudness da faixa) também na janela oculta
+  useEffect(() => {
+    if (isPlayerAvailable()) player.setNormalize(normalizeVolume);
+  }, [normalizeVolume]);
 
   // Renderer recarregado (Ctrl+R/HMR) com a janela oculta ainda tocando: a UI nasce pausada, então pausa o áudio também
   useEffect(() => {
@@ -330,8 +335,8 @@ export const AudioPlayerProvider = ({ children }) => {
   // Salva preferências do player
   const { eqPreset, eqGains } = equalizer;
   useEffect(() => {
-    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, autoRadio, eqPreset, eqGains });
-  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, eqPreset, eqGains]);
+    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, autoRadio, normalize: normalizeVolume, eqPreset, eqGains });
+  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, eqPreset, eqGains]);
 
   // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida
   const sessionRef = useRef({ queue: [], index: 0, valid: false });
@@ -774,6 +779,8 @@ export const AudioPlayerProvider = ({ children }) => {
         setIsShuffle,
         autoRadio,
         setAutoRadio,
+        normalizeVolume,
+        setNormalizeVolume,
         sleepTimer,
         setSleepTimer,
         togglePlay,

@@ -63,9 +63,10 @@ export const readStringArray = (key) => {
 // Preferências do player (volume, mudo, repeat, shuffle, EQ)
 export const loadPrefs = () => {
   const p = readJson(PREFS_KEY);
-  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, autoRadio: true, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
+  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, autoRadio: true, normalize: true, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
   if (!p || typeof p !== "object") return prefs;
   if (typeof p.autoRadio === "boolean") prefs.autoRadio = p.autoRadio;
+  if (typeof p.normalize === "boolean") prefs.normalize = p.normalize;
   if (typeof p.volume === "number" && p.volume >= 0 && p.volume <= 1) prefs.volume = p.volume;
   if (typeof p.muted === "boolean") prefs.muted = p.muted;
   if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;

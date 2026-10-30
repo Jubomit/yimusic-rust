@@ -15,6 +15,7 @@ export const player = {
   seek: (seconds) => api().seek(seconds),
   setVolume: (volume) => api().setVolume(volume),
   setEq: (gains) => api().setEq(gains),
+  setNormalize: (on) => api().setNormalize?.(on),
   onState: (callback) => api().onState(callback),
   onSpectrum: (callback) => api().onSpectrum(callback)
 };

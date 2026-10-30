@@ -8,11 +8,16 @@ const END_FADE_S = 0.08; // rampa curta até o silêncio no fim exato da faixa (
 const END_SAFETY_S = 0.15; // folga: approxDurationMs pode passar ~30 ms da fronteira real
 const END_FALLBACK_S = 0.4; // sem duração precisa: a duração do <video> é arredondada, corta antes
 const VOLUME_TAU_S = 0.015; // constante de tempo da curva de volume (~50 ms até o valor novo)
+// Normalização: alvo de -14 LKFS (padrão de streaming), só atenua (reforçar exigiria limitador contra clipping).
+// O YouTube mede contra -7 LKFS e só atenua acima disso, o que quase não muda nada na prática.
+const NORM_TARGET_LKFS = -14;
+const NORM_TAU_S = 0.08;
 
-let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, autoplay: true };
+let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, normalize: true, autoplay: true };
 let ctx = null;
 let filters = [];
 let gainNode = null;
+let normNode = null; // normalização de volume (entre o EQ e o volume: o volume tem a automação do fim)
 let analyser = null;
 let video = null; // <video> da faixa pedida (o YouTube pode trocar o elemento: ver scanMedia)
 const routed = new WeakSet(); // elementos ligados à cadeia Web Audio (volume/EQ/fim valem para eles)
@@ -44,25 +49,36 @@ function lockDuration() {
 let preciseEnd = 0;
 let preciseTries = 0;
 let preciseBusy = false;
+let trackLkfs = null; // loudness da faixa (LKFS) vinda do mesmo player response
 async function fetchPreciseEnd() {
-  if (preciseEnd || preciseBusy || preciseTries >= 10 || !/^[\w-]{6,20}$/.test(expectedId)) return;
+  if ((preciseEnd && trackLkfs !== null) || preciseBusy || preciseTries >= 10 || !/^[\w-]{6,20}$/.test(expectedId)) return;
   preciseBusy = true;
-  preciseTries += 1;
+  // Tentativas só contam com a duração travada: a leitura da loudness começa antes (no play) e não pode
+  // gastar as tentativas da duração precisa enquanto o player da página ainda nem respondeu
+  if (songDuration) preciseTries += 1;
   try {
-    const ms = await webFrame.executeJavaScript(`(() => {
+    const info = await webFrame.executeJavaScript(`(() => {
       try {
         const mp = document.querySelector("#movie_player");
-        if (!mp || typeof mp.getPlayerResponse !== "function" || mp.getVideoData?.().video_id !== "${expectedId}") return 0;
-        const f = (mp.getPlayerResponse()?.streamingData?.adaptiveFormats || [])
+        if (!mp || typeof mp.getPlayerResponse !== "function" || mp.getVideoData?.().video_id !== "${expectedId}") return null;
+        const pr = mp.getPlayerResponse();
+        const f = (pr?.streamingData?.adaptiveFormats || [])
           .filter((x) => String(x.mimeType).startsWith("audio/"))
           .map((x) => Number(x.approxDurationMs))
           .filter((n) => n > 0);
-        return f.length ? Math.min(...f) : 0;
-      } catch { return 0; }
+        const a = pr?.playerConfig?.audioConfig || {};
+        const lkfs = [a.trackAbsoluteLoudnessLkfs, a.perceptualLoudnessDb, Number.isFinite(a.loudnessDb) ? a.loudnessDb - 7 : NaN]
+          .map(Number).find((n) => Number.isFinite(n));
+        return { ms: f.length ? Math.min(...f) : 0, lkfs: lkfs ?? null };
+      } catch { return null; }
     })()`);
-    const s = Number(ms) / 1000;
+    if (info && trackLkfs === null && Number.isFinite(info.lkfs) && info.lkfs > -70 && info.lkfs < 10) {
+      trackLkfs = info.lkfs;
+      applyNormalize();
+    }
+    const s = Number(info?.ms) / 1000;
     // Só aceita valor coerente com a duração do <video> (evita dado de outra faixa)
-    if (s > 2 && songDuration && Math.abs(s - songDuration) < 2) {
+    if (!preciseEnd && s > 2 && songDuration && Math.abs(s - songDuration) < 2) {
       preciseEnd = s;
       scheduleEndMute(true);
     }
@@ -97,6 +113,13 @@ function emit(extra = {}) {
 }
 
 const graphOk = () => !!(ctx && gainNode && video && routed.has(video));
+
+// Ganho da normalização: só reduz faixas mais altas que o alvo; sem dado (ou desligada) fica em 1
+function applyNormalize() {
+  if (!ctx || !normNode) return;
+  const gain = settings.normalize && trackLkfs !== null ? Math.min(1, 10 ** ((NORM_TARGET_LKFS - trackLkfs) / 20)) : 1;
+  normNode.gain.setTargetAtTime(gain, ctx.currentTime, NORM_TAU_S);
+}
 const mediaElements = () => document.querySelectorAll("video, audio");
 
 function applySettings() {
@@ -109,6 +132,7 @@ function applySettings() {
   filters.forEach((f, i) => {
     f.gain.value = Number(settings.eq[i]) || 0;
   });
+  applyNormalize();
 }
 
 // Silêncio no fim da faixa agendado na thread de áudio. Perto do fim a página do YouTube trava a
@@ -147,7 +171,7 @@ function scheduleEndMute(force = false) {
   g.linearRampToValueAtTime(0, end);
 }
 
-// source(s) -> 5 biquads -> gain (volume) -> analyser -> saída. Todo <video>/<audio> da página entra
+// source(s) -> 5 biquads -> normalização -> gain (volume) -> analyser -> saída. Todo <video>/<audio> da página entra
 // na mesma cadeia: um elemento fora dela tocaria sem volume, EQ ou corte de fim.
 function route(el) {
   if (routed.has(el)) return true;
@@ -171,6 +195,7 @@ function ensureGraph() {
     analyser = ctx.createAnalyser();
     analyser.fftSize = 64;
     gainNode = ctx.createGain();
+    normNode = ctx.createGain();
     filters = FREQS.map((freq, idx) => {
       const f = ctx.createBiquadFilter();
       f.type = idx === 0 ? "lowshelf" : idx === FREQS.length - 1 ? "highshelf" : "peaking";
@@ -183,7 +208,8 @@ function ensureGraph() {
       last.connect(f);
       last = f;
     });
-    last.connect(gainNode);
+    last.connect(normNode);
+    normNode.connect(gainNode);
     gainNode.connect(analyser);
     analyser.connect(ctx.destination);
   }
@@ -214,6 +240,7 @@ function attach(el) {
     if (el.muted) el.muted = false;
   });
   on("play", () => {
+    if (trackLkfs === null) fetchPreciseEnd(); // normalização antes de a faixa ganhar volume
     // Depois do fim, o autoplay do YouTube tenta tocar a próxima faixa dele: corta na hora
     if (silenced) {
       el.pause();
@@ -235,7 +262,7 @@ function attach(el) {
   }
   on("timeupdate", () => {
     if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
-    if (songDuration && !preciseEnd) fetchPreciseEnd();
+    if ((songDuration && !preciseEnd) || trackLkfs === null) fetchPreciseEnd();
     emit();
     scheduleEndMute();
   });
@@ -363,6 +390,10 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
     case "eq":
       if (Array.isArray(cmd.value)) settings.eq = cmd.value.slice(0, 5).map(Number);
       applySettings();
+      break;
+    case "normalize":
+      settings.normalize = cmd.value === true;
+      applyNormalize();
       break;
     default:
   }

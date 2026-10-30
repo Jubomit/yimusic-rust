@@ -23,7 +23,7 @@ const Row = ({ title, desc, children }) => (
 );
 
 export const SettingsView = () => {
-  const { autoRadio, setAutoRadio, desktopPrefs, setDesktopPref } = useAudioPlayer();
+  const { autoRadio, setAutoRadio, normalizeVolume, setNormalizeVolume, desktopPrefs, setDesktopPref } = useAudioPlayer();
   const isDesktop = !!window.electronAPI?.desktop;
   const [version, setVersion] = useState("");
 
@@ -61,6 +61,12 @@ export const SettingsView = () => {
           desc="Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar."
         >
           <Switch checked={autoRadio} onChange={setAutoRadio} label="Continuar com músicas parecidas" />
+        </Row>
+        <Row
+          title="Normalizar volume"
+          desc="Abaixa as faixas gravadas mais altas para todas soarem parecidas (alvo de -14 LKFS). Não aumenta as baixas."
+        >
+          <Switch checked={normalizeVolume} onChange={setNormalizeVolume} label="Normalizar volume" />
         </Row>
         <Row title="Timer de desligar" desc="Pausa a música depois de um tempo ou no fim da faixa atual. Desligado por padrão e some ao fechar o app.">
           <SleepTimerSetting />

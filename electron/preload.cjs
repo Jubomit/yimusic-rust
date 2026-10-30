@@ -61,6 +61,7 @@ const api = {
     seek: (seconds) => ipcRenderer.send("player:seek", seconds),
     setVolume: (volume) => ipcRenderer.send("player:volume", volume),
     setEq: (gains) => ipcRenderer.send("player:eq", gains),
+    setNormalize: (on) => ipcRenderer.send("player:normalize", on === true),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);
       ipcRenderer.on("player:state", handler);

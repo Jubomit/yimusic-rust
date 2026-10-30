@@ -18,14 +18,14 @@ let loadGen = 0; // último pedido de load vence
 let deps = null;
 let cookieSig = null;
 let autoplay = true;
-const settings = { eq: [0, 0, 0, 0, 0], volume: 0.8 };
+const settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, normalize: true };
 
 function init(options) {
   deps = options;
   // Mensagens vindas da janela oculta (nunca do renderer principal)
   ipcMain.handle("player:ready", (event) => {
     if (!isPlayerSender(event)) return null;
-    return { eq: settings.eq, volume: settings.volume, autoplay };
+    return { eq: settings.eq, volume: settings.volume, normalize: settings.normalize, autoplay };
   });
   ipcMain.on("player:state", (event, state) => {
     if (!isPlayerSender(event)) return;
@@ -206,7 +206,9 @@ function command(type, value) {
   if (type === "pause") autoplay = false;
   if (type === "volume") settings.volume = Math.max(0, Math.min(1, Number(value) || 0));
   if (type === "eq" && Array.isArray(value)) settings.eq = value.slice(0, 5).map((g) => Number(g) || 0);
-  if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: type === "volume" ? settings.volume : type === "eq" ? settings.eq : value });
+  if (type === "normalize") settings.normalize = value === true;
+  const sent = type === "volume" ? settings.volume : type === "eq" ? settings.eq : type === "normalize" ? settings.normalize : value;
+  if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: sent });
 }
 
 // Logout/pânico/saída: fecha a janela e esquece os cookies copiados.

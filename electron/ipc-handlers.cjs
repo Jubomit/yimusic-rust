@@ -298,6 +298,9 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
     const eq = sanitizeEq(gains);
     if (eq) player.command("eq", eq);
   }, { allowLocked: true });
+  playerSend("player:normalize", (on) => {
+    if (typeof on === "boolean") player.command("normalize", on);
+  }, { allowLocked: true });
 }
 
 // ==========================================
