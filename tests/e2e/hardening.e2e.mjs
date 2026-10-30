@@ -76,10 +76,16 @@ test("tela de bloqueio: #root inerte, foco no PIN, Tab/Esc não escapam, PIN err
     assert.equal(await page.evaluate(() => document.getElementById("root").inert), true);
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "PIN");
 
-    // Tab e Esc não podem prender nem tirar o foco da tela de PIN
+    // Tab e Esc não tiram o foco da tela de PIN (Tab anda entre o PIN e os botões minimizar/fechar dela)
+    const focusInLock = () => page.evaluate(() => !!document.activeElement?.closest(".lock-screen"));
     await page.keyboard.press("Tab");
+    assert.equal(await focusInLock(), true);
     await page.keyboard.press("Escape");
-    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "PIN");
+    assert.equal(await focusInLock(), true);
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press("Tab");
+      assert.equal(await focusInLock(), true, `Tab ${i + 2} saiu da tela de bloqueio`);
+    }
 
     // Dados recusados enquanto bloqueado
     await assert.rejects(page.evaluate(() => window.electronAPI.ytm.home()));

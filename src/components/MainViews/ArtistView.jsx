@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ArrowLeft, Play, Shuffle, Clock, SearchX, UserRound } from "lucide-react";
-import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import { useTrackActions } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { AsyncState, CoverImage, EmptyState, PlaylistCard, TrackCard, TrackRow, TrackToolbar } from "./shared";
@@ -10,7 +10,8 @@ import { filterTracks, sortTracks } from "../../utils/trackFilter";
 // Perfil do artista: todas as músicas (até onde o YouTube Music lista) + álbuns, singles, vídeos...
 // artist = { id, name } vindo do clique; o resto chega do main (ytm.artist)
 export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
-  const { playTrack } = useAudioPlayer();
+  // Ações estáveis: a página não re-renderiza a cada mudança do player (volume, posição...)
+  const { playTrack } = useTrackActions();
   const { data, loading, error, reload } = useYtm(artist ? `artist:${artist.id}` : null, () => ytm.artist(artist.id));
 
   const [query, setQuery] = useState("");

@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Lock, Unlock, RefreshCw, AlertTriangle } from "lucide-react";
+import { Lock, Unlock, RefreshCw, AlertTriangle, Minus, X } from "lucide-react";
 import { useSecurity } from "../context/SecurityContext";
 import "./LockScreen.css";
+
+// Faixa de arrasto + minimizar/fechar: a janela não tem moldura e a TitleBar fica coberta (e inerte) pela tela
+// de bloqueio. Os canais window-* não dependem do bloqueio; fechar respeita "fechar para a bandeja".
+const LockWindowBar = () => (
+  <div className="lock-window-bar">
+    <button type="button" className="lock-win-btn" title="Minimizar" aria-label="Minimizar" onClick={() => window.electronAPI?.minimize?.()}>
+      <Minus size={14} />
+    </button>
+    <button type="button" className="lock-win-btn lock-win-close" title="Fechar" aria-label="Fechar" onClick={() => window.electronAPI?.close?.()}>
+      <X size={15} />
+    </button>
+  </div>
+);
 
 // Tela de bloqueio por PIN. Renderizada fora do #root (que fica inerte enquanto bloqueado).
 export const LockScreen = () => {
@@ -93,6 +106,8 @@ export const LockScreen = () => {
             </>
           )}
         </div>
+        {/* Depois do cartão no DOM: o PIN segue sendo o primeiro foco (a barra fica no topo por posição absoluta) */}
+        <LockWindowBar />
       </div>,
       document.body
     );
@@ -144,6 +159,7 @@ export const LockScreen = () => {
           <span>{busy ? "Verificando..." : "Desbloquear"}</span>
         </button>
       </form>
+      <LockWindowBar />
     </div>,
     document.body
   );

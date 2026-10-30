@@ -161,17 +161,25 @@ export const ArtistLink = ({ track, className }) => {
         <Fragment key={`${a.id}|${a.name}|${i}`}>
           {i > 0 && ", "}
           {a.id ? (
-            <button
-              type="button"
+            // span (não <button>): o botão é um bloco atômico e o nome sumia inteiro no corte com reticências
+            <span
+              role="link"
+              tabIndex={0}
               className="artist-link"
               onClick={(e) => {
+                e.stopPropagation();
+                openArtist(a);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
                 e.stopPropagation();
                 openArtist(a);
               }}
               onContextMenu={(e) => e.stopPropagation()}
             >
               {a.name}
-            </button>
+            </span>
           ) : (
             a.name
           )}

@@ -44,13 +44,8 @@
 
 /* Nome do artista clicável: parece texto, sublinha no hover/foco */
 .artist-link {
-  padding: 0;
-  border: none;
-  background: none;
   color: inherit;
-  font: inherit;
   cursor: pointer;
-  text-align: inherit;
 }
 
 .artist-link:hover,

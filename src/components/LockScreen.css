@@ -8,6 +8,40 @@
   background: #030305;
 }
 
+/* Faixa do topo: arrasta a janela (a TitleBar está por baixo) e mantém minimizar/fechar */
+.lock-window-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  -webkit-app-region: drag;
+}
+
+.lock-win-btn {
+  -webkit-app-region: no-drag;
+  width: 38px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: none;
+  color: #a1a1aa;
+  cursor: pointer;
+}
+
+.lock-win-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.lock-win-btn.lock-win-close:hover {
+  background: #e81123;
+}
+
 .lock-card {
   display: flex;
   flex-direction: column;

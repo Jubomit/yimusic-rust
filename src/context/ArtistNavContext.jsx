@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 // Abrir o perfil de um artista de qualquer componente (linha de faixa, PlayerBar, menu ⋯...) sem passar props:
 // quem sabe navegar (MainApp) registra o tratador com useArtistOpener(fn); os demais chamam openArtist({id, name}).
@@ -19,11 +19,16 @@ export const ArtistNavProvider = ({ children }) => {
 // eslint-disable-next-line react-refresh/only-export-components
 export const useOpenArtist = () => useContext(ArtistNavContext).openArtist;
 
+// Registra uma vez e chama sempre a versão atual de fn (fn nova a cada render não re-registra)
 // eslint-disable-next-line react-refresh/only-export-components
 export const useArtistOpener = (fn) => {
   const { register } = useContext(ArtistNavContext);
+  const fnRef = useRef(fn);
+  useLayoutEffect(() => {
+    fnRef.current = fn;
+  });
   useEffect(() => {
-    register(fn);
+    register((artist) => fnRef.current?.(artist));
     return () => register(null);
-  }, [register, fn]);
+  }, [register]);
 };

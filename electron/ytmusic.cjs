@@ -694,12 +694,15 @@ async function artist(channelId) {
   const h = page.header;
   const name = txt(h?.title) || "Artista";
   const out = { id, name, description: txt(h?.description), cover: pickThumb(h) || "", tracks: [], sections: [] };
+  // Item da página sem artista listado é deste artista: nome e link certos (antes "Artista desconhecido" e sem link)
+  const own = (t) =>
+    t && !t.artists.length ? { ...t, artist: t.artist === "Artista desconhecido" ? name : t.artist, artists: [{ name, id }] } : t;
 
   for (const section of page.sections || []) {
     try {
       if (section.type === "MusicShelf") {
         if (out.tracks.length) continue; // só a 1ª prateleira de músicas
-        const own = dedupeTracks((section.contents || []).map((i) => toTrack(i, { artist: name })));
+        const ownTracks = dedupeTracks((section.contents || []).map((i) => toTrack(i, { artist: name })));
         const browseId = section.endpoint?.payload?.browseId;
         let all = [];
         if (typeof browseId === "string" && browseId) {
@@ -709,11 +712,11 @@ async function artist(channelId) {
             console.warn("[YTM] Músicas do artista (ver tudo) falharam:", err?.message);
           }
         }
-        out.tracks = all.length >= own.length ? all : own;
+        out.tracks = (all.length >= ownTracks.length ? all : ownTracks).map(own);
       } else {
         const items = section.contents || [];
         const title = txt(section.header?.title);
-        const tracks = dedupeTracks(items.map((i) => (i.item_type === "video" || i.item_type === "song" ? toTrack(i, { artist: name }) : null)));
+        const tracks = dedupeTracks(items.map((i) => (i.item_type === "video" || i.item_type === "song" ? toTrack(i, { artist: name }) : null))).map(own);
         const playlists = dedupeCards(items.map(toPlaylistCard));
         if (title && (tracks.length || playlists.length)) out.sections.push({ title, tracks, playlists });
       }
