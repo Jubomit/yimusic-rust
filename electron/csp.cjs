@@ -5,7 +5,8 @@ const PROD_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
-  "img-src 'self' data: blob: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com",
+  // Capas: CDNs do Google/YouTube, arte dos mixes (music.youtube.com/image/) e capa de playlist vazia (gstatic)
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com https://music.youtube.com/image/ https://www.gstatic.com/youtube/",
   "media-src 'self' blob:",
   "connect-src 'self'",
   "object-src 'none'",
