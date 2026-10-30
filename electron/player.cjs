@@ -81,10 +81,13 @@ async function doSyncCookies(ses) {
   if (sig === cookieSig) return;
 
   cookieSig = null; // só vale de novo depois de todos os cookies escritos
+  const myEpoch = epoch;
   await ses.clearStorageData({ storages: ["cookies"] });
   if (cookie) {
     // Só pares nome/valor bem formados (descarta tentativa de injetar atributos no cookie)
     for (const { name, value } of parseCookieString(cookie)) {
+      // Purga no meio da cópia: os cookies que faltam não podem ser gravados depois da limpeza
+      if (myEpoch !== epoch) return;
       const hostOnly = name.startsWith("__Host-");
       try {
         await ses.cookies.set({
@@ -101,7 +104,7 @@ async function doSyncCookies(ses) {
       }
     }
   }
-  cookieSig = sig; // sem cookie (ex.: login por código): toca anônimo
+  if (myEpoch === epoch) cookieSig = sig; // sem cookie (ex.: login por código): toca anônimo
 }
 
 function ensureWindow() {
@@ -206,22 +209,29 @@ function command(type, value) {
   if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: type === "volume" ? settings.volume : type === "eq" ? settings.eq : value });
 }
 
-// Logout/pânico/saída: fecha a janela e esquece os cookies copiados
+// Logout/pânico/saída: fecha a janela e esquece os cookies copiados.
+// Devolve false se a limpeza da partição falhou (a purga relata ao usuário).
 async function destroy({ wipe = false } = {}) {
   epoch += 1;
   loadGen += 1;
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
-  if (wipe) {
-    try {
-      const ses = session.fromPartition(PARTITION);
-      await ses.clearStorageData();
-      await ses.clearCache();
-    } catch (err) {
-      deps?.onError(err);
-    }
-    cookieSig = null;
+  if (!wipe) return true;
+  let ok = true;
+  try {
+    // Cópia de cookies em andamento para no próximo cookie (epoch mudou); espera ela sair antes de limpar
+    await syncChain;
+    const ses = session.fromPartition(PARTITION);
+    await ses.clearStorageData();
+    await ses.clearCache();
+    await ses.clearAuthCache();
+    await ses.clearHostResolverCache();
+  } catch (err) {
+    ok = false;
+    deps?.onError(err);
   }
+  cookieSig = null;
+  return ok;
 }
 
 module.exports = { init, load, command, destroy };

@@ -96,7 +96,11 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
         object: await y.artist({ id: "x" })
       };
     });
-    for (const [k, v] of Object.entries(artistBad)) assert.equal(v?.success, false, `artist.${k} deveria ser recusado: ${JSON.stringify(v)}`);
+    // A mensagem confirma que a recusa veio da validação (sem conta, outro erro também daria success:false)
+    for (const [k, v] of Object.entries(artistBad)) {
+      assert.equal(v?.success, false, `artist.${k} deveria ser recusado: ${JSON.stringify(v)}`);
+      assert.match(String(v?.error), /Parâmetro inválido/, `artist.${k} recusado pela validação: ${JSON.stringify(v)}`);
+    }
 
     for (const [k, v] of Object.entries(editBad)) {
       if (k === "deleteType") continue;

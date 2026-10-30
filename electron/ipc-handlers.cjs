@@ -57,6 +57,9 @@ const staleVerdict = (checkedCookie) => loadSecureSession() !== checkedCookie ||
 function registerAuthHandlers({ secureHandle }) {
   // Verificar se há uma conta já salva no cofre ao iniciar
   secureHandle("auth:get-account", async () => {
+    // Isento do bloqueio só para o app saber se há sessão: bloqueado não devolve perfil nem consulta
+    // o Google (nem purga por "revogada"); o renderer verifica de novo ao desbloquear
+    if (lock.isLocked()) return { isConnected: false, reason: "app-locked" };
     const savedCookie = loadSecureSession();
     if (!savedCookie) {
       // Cofre existe mas o DPAPI está indisponível: não desconectar à força
@@ -180,6 +183,8 @@ function registerYtmHandlers({ secureHandle }) {
         const status = auth.classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
+        // Entrada recusada pela validação: não é falha do YouTube (nem vai para o log de erros)
+        if (err?.invalidInput) return { success: false, invalid: true, error: err.message };
         if (err?.duplicate) {
           return { success: false, duplicate: true, version: !!err.version, existingTitle: err.existingTitle || "", error: err.message };
         }
@@ -200,7 +205,7 @@ function registerYtmHandlers({ secureHandle }) {
   };
   // Validação estrita de entrada: o renderer é tratado como não confiável
   const invalid = () => {
-    throw new Error("Parâmetro inválido.");
+    throw Object.assign(new Error("Parâmetro inválido."), { invalidInput: true });
   };
   const needBrowseId = (id) => (isBrowseId(id) ? id : invalid());
   const needVideoId = (id) => (isVideoId(id) ? id : invalid());

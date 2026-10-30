@@ -53,3 +53,14 @@ test("seekKeys: setas movem a barra", async () => {
   press({ key: "ArrowLeft", shiftKey: true });
   assert.deepEqual(calls, [35, 15]);
 });
+
+test("cleanArtists: aceita só {name, id de canal}, corta e descarta o resto", async () => {
+  const { cleanArtists, MAX_TRACK_ARTISTS } = await load("src/utils/trackArtists.js");
+  const ch = "UC" + "a".repeat(22);
+  assert.deepEqual(cleanArtists([{ name: "A", id: ch }, { name: "B", id: "" }]), [{ name: "A", id: ch }, { name: "B", id: "" }]);
+  // id fora do formato vira texto simples (sem link)
+  assert.deepEqual(cleanArtists([{ name: "A", id: "../x" }, { name: "B", id: "UC123" }]), [{ name: "A", id: "" }, { name: "B", id: "" }]);
+  assert.deepEqual(cleanArtists([{ name: "" }, { name: 5 }, null, "x", { name: "x".repeat(201) }]), []);
+  for (const bad of [undefined, null, {}, "x", 3]) assert.deepEqual(cleanArtists(bad), []);
+  assert.equal(cleanArtists(Array.from({ length: 50 }, (_, i) => ({ name: `a${i}` }))).length, MAX_TRACK_ARTISTS);
+});

@@ -18,6 +18,7 @@ const {
   buildReplaceActions
 } = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
+const { classifyInnertubeError } = require("./security-utils.cjs");
 const { rankSearchTracks, shelfItems, correctedQuery, videoIdFromQuery } = require("./search-utils.cjs");
 
 let yt = null; // Innertube em cache
@@ -251,7 +252,10 @@ async function search(query) {
     settle(client.music.search(q, { type: "playlist" })),
     settle(client.music.search(q))
   ]);
-  // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
+  // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados".
+  // Sessão revogada numa só também propaga: o resto respondendo esconderia a revogação.
+  const revoked = failures.find((err) => classifyInnertubeError(err) === "revoked");
+  if (revoked) throw revoked;
   if (failures.length === 4) throw failures[0];
   const songItems = shelfItems(songs, "songs");
   const videoItems = shelfItems(videos, "videos");

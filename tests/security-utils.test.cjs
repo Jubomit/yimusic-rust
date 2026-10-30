@@ -275,3 +275,12 @@ test("isChannelId: só UC + 22 caracteres do alfabeto de id", () => {
     assert.equal(isChannelId(bad), false, String(bad));
   }
 });
+
+test("classifyInnertubeError: rede, sessão revogada (401) e o resto; 403 não revoga", () => {
+  const { classifyInnertubeError } = require("../electron/security-utils.cjs");
+  assert.equal(classifyInnertubeError({ message: "fetch failed", cause: { code: "ENOTFOUND" } }), "offline");
+  assert.equal(classifyInnertubeError({ message: "Request failed with status code 401" }), "revoked");
+  assert.equal(classifyInnertubeError({ message: "You must be signed in" }), "revoked");
+  assert.equal(classifyInnertubeError({ message: "Request failed with status code 403" }), "error");
+  assert.equal(classifyInnertubeError(undefined), "error");
+});

@@ -7,6 +7,7 @@ const END_MARGIN_S = 0.15; // pausa um pouco antes do fim da faixa (o YouTube em
 const END_FADE_S = 0.08; // rampa curta até o silêncio no fim exato da faixa (sem estalo)
 const END_SAFETY_S = 0.15; // folga: approxDurationMs pode passar ~30 ms da fronteira real
 const END_FALLBACK_S = 0.4; // sem duração precisa: a duração do <video> é arredondada, corta antes
+const VOLUME_TAU_S = 0.015; // constante de tempo da curva de volume (~50 ms até o valor novo)
 
 let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, autoplay: true };
 let ctx = null;
@@ -81,10 +82,12 @@ function cutTime() {
 function emit(extra = {}) {
   if (!video || hijacked) return;
   lockDuration();
+  // Depois do fim o <video> parou um pouco antes da fronteira: o app precisa ver a faixa como terminada
+  const atEnd = silenced && endedSent && songDuration > 0;
   ipcRenderer.send("player:state", {
     videoId: expectedId,
     playing: !video.paused && !video.ended,
-    currentTime: Number.isFinite(video.currentTime) ? Math.min(video.currentTime, songDuration || Infinity) : 0,
+    currentTime: atEnd ? songDuration : Number.isFinite(video.currentTime) ? Math.min(video.currentTime, songDuration || Infinity) : 0,
     duration: songDuration || (Number.isFinite(video.duration) ? video.duration : 0),
     buffering: !video.paused && video.readyState < 3,
     ad: isAd(),
@@ -123,10 +126,14 @@ function scheduleEndMute(force = false) {
   const end = active ? now + Math.max(0, left) : 0;
   // timeupdate a cada ~250 ms: só reagenda se o fim previsto mudou (evita estalo no meio da rampa)
   if (!force && active && scheduledEnd && Math.abs(end - scheduledEnd) < 0.05) return;
-  g.cancelScheduledValues(now);
+  // Mantém o valor do instante atual (cancelScheduledValues voltaria ao último evento) e chega ao volume
+  // novo por uma curva curta: trocar o ganho de uma vez estala ao arrastar o slider
+  if (typeof g.cancelAndHoldAtTime === "function") g.cancelAndHoldAtTime(now);
+  else g.cancelScheduledValues(now);
+  const toVol = () => (silenced ? g.setValueAtTime(vol, now) : g.setTargetAtTime(vol, now, VOLUME_TAU_S));
   if (!active) {
     scheduledEnd = 0;
-    g.setValueAtTime(vol, now);
+    toVol();
     return;
   }
   scheduledEnd = end;
@@ -135,7 +142,7 @@ function scheduleEndMute(force = false) {
     if (left > 0) g.linearRampToValueAtTime(0, end);
     return;
   }
-  g.setValueAtTime(vol, now);
+  toVol();
   g.setValueAtTime(vol, end - END_FADE_S);
   g.linearRampToValueAtTime(0, end);
 }

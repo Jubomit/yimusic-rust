@@ -94,24 +94,40 @@ export const useAccount = ({ onDisconnect, showToast }) => {
   // Verificar se há uma conta salva no cofre do Electron na inicialização
   // (no desktop, o cofre DPAPI do processo principal é a fonte da verdade)
   useEffect(() => {
-    if (!window.electronAPI?.getAccount) return;
-    window.electronAPI
-      .getAccount()
-      .then((res) => {
-        if (res?.isConnected && res?.account && isAccountValid(res.account)) {
-          connectAccount(res.account);
-        } else if (res?.reason === "revoked") {
-          setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
-          disconnectAccount();
-        } else if (res?.reason === "vault-unreadable") {
-          showToast("Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.", "error");
-        } else if (res?.reason === "no-session") {
-          // Perfil local sem sessão no cofre = perfil fantasma
-          disconnectAccount();
-        }
-        // "offline" / "error" / "locked" / "vault-unreadable": mantém o perfil local até a próxima verificação
-      })
-      .catch((e) => console.warn("Verificação de conta no Electron:", e));
+    if (!window.electronAPI?.getAccount) return undefined;
+    let unsubscribe = null;
+    const verify = () =>
+      window.electronAPI
+        .getAccount()
+        .then((res) => {
+          if (res?.reason === "app-locked") {
+            // App aberto bloqueado (PIN + auto-lock): o main não consulta a conta; verifica ao desbloquear
+            if (!unsubscribe && window.electronAPI.security?.onLockChange) {
+              unsubscribe = window.electronAPI.security.onLockChange((locked) => {
+                if (locked) return;
+                unsubscribe?.();
+                unsubscribe = null;
+                verify();
+              });
+            }
+            return;
+          }
+          if (res?.isConnected && res?.account && isAccountValid(res.account)) {
+            connectAccount(res.account);
+          } else if (res?.reason === "revoked") {
+            setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
+            disconnectAccount();
+          } else if (res?.reason === "vault-unreadable") {
+            showToast("Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.", "error");
+          } else if (res?.reason === "no-session") {
+            // Perfil local sem sessão no cofre = perfil fantasma
+            disconnectAccount();
+          }
+          // "offline" / "error" / "locked" / "vault-unreadable": mantém o perfil local até a próxima verificação
+        })
+        .catch((e) => console.warn("Verificação de conta no Electron:", e));
+    verify();
+    return () => unsubscribe?.();
     // Só na montagem (ver comentário acima dos efeitos)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

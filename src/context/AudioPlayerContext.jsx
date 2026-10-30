@@ -181,6 +181,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const needsReloadRef = useRef(false);
   const mediaErrorIdRef = useRef(""); // faixa cujo erro de mídia já foi tratado (o preload repete o estado)
   const pageReadyRef = useRef(true); // a página carregada no player oculto já é a da faixa atual
+  const endedRef = useRef(false); // a página atual avisou fim de faixa (silenciada até recarregar)
   const queueRef = useRef(queue);
   const playedRef = useRef(new Set()); // ids já sorteados no shuffle (repeat desligado termina quando acabam)
   useLayoutEffect(() => {
@@ -194,6 +195,7 @@ export const AudioPlayerProvider = ({ children }) => {
   // ainda emite estado nesse intervalo e não pode consumir o seek pendente.
   const loadInPlayer = (id, title, autoplay) => {
     pageReadyRef.current = false;
+    endedRef.current = false;
     player
       .load(id, autoplay)
       .then(() => {
@@ -211,8 +213,9 @@ export const AudioPlayerProvider = ({ children }) => {
         showToast("Não foi possível carregar a faixa. Toque em Play para tentar de novo.", "error");
       });
   };
-  // Faixa chegou ao fim (o player oculto silencia a página até recarregar)
-  const trackFinished = () => duration > 0 && timeRef.current >= duration - 0.5;
+  // Faixa chegou ao fim (o player oculto silencia a página até recarregar). endedRef: o fim sem duração
+  // precisa pausa ~0,55 s antes e o estado reenviado parado traz esse tempo, abaixo da margem de 0,5 s.
+  const trackFinished = () => endedRef.current || (duration > 0 && timeRef.current >= duration - 0.5);
 
   // Eventos do motor de reprodução (janela oculta do YouTube Music)
   useEffect(() => {
@@ -283,7 +286,10 @@ export const AudioPlayerProvider = ({ children }) => {
       ) {
         setIsPlaying(false);
       }
-      if (s.ended) handleEndedRef.current();
+      if (s.ended) {
+        endedRef.current = true;
+        handleEndedRef.current();
+      }
     });
     // setCurrentTime só usa refs e o store: a versão do 1º render serve
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,4 +1,5 @@
 import { EQUALIZER_PRESETS } from "../../data/mockData";
+import { cleanArtists } from "../../utils/trackArtists";
 
 // Faixa "vazia" exibida enquanto nada foi escolhido para tocar
 export const EMPTY_TRACK = {
@@ -87,7 +88,12 @@ export const loadSession = () => {
   const queue = s.queue
     .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
     .slice(0, MAX_SAVED_QUEUE)
-    .map((t) => ({ ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v))) }));
+    .map((t) => {
+      const track = { ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v))) };
+      // Links de artista (PlayerBar, fila, "Ir para o artista"); sessão salva antes deles não tem o campo
+      const artists = cleanArtists(t.artists);
+      return artists.length ? { ...track, artists } : track;
+    });
   if (!queue.length) return null;
   let index = Number.isInteger(s.index) && s.index >= 0 && s.index < queue.length ? s.index : 0;
   // O índice salvo não bate com a faixa salva (fila editada/filtrada): procura pelo id
@@ -104,7 +110,9 @@ export const loadSession = () => {
 export const saveSession = ({ queue, index, time }) => {
   const start = Math.max(0, Math.min(index - Math.floor(MAX_SAVED_QUEUE / 2), queue.length - MAX_SAVED_QUEUE));
   writeJson(SESSION_KEY, {
-    queue: queue.slice(start, start + MAX_SAVED_QUEUE).map((t) => Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]))),
+    queue: queue
+      .slice(start, start + MAX_SAVED_QUEUE)
+      .map((t) => ({ ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]])), artists: cleanArtists(t.artists) })),
     index: index - start,
     currentId: queue[index]?.id || "",
     time: Math.floor(time)

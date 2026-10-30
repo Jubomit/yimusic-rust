@@ -12,7 +12,7 @@ const {
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
 const lock = require("./lock.cjs");
-const { isLoginNavHost } = require("./security-utils.cjs");
+const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
 
@@ -88,18 +88,7 @@ function buildFallbackProfile() {
 // ==========================================
 // Innertube (executado SOMENTE no processo principal)
 // ==========================================
-const NETWORK_ERROR_RE = /(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_\w+|ERR_TIMED_OUT|socket hang up|network)/i;
-// Só sinais inequívocos de sessão inválida. 403 NÃO entra: o YouTube devolve 403 por rate limit,
-// verificação de bot e restrição regional sem a sessão ter sido revogada (e "revoked" apaga o cofre).
-const AUTH_ERROR_RE = /(status code 401|must be signed in|not logged in|login required|unauthenticated|unauthorized)/i;
-
-// Classifica a falha para diferenciar "sem internet" de "sessão revogada pelo Google"
-function classifyInnertubeError(err) {
-  const text = `${err?.message || ""} ${err?.code || ""} ${err?.cause?.code || ""} ${err?.cause?.message || ""}`;
-  if (NETWORK_ERROR_RE.test(text)) return "offline";
-  if (AUTH_ERROR_RE.test(text)) return "revoked";
-  return "error";
-}
+// classifyInnertubeError: security-utils.cjs (a busca em ytmusic.cjs também usa)
 
 /**
  * Consulta a conta real com a sessão do usuário.
@@ -614,7 +603,7 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   report.vault = clearSecureSession();
   ytmusic.reset(); // descarta o cliente Innertube (guarda os cookies em memória)
   report.authPartition = await wipeAuthSession();
-  await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
+  report.playerPartition = await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
 
   try {
     if (full) {
