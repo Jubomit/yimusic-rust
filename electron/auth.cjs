@@ -13,7 +13,7 @@ const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
 const lock = require("./lock.cjs");
 const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
-const { IS_DEV, CHROME_USER_AGENT, openExternalSafe } = require("./app-env.cjs");
+const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
 
 let getMainWindow = () => null;
@@ -105,6 +105,7 @@ async function fetchAccountWithInnertube(sessionData) {
     if (typeof sessionData === "object" && sessionData.type === "oauth" && sessionData.tokens) {
       yt = await Innertube.create({
         cache: new UniversalCache(false),
+        fetch: apiFetch,
         retrieve_player: false // só perfil/biblioteca: sem baixar o player.js (trava o main ~200 ms)
       });
       await yt.session.signIn(sessionData.tokens);
@@ -112,6 +113,7 @@ async function fetchAccountWithInnertube(sessionData) {
       yt = await Innertube.create({
         cookie: typeof sessionData === "string" ? sessionData : "",
         cache: new UniversalCache(false),
+        fetch: apiFetch,
         retrieve_player: false // só perfil/biblioteca: sem baixar o player.js (trava o main ~200 ms)
       });
     }
@@ -445,7 +447,7 @@ function startGoogleDeviceLogin() {
   const stoppableFetch = (input, init) =>
     cancelled
       ? Promise.resolve(new Response(JSON.stringify({ error: "access_denied" }), { status: 400, headers: { "content-type": "application/json" } }))
-      : fetch(input, init);
+      : apiFetch(input, init);
 
   return new Promise((resolve) => {
     // Cancelar vale desde já: também durante o Innertube.create (antes o cancelamento era ignorado aqui)
@@ -561,7 +563,7 @@ async function revokeRemoteSession(sessionData) {
     if (sessionData && typeof sessionData === "object" && sessionData.type === "oauth") {
       const token = sessionData.tokens?.refresh_token || sessionData.tokens?.access_token;
       if (!token) return false;
-      const res = await fetch("https://oauth2.googleapis.com/revoke", {
+      const res = await netFetch("https://oauth2.googleapis.com/revoke", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ token }).toString(),
@@ -570,7 +572,7 @@ async function revokeRemoteSession(sessionData) {
       return res.ok;
     }
     if (typeof sessionData === "string" && sessionData) {
-      const res = await fetch("https://accounts.google.com/Logout", {
+      const res = await netFetch("https://accounts.google.com/Logout", {
         headers: { Cookie: sessionData, "User-Agent": CHROME_USER_AGENT },
         redirect: "manual",
         signal
@@ -604,6 +606,7 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   ytmusic.reset(); // descarta o cliente Innertube (guarda os cookies em memória)
   report.authPartition = await wipeAuthSession();
   report.playerPartition = await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
+  report.netPartitions = await wipeNetPartitions(); // cache HTTP do Innertube/LRCLIB
 
   try {
     if (full) {

@@ -1,5 +1,5 @@
 // Modo de execução, origens confiáveis e abertura de links externos (compartilhado pelos módulos do main)
-const { app, shell } = require("electron");
+const { app, shell, session } = require("electron");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { isExternalOpenAllowed } = require("./security-utils.cjs");
@@ -13,9 +13,35 @@ const IS_TEST_PROFILE = !IS_DEV && !app.isPackaged && !!process.env.YIMUSIC_TEST
 if (IS_TEST_PROFILE) app.setPath("userData", process.env.YIMUSIC_TEST_USER_DATA);
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
 
-// User-Agent padrão do Google Chrome para a janela principal do app
-const CHROME_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+// User-Agent padrão do Google Chrome para a janela principal do app. A versão é a do Chromium embutido:
+// fixa (era 133) ela divergia do Sec-CH-UA real que o Chromium manda, sinal de bot para o Google
+const CHROME_MAJOR = String(process.versions.chrome || "").split(".")[0] || "133";
+const CHROME_USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+
+// Pedidos HTTP do processo main pela pilha de rede do Chromium (session.fetch): segue o proxy do sistema,
+// que o fetch do Node ignora (em rede com proxy nada carregava). Partições só em memória e sem cookies
+// próprios: o cookie da conta vai no cabeçalho de cada pedido. ytm_api: Innertube; ytm_net: LRCLIB e revogação.
+const NET_PARTITIONS = ["ytm_api", "ytm_net"];
+const partitionFetch = (partition) => (input, init) => session.fromPartition(partition).fetch(input, init);
+const apiFetch = partitionFetch("ytm_api");
+const netFetch = partitionFetch("ytm_net");
+
+// Purga: o cache HTTP dessas partições pode guardar respostas com dados da conta
+async function wipeNetPartitions() {
+  let ok = true;
+  for (const p of NET_PARTITIONS) {
+    try {
+      const ses = session.fromPartition(p);
+      await ses.clearStorageData();
+      await ses.clearCache();
+      await ses.clearAuthCache();
+    } catch (err) {
+      ok = false;
+      console.warn(`[Rede] Falha ao limpar a partição ${p}:`, err?.message);
+    }
+  }
+  return ok;
+}
 
 // Só o build do app (dist/) é "página do app": file:// fora dele nunca recebe a electronAPI
 const DIST_URL_PREFIX = pathToFileURL(path.join(__dirname, "../dist")).href.toLowerCase();
@@ -40,4 +66,15 @@ function openExternalSafe(url) {
   return true;
 }
 
-module.exports = { IS_DEV, IS_TEST_PROFILE, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDevOrigin, openExternalSafe };
+module.exports = {
+  IS_DEV,
+  IS_TEST_PROFILE,
+  DEV_URL,
+  CHROME_USER_AGENT,
+  isAppFileUrl,
+  isDevOrigin,
+  openExternalSafe,
+  apiFetch,
+  netFetch,
+  wipeNetPartitions
+};

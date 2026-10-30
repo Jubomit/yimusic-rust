@@ -15,6 +15,10 @@ const isLockExempt = (channel) =>
 // Limites de taxa por canal [máximo, janela em ms]
 const RATE_LIMITS = {
   "ytm:search": [15, 10_000],
+  // Cada chamada vira vários pedidos ao YouTube (Início segue até 8 continuações; biblioteca e curtidas paginam)
+  "ytm:home": [10, 10_000],
+  "ytm:library": [10, 10_000],
+  "ytm:liked": [10, 10_000],
   "ytm:like": [10, 10_000],
   "ytm:playlist-add": [10, 10_000],
   "ytm:playlist-create": [5, 60_000],

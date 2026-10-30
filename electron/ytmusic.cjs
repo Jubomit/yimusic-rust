@@ -19,6 +19,7 @@ const {
 } = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
 const { classifyInnertubeError } = require("./security-utils.cjs");
+const { apiFetch, netFetch } = require("./app-env.cjs");
 const { rankSearchTracks, shelfItems, correctedQuery, videoIdFromQuery } = require("./search-utils.cjs");
 
 let yt = null; // Innertube em cache
@@ -78,7 +79,7 @@ async function getClient() {
     // retrieve_player: false → não baixa nem analisa o player.js (~200 ms travando o processo main, e com ele
     // os comandos de pausa/volume). A reprodução é do player oculto: nada aqui decifra URL de áudio.
     const opts = { cache: new UniversalCache(false), lang: "pt", location: "BR", retrieve_player: false };
-    return Innertube.create({ ...opts, cookie: session || undefined });
+    return Innertube.create({ ...opts, fetch: apiFetch, cookie: session || undefined });
   })();
   ytPromise = promise;
 
@@ -766,7 +767,7 @@ async function readCappedText(res, maxBytes) {
 async function lrclib(path, params) {
   const url = new URL(`https://lrclib.net/api/${path}`);
   for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, String(v).slice(0, 200));
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error", headers: { "User-Agent": "YiMusic/1.0" } });
+  const res = await netFetch(url, { signal: AbortSignal.timeout(8000), redirect: "error", headers: { "User-Agent": "YiMusic/1.0" } });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`LRCLIB respondeu ${res.status}`);
   return JSON.parse(await readCappedText(res, LRCLIB_MAX_BYTES));
