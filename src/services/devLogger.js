@@ -11,7 +11,12 @@ class DevLoggerService {
   constructor() {
     this.errors = [];
     this.listeners = new Set();
-    this.soundEnabled = localStorage.getItem("ytm_dev_error_sound") !== "false";
+    // Construtor roda ao importar o módulo: localStorage que lança (bloqueado) deixava a tela branca
+    try {
+      this.soundEnabled = localStorage.getItem("ytm_dev_error_sound") !== "false";
+    } catch {
+      this.soundEnabled = true;
+    }
     this.initialized = false;
     this.audioCtx = null;
     this.maxErrors = 100;
@@ -20,7 +25,8 @@ class DevLoggerService {
     try {
       const stored = sessionStorage.getItem("ytm_dev_errors");
       if (stored) {
-        this.errors = JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) this.errors = parsed.slice(-this.maxErrors);
       }
     } catch {}
   }

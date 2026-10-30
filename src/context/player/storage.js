@@ -57,7 +57,8 @@ export const removeKeys = (...keys) => {
 // Valor adulterado (objeto, números...) derrubaria `.includes`: aceita só array de strings
 export const readStringArray = (key) => {
   const parsed = readJson(key);
-  return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  // Teto: lista editada com 100 mil itens era lida e regravada inteira
+  return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string" && x.length <= 200).slice(0, 5000) : [];
 };
 
 // Preferências do player (volume, mudo, repeat, shuffle, EQ)
@@ -73,7 +74,7 @@ export const loadPrefs = () => {
   if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
   if (Array.isArray(p.eqGains) && p.eqGains.length === 5 && p.eqGains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) {
     prefs.eqGains = p.eqGains;
-    prefs.eqPreset = p.eqPreset === "custom" || EQUALIZER_PRESETS[p.eqPreset] ? p.eqPreset : "custom";
+    prefs.eqPreset = p.eqPreset === "custom" || (typeof p.eqPreset === "string" && Object.hasOwn(EQUALIZER_PRESETS, p.eqPreset)) ? p.eqPreset : "custom";
   }
   return prefs;
 };
@@ -90,7 +91,8 @@ export const loadSession = () => {
     .filter((t) => t && typeof t.id === "string" && /^[\w-]{11}$/.test(t.id))
     .slice(0, MAX_SAVED_QUEUE)
     .map((t) => {
-      const track = { ...EMPTY_TRACK, ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v))) };
+      // Base sem os textos de "nada tocando": faixa restaurada com título inválido não vira "Nada tocando"
+      const track = { ...EMPTY_TRACK, title: "Sem título", artist: "Artista desconhecido", ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v))) };
       // Links de artista (PlayerBar, fila, "Ir para o artista"); sessão salva antes deles não tem o campo
       const artists = cleanArtists(t.artists);
       return artists.length ? { ...track, artists } : track;
@@ -102,7 +104,9 @@ export const loadSession = () => {
     const found = queue.findIndex((t) => t.id === s.currentId);
     if (found !== -1) index = found;
   }
-  const time = Number.isFinite(s.time) && s.time > 0 ? s.time : 0;
+  // Tempo além da duração (sessão editada) mostrava "27:46:39 / 3:33": começa do 0
+  const dur = queue[index].duration;
+  const time = Number.isFinite(s.time) && s.time > 0 && !(dur > 0 && s.time >= dur) ? s.time : 0;
   return { queue, index, time };
 };
 

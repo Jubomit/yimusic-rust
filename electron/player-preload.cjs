@@ -326,12 +326,29 @@ function finishTrack() {
   hijacked = wasHijacked;
 }
 
+// Faixa indisponível: o YouTube troca a URL (sem v=) antes de a faixa tocar. Não é fim de faixa
+// (repeat-one recarregava sem parar): avisa erro e silencia
+function failUnavailable() {
+  if (endedSent || !video) return;
+  endedSent = true;
+  silenced = true;
+  applySettings();
+  video.pause();
+  emit({ playing: false, ended: false, unavailable: true, error: "Faixa indisponível no YouTube Music." });
+}
+
 // Fim da faixa: a duração fixa (ou a troca de vídeo pela própria página) marca a fronteira
+let endTick = 0;
 setInterval(() => {
   if (!video) return;
+  // Pausado nada corre para o fim: confere só a cada 250 ms (a varredura da página custa CPU parada)
+  if (video.paused && endTick++ % 5) return;
   scanMedia();
   if (currentId() !== expectedId) {
-    if (!hijacked) {
+    if (!hijacked && !isAd() && (!songDuration || lastTime < 1)) {
+      failUnavailable();
+      hijacked = true;
+    } else if (!hijacked) {
       finishTrack();
       // Com anúncio ativo finishTrack adia o aviso: só para de emitir depois de avisar de fato
       hijacked = endedSent;

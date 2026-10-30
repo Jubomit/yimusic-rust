@@ -15,6 +15,8 @@ const load = () => {
       if (/^[\w-]{11}$/.test(id) && Number.isFinite(v) && Math.abs(v) <= LIMIT && v !== 0) map.set(id, v);
     }
   }
+  // O teto vale também na leitura (arquivo editado com mais entradas): ficam as mais recentes
+  while (map.size > MAX) map.delete(map.keys().next().value);
   return map;
 };
 

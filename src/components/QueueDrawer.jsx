@@ -30,8 +30,14 @@ export const QueueDrawer = () => {
   const handleRemoveTrack = (indexToRemove, e) => {
     e.stopPropagation();
     const removed = queue[indexToRemove];
+    // Vizinhos de quando saiu: o "Desfazer" só vale se a fila ainda é a mesma (não cola numa fila nova)
+    const neighbors = { prevId: queue[indexToRemove - 1]?.id || "", nextId: queue[indexToRemove + 1]?.id || "" };
     removeFromQueue(indexToRemove);
-    if (removed) showToast("Removida da fila", "info", { label: "Desfazer", onClick: () => restoreQueueItem(removed, indexToRemove) });
+    if (removed)
+      showToast("Removida da fila", "info", {
+        label: "Desfazer",
+        onClick: () => restoreQueueItem(removed, indexToRemove, neighbors)
+      });
   };
 
   return (

@@ -32,6 +32,11 @@ export async function launchLoggedIn() {
     cwd: root,
     env: { ...env, YIMUSIC_TEST_USER_DATA: userData }
   });
+  // A página do YouTube na janela oculta registra beforeunload; o Playwright recusa diálogos sozinho
+  // (a troca de faixa falhava nos testes): aceita o beforeunload e recusa o resto
+  const handleDialogs = (p) =>
+    p.on("dialog", (d) => (d.type() === "beforeunload" ? d.accept() : d.dismiss()).catch(() => {}));
+  app.on("window", handleDialogs);
   const page = await app.firstWindow();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));

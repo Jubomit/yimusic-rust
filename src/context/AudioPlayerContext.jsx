@@ -176,6 +176,8 @@ export const AudioPlayerProvider = ({ children }) => {
   const currentTrackRef = useRef(currentTrack);
   const isPlayingRef = useRef(false);
   const handleEndedRef = useRef(() => {});
+  const skipUnavailableRef = useRef(() => {});
+  const unavailableSkipsRef = useRef(0); // faixas indisponíveis puladas em sequência (fila toda indisponível não gira sem fim)
   const lastCmdRef = useRef(0); // instante do último comando de reprodução enviado ao player
   const playingSinceRef = useRef(0); // desde quando o player oculto informa "tocando" sem parar
   // O player oculto falhou (erro de mídia ou processo encerrado): o próximo Play recarrega a faixa
@@ -232,6 +234,11 @@ export const AudioPlayerProvider = ({ children }) => {
         playingSinceRef.current = 0;
         if (mediaErrorIdRef.current === track.id) return;
         mediaErrorIdRef.current = track.id;
+        if (s.unavailable) {
+          setIsPlaying(false);
+          skipUnavailableRef.current();
+          return;
+        }
         console.error(`Falha ao reproduzir "${track.title}" (${track.id}): ${s.error}`);
         // Algumas faixas dão erro de mídia perto do fim: vale como fim (antes a música parava sem aviso
         // e cada Play recarregava no mesmo ponto e falhava de novo)
@@ -245,6 +252,7 @@ export const AudioPlayerProvider = ({ children }) => {
         return;
       }
       if (s.playing) mediaErrorIdRef.current = "";
+      if (s.playing) unavailableSkipsRef.current = 0;
       if (s.playing) needsReloadRef.current = false; // o YouTube se recuperou sozinho
       if (s.ad) return; // durante o anúncio, tempo e fim não pertencem à faixa
       // Recarga com posição pendente: eventos da página antiga (mesmo videoId) não valem
@@ -338,28 +346,6 @@ export const AudioPlayerProvider = ({ children }) => {
     writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, autoRadio, normalize: normalizeVolume, eqPreset, eqGains });
   }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, eqPreset, eqGains]);
 
-  // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida
-  const sessionRef = useRef({ queue: [], index: 0, valid: false });
-  useLayoutEffect(() => {
-    sessionRef.current = { queue, index: currentTrackIndex, valid: accountOk };
-  });
-  useEffect(() => {
-    const save = () => {
-      const s = sessionRef.current;
-      if (!s.valid || !s.queue.length) return;
-      // Faixa restaurada e ainda não tocada: mantém o tempo salvo
-      const time = restoredRef.current ? restoredRef.current.time : timeRef.current;
-      saveSession({ queue: s.queue, index: s.index, time });
-    };
-    save();
-    const timer = setInterval(save, 5000);
-    window.addEventListener("beforeunload", save);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("beforeunload", save);
-    };
-  }, [queue, currentTrackIndex, accountOk]);
-
   // Carrega a faixa quando ela muda (com trava de autenticação estrita).
   // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
   useEffect(() => {
@@ -391,6 +377,29 @@ export const AudioPlayerProvider = ({ children }) => {
     // A faixa vem da ref (atualizada antes); só a troca de id ou de conta recarrega
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTrack.id, accountOk]);
+
+  // Salva a sessão (fila, faixa e posição) para retomar na próxima abertura; só com conta válida.
+  // Declarado depois do efeito de carga: na troca de faixa ele zera a posição antes do 1º save (antes salvava a faixa nova com o tempo da anterior)
+  const sessionRef = useRef({ queue: [], index: 0, valid: false });
+  useLayoutEffect(() => {
+    sessionRef.current = { queue, index: currentTrackIndex, valid: accountOk };
+  });
+  useEffect(() => {
+    const save = () => {
+      const s = sessionRef.current;
+      if (!s.valid || !s.queue.length) return;
+      // Faixa restaurada e ainda não tocada: mantém o tempo salvo
+      const time = restoredRef.current ? restoredRef.current.time : timeRef.current;
+      saveSession({ queue: s.queue, index: s.index, time });
+    };
+    save();
+    const timer = setInterval(save, 5000);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("beforeunload", save);
+    };
+  }, [queue, currentTrackIndex, accountOk]);
 
   // Primeiro Play depois de restaurar a sessão: carrega a faixa e volta para onde parou
   const resumeRestored = () => {
@@ -594,7 +603,8 @@ export const AudioPlayerProvider = ({ children }) => {
       return;
     }
     const prevIdx = (currentTrackIndex - 1 + queue.length) % queue.length;
-    if (queue[prevIdx]?.id === currentTrack.id) {
+    // Na 1ª faixa só volta para a última com repeat "all"; senão recomeça a atual
+    if (queue[prevIdx]?.id === currentTrack.id || (currentTrackIndex === 0 && repeatMode !== "all")) {
       restartCurrent();
       return;
     }
@@ -614,9 +624,11 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   // Desfazer a remoção: devolve a faixa ao lugar e mantém o índice da faixa atual coerente
-  const restoreQueueItem = (track, index) => {
+  // neighbors ({prevId, nextId} de quando saiu): fila trocada ou reordenada desde então não recebe a faixa
+  const restoreQueueItem = (track, index, neighbors) => {
     if (!track?.id || queue.some((t) => t.id === track.id)) return;
     const at = Math.max(0, Math.min(index, queue.length));
+    if (neighbors && ((queue[at - 1]?.id || "") !== neighbors.prevId || (queue[at]?.id || "") !== neighbors.nextId)) return;
     setQueue([...queue.slice(0, at), track, ...queue.slice(at)]);
     if (at <= currentTrackIndex) setCurrentTrackIndex(currentTrackIndex + 1);
   };
@@ -742,8 +754,20 @@ export const AudioPlayerProvider = ({ children }) => {
     const timer = setInterval(send, 1000);
     return () => clearInterval(timer);
   }, [isPlaying, currentTrack.id, currentTrack.title, currentTrack.artist, duration, accountOk]);
+  // Faixa indisponível: pula para a próxima (até 3 seguidas); fila de 1 faixa ou muitas seguidas param com aviso
+  const skipUnavailable = () => {
+    if (queue.length > 1 && unavailableSkipsRef.current < 3) {
+      unavailableSkipsRef.current += 1;
+      showToast("Faixa indisponível no YouTube Music: pulando", "info");
+      nextTrack(true);
+      return;
+    }
+    unavailableSkipsRef.current = 0;
+    showToast("Esta faixa não está disponível no YouTube Music.", "error");
+  };
   useLayoutEffect(() => {
     handleEndedRef.current = handleEnded;
+    skipUnavailableRef.current = skipUnavailable;
   });
 
   const stablePlayTrack = useEvent(playTrack);

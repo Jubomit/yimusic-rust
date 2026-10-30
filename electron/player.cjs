@@ -61,6 +61,7 @@ function sanitizeState(s = {}) {
     buffering: s.buffering === true,
     ad: s.ad === true,
     ended: s.ended === true,
+    unavailable: s.unavailable === true,
     error: typeof s.error === "string" ? s.error.slice(0, 200) : ""
   };
 }
@@ -160,6 +161,9 @@ async function createWindow() {
   w.webContents.on("will-navigate", guard);
   w.webContents.on("will-redirect", guard);
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // A página do YouTube registra beforeunload depois de tocar; o padrão do Electron cancela a navegação
+  // e a troca de faixa falhava (a faixa velha seguia tocando)
+  w.webContents.on("will-prevent-unload", (e) => e.preventDefault());
   w.webContents.on("render-process-gone", (_e, details) => {
     deps.onError(new Error(`Player encerrado: ${details?.reason || "motivo desconhecido"}`));
     // Janela com renderer morto não responde a comando nenhum: descarta, o próximo load recria
