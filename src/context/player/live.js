@@ -78,18 +78,17 @@ export const useSpectrumFrames = (active, fn) => {
   });
   useEffect(() => {
     if (!active) return undefined;
+    // Um quadro por espectro novo, não um laço a cada quadro do monitor (144 Hz rodava mesmo sem dado)
     let raf = 0;
-    let dirty = true;
-    const unsub = spectrum.subscribe(() => {
-      dirty = true;
-    });
     const tick = () => {
-      raf = requestAnimationFrame(tick);
-      if (!dirty || document.hidden) return;
-      dirty = false;
+      raf = 0;
       fnRef.current(spectrum.get());
     };
-    raf = requestAnimationFrame(tick);
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const unsub = spectrum.subscribe(schedule);
+    schedule();
     return () => {
       cancelAnimationFrame(raf);
       unsub();

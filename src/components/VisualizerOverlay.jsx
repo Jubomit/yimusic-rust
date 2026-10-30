@@ -19,14 +19,15 @@ export const VisualizerOverlay = () => {
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-    let animationId;
+    let animationId = 0;
     let width = 640;
     let height = 220;
-    // Só redesenha com espectro novo (~30/s): a cada quadro (144 Hz) custava ~1 núcleo de GPU
-    let dirty = true;
-    const unsub = spectrum.subscribe(() => {
-      dirty = true;
-    });
+    // Só pede quadro com espectro novo (~30/s) ou redimensionado: um laço a cada quadro (144 Hz) custava
+    // ~1 núcleo de GPU tocando e seguia rodando pausado, sem dado novo
+    const schedule = () => {
+      if (!animationId) animationId = requestAnimationFrame(render);
+    };
+    const unsub = spectrum.subscribe(schedule);
 
     // Ajusta o canvas ao container, respeitando devicePixelRatio
     const resize = () => {
@@ -43,16 +44,10 @@ export const VisualizerOverlay = () => {
         canvas.height = h;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      dirty = true;
+      schedule();
     };
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-
     const render = () => {
-      animationId = requestAnimationFrame(render);
-      if (!dirty || document.hidden) return;
-      dirty = false;
+      animationId = 0;
       ctx.clearRect(0, 0, width, height);
       const frequencyData = spectrum.get();
       const currentTrack = trackRef.current;
@@ -90,7 +85,10 @@ export const VisualizerOverlay = () => {
       }
     };
 
-    render();
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    schedule();
 
     return () => {
       cancelAnimationFrame(animationId);
@@ -113,6 +111,8 @@ export const VisualizerOverlay = () => {
           </div>
           <button 
             className="visualizer-close-btn"
+            aria-label="Fechar visualizador"
+            title="Fechar"
             onClick={() => setShowVisualizer(false)}
           >
             <X size={18} />

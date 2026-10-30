@@ -165,7 +165,9 @@
   height: 6px;
   border-radius: 50%;
   background: var(--ambient-color, #ff0055);
-  animation: dot-glow 1s infinite alternate;
+  /* steps(): animação contínua forçava quadro a cada atualização do monitor (144 Hz) sobre a tela cheia
+     das letras, GPU ~4x */
+  animation: dot-glow 1s steps(4) infinite alternate;
 }
 
 .singing-dot.dot-2 { animation-delay: 0.2s; }
