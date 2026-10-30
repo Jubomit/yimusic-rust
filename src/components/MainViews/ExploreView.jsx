@@ -8,9 +8,9 @@ import { pressable } from "../../utils/a11y";
 const GENRES = [
   { name: "Hip-Hop & Trap", query: "hip hop trap", gradient: "linear-gradient(135deg, #f12711 0%, #f5af19 100%)" },
   { name: "Pop Internacional", query: "pop internacional hits", gradient: "linear-gradient(135deg, #b224ef 0%, #7579ff 100%)" },
-  { name: "Eletrônica & Synthwave", query: "eletrônica synthwave", gradient: "linear-gradient(135deg, #00f2fe 0%, #4facfe 100%)" },
+  { name: "Eletrônica & Synthwave", query: "eletrônica synthwave", gradient: "linear-gradient(135deg, #0061d5 0%, #0a8fb8 100%)" },
   { name: "Rock & Alternativo", query: "rock alternativo", gradient: "linear-gradient(135deg, #ed213a 0%, #93291e 100%)" },
-  { name: "R&B & Neo-Soul", query: "r&b neo soul", gradient: "linear-gradient(135deg, #fa709a 0%, #fee140 100%)" },
+  { name: "R&B & Neo-Soul", query: "r&b neo soul", gradient: "linear-gradient(135deg, #c2255c 0%, #c2410c 100%)" },
   { name: "Lo-Fi & Foco", query: "lofi para focar", gradient: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)" },
   { name: "Sertanejo & Brasil", query: "sertanejo hits", gradient: "linear-gradient(135deg, #11998e 0%, #38ef7d 100%)" },
   { name: "Phonk & Cyberpunk", query: "phonk", gradient: "linear-gradient(135deg, #ff0844 0%, #ffb199 100%)" }

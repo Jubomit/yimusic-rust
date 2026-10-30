@@ -69,7 +69,7 @@ export const EqualizerModal = () => {
               y1={svgHeight / 2} 
               x2={svgWidth - 10} 
               y2={svgHeight / 2} 
-              stroke="rgba(255, 255, 255, 0.15)" 
+              stroke="var(--ov-25)"
               strokeDasharray="4 4" 
             />
             {/* Linha da curva de equalização */}

@@ -20,7 +20,8 @@
   align-items: center;
   gap: 8px;
   flex: 1;
-  overflow-x: auto;
+  /* Quebra linha: com a barra de rolagem oculta, em 1024 px o último chip ficava cortado e inalcançável */
+  flex-wrap: wrap;
   padding: 2px 0;
 }
 

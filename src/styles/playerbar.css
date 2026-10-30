@@ -30,7 +30,9 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  width: 300px;
+  /* Cresce com a janela: 300px fixos cortavam título e artista mesmo com espaço sobrando */
+  width: clamp(300px, 28vw, 440px);
+  min-width: 0;
 }
 
 .player-thumb-wrapper {
@@ -75,6 +77,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .track-title-row {

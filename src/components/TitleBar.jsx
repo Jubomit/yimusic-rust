@@ -53,6 +53,7 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
             <Search size={16} className="search-icon" />
             <input
               type="text"
+              aria-label="Pesquisar"
               placeholder="Pesquisar músicas, artistas, álbuns e podcasts no YiMusic..."
               value={searchQuery}
               onChange={(e) => {
