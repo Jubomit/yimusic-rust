@@ -26,8 +26,8 @@ export const DESKTOP_PREFS_KEY = "ytm_desktop_prefs";
 export const LYRICS_OFFSETS_KEY = "ytm_lyrics_offsets";
 export const SEARCH_HISTORY_KEY = "ytm_search_history";
 
-export const MAX_SAVED_QUEUE = 100;
-export const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
+const MAX_SAVED_QUEUE = 100;
+const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
 
 export const readJson = (key) => {
   try {

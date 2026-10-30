@@ -385,17 +385,3 @@
   overflow: hidden;
 }
 
-.card-tags {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.card-tag {
-  font-size: 10px;
-  font-weight: 600;
-  background: var(--ov-08);
-  padding: 2px 7px;
-  border-radius: 4px;
-  color: var(--text-muted);
-}

@@ -356,7 +356,7 @@ export const AccountModal = () => {
           /* TELA DESCONECTADA */
           <div className="account-disconnected-view animate-fade-in">
             {/* Destaque de Segurança */}
-            <div className="cookie-security-highlight mb-3">
+            <div className="cookie-security-highlight">
               <div className="security-icon-badge">
                 <ShieldCheck size={18} className="text-emerald-400" />
               </div>
@@ -370,7 +370,7 @@ export const AccountModal = () => {
             </div>
 
             {cookieError && (
-              <div className="login-alert-box error animate-slide-down mb-3">
+              <div className="login-alert-box error animate-slide-down">
                 <ShieldAlert size={16} className="alert-icon" />
                 <div className="alert-content">
                   <span>{cookieError}</span>
@@ -379,7 +379,7 @@ export const AccountModal = () => {
             )}
 
             {/* Botão Principal: Login com Google */}
-            <div className="login-action-box mb-4">
+            <div className="login-action-box">
               <button
                 type="button"
                 className="google-btn-official"
@@ -388,7 +388,7 @@ export const AccountModal = () => {
               >
                 <div className="google-icon-wrapper">
                   {isSimulatingLogin ? (
-                    <RefreshCw size={20} className="animate-spin text-red-500" />
+                    <RefreshCw size={20} className="animate-spin" />
                   ) : (
                     <svg width="22" height="22" viewBox="0 0 24 24">
                       <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"/>

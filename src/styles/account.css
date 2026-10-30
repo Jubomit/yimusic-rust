@@ -84,20 +84,6 @@
   gap: 16px;
 }
 
-.cookie-steps {
-  padding-left: 20px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-.cookie-steps code, .cookie-steps kbd {
-  background: var(--ov-10);
-  padding: 1px 5px;
-  border-radius: 4px;
-  color: var(--c-white);
-}
-
 .cookie-input-wrap {
   display: flex;
   flex-direction: column;

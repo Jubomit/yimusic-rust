@@ -126,9 +126,9 @@ export const LyricsModal = () => {
             })
           ) : (
             <div className="no-lyrics-state">
-              <Music size={48} className="text-gray-500 mb-4 opacity-50" />
+              <Music size={48} />
               <p>{lyricsLoading ? "Buscando letra..." : currentTrack.id ? "Nenhuma letra disponível para esta faixa." : "Nenhuma faixa em reprodução."}</p>
-              {!lyricsLoading && currentTrack.id && <span className="text-sm text-gray-400">Aproveite a melodia instrumental!</span>}
+              {!lyricsLoading && currentTrack.id && <span>Aproveite a melodia instrumental!</span>}
             </div>
           )}
         </div>

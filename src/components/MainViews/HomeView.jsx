@@ -96,7 +96,7 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
       <section className="hero-banner glass-panel">
         <div className="hero-content">
           <div className="hero-pill">
-            <Sparkles size={14} className="text-red-500 mr-1.5" />
+            <Sparkles size={14} />
             <span>YOUTUBE MUSIC</span>
           </div>
           <h1 className="hero-title">Seu Início</h1>

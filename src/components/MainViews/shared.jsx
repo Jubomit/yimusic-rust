@@ -54,7 +54,7 @@ export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
   );
 };
 
-export const SkeletonGrid = ({ count = 8 }) => (
+const SkeletonGrid = ({ count = 8 }) => (
   <div className="sk-grid" aria-hidden="true">
     {Array.from({ length: count }, (_, i) => (
       <div className="sk-card" key={i}>
@@ -66,7 +66,7 @@ export const SkeletonGrid = ({ count = 8 }) => (
   </div>
 );
 
-export const SkeletonList = ({ count = 8 }) => (
+const SkeletonList = ({ count = 8 }) => (
   <div className="sk-list" aria-hidden="true">
     {Array.from({ length: count }, (_, i) => (
       <div className="sk-row" key={i}>

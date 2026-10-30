@@ -44,7 +44,7 @@ export const EqualizerModal = () => {
         {/* Cabeçalho */}
         <div className="eq-header">
           <div className="eq-title-wrap">
-            <Sliders size={20} className="text-red-500 mr-2" />
+            <Sliders size={20} />
             <div>
               <h3>Equalizador DSP de Alta Precisão</h3>
               <p>Processamento de sinal de áudio em tempo real (Web Audio API)</p>
@@ -152,7 +152,7 @@ export const EqualizerModal = () => {
             className="eq-reset-btn"
             onClick={() => applyEqualizerPreset("flat")}
           >
-            <RotateCcw size={14} className="mr-1.5" />
+            <RotateCcw size={14} />
             <span>Restaurar para Plano</span>
           </button>
 

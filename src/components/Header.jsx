@@ -76,7 +76,7 @@ export const Header = ({ selectedMood, setSelectedMood, showMoods = true }) => {
             onClick={() => setShowAccountModal(true)}
             title="Vincular Conta do YouTube / Google"
           >
-            <LogIn size={15} className="mr-1.5" />
+            <LogIn size={15} />
             <span>Fazer Login</span>
           </button>
         )}

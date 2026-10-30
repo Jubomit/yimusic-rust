@@ -26,7 +26,9 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  const { data, loading, error, reload } = useYtm(debounced ? `search:${debounced}` : null, () => ytm.search(debounced));
+  // Chave sem caixa nem espaços repetidos: "Pop" e "pop" usam o mesmo resultado em cache
+  const searchKey = debounced ? `search:${debounced.toLowerCase().replace(/\s+/g, " ")}` : null;
+  const { data, loading, error, reload } = useYtm(searchKey, () => ytm.search(debounced));
   const tracks = data?.tracks || [];
   // Playlists ocultas no app não aparecem (o PlaylistCard já as esconde; aqui elas também não contam nas abas)
   const visibleCards = (data?.playlists || []).filter((pl) => pl.kind === "album" || !isPlaylistPrivate(pl.id));
@@ -66,7 +68,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
       {history.length > 0 && (
         <div className="search-suggestions-row">
-          <span className="text-xs text-gray-400 font-semibold mr-2">RECENTES:</span>
+          <span className="search-row-label">RECENTES:</span>
           {history.map((term) => (
             <button key={term} className="search-tag-chip" onClick={() => setSearchQuery(term)}>
               {term}
@@ -79,7 +81,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
       )}
 
       <div className="search-suggestions-row">
-        <span className="text-xs text-gray-400 font-semibold mr-2">POPULARES:</span>
+        <span className="search-row-label">POPULARES:</span>
         {SUGGESTIONS.map((sug) => (
           <button key={sug} className="search-tag-chip" onClick={() => setSearchQuery(sug)}>
             {sug}
@@ -123,7 +125,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
             <>
               {tab === "all" && (
                 <section className="content-section">
-                  <h3 className="section-title text-lg">Melhor Resultado</h3>
+                  <h3 className="section-title">Melhor Resultado</h3>
                   {/* Clique no cartão toca (mouse); pelo teclado, o botão Play. Sem role=button: há links dentro */}
                   <div className="top-result-card glass-panel" onClick={() => playTrack(tracks[0], tracks)}>
                     <CoverImage src={tracks[0].cover} alt={tracks[0].title} className="top-result-img" />
@@ -151,7 +153,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
               )}
 
               <section className="content-section">
-                <h3 className="section-title text-lg">Músicas ({tracks.length})</h3>
+                <h3 className="section-title">Músicas ({tracks.length})</h3>
                 <TrackListSection key={debounced} tracks={tracks} />
               </section>
             </>
@@ -159,7 +161,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
           {showAlbums && albums.length > 0 && (
             <section className="content-section">
-              <h3 className="section-title text-lg">Álbuns</h3>
+              <h3 className="section-title">Álbuns</h3>
               <div className="playlists-grid">
                 {albums.map((pl) => (
                   <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
@@ -170,7 +172,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
 
           {showPlaylists && playlists.length > 0 && (
             <section className="content-section">
-              <h3 className="section-title text-lg">Playlists</h3>
+              <h3 className="section-title">Playlists</h3>
               <div className="playlists-grid">
                 {playlists.map((pl) => (
                   <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
@@ -182,7 +184,7 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
       ) : (
         <div className="search-landing-prompt">
           <div className="landing-card glass-panel">
-            <Music size={42} className="text-red-500 mb-3" />
+            <Music size={42} />
             <h3>Busca Universal no YouTube Music</h3>
             <p>Digite o nome de uma música, artista, álbum ou gênero para ouvir instantaneamente.</p>
           </div>

@@ -108,7 +108,7 @@ export const VisualizerOverlay = () => {
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Visualizador de espectro" className="visualizer-card glass-panel" onClick={(e) => e.stopPropagation()}>
         <div className="visualizer-header">
           <div className="visualizer-title">
-            <Activity size={18} className="text-red-500 mr-2" />
+            <Activity size={18} />
             <span>Espectro de Frequência em Tempo Real</span>
           </div>
           <button 

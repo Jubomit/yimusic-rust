@@ -77,7 +77,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
         <section className="content-section">
           <div className="section-header">
             <div className="flex items-center gap-2">
-              <Clock size={18} className="text-gray-400" />
+              <Clock size={18} />
               <h2 className="section-title text-xl">Tocadas Recentemente</h2>
             </div>
             {history.length > 4 && (

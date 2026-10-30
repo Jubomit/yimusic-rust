@@ -73,18 +73,3 @@
   letter-spacing: 0.05em;
 }
 
-.user-profile-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid var(--ov-20);
-  cursor: pointer;
-}
-
-.user-profile-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-

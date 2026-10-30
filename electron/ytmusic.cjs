@@ -105,6 +105,7 @@ function reset() {
   ytKey = null;
   ytPromise = null;
   lyricsCache.clear();
+  searchCache.clear();
   members.clear();
   recentlyRemoved.clear();
 }
@@ -236,12 +237,25 @@ async function trackFromLink(client, videoId) {
   }
 }
 
+// Cada busca faz 4 pedidos ao YouTube: a mesma consulta repetida (voltar à aba, "Recentes", digitar e apagar)
+// usa o resultado dos últimos minutos. Chave por sessão (troca de conta não reaproveita); limpo em reset().
+const SEARCH_CACHE_MAX = 50;
+const SEARCH_CACHE_TTL_MS = 3 * 60_000;
+const searchCache = new Map(); // `${ytKey}|${consulta}` → { at, result }
+
 async function search(query) {
   const q = String(query || "").trim().slice(0, 200);
   if (!q) return { tracks: [], playlists: [] };
   const client = await getClient();
   const linkId = videoIdFromQuery(q);
   if (linkId) return (await trackFromLink(client, linkId)) || { tracks: [], playlists: [], fromLink: true };
+  const cacheKey = `${ytKey}|${q.toLowerCase().replace(/\s+/g, " ")}`;
+  const hit = searchCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_TTL_MS) {
+    searchCache.delete(cacheKey); // LRU: volta para o fim
+    searchCache.set(cacheKey, hit);
+    return hit.result;
+  }
   const failures = [];
   const settle = (p) =>
     p.catch((err) => {
@@ -268,11 +282,17 @@ async function search(query) {
   const videoTracks = videoItems.map((i) => toTrack(i));
   const top = cardTrack((all?.contents || []).find((c) => c?.type === "MusicCardShelf"));
   const corrected = correctedQuery(songs) || correctedQuery(videos) || correctedQuery(all);
-  return {
+  const result = {
     tracks: rankSearchTracks(q, songTracks, videoTracks, { top, corrected }),
     playlists: dedupeCards(plItems.map(toPlaylistCard)),
     correctedQuery: corrected
   };
+  // Resultado parcial (alguma consulta falhou) não fica guardado: a próxima tentativa busca de novo
+  if (!failures.length) {
+    searchCache.set(cacheKey, { at: Date.now(), result });
+    if (searchCache.size > SEARCH_CACHE_MAX) searchCache.delete(searchCache.keys().next().value);
+  }
+  return result;
 }
 
 // A 1ª página da Início traz só ~3 seções e o YouTube muda quais (os recomendados vêm no fim):

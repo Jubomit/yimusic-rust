@@ -39,7 +39,7 @@ export const QueueDrawer = () => {
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label="Fila de reprodução" className="queue-drawer glass-panel" onClick={(e) => e.stopPropagation()}>
         <div className="queue-header">
           <div className="queue-header-title">
-            <Disc3 size={18} className="text-red-500 mr-2" />
+            <Disc3 size={18} />
             <h3>Fila de Reprodução</h3>
             <span className="queue-count-badge">{queue.length} {queue.length === 1 ? "faixa" : "faixas"}</span>
           </div>
