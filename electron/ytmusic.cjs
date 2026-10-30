@@ -152,13 +152,28 @@ function parseClock(s) {
 }
 
 const CHANNEL_ID_RE = /^UC[\w-]{22}$/;
+// Rótulo de tipo que abre a 2ª coluna em resultados sem filtro ("Música • Artista • ...")
+const TYPE_LABEL_RE = /^(m[uú]sica|song|v[ií]deo|video|epis[oó]dio|episode)$/i;
+
+// Artista sem canal (sem browseId): o youtubei.js devolve artists [], mas o nome está na 2ª coluna
+function flexArtistName(item) {
+  const parts = txt(item?.flex_columns?.[1]?.title).split(" • ").map((p) => p.trim());
+  if (TYPE_LABEL_RE.test(parts[0] || "")) parts.shift();
+  const name = parts[0] || "";
+  return parseClock(name) || /visualiza|views|reprodu|plays/i.test(name) ? "" : name.slice(0, 200);
+}
+
+// Logado, o "A seguir" embrulha cada item em PlaylistPanelVideoWrapper {primary, counterpart}
+const unwrapUpNext = (i) => (i?.type === "PlaylistPanelVideoWrapper" ? i.primary : i);
 
 function toTrack(item, fallback = {}) {
   const id = item?.id || item?.video_id || item?.endpoint?.payload?.videoId;
   if (!id || typeof id !== "string" || id.length !== 11) return null;
   // `[]` é truthy: escolhe a primeira lista que de fato tem nomes
   const nonEmpty = (l) => (Array.isArray(l) && l.length ? l : null);
-  const artistList = nonEmpty(item.artists) || nonEmpty(item.authors) || (item.author ? [item.author] : []);
+  const ownList = nonEmpty(item.artists) || nonEmpty(item.authors) || (item.author ? [item.author] : []);
+  const flexName = ownList.length || fallback.artist ? "" : flexArtistName(item);
+  const artistList = ownList.length ? ownList : nonEmpty(fallback.artists) || (flexName ? [{ name: flexName }] : []);
   const artist =
     artistList.map((a) => a?.name || txt(a)).filter(Boolean).join(", ") || fallback.artist || "Artista desconhecido";
   // Cada artista com o id do canal (UC…), para abrir o perfil; sem id o nome fica só como texto
@@ -229,7 +244,11 @@ function cardTrack(card) {
 async function trackFromLink(client, videoId) {
   try {
     const up = await client.music.getUpNext(videoId);
-    const track = toTrack((up.contents || []).find((i) => (i?.video_id || i?.id) === videoId));
+    // O id colado pode ser a versão principal ou a contraparte (música × videoclipe)
+    const candidates = (up.contents || []).flatMap((i) =>
+      i?.type === "PlaylistPanelVideoWrapper" ? [i.primary, ...(i.counterpart || [])] : [i]
+    );
+    const track = toTrack(candidates.find((i) => (i?.video_id || i?.id) === videoId));
     return track ? { tracks: [track], playlists: [], fromLink: true } : null;
   } catch (err) {
     console.warn("[YTM] Link na busca não abriu:", err?.message);
@@ -379,7 +398,14 @@ async function album(browseId) {
   const client = await getClient();
   const al = await client.music.getAlbum(String(browseId));
   const header = playlistHeader(al);
-  const tracks = dedupeTracks((al.contents || []).map((i) => toTrack(i, { cover: header.cover, album: header.name })));
+  // As faixas do álbum não trazem artista: ele está no cabeçalho (strapline, com o id do canal)
+  const runs = al?.header?.strapline_text_one?.runs || [];
+  const artists = runs
+    .map((r) => ({ name: String(r?.text || "").trim(), id: r?.endpoint?.payload?.browseId || "" }))
+    .filter((a) => a.name && CHANNEL_ID_RE.test(a.id));
+  const artist = artists.map((a) => a.name).join(", ") || txt(al?.header?.strapline_text_one);
+  const fallback = { cover: header.cover, album: header.name, artist, artists };
+  const tracks = dedupeTracks((al.contents || []).map((i) => toTrack(i, fallback)));
   return { id: String(browseId), ...header, tracks };
 }
 
@@ -752,7 +778,9 @@ async function related(videoId) {
   const client = await getClient();
   const up = await client.music.getUpNext(String(videoId));
   // O primeiro item do "A seguir" é a própria faixa que está tocando
-  return { tracks: dedupeTracks((up.contents || []).map((i) => toTrack(i))).filter((t) => t.id !== String(videoId)) };
+  return {
+    tracks: dedupeTracks((up.contents || []).map((i) => toTrack(unwrapUpNext(i)))).filter((t) => t.id !== String(videoId))
+  };
 }
 
 // Letras: tenta sincronizada (LRCLIB), cai para texto simples do YouTube Music
@@ -816,18 +844,31 @@ async function lrclibLyrics({ title, artist, album, duration }) {
     { track_name: title, artist_name: rawArtist, album_name: album, duration: dur },
     { track_name: cleanedTitle, artist_name: cleanedArtist, duration: dur }
   ];
+  // Falha passageira numa etapa (503 em título fora da base) não derruba as outras; limite (429) para a cadeia
+  let failure = null;
+  const attempt = async (kind, params) => {
+    try {
+      return await lrclib(kind, params);
+    } catch (err) {
+      if (/\b429\b/.test(String(err?.message))) throw err;
+      failure = err;
+      return null;
+    }
+  };
   const seen = new Set();
   for (const params of getSteps) {
     const key = JSON.stringify(params);
     if (seen.has(key)) continue;
     seen.add(key);
-    const hit = consider(await lrclib("get", params));
+    const hit = consider(await attempt("get", params));
     if (hit) return hit;
   }
 
-  const found = pickLyricsResult(await lrclib("search", { track_name: cleanedTitle, artist_name: cleanedArtist }), dur);
-  const hit = consider(found);
-  return hit || plain;
+  const found = pickLyricsResult(await attempt("search", { track_name: cleanedTitle, artist_name: cleanedArtist }), dur);
+  const hit = consider(found) || plain;
+  // Nada achado e alguma etapa falhou: erro (o chamador usa o fallback do YouTube sem guardar no cache)
+  if (!hit && failure) throw failure;
+  return hit;
 }
 
 async function lyrics({ id, title, artist, album, duration }) {
