@@ -51,7 +51,15 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
       <div className="section-header">
         <div>
           <span className="section-subtitle">RESULTADOS DE PESQUISA</span>
-          <h1 className="section-title">{debounced ? `Resultados para "${debounced}"` : "Explorar Pesquisa"}</h1>
+          <h1 className="section-title">
+            {!debounced ? "Explorar Pesquisa" : data?.fromLink ? "Faixa do link" : `Resultados para "${debounced}"`}
+          </h1>
+          {/* O YouTube corrigiu a busca (erro de digitação): os resultados são do termo corrigido */}
+          {data?.correctedQuery && (
+            <p className="search-corrected">
+              Mostrando resultados para <strong>{data.correctedQuery}</strong>
+            </p>
+          )}
         </div>
       </div>
 
@@ -85,8 +93,12 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
           {!loading && !error && !hasResults && (
             <EmptyState
               icon={Search}
-              title={`Nenhum resultado encontrado para "${debounced}"`}
-              text="Tente procurar por outro artista, título ou gênero musical."
+              title={data?.fromLink ? "Não foi possível abrir este link" : `Nenhum resultado encontrado para "${debounced}"`}
+              text={
+                data?.fromLink
+                  ? "O vídeo pode ter sido removido, ser privado ou o link estar incompleto."
+                  : "Tente procurar por outro artista, título ou gênero musical."
+              }
             />
           )}
 

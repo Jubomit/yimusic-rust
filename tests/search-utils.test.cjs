@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeQuery, queryTokens, rankSearchTracks, shelfItems } = require("../electron/search-utils.cjs");
+const { normalizeQuery, queryTokens, rankSearchTracks, shelfItems, correctedQuery, videoIdFromQuery } = require("../electron/search-utils.cjs");
 
 const t = (id, title, artist = "X") => ({ id, title, artist });
 const ids = (list) => list.map((x) => x.id);
@@ -94,4 +94,81 @@ test("shelfItems: resposta vazia, nula ou sem MusicShelf vira lista vazia", () =
   assert.deepEqual(shelfItems({}, "songs"), []);
   assert.deepEqual(shelfItems({ contents: [{ type: "ItemSection", contents: [{}] }] }, "songs"), []);
   assert.deepEqual(shelfItems({ songs: { contents: null }, contents: [] }, "songs"), []);
+});
+
+test("rankSearchTracks: sem correspondência de texto, o melhor resultado do YouTube vem primeiro e usa a cópia da lista", () => {
+  const songs = [t("s1", "Carta de Amor")];
+  const videos = [t("v0", "Outra"), { ...t("v1", "Arima Kousei | Minha Ultima Carta | D.Y.A"), album: "da lista" }];
+  const top = t("v1", "Arima Kousei | Minha Ultima Carta | D.Y.A");
+  const out = rankSearchTracks("arima kousey minha utima carta", songs, videos, { top });
+  assert.deepEqual(ids(out), ["v1", "s1", "v0"]);
+  assert.equal(out[0].album, "da lista");
+});
+
+test("rankSearchTracks: melhor resultado fora das listas entra mesmo assim; nulo é ignorado", () => {
+  assert.deepEqual(ids(rankSearchTracks("x", [t("s1", "A")], [], { top: t("z", "Z") })), ["z", "s1"]);
+  assert.deepEqual(ids(rankSearchTracks("x", [t("s1", "A")], [], { top: null })), ["s1"]);
+});
+
+test("rankSearchTracks: busca corrigida vale para título idêntico e para as palavras", () => {
+  const songs = [t("s1", "A")];
+  const videos = [t("v1", "Blinding Lights"), t("v2", "x")];
+  assert.deepEqual(ids(rankSearchTracks("blindin lites", songs, videos, { corrected: "blinding lights" })), ["v1", "s1", "v2"]);
+  const v3 = [t("v3", "Minha Última Carta | D.Y.A")];
+  assert.deepEqual(ids(rankSearchTracks("minha utima carta", songs, v3, { corrected: "minha última carta" })), ["v3", "s1"]);
+});
+
+test("correctedQuery: lê \"Mostrando resultados para\", ignora \"Você quis dizer\"", () => {
+  const srf = { contents: [{ type: "ItemSection", contents: [{ type: "ShowingResultsFor", corrected_query: { text: " arima kousei " } }] }] };
+  assert.equal(correctedQuery(srf), "arima kousei");
+  const dym = { contents: [{ type: "ItemSection", contents: [{ type: "DidYouMean", corrected_query: { text: "x" } }] }] };
+  assert.equal(correctedQuery(dym), "");
+  assert.equal(correctedQuery(null), "");
+  assert.equal(correctedQuery({ contents: [null, { contents: [null] }] }), "");
+  const long = { contents: [{ contents: [{ type: "ShowingResultsFor", corrected_query: { text: "a".repeat(500) } }] }] };
+  assert.equal(correctedQuery(long).length, 200);
+});
+
+test("videoIdFromQuery: links do YouTube e YouTube Music", () => {
+  const id = "B3FFClTdi1E";
+  for (const q of [
+    `https://www.youtube.com/watch?v=${id}&t=10`,
+    `youtube.com/watch?v=${id}`,
+    `https://m.youtube.com/watch?v=${id}`,
+    `https://music.youtube.com/watch?v=${id}&list=RDAMVM${id}`,
+    `https://youtu.be/${id}?si=abc`,
+    `youtu.be/${id}`,
+    `https://youtube.com/shorts/${id}`,
+    `https://www.youtube.com/embed/${id}`,
+    `  ${id}  `
+  ]) assert.equal(videoIdFromQuery(q), id, q);
+});
+
+test("videoIdFromQuery: recusa o que não é link de vídeo do YouTube", () => {
+  for (const q of [
+    "imagination", // 11 letras, é palavra
+    "Blinding Lights",
+    "https://evil.com/watch?v=B3FFClTdi1E",
+    "https://youtube.com.evil.com/watch?v=B3FFClTdi1E",
+    "https://evil.com/?u=youtube.com/watch?v=B3FFClTdi1E",
+    "https://www.youtube.com/watch?v=curto",
+    "https://www.youtube.com/watch?v=B3FFClTdi1E1",
+    "https://www.youtube.com/playlist?list=PLabc",
+    "https://www.youtube.com/@canal",
+    "javascript:alert(1)",
+    "",
+    null
+  ]) assert.equal(videoIdFromQuery(q), "", String(q));
+});
+
+test("rankSearchTracks: título idêntico e todas as palavras vencem o melhor resultado personalizado", () => {
+  // Logado, o YouTube sugeriu um cover do Bongo Cat para "Blinding Lights"
+  const songs = [t("bongo", "Blinding Lights", "Bongo Cat")];
+  const videos = [t("weeknd", "Blinding Lights", "The Weeknd")];
+  assert.deepEqual(ids(rankSearchTracks("Blinding Lights", songs, videos, { top: songs[0] })), ["weeknd", "bongo"]);
+  // e "Arima e Kaori" para a busca do D.Y.A com erro de digitação
+  const s2 = [t("apolo", "Arima e Kaori(A morte se apaixonou pela vida)", "Apolo Rapper")];
+  const v2 = [t("dya", "Arima Kousei (Shigatsu Wa Kimi no Uso) | Minha Ultima Carta |  D.Y.A", "Dya Rapper")];
+  const out = rankSearchTracks("arima kousey minha utima carta", s2, v2, { top: s2[0], corrected: "arima kousei minha última carta" });
+  assert.deepEqual(ids(out), ["dya", "apolo"]);
 });

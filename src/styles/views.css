@@ -242,6 +242,17 @@
 }
 
 /* Busca */
+.search-corrected {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.search-corrected strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .search-suggestions-row {
   display: flex;
   align-items: center;

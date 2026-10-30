@@ -18,7 +18,7 @@ const {
   buildReplaceActions
 } = require("./playlist-utils.cjs");
 const { vaultLoadFailed } = require("./vault.cjs");
-const { rankSearchTracks, shelfItems } = require("./search-utils.cjs");
+const { rankSearchTracks, shelfItems, correctedQuery, videoIdFromQuery } = require("./search-utils.cjs");
 
 let yt = null; // Innertube em cache
 let ytKey = null; // identifica a sessão usada para criar o cliente
@@ -205,32 +205,65 @@ function dedupeTracks(list) {
 // ==========================================
 // Consultas
 // ==========================================
+// "Melhor resultado" da busca sem filtro (MusicCardShelf) → faixa; artista/álbum no cartão não conta
+function cardTrack(card) {
+  const id = card?.on_tap?.payload?.videoId;
+  if (!id) return null;
+  const runs = card.subtitle?.runs || [];
+  const artists = runs
+    .filter((r) => CHANNEL_ID_RE.test(r?.endpoint?.payload?.browseId || ""))
+    .map((r) => ({ name: r.text, channel_id: r.endpoint.payload.browseId }));
+  // Subtítulo: "Vídeo • Artista • 53 mil visualizações • 2:57"
+  const parts = txt(card.subtitle).split(" • ");
+  const clock = parts.find((p) => parseClock(p));
+  return toTrack({ id, title: card.title, artists, duration: { text: clock || "" }, thumbnail: card.thumbnail }, { artist: parts[1] || "" });
+}
+
+// Link colado na busca: a faixa do link e nada mais (texto de URL não rende resultado útil)
+async function trackFromLink(client, videoId) {
+  try {
+    const up = await client.music.getUpNext(videoId);
+    const track = toTrack((up.contents || []).find((i) => (i?.video_id || i?.id) === videoId));
+    return track ? { tracks: [track], playlists: [], fromLink: true } : null;
+  } catch (err) {
+    console.warn("[YTM] Link na busca não abriu:", err?.message);
+    return null;
+  }
+}
+
 async function search(query) {
   const q = String(query || "").trim().slice(0, 200);
   if (!q) return { tracks: [], playlists: [] };
   const client = await getClient();
+  const linkId = videoIdFromQuery(q);
+  if (linkId) return (await trackFromLink(client, linkId)) || { tracks: [], playlists: [], fromLink: true };
   const failures = [];
   const settle = (p) =>
     p.catch((err) => {
       failures.push(err);
       return null;
     });
-  // "Músicas" do YouTube Music não traz videoclipes, covers, remixes nem uploads: eles são "Vídeos"
-  const [songs, videos, playlists] = await Promise.all([
+  // "Músicas" do YouTube Music não traz videoclipes, covers, remixes nem uploads: eles são "Vídeos".
+  // A busca sem filtro só serve para o "Melhor resultado" do próprio YouTube (acerta até com erro de digitação)
+  const [songs, videos, playlists, all] = await Promise.all([
     settle(client.music.search(q, { type: "song" })),
     settle(client.music.search(q, { type: "video" })),
-    settle(client.music.search(q, { type: "playlist" }))
+    settle(client.music.search(q, { type: "playlist" })),
+    settle(client.music.search(q))
   ]);
   // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados"
-  if (failures.length === 3) throw failures[0];
+  if (failures.length === 4) throw failures[0];
   const songItems = shelfItems(songs, "songs");
   const videoItems = shelfItems(videos, "videos");
   const plItems = shelfItems(playlists, "playlists");
   const songTracks = songItems.map((i) => toTrack(i));
   const videoTracks = videoItems.map((i) => toTrack(i));
+  const top = cardTrack((all?.contents || []).find((c) => c?.type === "MusicCardShelf"));
+  const corrected = correctedQuery(songs) || correctedQuery(videos) || correctedQuery(all);
   return {
-    tracks: rankSearchTracks(q, songTracks, videoTracks),
-    playlists: dedupeCards(plItems.map(toPlaylistCard))
+    tracks: rankSearchTracks(q, songTracks, videoTracks, { top, corrected }),
+    playlists: dedupeCards(plItems.map(toPlaylistCard)),
+    correctedQuery: corrected
   };
 }
 
