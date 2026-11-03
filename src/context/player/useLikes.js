@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { ytm, isYtmAvailable } from "../../services/ytm";
 import { dropYtmCache, useYtm } from "../../hooks/useYtm";
 import { LIKED_KEY, readStringArray, writeJson, removeKeys } from "./storage";
@@ -12,11 +12,16 @@ export const useLikes = ({ findTrack, showToast, enabled = false }) => {
   const [likedTrackIds, setLikedTrackIds] = useState(() => readStringArray(LIKED_KEY));
   const { data: accountLiked } = useYtm(enabled && isYtmAvailable() ? "liked" : null, () => ytm.liked());
 
+  // Ids descurtidos nesta sessão: uma consulta de curtidas que começou antes da descurtida chegar ao servidor
+  // pode ainda trazê-los; sem isso o merge abaixo devolveria a curtida
+  const unlikedRef = useRef(new Set());
+
   // Curtidas da conta passam a valer também localmente (mesma regra da LikedView)
   useEffect(() => {
     if (!accountLiked?.tracks?.length) return;
     setLikedTrackIds((prev) => {
-      const merged = new Set([...prev, ...accountLiked.tracks.map((t) => t.id)]);
+      const merged = new Set(prev);
+      for (const t of accountLiked.tracks) if (!unlikedRef.current.has(t.id)) merged.add(t.id);
       return merged.size === prev.length ? prev : [...merged];
     });
   }, [accountLiked]);
@@ -34,6 +39,8 @@ export const useLikes = ({ findTrack, showToast, enabled = false }) => {
     const track = typeof trackOrId === "object" ? trackOrId : likedTracksData[id] || findTrack(id);
     const willLike = !likedTrackIds.includes(id);
 
+    if (willLike) unlikedRef.current.delete(id);
+    else unlikedRef.current.add(id);
     setLikedTrackIds((prev) => (willLike ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
     dropYtmCache("liked"); // a lista em cache não reflete mais a conta: a tela de curtidas busca de novo
     showToast(willLike ? "Adicionado às curtidas" : "Removido das curtidas", "success");
@@ -52,6 +59,7 @@ export const useLikes = ({ findTrack, showToast, enabled = false }) => {
         if (e?.needsCookie) return;
         console.warn("Falha ao sincronizar curtida:", e?.message);
         // Reverte a mudança local se o YouTube Music recusou
+        if (!willLike) unlikedRef.current.delete(id);
         setLikedTrackIds((prev) => (willLike ? prev.filter((x) => x !== id) : prev.includes(id) ? prev : [...prev, id]));
         setLikedTracksData((prev) => {
           const next = { ...prev };
@@ -68,6 +76,7 @@ export const useLikes = ({ findTrack, showToast, enabled = false }) => {
   const isLiked = (trackId) => likedSet.has(trackId);
 
   const resetLikes = () => {
+    unlikedRef.current.clear();
     setLikedTrackIds([]);
     setLikedTracksData({});
     removeKeys(LIKED_KEY);

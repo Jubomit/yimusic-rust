@@ -172,7 +172,7 @@ export const PlayerBar = () => {
           </button>
 
           <button
-            className="quick-pip-btn"
+            className="quick-pip-btn quick-pip-secondary"
             title="Alternar Mini-Player"
             onClick={() => setIsMiniPlayer(!isMiniPlayer)}
           >

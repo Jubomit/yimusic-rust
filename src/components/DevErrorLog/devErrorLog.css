@@ -917,6 +917,17 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
+/* Ação destrutiva (apaga dados locais): cor e borda de alerta, distinta dos botões seguros */
+.dev-boundary-btn-secondary.dev-boundary-btn-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+  border-color: #ef4444;
+}
+
+.dev-boundary-btn-secondary.dev-boundary-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+}
+
 /* Copiar erro: botão do card e texto selecionável (body tem user-select: none) */
 .dev-card-copy-btn {
   background: rgba(255, 255, 255, 0.06);

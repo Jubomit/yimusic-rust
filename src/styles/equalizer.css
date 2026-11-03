@@ -96,19 +96,23 @@
   color: var(--c-white);
 }
 
+/* Largura de layout = a do slider em pé (o range tem 120 px de comprimento, mas girado ocupa só ~16 px de largura).
+   Com 120 px por coluna as 5 colunas passavam do cartão e "Agudos / Ar" era cortado na borda direita. */
 .eq-slider-vertical-wrap {
+  position: relative;
+  width: 40px;
   height: 140px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .eq-vertical-range {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   -webkit-appearance: none;
   appearance: none;
   width: 120px;
   height: 5px;
-  transform: rotate(-90deg);
+  transform: translate(-50%, -50%) rotate(-90deg);
   background: var(--ov-15);
   border-radius: 4px;
   outline: 2px solid transparent;

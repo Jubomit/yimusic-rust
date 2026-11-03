@@ -64,6 +64,14 @@
 /* Recolhida: blocos com altura própria ficam invisíveis mas mantêm o espaço (sem salto vertical) */
 .sidebar.collapsed .sidebar-section-header { visibility: hidden; }
 
+/* Janela estreita (mínimo real: 1024 px): o título da faixa é a informação principal do player e virava
+   "Nada tocan…". Esconde o mini-player da barra (a barra de título tem o mesmo botão) e dá mais largura ao bloco. */
+@media (max-width: 1100px) {
+  .quick-pip-secondary { display: none; }
+  .player-track-info { width: clamp(300px, 33vw, 440px); }
+  .player-tools-group { width: auto; flex-shrink: 0; }
+}
+
 @media (max-width: 900px) {
   .titlebar-left { min-width: 0; }
   .titlebar-center { margin: 0 10px; }

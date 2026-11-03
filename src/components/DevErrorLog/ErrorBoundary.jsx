@@ -103,7 +103,7 @@ export class ErrorBoundary extends Component {
                 <span>Tentar Recuperar Tela</span>
               </button>
 
-              <button className="dev-boundary-btn-secondary" onClick={this.handleClearAndReload}>
+              <button className="dev-boundary-btn-secondary dev-boundary-btn-danger" onClick={this.handleClearAndReload}>
                 <span>Limpar dados locais e recarregar</span>
               </button>
 

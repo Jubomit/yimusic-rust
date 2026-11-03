@@ -110,6 +110,9 @@
   background: var(--ov-10);
   border-color: var(--ov-30);
   box-shadow: 0 0 0 3px var(--ov-04);
+  /* O input zera o próprio anel (abaixo): o anel vermelho global fica na caixa, igual ao da fila e do Equalizador */
+  outline: 2px solid var(--accent-red);
+  outline-offset: 2px;
 }
 
 .search-icon {

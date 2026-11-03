@@ -1,5 +1,12 @@
 /* Aba Configurações */
-.settings-view { max-width: 760px; }
+.settings-view { max-width: 880px; margin-inline: auto; }
+
+/* "Bloqueio e privacidade" já vem dentro de um cartão desta tela: sem o 2º cartão (borda e padding duplos) */
+.st-card > .sp-panel {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+}
 
 .st-card {
   padding: 18px 20px;

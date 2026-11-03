@@ -57,6 +57,21 @@
   transform: translateY(-2px);
 }
 
+/* Véu escuro sobre o gradiente: o título branco chegava a 1,5–3,2:1 nos tons claros (verde, amarelo, salmão).
+   O gradiente continua visível (mesmos matizes); o texto fica acima do véu. */
+.genre-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--genre-scrim, 0.36));
+  pointer-events: none;
+}
+
+.genre-content {
+  position: relative;
+  z-index: 1;
+}
+
 .genre-title {
   font-family: var(--font-heading);
   font-size: 18px;
@@ -173,16 +188,42 @@
 }
 
 .lib-card.liked-gradient {
-  background: linear-gradient(135deg, #e63946 0%, #a8204e 100%);
+  background: linear-gradient(135deg, #d12a3a 0%, #a8204e 100%);
 }
 
-.lib-card.download-gradient {
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
-  color: #032b1a;
+/* Subtítulo no tile vermelho: opaco e branco (com opacity .8 ficava em ~3,7:1) */
+.lib-card.liked-gradient .lib-card-info h2,
+.lib-card.liked-gradient .lib-card-info p {
+  color: #fff;
+}
+.lib-card.liked-gradient .lib-card-info p {
+  opacity: 1;
 }
 
-.lib-card.download-gradient p, .lib-card.download-gradient h2 {
-  color: #052c1b;
+/* Recurso que ainda não existe: tile neutro, sem ação, "Em breve" legível (antes: verde vivo, clicável) */
+.lib-card.lib-card-soon {
+  background: var(--bg-glass);
+  border: 1px dashed var(--border-glass-hover);
+  cursor: default;
+}
+.lib-card.lib-card-soon:hover {
+  transform: none;
+  box-shadow: none;
+}
+.lib-card.lib-card-soon .lib-card-icon {
+  color: var(--text-secondary);
+}
+.lib-card.lib-card-soon .lib-card-info h2 {
+  color: var(--text-primary);
+}
+.lib-card.lib-card-soon .lib-card-info p {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--ov-08);
+  color: var(--text-primary);
+  font-weight: 600;
+  opacity: 1;
 }
 
 .lib-card-icon {

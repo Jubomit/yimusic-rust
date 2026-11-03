@@ -62,7 +62,8 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           </button>
         </div>
 
-        <div className="lib-card download-gradient" {...pressable(() => setActiveTab("downloads"))}>
+        {/* Recurso ainda não existe: sem ação (a tela Downloads continua só na barra lateral, marcada "Em breve") */}
+        <div className="lib-card lib-card-soon" role="group" aria-disabled="true" aria-label="Downloads Offline, em breve">
           <div className="lib-card-icon">
             <DownloadCloud size={32} />
           </div>

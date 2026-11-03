@@ -175,9 +175,12 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
     console.warn("[Auth] Biblioteca detalhada:", e?.message);
   }
 
-  // Login novo: a conta só vale se o Google devolveu o nome dela (visitante não tem).
-  // Sem isso o app "logava" com perfil genérico e a biblioteca vinha como página de visitante.
-  if (strict && typeof sessionData === "string" && !nameFound) {
+  // Login novo: a conta só vale se o Google devolveu o nome dela (visitante não tem) ou se a biblioteca
+  // veio com conteúdo pessoal (visitante também não tem). Sem isso o app "logava" com perfil genérico e a
+  // biblioteca vinha como página de visitante. A segunda prova evita recusar uma conta real quando o
+  // getInfo() quebra por mudança de parser do youtubei.js.
+  const libraryProof = playlistsCount > 0 || likesCount > 0;
+  if (strict && typeof sessionData === "string" && !nameFound && !libraryProof) {
     return { status: "unconfirmed" };
   }
 
