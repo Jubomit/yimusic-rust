@@ -15,7 +15,7 @@ const INITIAL = {
   autoLockOptions: [0, 1, 5, 15, 30, 60],
   lyricsExternal: true,
   unreadable: false,
-  pinMin: 4,
+  pinMin: 6,
   pinMax: 32
 };
 

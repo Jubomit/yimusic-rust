@@ -245,6 +245,31 @@ test("imageSize: lê dimensões de PNG e JPEG sem decodificar", () => {
   const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0xe0, 0x02, 0x80, 0x03, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(imageSize(jpg), { width: 640, height: 480 });
   assert.equal(imageSize(Buffer.from("RIFFxxxxWEBP")), null);
+  const gif = Buffer.alloc(16);
+  gif.write("GIF89a", 0, "latin1");
+  gif.writeUInt16LE(60000, 6);
+  gif.writeUInt16LE(50000, 8);
+  assert.deepEqual(imageSize(gif), { width: 60000, height: 50000 });
+  const webpHead = (kind) => {
+    const b = Buffer.alloc(40);
+    b.write("RIFF", 0, "latin1");
+    b.write("WEBP", 8, "latin1");
+    b.write(kind, 12, "latin1");
+    return b;
+  };
+  const vp8x = webpHead("VP8X");
+  vp8x.writeUIntLE(29999, 24, 3);
+  vp8x.writeUIntLE(19999, 27, 3);
+  assert.deepEqual(imageSize(vp8x), { width: 30000, height: 20000 });
+  const vp8l = webpHead("VP8L");
+  vp8l[20] = 0x2f;
+  vp8l.writeUInt32LE(((9999 & 0x3fff) << 14) | (15999 & 0x3fff), 21);
+  assert.deepEqual(imageSize(vp8l), { width: 16000, height: 10000 });
+  const vp8 = webpHead("VP8 ");
+  vp8.set([0x9d, 0x01, 0x2a], 23);
+  vp8.writeUInt16LE(640, 26);
+  vp8.writeUInt16LE(480, 28);
+  assert.deepEqual(imageSize(vp8), { width: 640, height: 480 });
 });
 
 test("open-external: redirecionador com caminho codificado também é recusado", () => {

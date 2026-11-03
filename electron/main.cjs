@@ -37,7 +37,8 @@ auth.init({ getMainWindow });
 // ==========================================
 
 // Produção: sem depuração remota/inspetor (qualquer processo local poderia ler memória e sessão do app)
-if (app.isPackaged) {
+// Vale também para o Electron não empacotado aberto pelos .bat (sem --dev e sem perfil de teste descartável)
+if (!IS_DEV && !IS_TEST_PROFILE) {
   // No Windows o Chromium também lê "-switch" e "/switch", não só "--switch"
   // Também flags de rede/TLS: com proxy próprio e certificado ignorado, os cookies da conta seriam interceptáveis
   const BLOCKED_SWITCHES = [

@@ -148,7 +148,8 @@ export const AudioPlayerProvider = ({ children }) => {
 
   const likes = useLikes({
     findTrack: (id) => queue.find((t) => t.id === id) || history.find((t) => t.id === id),
-    showToast
+    showToast,
+    enabled: accountOk && !locked
   });
   const privatePlaylists = usePrivatePlaylists();
   const equalizer = useEqualizer(initialPrefs);

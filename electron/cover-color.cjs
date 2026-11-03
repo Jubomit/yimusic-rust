@@ -10,8 +10,23 @@ const CACHE_MAX = 200;
 const MAX_SIDE = 4096;
 const MAX_PIXELS = 16 * 1024 * 1024;
 
-// Largura/altura lidas do cabeçalho (PNG e JPEG), sem decodificar; null se não reconhecer o formato
+// Largura/altura lidas do cabeçalho (PNG, JPEG, GIF e WebP), sem decodificar; null se não reconhecer o formato
 function imageSize(buf) {
+  if (buf.length > 10 && buf.toString("latin1", 0, 4) === "GIF8") {
+    return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  }
+  if (buf.length > 30 && buf.toString("latin1", 0, 4) === "RIFF" && buf.toString("latin1", 8, 12) === "WEBP") {
+    const kind = buf.toString("latin1", 12, 16);
+    if (kind === "VP8X") return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+    if (kind === "VP8 " && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    }
+    if (kind === "VP8L" && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) };
+    }
+    return null;
+  }
   if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) {
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
   }
@@ -133,7 +148,8 @@ async function fetchAndExtract(url) {
   const buf = Buffer.concat(chunks);
   // Imagem pequena em bytes pode ter bilhões de pixels (bomba de descompressão): confere antes de decodificar
   const size = imageSize(buf);
-  if (size && (size.width > MAX_SIDE || size.height > MAX_SIDE || size.width * size.height > MAX_PIXELS)) {
+  if (!size) throw new Error("Formato de capa não reconhecido.");
+  if (size.width > MAX_SIDE || size.height > MAX_SIDE || size.width * size.height > MAX_PIXELS) {
     throw new Error("Capa com dimensões grandes demais.");
   }
   const img = nativeImage.createFromBuffer(buf);

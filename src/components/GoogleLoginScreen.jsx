@@ -288,8 +288,8 @@ export const GoogleLoginScreen = () => {
         )}
 
         <p className="lg-security">
-          <Lock size={12} />
-          Sua senha nunca passa pelo app. Sessão criptografada neste computador.
+          <Lock size={16} aria-hidden="true" />
+          <span>Sua senha nunca passa pelo app. Sessão criptografada neste computador.</span>
         </p>
 
         {(!isElectron || hasDevCookieMethod) && !deviceAuthData && (

@@ -1,12 +1,25 @@
 import { useState, useEffect, useMemo } from "react";
 import { ytm, isYtmAvailable } from "../../services/ytm";
-import { dropYtmCache } from "../../hooks/useYtm";
+import { dropYtmCache, useYtm } from "../../hooks/useYtm";
 import { LIKED_KEY, readStringArray, writeJson, removeKeys } from "./storage";
 
 // Curtidas: ids persistidos + dados das faixas curtidas nesta sessão, sincronizados com a conta.
 // findTrack(id) acha a faixa quando toggleLike recebe só o id.
-export const useLikes = ({ findTrack, showToast }) => {
+// enabled: conta válida e app desbloqueado → traz as curtidas da conta já na abertura (o badge da Sidebar e o
+// card da Biblioteca liam só o localStorage e mostravam 0 até abrir "Músicas Curtidas"). Divide a consulta
+// ("liked") e o cache com a LikedView.
+export const useLikes = ({ findTrack, showToast, enabled = false }) => {
   const [likedTrackIds, setLikedTrackIds] = useState(() => readStringArray(LIKED_KEY));
+  const { data: accountLiked } = useYtm(enabled && isYtmAvailable() ? "liked" : null, () => ytm.liked());
+
+  // Curtidas da conta passam a valer também localmente (mesma regra da LikedView)
+  useEffect(() => {
+    if (!accountLiked?.tracks?.length) return;
+    setLikedTrackIds((prev) => {
+      const merged = new Set([...prev, ...accountLiked.tracks.map((t) => t.id)]);
+      return merged.size === prev.length ? prev : [...merged];
+    });
+  }, [accountLiked]);
   // Dados das faixas curtidas nesta sessão (para exibir na tela de curtidas sem recarregar)
   const [likedTracksData, setLikedTracksData] = useState({});
 

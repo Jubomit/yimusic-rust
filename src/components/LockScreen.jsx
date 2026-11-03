@@ -149,10 +149,12 @@ export const LockScreen = () => {
           }}
           aria-label="PIN"
           aria-invalid={!!error}
+          aria-describedby="lock-error"
           disabled={busy || waitMs > 0}
         />
-        <div className="lock-error" role="alert">
-          {waitMs > 0 ? `Muitas tentativas. Aguarde ${Math.ceil(waitMs / 1000)} s.` : error}
+        <div className="lock-error" id="lock-error" role="alert">
+          {(waitMs > 0 || error) && <AlertTriangle size={16} aria-hidden="true" />}
+          <span>{waitMs > 0 ? `Muitas tentativas. Aguarde ${Math.ceil(waitMs / 1000)} s.` : error}</span>
         </div>
         <button type="submit" className="lock-btn" disabled={!pin || busy || waitMs > 0}>
           <Unlock size={16} />

@@ -36,7 +36,13 @@ const sec = (page, method, ...args) => page.evaluate(([m, a]) => window.electron
 test("auto-lock: ligar/diminuir é livre, desligar/aumentar pede o PIN; sem .tmp sobrando", { timeout: 90_000 }, async () => {
   const { page, pageErrors, userData, close } = await launch();
   try {
-    assert.equal((await sec(page, "setPin", "1234")).success, true);
+    // PIN curto (mínimo é 6): recusado, e nada fica salvo
+    const short = await sec(page, "setPin", "1234");
+    assert.equal(short.success, false);
+    assert.equal(short.error, "O PIN deve ter de 6 a 32 caracteres.");
+    assert.equal((await sec(page, "getState")).hasPin, false);
+
+    assert.equal((await sec(page, "setPin", "123456")).success, true);
     assert.equal((await sec(page, "setAutoLock", 5)).success, true); // ligar: livre
 
     const raise = await sec(page, "setAutoLock", 15); // aumentar sem PIN
@@ -44,16 +50,16 @@ test("auto-lock: ligar/diminuir é livre, desligar/aumentar pede o PIN; sem .tmp
     assert.equal(raise.needsPin, true);
     assert.equal((await sec(page, "getState")).autoLockMinutes, 5);
 
-    const wrong = await sec(page, "setAutoLock", 15, "9999");
+    const wrong = await sec(page, "setAutoLock", 15, "999999");
     assert.equal(wrong.success, false);
     assert.equal((await sec(page, "getState")).autoLockMinutes, 5);
 
-    assert.equal((await sec(page, "setAutoLock", 15, "1234")).success, true); // aumentar com PIN
+    assert.equal((await sec(page, "setAutoLock", 15, "123456")).success, true); // aumentar com PIN
     assert.equal((await sec(page, "setAutoLock", 1)).success, true); // diminuir: livre
     const off = await sec(page, "setAutoLock", 0); // desligar sem PIN
     assert.equal(off.needsPin, true);
     assert.equal((await sec(page, "getState")).autoLockMinutes, 1);
-    assert.equal((await sec(page, "setAutoLock", 0, "1234")).success, true);
+    assert.equal((await sec(page, "setAutoLock", 0, "123456")).success, true);
 
     // Escrita atômica não deixa temporários cifrados para trás
     const leftovers = fs.readdirSync(userData).filter((f) => f.endsWith(".tmp"));
@@ -67,7 +73,7 @@ test("auto-lock: ligar/diminuir é livre, desligar/aumentar pede o PIN; sem .tmp
 test("tela de bloqueio: #root inerte, foco no PIN, Tab/Esc não escapam, PIN errado devolve o foco", { timeout: 90_000 }, async () => {
   const { page, pageErrors, close } = await launch();
   try {
-    await sec(page, "setPin", "1234");
+    await sec(page, "setPin", "123456");
     await sec(page, "setAutoLock", 5);
     await sec(page, "lock");
 
@@ -91,13 +97,13 @@ test("tela de bloqueio: #root inerte, foco no PIN, Tab/Esc não escapam, PIN err
     await assert.rejects(page.evaluate(() => window.electronAPI.ytm.home()));
 
     // PIN errado: mensagem e foco de volta no campo
-    await input.fill("0000");
+    await input.fill("000000");
     await page.keyboard.press("Enter");
     await page.getByText(/incorreto/i).first().waitFor({ timeout: 10_000 });
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "PIN");
 
     // PIN certo destrava
-    await input.fill("1234");
+    await input.fill("123456");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => !document.getElementById("root").inert, null, { timeout: 10_000 });
     assert.equal((await sec(page, "getState")).locked, false);

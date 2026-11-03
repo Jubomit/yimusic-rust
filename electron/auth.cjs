@@ -45,6 +45,17 @@ const AUTH_LOGIN_URL =
   "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
 const AUTH_SUCCESS_HOST = "music.youtube.com";
 const AUTH_COOKIE_NAMES = new Set(["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID", "SID", "LOGIN_INFO"]);
+// Só estes autorizam o Innertube (SAPISIDHASH). SID/LOGIN_INFO sozinhos chegam antes do resto da cadeia
+// SetSID: capturar nesse instante salvava uma sessão incompleta, que o YouTube Music tratava como visitante.
+const AUTH_STRONG_COOKIE_NAMES = new Set(["SAPISID", "__Secure-3PAPISID"]);
+const AUTH_LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
+const AUTH_CONFIRM_ATTEMPTS = 3;
+const AUTH_CONFIRM_DELAY_MS = 1500;
+// Páginas do Google que significam "este navegador não é aceito" (sem saída pelo app)
+const AUTH_REJECTED_PATH_RE = /\/signin\/(?:v\d\/)?rejected|\/signin\/(?:v\d\/)?deniedsigninrejected/i;
+
+const REJECTED_BROWSER_MESSAGE =
+  "O Google recusou a janela de login deste app. Use \"Entrar com código (sem biblioteca da conta)\" abaixo do botão.";
 
 const REVOKED_SESSION_MESSAGE =
   "Sua sessão do Google foi encerrada ou revogada (ex.: troca de senha ou logout remoto). " +
@@ -94,7 +105,7 @@ function buildFallbackProfile() {
  * Consulta a conta real com a sessão do usuário.
  * Retorna { status: "ok" | "revoked" | "offline" | "error", account? }
  */
-async function fetchAccountWithInnertube(sessionData) {
+async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
   if (!looksLikeAuthenticatedSession(sessionData)) {
     return { status: "revoked" };
   }
@@ -124,6 +135,7 @@ async function fetchAccountWithInnertube(sessionData) {
   }
 
   let name = "Sua Conta Google";
+  let nameFound = false;
   let avatar = DEFAULT_AVATAR;
   let playlistsCount = 0;
   let likesCount = 0;
@@ -133,6 +145,7 @@ async function fetchAccountWithInnertube(sessionData) {
     const accountData = info?.contents?.contents?.[0];
     if (accountData?.account_name?.text) {
       name = accountData.account_name.text;
+      nameFound = true;
     }
     // youtubei.js 18: account_photo é um array de Thumbnail (maior primeiro), não { thumbnails }
     const photos = accountData?.account_photo;
@@ -160,6 +173,12 @@ async function fetchAccountWithInnertube(sessionData) {
       return { status: "revoked" };
     }
     console.warn("[Auth] Biblioteca detalhada:", e?.message);
+  }
+
+  // Login novo: a conta só vale se o Google devolveu o nome dela (visitante não tem).
+  // Sem isso o app "logava" com perfil genérico e a biblioteca vinha como página de visitante.
+  if (strict && typeof sessionData === "string" && !nameFound) {
+    return { status: "unconfirmed" };
   }
 
   return {
@@ -223,6 +242,20 @@ async function wipeAuthSession() {
   }
 }
 
+// Login novo não confirmado: devolve a sessão anterior ao cofre. Sem sessão anterior (ou se a
+// restauração falhar), limpa o cofre para nunca deixar uma credencial não confirmada gravada.
+function restoreVault(previousSession) {
+  try {
+    if (previousSession) {
+      saveSecureSession(previousSession);
+      return;
+    }
+  } catch (err) {
+    console.error("[Auth] Não foi possível restaurar a sessão anterior:", err?.message);
+  }
+  clearSecureSession();
+}
+
 let pendingLogin = null;
 let activeAuthWindow = null;
 
@@ -279,7 +312,31 @@ function startSecureGoogleLogin() {
       let settled = false;
       let captured = false;
       let finalizing = false;
+      // Sessão anterior no cofre (restaurada se o login novo não for confirmado)
+      let previousSession = null;
+      let vaultWritten = false;
       let pollTimer = null;
+      let timeoutTimer = null;
+      let lastCookieNames = "";
+      const steps = [];
+
+      // Rastro do login sem dados pessoais: só host + caminho (nunca query/fragmento) e nomes de cookie.
+      // Vai ao log apenas quando o login falha, para dar para diagnosticar depois.
+      const noteStep = (what, extra) => {
+        steps.push(extra ? `${what} ${JSON.stringify(extra)}` : what);
+        if (steps.length > 40) steps.shift();
+      };
+      const flushSteps = (type, message) => {
+        writeDevErrorLog({ source: "BACKEND", type, message, extra: { steps: [...steps] } });
+      };
+      const describeUrl = (rawUrl) => {
+        try {
+          const u = new URL(rawUrl);
+          return `${u.protocol}//${u.hostname}${u.pathname}`;
+        } catch {
+          return "(url inválida)";
+        }
+      };
 
       const onCookieChanged = (_event, cookie, _cause, removed) => {
         if (!removed && cookie && AUTH_COOKIE_NAMES.has(cookie.name)) {
@@ -290,6 +347,8 @@ function startSecureGoogleLogin() {
       const cleanupListeners = () => {
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = null;
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        timeoutTimer = null;
         authSession.cookies.removeListener("changed", onCookieChanged);
       };
 
@@ -318,18 +377,30 @@ function startSecureGoogleLogin() {
         try {
           // Apenas os cookies que o navegador enviaria para music.youtube.com (sem duplicatas de .google.com)
           const cookies = await authSession.cookies.get({ url: `https://${AUTH_SUCCESS_HOST}` });
-          const hasAuthToken = cookies.some((c) => AUTH_COOKIE_NAMES.has(c.name));
-          if (!hasAuthToken || settled) return;
+          // Espera o SAPISID: com só SID/LOGIN_INFO a cadeia de cookies do Google ainda não terminou
+          const hasAuthToken = cookies.some((c) => AUTH_STRONG_COOKIE_NAMES.has(c.name));
+          if (!hasAuthToken || settled) {
+            const seen = cookies.map((c) => c.name).sort().join(",");
+            if (!settled && seen !== lastCookieNames) {
+              lastCookieNames = seen;
+              noteStep("Aguardando cookies de autenticação em music.youtube.com", { cookies: seen });
+            }
+            return;
+          }
 
           const cookieString = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+          const capturedNames = cookies.map((c) => c.name).sort().join(",");
 
           // Fecha e destrói a janela imediatamente — a página do Google sai da memória
           captured = true;
           cleanupListeners();
           if (!authWindow.isDestroyed()) authWindow.destroy();
 
+          // Guarda a sessão anterior antes de substituí-la pelo login novo
+          previousSession = loadSecureSession();
           try {
             saveSecureSession(cookieString);
+            vaultWritten = true;
           } catch (err) {
             await wipeAuthSession();
             settle({ success: false, error: "Não foi possível selar a sessão no cofre DPAPI: " + err.message });
@@ -339,18 +410,49 @@ function startSecureGoogleLogin() {
           // Os cookies já estão no cofre: a partição em memória não precisa mais deles
           await wipeAuthSession();
 
-          const result = await fetchAccountWithInnertube(cookieString);
-          if (result.status === "revoked") {
-            clearSecureSession();
+          // O Google às vezes demora a reconhecer a sessão nova: tenta de novo antes de desistir
+          let result = await fetchAccountWithInnertube(cookieString, { strict: true });
+          for (let attempt = 1; attempt < AUTH_CONFIRM_ATTEMPTS && (result.status === "unconfirmed" || result.status === "error"); attempt++) {
+            await new Promise((r) => setTimeout(r, AUTH_CONFIRM_DELAY_MS));
+            result = await fetchAccountWithInnertube(cookieString, { strict: true });
+          }
+
+          if (result.status === "revoked" || result.status === "unconfirmed") {
+            restoreVault(previousSession);
+            writeDevErrorLog({
+              source: "BACKEND",
+              type: "AuthSessionNotConfirmed",
+              message: `Sessão recém-criada não confirmada pelo Google (status: ${result.status}).`,
+              extra: { cookies: capturedNames, steps: [...steps] }
+            });
             settle({ success: false, error: "O Google não confirmou a sessão recém-criada. Tente novamente." });
+            return;
+          }
+          if (result.status === "offline") {
+            restoreVault(previousSession);
+            settle({ success: false, error: "Sem conexão para confirmar a sessão. Verifique a internet e tente de novo." });
+            return;
+          }
+          // Erro persistente após as tentativas: não aceita como logado com perfil genérico
+          if (result.status !== "ok") {
+            restoreVault(previousSession);
+            writeDevErrorLog({
+              source: "BACKEND",
+              type: "AuthSessionNotConfirmed",
+              message: `Sessão recém-criada não confirmada após ${AUTH_CONFIRM_ATTEMPTS} tentativas (status: ${result.status}).`,
+              extra: { cookies: capturedNames, steps: [...steps] }
+            });
+            settle({ success: false, error: "Não foi possível confirmar sua conta no Google agora. Tente novamente em instantes." });
             return;
           }
 
           settle({ success: true, account: result.account || buildFallbackProfile() });
         } catch (err) {
           console.error("[Auth] Erro ao capturar a sessão:", err?.message);
+          flushSteps("AuthCaptureError", err?.message || "Falha ao capturar a sessão.");
           captured = true;
           if (!authWindow.isDestroyed()) authWindow.destroy();
+          if (vaultWritten) restoreVault(previousSession);
           await wipeAuthSession();
           settle({ success: false, error: err?.message || "Falha ao capturar a sessão." });
         } finally {
@@ -360,8 +462,36 @@ function startSecureGoogleLogin() {
 
       // Captura nativa: eventos de navegação + alteração de cookies na camada de rede do Chromium
       authSession.cookies.on("changed", onCookieChanged);
-      authWindow.webContents.on("did-navigate", () => tryFinalize());
-      authWindow.webContents.on("did-navigate-in-page", () => tryFinalize());
+      // Página "navegador recusado" do Google: não há o que esperar, avisa em vez de deixar a janela presa
+      const onNavigated = (_event, navUrl) => {
+        const where = describeUrl(navUrl);
+        noteStep(`Navegou: ${where}`);
+        let pathname = "";
+        try { pathname = new URL(navUrl).pathname; } catch {}
+        if (!settled && !captured && AUTH_REJECTED_PATH_RE.test(pathname)) {
+          flushSteps("AuthBrowserRejected", `O Google recusou a janela de login em ${where}.`);
+          captured = true;
+          if (!authWindow.isDestroyed()) authWindow.destroy();
+          wipeAuthSession();
+          settle({ success: false, error: REJECTED_BROWSER_MESSAGE });
+          return;
+        }
+        tryFinalize();
+      };
+      authWindow.webContents.on("did-navigate", onNavigated);
+      authWindow.webContents.on("did-navigate-in-page", onNavigated);
+      authWindow.webContents.on("did-fail-load", (_event, code, desc, failedUrl, isMainFrame) => {
+        if (isMainFrame && code !== -3) noteStep(`Falha ao carregar ${describeUrl(failedUrl)}: ${code} ${desc}`);
+      });
+      // Sem isso a janela ficava aberta para sempre numa tela intermediária do Google
+      timeoutTimer = setTimeout(() => {
+        if (settled || captured) return;
+        flushSteps("AuthLoginTimeout", "Login sandbox sem conclusão em 10 minutos.");
+        captured = true;
+        if (!authWindow.isDestroyed()) authWindow.destroy();
+        wipeAuthSession();
+        settle({ success: false, error: "O login demorou demais e foi cancelado. Tente de novo." });
+      }, AUTH_LOGIN_TIMEOUT_MS);
       authWindow.webContents.on("did-finish-load", () => tryFinalize());
       // Rede de segurança: se os cookies forem gravados após o último evento de navegação
       pollTimer = setInterval(() => tryFinalize(), 1000);
@@ -371,6 +501,7 @@ function startSecureGoogleLogin() {
       const blockUntrustedNavigation = (event, url) => {
         if (!isLoginNavHost(url)) {
           event.preventDefault();
+          noteStep(`Bloqueado: ${describeUrl(url)}`);
           writeDevErrorLog({ source: "BACKEND", type: "AuthNavigationBlocked", message: `Navegação bloqueada na janela de login: ${url}` });
         }
       };
@@ -400,6 +531,7 @@ function startSecureGoogleLogin() {
       authWindow.on("closed", () => {
         activeAuthWindow = null;
         if (!settled && !captured) {
+          flushSteps("AuthWindowClosed", "Janela de login fechada antes da conclusão.");
           wipeAuthSession();
           settle({ success: false, cancelled: true, error: "Janela de login fechada antes da conclusão." });
         }
@@ -505,13 +637,18 @@ function startGoogleDeviceLogin() {
         clearTimeout(timeoutId);
         activeDeviceAuth = null;
 
+        // Sessão anterior no cofre (restaurada se o login novo for recusado)
+        let previousSession = null;
+        let vaultWritten = false;
         try {
           const sessionData = { type: "oauth", tokens: credentials };
+          previousSession = loadSecureSession();
           saveSecureSession(sessionData);
+          vaultWritten = true;
           const result = await fetchAccountWithInnertube(sessionData);
           // Token recusado: não deixa credencial inválida gravada no cofre
           if (result.status === "revoked") {
-            clearSecureSession();
+            restoreVault(previousSession);
             throw new Error("O Google recusou a autorização deste dispositivo.");
           }
           const account = result.account || buildFallbackProfile();
@@ -519,7 +656,7 @@ function startGoogleDeviceLogin() {
           sendToMain("auth:device-login-success", account);
           resolve({ success: true, account });
         } catch (err) {
-          try { clearSecureSession(); } catch {}
+          try { if (vaultWritten) restoreVault(previousSession); } catch {}
           const msg = "Erro ao concluir o login: " + (err?.message || "falha desconhecida");
           sendToMain("auth:device-login-error", msg);
           resolve({ success: false, error: msg });

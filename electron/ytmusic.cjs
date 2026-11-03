@@ -45,11 +45,11 @@ function setupPlatform(Platform, Parser) {
   Parser.setParserErrorHandler(({ classname, error_type, error }) => {
     console.warn(`[YTM] parser: ${error_type} em ${classname}${error?.message ? `: ${error.message}` : ""}`);
   });
-  // O youtubei.js exige um avaliador de JS para decifrar as URLs de áudio
-  Platform.shim.eval = async (data, env) =>
-    new Function(
-      `${data.output}\nreturn process(${JSON.stringify(env.n ?? "")},${JSON.stringify(env.sp ?? "")},${JSON.stringify(env.sig ?? "")});`
-    )();
+  // O youtubei.js pede um avaliador de JS só para decifrar URLs de áudio. Aqui `retrieve_player` é false e a
+  // reprodução é do player oculto: executar JS vindo do YouTube no main (privilégios de Node) fica recusado.
+  Platform.shim.eval = async () => {
+    throw new Error("Avaliação de JS do player não é permitida no processo main.");
+  };
   platformReady = true;
 }
 

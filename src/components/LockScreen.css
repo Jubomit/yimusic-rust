@@ -79,10 +79,22 @@
   text-align: center;
   letter-spacing: 0.2em;
 }
-.lock-card input:focus-visible { outline: 2px solid #ff0033; outline-offset: 1px; }
-.lock-card input[aria-invalid="true"] { border-color: #ff0033; }
+/* Foco = anel branco com recuo; erro = borda vermelha 2 px + ícone na mensagem (antes os dois eram o mesmo anel vermelho) */
+.lock-card input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: 10px 13px; }
 
-.lock-error { min-height: 18px; font-size: 12px; color: #ff6b81; text-align: center; }
+.lock-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #ff8a9a;
+  text-align: center;
+}
+.lock-error svg { flex-shrink: 0; }
 
 .lock-btn {
   display: inline-flex;
@@ -93,12 +105,14 @@
   padding: 11px 14px;
   border: 0;
   border-radius: 10px;
-  background: #ff0033;
+  background: #c8102e; /* #fff sobre #c8102e ≈ 5.9:1 (#ff0033 dava ~4:1) */
   color: #fff;
   font-weight: 600;
   cursor: pointer;
 }
-.lock-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.lock-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Desabilitado: neutro (antes só opacity 0.5 sobre vinho, que parecia um botão apagado e ilegível) */
+.lock-btn:disabled { background: #2a2a30; color: #8a8a93; cursor: not-allowed; opacity: 1; }
 .lock-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #d4d4d8; font-weight: 500; }
 .lock-btn-danger { background: #b91c1c; }
 .lock-card p { text-align: center; line-height: 1.45; }

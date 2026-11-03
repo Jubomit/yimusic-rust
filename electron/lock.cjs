@@ -9,7 +9,7 @@ const crypto = require("crypto");
 
 const FILE_NAME = "security.enc";
 const AUTO_LOCK_OPTIONS = [0, 1, 5, 15, 30, 60]; // minutos; 0 = desligado
-const PIN_MIN = 4;
+const PIN_MIN = 6;
 const PIN_MAX = 32;
 const MAX_FREE_ATTEMPTS = 5;
 const MAX_BACKOFF_MS = 5 * 60 * 1000;
@@ -85,9 +85,12 @@ function hashPin(pin, saltHex) {
 }
 
 const validPinFormat = (pin) => typeof pin === "string" && pin.length >= PIN_MIN && pin.length <= PIN_MAX;
+// Ao verificar, PINs de 4 a 5 caracteres criados antes do mínimo de 6 continuam valendo
+const PIN_MIN_LEGACY = 4;
+const verifiablePin = (pin) => typeof pin === "string" && pin.length >= PIN_MIN_LEGACY && pin.length <= PIN_MAX;
 
 function comparePin(pin) {
-  if (!settings.pin || !validPinFormat(pin)) return false;
+  if (!settings.pin || !verifiablePin(pin)) return false;
   const expected = Buffer.from(settings.pin.hash, "hex");
   const actual = Buffer.from(hashPin(pin, settings.pin.salt), "hex");
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);

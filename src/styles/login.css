@@ -6,15 +6,16 @@
   height: 100vh;
   width: 100vw;
   overflow: hidden;
-  background-color: #030305;
+  /* Segue o tema: com o fundo sempre escuro os tokens do tema claro (texto escuro) ficavam ilegíveis */
+  background-color: var(--bg-base);
   display: flex;
   flex-direction: column;
 }
 
 .titlebar.titlebar-login-mode {
-  background: rgba(3, 3, 5, 0.85);
+  background: var(--bg-titlebar);
   backdrop-filter: blur(16px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--border-glass);
 }
 
 .google-login-viewport {
