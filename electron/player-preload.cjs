@@ -13,8 +13,11 @@ const VOLUME_TAU_S = 0.015; // constante de tempo da curva de volume (~50 ms at�
 const NORM_TARGET_LKFS = -14;
 const NORM_TAU_S = 0.08;
 
-let settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, normalize: true, autoplay: true };
+let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, autoplay: true };
+let preloaded = false; // janela aquecida em segundo plano: fica muda e pausada até receber "activate"
+let mediaSessionInstalled = false;
 let ctx = null;
+let preampNode = null; // pré-amplificação em dB antes dos 5 filtros (evita saturação com reforço de bandas)
 let filters = [];
 let gainNode = null;
 let normNode = null; // normalização de volume (entre o EQ e o volume: o volume tem a automação do fim)
@@ -30,6 +33,9 @@ let songDuration = 0; // duração da faixa pedida; o <video> cresce quando o Yo
 let firstPlayHandled = false;
 let lastTime = 0; // última posição conhecida (no loadstart o currentTime já voltou a 0)
 const expectedId = new URLSearchParams(location.search).get("v") || "";
+// [FEATURE:DOWNLOADS] INÍCIO — detecta reprodução offline local via protocolo yimusic-media://
+const IS_LOCAL_MEDIA = location.protocol === "yimusic-media:";
+// [FEATURE:DOWNLOADS] FIM
 
 const isAd = () => !!document.querySelector("#movie_player.ad-showing");
 const currentId = () => new URLSearchParams(location.search).get("v") || "";
@@ -51,6 +57,21 @@ let preciseTries = 0;
 let preciseBusy = false;
 let trackLkfs = null; // loudness da faixa (LKFS) vinda do mesmo player response
 async function fetchPreciseEnd() {
+  // [FEATURE:DOWNLOADS] INÍCIO — em mídia offline o LKFS vem do atributo salvo no HTML local e não há gapless do YouTube
+  if (IS_LOCAL_MEDIA) {
+    // data-lkfs vazio = sem loudness salva: Number("") seria 0 LKFS e atenuaria a faixa em 14 dB
+    const lkfsAttr = video?.dataset?.lkfs;
+    const rawLkfs = lkfsAttr ? Number(lkfsAttr) : NaN;
+    if (trackLkfs === null && Number.isFinite(rawLkfs) && rawLkfs > -70 && rawLkfs < 10) {
+      trackLkfs = rawLkfs;
+      applyNormalize();
+    } else if (trackLkfs === null) {
+      trackLkfs = NORM_TARGET_LKFS;
+    }
+    if (!preciseEnd && songDuration > 0) preciseEnd = songDuration;
+    return;
+  }
+  // [FEATURE:DOWNLOADS] FIM
   if ((preciseEnd && trackLkfs !== null) || preciseBusy || preciseTries >= 10 || !/^[\w-]{6,20}$/.test(expectedId)) return;
   preciseBusy = true;
   // Tentativas só contam com a duração travada: a leitura da loudness começa antes (no play) e não pode
@@ -92,11 +113,14 @@ async function fetchPreciseEnd() {
 // Instante (tempo do <video>) em que a faixa pedida deve estar em silêncio
 function cutTime() {
   if (!songDuration) return 0;
+  // [FEATURE:DOWNLOADS] INÍCIO — arquivo local toca até o último milissegundo real
+  if (IS_LOCAL_MEDIA) return songDuration;
+  // [FEATURE:DOWNLOADS] FIM
   return preciseEnd ? Math.min(songDuration, preciseEnd) - END_SAFETY_S : songDuration - END_FALLBACK_S;
 }
 
 function emit(extra = {}) {
-  if (!video || hijacked) return;
+  if (!video || hijacked || preloaded) return;
   lockDuration();
   // Depois do fim o <video> parou um pouco antes da fronteira: o app precisa ver a faixa como terminada
   const atEnd = silenced && endedSent && songDuration > 0;
@@ -123,11 +147,15 @@ function applyNormalize() {
 const mediaElements = () => document.querySelectorAll("video, audio");
 
 function applySettings() {
-  const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
+  const vol = silenced || preloaded ? 0 : Math.max(0, Math.min(1, settings.volume));
   if (graphOk()) scheduleEndMute(true);
   // Web Audio indisponível para algum elemento: volume direto nele (sem EQ)
   for (const el of mediaElements()) {
     if (!routed.has(el) && Math.abs(el.volume - vol) > 0.001) el.volume = vol;
+  }
+  if (ctx && preampNode) {
+    const db = Math.max(-12, Math.min(12, Number(settings.preamp) || 0));
+    preampNode.gain.setTargetAtTime(10 ** (db / 20), ctx.currentTime, 0.04);
   }
   filters.forEach((f, i) => {
     f.gain.value = Number(settings.eq[i]) || 0;
@@ -143,9 +171,11 @@ function scheduleEndMute(force = false) {
   if (!graphOk()) return;
   const g = gainNode.gain;
   const now = ctx.currentTime;
-  const vol = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
+  const vol = silenced || preloaded ? 0 : Math.max(0, Math.min(1, settings.volume));
   lockDuration();
-  const active = !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
+  // [FEATURE:DOWNLOADS] INÍCIO — mídia local não precisa de rampa de corte contra próxima faixa do YouTube
+  const active = !IS_LOCAL_MEDIA && !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
+  // [FEATURE:DOWNLOADS] FIM
   const left = active ? (cutTime() - video.currentTime) / (video.playbackRate || 1) : 0;
   const end = active ? now + Math.max(0, left) : 0;
   // timeupdate a cada ~250 ms: só reagenda se o fim previsto mudou (evita estalo no meio da rampa)
@@ -154,7 +184,7 @@ function scheduleEndMute(force = false) {
   // novo por uma curva curta: trocar o ganho de uma vez estala ao arrastar o slider
   if (typeof g.cancelAndHoldAtTime === "function") g.cancelAndHoldAtTime(now);
   else g.cancelScheduledValues(now);
-  const toVol = () => (silenced ? g.setValueAtTime(vol, now) : g.setTargetAtTime(vol, now, VOLUME_TAU_S));
+  const toVol = () => (silenced || preloaded ? g.setValueAtTime(vol, now) : g.setTargetAtTime(vol, now, VOLUME_TAU_S));
   if (!active) {
     scheduledEnd = 0;
     toVol();
@@ -178,7 +208,7 @@ function route(el) {
   try {
     ensureGraph();
     const source = ctx.createMediaElementSource(el);
-    source.connect(filters[0]);
+    source.connect(preampNode);
     routed.add(el);
     el.volume = 1; // o volume real é o GainNode; evita brigar com o slider do YouTube
     ctx.resume().catch(() => {});
@@ -194,6 +224,7 @@ function ensureGraph() {
     ctx = new AudioContext();
     analyser = ctx.createAnalyser();
     analyser.fftSize = 64;
+    preampNode = ctx.createGain();
     gainNode = ctx.createGain();
     normNode = ctx.createGain();
     filters = FREQS.map((freq, idx) => {
@@ -203,6 +234,7 @@ function ensureGraph() {
       f.frequency.value = freq;
       return f;
     });
+    preampNode.connect(filters[0]);
     let last = filters[0];
     filters.slice(1).forEach((f) => {
       last.connect(f);
@@ -234,13 +266,22 @@ function attach(el) {
     if (routed.has(el)) {
       if (el.volume !== 1) el.volume = 1;
     } else {
-      const want = silenced ? 0 : Math.max(0, Math.min(1, settings.volume));
+      const want = silenced || preloaded ? 0 : Math.max(0, Math.min(1, settings.volume));
       if (Math.abs(el.volume - want) > 0.001) el.volume = want;
     }
     if (el.muted) el.muted = false;
   });
   on("play", () => {
     if (trackLkfs === null) fetchPreciseEnd(); // normalização antes de a faixa ganhar volume
+    // Janela aquecida: aproveita que o player montou para travar duração/LKFS e pausa no 0
+    if (preloaded) {
+      lockDuration();
+      if (!isAd()) {
+        el.pause();
+        if (el.currentTime > 0) el.currentTime = 0;
+      }
+      return;
+    }
     // Depois do fim, o autoplay do YouTube tenta tocar a próxima faixa dele: corta na hora
     if (silenced) {
       el.pause();
@@ -340,7 +381,7 @@ function failUnavailable() {
 // Fim da faixa: a duração fixa (ou a troca de vídeo pela própria página) marca a fronteira
 let endTick = 0;
 setInterval(() => {
-  if (!video) return;
+  if (!video || preloaded) return;
   // Pausado nada corre para o fim: confere só a cada 250 ms (a varredura da página custa CPU parada)
   if (video.paused && endTick++ % 5) return;
   scanMedia();
@@ -358,7 +399,9 @@ setInterval(() => {
   }
   if (endedSent || isAd() || video.paused) return;
   lockDuration();
-  if (songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
+  // [FEATURE:DOWNLOADS] INÍCIO — mídia local termina pelo evento nativo "ended" do <video>
+  if (!IS_LOCAL_MEDIA && songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
+  // [FEATURE:DOWNLOADS] FIM
 }, 50);
 
 // Parado o <video> não emite timeupdate: reenvia o estado para o app conferir o botão Play/Pause
@@ -368,7 +411,7 @@ setInterval(() => {
 
 // Espectro para o visualizador (~30 fps, só enquanto toca)
 setInterval(() => {
-  if (!analyser || !video || video.paused) return;
+  if (!analyser || !video || video.paused || preloaded) return;
   const data = new Uint8Array(analyser.frequencyBinCount);
   analyser.getByteFrequencyData(data);
   ipcRenderer.send("player:spectrum", data);
@@ -408,10 +451,36 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
       if (Array.isArray(cmd.value)) settings.eq = cmd.value.slice(0, 5).map(Number);
       applySettings();
       break;
+    case "preamp":
+      settings.preamp = Number(cmd.value) || 0;
+      applySettings();
+      break;
     case "normalize":
       settings.normalize = cmd.value === true;
       applyNormalize();
       break;
+    case "activate": {
+      const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};
+      settings = { ...settings, ...next };
+      preloaded = false;
+      silenced = false;
+      endedSent = false;
+      installMediaSession();
+      applySettings();
+      if (video) {
+        firstPlayHandled = true;
+        if (!isAd() && video.currentTime > 0.35) video.currentTime = 0;
+        if (settings.autoplay) {
+          if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+          video.play().catch(() => {});
+        } else {
+          video.pause();
+        }
+        emit();
+        scheduleEndMute(true);
+      }
+      break;
+    }
     default:
   }
 });
@@ -420,22 +489,26 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
 // app (fila, botão Play e fim de faixa coerentes): o YouTube não consegue trocar estes handlers.
 const MEDIA_TOKEN = Math.random().toString(36).slice(2);
 const MEDIA_ACTIONS = new Set(["play", "pause", "next", "previous"]);
-webFrame
-  .executeJavaScript(`(() => {
-    const ms = navigator.mediaSession;
-    if (!ms || typeof MediaSession === "undefined") return;
-    const orig = MediaSession.prototype.setActionHandler;
-    const ours = { play: "play", pause: "pause", stop: "pause", nexttrack: "next", previoustrack: "previous" };
-    const send = (action) => window.postMessage({ __yimusicMedia: "${MEDIA_TOKEN}", action }, location.origin);
-    MediaSession.prototype.setActionHandler = function (type, handler) {
-      if (Object.prototype.hasOwnProperty.call(ours, type)) return;
-      return orig.call(this, type, handler);
-    };
-    for (const [type, action] of Object.entries(ours)) {
-      try { orig.call(ms, type, () => send(action)); } catch {}
-    }
-  })()`)
-  .catch(() => {});
+function installMediaSession() {
+  if (mediaSessionInstalled) return;
+  mediaSessionInstalled = true;
+  webFrame
+    .executeJavaScript(`(() => {
+      const ms = navigator.mediaSession;
+      if (!ms || typeof MediaSession === "undefined") return;
+      const orig = MediaSession.prototype.setActionHandler;
+      const ours = { play: "play", pause: "pause", stop: "pause", nexttrack: "next", previoustrack: "previous" };
+      const send = (action) => window.postMessage({ __yimusicMedia: "${MEDIA_TOKEN}", action }, location.origin);
+      MediaSession.prototype.setActionHandler = function (type, handler) {
+        if (Object.prototype.hasOwnProperty.call(ours, type)) return;
+        return orig.call(this, type, handler);
+      };
+      for (const [type, action] of Object.entries(ours)) {
+        try { orig.call(ms, type, () => send(action)); } catch {}
+      }
+    })()`)
+    .catch(() => {});
+}
 window.addEventListener("message", (e) => {
   if (e.source !== window || e.data?.__yimusicMedia !== MEDIA_TOKEN || !MEDIA_ACTIONS.has(e.data.action)) return;
   ipcRenderer.send("player:media-action", e.data.action);
@@ -445,16 +518,26 @@ window.addEventListener("message", (e) => {
 async function boot() {
   try {
     const initial = await ipcRenderer.invoke("player:ready");
-    if (initial) settings = { ...settings, ...initial };
+    if (initial) {
+      settings = { ...settings, ...initial };
+      preloaded = initial.preloaded === true;
+    }
   } catch {
     // segue com os padrões
   }
+  if (!preloaded) installMediaSession();
   const started = Date.now();
   const timer = setInterval(() => {
     const el = document.querySelector("video");
     if (el) {
       clearInterval(timer);
       attach(el);
+      // [FEATURE:DOWNLOADS] INÍCIO — HTML local não tem script do YouTube para dar play inicial sozinho
+      if (IS_LOCAL_MEDIA && settings.autoplay && !preloaded) {
+        if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+        el.play().catch(() => {});
+      }
+      // [FEATURE:DOWNLOADS] FIM
     } else if (Date.now() - started > 30000) {
       clearInterval(timer);
       ipcRenderer.send("player:state", { videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, error: "Player do YouTube Music não carregou." });

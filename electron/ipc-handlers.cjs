@@ -1,6 +1,6 @@
 // Canais IPC do app (referência completa em docs/IPC_REFERENCE.md).
 // Toda entrada vinda do renderer é tratada como não confiável e validada aqui.
-const { app, ipcMain } = require("electron");
+const { app, ipcMain, screen } = require("electron");
 const {
   saveSecureSession,
   loadSecureSession,
@@ -21,30 +21,88 @@ const {
   isChannelId,
   cleanText,
   sanitizeEq,
+  sanitizePreamp,
   sanitizeVolume,
   sanitizeSeek,
   redactSecrets,
   createRateLimiter,
-  isCoverUrl
+  isCoverUrl,
+  sanitizeDownloadTrack // [FEATURE:DOWNLOADS]
 } = require("./security-utils.cjs");
-const { IS_DEV, IS_TEST_PROFILE, openExternalSafe } = require("./app-env.cjs");
+const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
 const { writeDevErrorLog } = require("./logging.cjs");
 const auth = require("./auth.cjs");
+// [FEATURE:DOWNLOADS] INÍCIO
+const downloads = require("./downloads.cjs");
+// [FEATURE:DOWNLOADS] FIM
 
 // ==========================================
 // Controles de Janela (sem lock nem taxa: ações inofensivas, só da janela principal)
 // ==========================================
+// Estado do Mini-Player flutuante nativo (janela compacta alwaysOnTop)
+const MINI_W = 368;
+const MINI_H = 166;
+const NORMAL_MIN_W = 1024;
+const NORMAL_MIN_H = 680;
+const miniState = { active: false, normalBounds: null, wasMaximized: false, miniPos: null };
+
+function applyMiniWindowMode(w, enable) {
+  if (!w || w.isDestroyed()) return false;
+  if (enable) {
+    if (lock.isLocked()) return false;
+    if (!miniState.active) {
+      miniState.wasMaximized = w.isMaximized();
+      miniState.normalBounds = w.getNormalBounds();
+      if (miniState.wasMaximized) w.unmaximize();
+      const area = screen.getDisplayMatching(miniState.normalBounds).workArea;
+      let x = area.x + area.width - MINI_W - 24;
+      let y = area.y + area.height - MINI_H - 24;
+      if (miniState.miniPos) {
+        const d = screen.getDisplayNearestPoint(miniState.miniPos).workArea;
+        x = Math.max(d.x, Math.min(miniState.miniPos.x, d.x + d.width - MINI_W));
+        y = Math.max(d.y, Math.min(miniState.miniPos.y, d.y + d.height - MINI_H));
+      }
+      w.setMinimumSize(320, 150);
+      w.setBounds({ x, y, width: MINI_W, height: MINI_H });
+      w.setResizable(false);
+      w.setAlwaysOnTop(true, "floating");
+      miniState.active = true;
+    }
+    return true;
+  }
+  if (miniState.active) {
+    const cur = w.getBounds();
+    miniState.miniPos = { x: cur.x, y: cur.y };
+    w.setAlwaysOnTop(false);
+    w.setResizable(true);
+    w.setMinimumSize(NORMAL_MIN_W, NORMAL_MIN_H);
+    if (miniState.normalBounds) w.setBounds(miniState.normalBounds);
+    if (miniState.wasMaximized) w.maximize();
+    miniState.active = false;
+  }
+  return false;
+}
+
 function registerWindowControls({ isTrustedSender, getMainWindow }) {
   const withWindow = (fn) => (event) => {
     const mainWindow = getMainWindow();
     if (isTrustedSender(event) && mainWindow && !mainWindow.isDestroyed()) fn(mainWindow);
   };
   ipcMain.on("window-minimize", withWindow((w) => w.minimize()));
-  ipcMain.on("window-maximize", withWindow((w) => (w.isMaximized() ? w.unmaximize() : w.maximize())));
+  ipcMain.on("window-maximize", withWindow((w) => {
+    if (miniState.active) return;
+    if (w.isMaximized()) w.unmaximize();
+    else w.maximize();
+  }));
   ipcMain.on("window-close", withWindow((w) => w.close()));
   ipcMain.handle("window-is-maximized", (event) => {
     const mainWindow = getMainWindow();
     return isTrustedSender(event) && !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized();
+  });
+  ipcMain.handle("window-set-mini", (event, enable) => {
+    const mainWindow = getMainWindow();
+    if (!isTrustedSender(event) || !mainWindow || mainWindow.isDestroyed()) return false;
+    return applyMiniWindowMode(mainWindow, enable === true);
   });
 }
 
@@ -240,13 +298,24 @@ function registerYtmHandlers({ secureHandle }) {
     })
   );
   ytmHandle("ytm:playlist-dedupe", (a) => ytmusic.removeDuplicates({ playlistId: needBrowseId(a?.playlistId) }));
-  // Apagar playlist: só no perfil de teste (IS_TEST_PROFILE: não empacotado + YIMUSIC_TEST_USER_DATA), para os testes limparem a playlist temporária
-  if (IS_TEST_PROFILE) {
-    ytmHandle("ytm:playlist-delete", (a) => ytmusic.deletePlaylist({ playlistId: needBrowseId(a?.playlistId) }));
-  }
+  ytmHandle("ytm:playlist-update", (a) => {
+    const playlistId = needBrowseId(a?.playlistId);
+    const hasTitle = a?.title !== undefined;
+    const hasDesc = a?.description !== undefined;
+    if (!hasTitle && !hasDesc) return invalid();
+    const title = hasTitle ? cleanText(a.title, 150) || invalid() : undefined;
+    const description = hasDesc ? (typeof a.description === "string" ? cleanText(a.description, 1000) : invalid()) : undefined;
+    return ytmusic.updatePlaylist({ playlistId, title, description });
+  });
+  ytmHandle("ytm:playlist-delete", (a) => ytmusic.deletePlaylist({ playlistId: needBrowseId(a?.playlistId) }));
   ytmHandle("ytm:playlist-create", (a) => {
     const title = cleanText(a?.title, 150);
-    return title ? ytmusic.createPlaylist({ title, videoId: needVideoId(a?.videoId) }) : invalid();
+    if (!title) return invalid();
+    if (Array.isArray(a?.videoIds)) {
+      if (a.videoIds.length === 0 || a.videoIds.length > 200 || !a.videoIds.every(isVideoId)) return invalid();
+      return ytmusic.createPlaylist({ title, videoIds: a.videoIds });
+    }
+    return ytmusic.createPlaylist({ title, videoId: needVideoId(a?.videoId) });
   });
   ytmHandle("ytm:cover-color", (url) => (isCoverUrl(url) ? coverColors(url) : invalid()));
   ytmHandle("ytm:lyrics", (t) =>
@@ -298,9 +367,16 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
     const eq = sanitizeEq(gains);
     if (eq) player.command("eq", eq);
   }, { allowLocked: true });
+  playerSend("player:preamp", (db) => {
+    const preamp = sanitizePreamp(db);
+    if (preamp !== null) player.command("preamp", preamp);
+  }, { allowLocked: true });
   playerSend("player:normalize", (on) => {
     if (typeof on === "boolean") player.command("normalize", on);
   }, { allowLocked: true });
+  playerSend("player:preload", (id) => {
+    if (id === "" || id === null || isVideoId(id)) player.preload(id || "");
+  });
 }
 
 // ==========================================
@@ -331,12 +407,44 @@ function registerSecurityHandlers({ secureHandle }) {
   });
 }
 
+// [FEATURE:DOWNLOADS] INÍCIO — canais IPC da aba Downloads Offline
+function registerDownloadHandlers({ secureHandle }) {
+  secureHandle("downloads:list", async () => ({ success: true, data: downloads.getState() }));
+  secureHandle("downloads:add", async (_event, payload) => {
+    const rawList = Array.isArray(payload) ? payload : payload ? [payload] : [];
+    if (rawList.length === 0 || rawList.length > 200) {
+      return { success: false, error: "Lista de faixas inválida." };
+    }
+    const cleanList = rawList.map(sanitizeDownloadTrack).filter(Boolean);
+    if (cleanList.length === 0) return { success: false, invalid: true, error: "Parâmetro inválido." };
+    const res = downloads.enqueue(cleanList);
+    return { success: true, data: res };
+  });
+  secureHandle("downloads:remove", async (_event, id) => {
+    if (!isVideoId(id)) return { success: false, error: "Faixa inválida." };
+    return { success: true, data: downloads.remove(id) };
+  });
+  secureHandle("downloads:cancel", async (_event, id) => {
+    if (id !== "all" && !isVideoId(id)) return { success: false, error: "Parâmetro inválido." };
+    return { success: true, data: downloads.cancel(id) };
+  });
+  secureHandle("downloads:clear", async () => ({ success: true, data: downloads.clearAll() }));
+  secureHandle("downloads:lyrics", async (_event, id) => {
+    if (!isVideoId(id)) return { success: false, error: "Faixa inválida." };
+    return { success: true, data: downloads.getLyrics(id) };
+  });
+}
+// [FEATURE:DOWNLOADS] FIM
+
 function registerIpcHandlers(ctx) {
   registerWindowControls(ctx);
   registerAuthHandlers(ctx);
   registerYtmHandlers(ctx);
   registerPlayerHandlers(ctx);
   registerSecurityHandlers(ctx);
+  // [FEATURE:DOWNLOADS] INÍCIO
+  registerDownloadHandlers(ctx);
+  // [FEATURE:DOWNLOADS] FIM
 }
 
-module.exports = { registerIpcHandlers };
+module.exports = { registerIpcHandlers, applyMiniWindowMode };

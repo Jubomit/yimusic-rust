@@ -36,6 +36,14 @@ function sanitizeEq(gains) {
   return out;
 }
 
+const PREAMP_LIMIT_DB = 12;
+
+// Pré-amplificação em dB (-12..12) ou null
+function sanitizePreamp(v) {
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return Math.max(-PREAMP_LIMIT_DB, Math.min(PREAMP_LIMIT_DB, v));
+}
+
 // Volume 0..1 ou null
 function sanitizeVolume(v) {
   if (typeof v !== "number" || !Number.isFinite(v)) return null;
@@ -251,6 +259,49 @@ function classifyInnertubeError(err) {
   return "error";
 }
 
+// [FEATURE:DOWNLOADS] INÍCIO
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+// Aceita apenas URLs do protocolo interno local (yimusic-media://local/...) sem credenciais nem traversal
+function isLocalMediaUrl(url) {
+  if (typeof url !== "string" || url.length > 256) return false;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "yimusic-media:" || u.hostname !== "local" || u.username || u.password || u.port) return false;
+    if (u.pathname.includes("..") || u.pathname.includes("\\")) return false;
+    if (u.pathname === "/player") return isVideoId(u.searchParams.get("v") || "");
+    const m = /^\/(?:audio|cover)\/([\w-]{11})$/.exec(u.pathname);
+    return Boolean(m && isVideoId(m[1]));
+  } catch {
+    return false;
+  }
+}
+
+// Sanitiza metadados de uma faixa vindos do renderer antes de enfileirar download ou persistir em index.json
+function sanitizeDownloadTrack(raw) {
+  if (!raw || typeof raw !== "object" || !isVideoId(raw.id)) return null;
+  const title = cleanText(raw.title, 200) || "Sem título";
+  const artist = cleanText(raw.artist, 200) || "Artista desconhecido";
+  const album = cleanText(raw.album, 200);
+  const durNum = Number(raw.duration);
+  const duration = Number.isFinite(durNum) && durNum > 0 ? Math.min(Math.round(durNum), 24 * 3600) : 0;
+  const cover = isCoverUrl(raw.cover) ? raw.cover : "";
+  const color = typeof raw.color === "string" && HEX_COLOR_RE.test(raw.color) ? raw.color.toLowerCase() : "";
+  const secondaryColor =
+    typeof raw.secondaryColor === "string" && HEX_COLOR_RE.test(raw.secondaryColor) ? raw.secondaryColor.toLowerCase() : "";
+  const artists = Array.isArray(raw.artists)
+    ? raw.artists
+        .slice(0, 10)
+        .map((a) => ({
+          name: cleanText(a?.name, 120),
+          id: isChannelId(a?.id) ? a.id : ""
+        }))
+        .filter((a) => a.name)
+    : [];
+  return { id: raw.id, title, artist, artists, album, duration, cover, color, secondaryColor };
+}
+// [FEATURE:DOWNLOADS] FIM
+
 module.exports = {
   classifyInnertubeError,
   isVideoId,
@@ -259,6 +310,7 @@ module.exports = {
   isSetVideoId,
   cleanText,
   sanitizeEq,
+  sanitizePreamp,
   sanitizeVolume,
   sanitizeSeek,
   redactSecrets,
@@ -268,5 +320,9 @@ module.exports = {
   isExternalOpenAllowed,
   isLoginNavHost,
   isCoverUrl,
-  parseCookieString
+  parseCookieString,
+  // [FEATURE:DOWNLOADS] INÍCIO
+  isLocalMediaUrl,
+  sanitizeDownloadTrack
+  // [FEATURE:DOWNLOADS] FIM
 };

@@ -25,6 +25,7 @@ const RATE_LIMITS = {
   "ytm:playlist-remove": [10, 10_000],
   "ytm:playlist-replace": [5, 10_000],
   "ytm:playlist-dedupe": [3, 60_000],
+  "ytm:playlist-update": [10, 60_000],
   "ytm:playlist-delete": [5, 60_000],
   "ytm:lyrics": [20, 10_000],
   "ytm:cover-color": [20, 10_000],
@@ -42,7 +43,15 @@ const RATE_LIMITS = {
   "security:set-pin": [6, 60_000],
   "security:remove-pin": [6, 60_000],
   "security:set-autolock": [10, 10_000],
-  "security:set-lyrics-external": [10, 10_000]
+  "security:set-lyrics-external": [10, 10_000],
+  // [FEATURE:DOWNLOADS] INÍCIO — limites de taxa dos canais de downloads offline
+  "downloads:list": [30, 10_000],
+  "downloads:add": [20, 10_000],
+  "downloads:remove": [30, 10_000],
+  "downloads:cancel": [30, 10_000],
+  "downloads:clear": [6, 60_000],
+  "downloads:lyrics": [30, 10_000]
+  // [FEATURE:DOWNLOADS] FIM
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];
 

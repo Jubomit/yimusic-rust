@@ -6,7 +6,9 @@ const PROD_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   // Capas: CDNs do Google/YouTube, arte dos mixes (music.youtube.com/image/) e capa de playlist vazia (gstatic)
-  "img-src 'self' data: blob: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com https://music.youtube.com/image/ https://www.gstatic.com/youtube/",
+  // [FEATURE:DOWNLOADS] INÍCIO — yimusic-media: serve capas salvas localmente para uso offline
+  "img-src 'self' data: blob: yimusic-media: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com https://music.youtube.com/image/ https://www.gstatic.com/youtube/",
+  // [FEATURE:DOWNLOADS] FIM
   "media-src 'self' blob:",
   "connect-src 'self'",
   "object-src 'none'",

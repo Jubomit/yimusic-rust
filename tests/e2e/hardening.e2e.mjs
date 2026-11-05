@@ -254,3 +254,48 @@ test("fila de reprodução: a lista rola dentro do drawer em vez de vazar por ba
     await close();
   }
 });
+
+test("mini-player nativo: redimensiona para 368x166 alwaysOnTop e restaura ao sair ou bloquear", { timeout: 60_000 }, async () => {
+  const { app, page, pageErrors, close } = await launch();
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      w.__topCalls = [];
+      const origSet = w.setAlwaysOnTop.bind(w);
+      w.setAlwaysOnTop = (...args) => {
+        w.__topCalls.push(args);
+        return origSet(...args);
+      };
+    });
+    const readWin = () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows()[0];
+        const b = w.getBounds();
+        return { width: b.width, height: b.height, resizable: w.isResizable(), topCalls: w.__topCalls };
+      });
+
+    const initial = await readWin();
+    assert.ok(initial.width >= 940 && initial.height >= 620, `janela inicial inesperada: ${JSON.stringify(initial)}`);
+
+    await page.evaluate(() => window.electronAPI.setMiniMode(true));
+    await page.waitForFunction(() => window.innerWidth <= 400 && window.innerHeight <= 200, null, { timeout: 5_000 });
+    const mini = await readWin();
+    assert.ok(Math.abs(mini.width - 368) <= 4, `width: ${mini.width}`);
+    assert.ok(Math.abs(mini.height - 166) <= 4, `height: ${mini.height}`);
+    assert.equal(mini.resizable, false);
+    assert.deepEqual(mini.topCalls.at(-1), [true, "floating"]);
+
+    // Bloquear por PIN durante o mini-player restaura a janela para exibir o bloqueio inteiro
+    await sec(page, "setPin", "123456");
+    await sec(page, "lock");
+    await page.waitForFunction(() => window.innerHeight >= 600, null, { timeout: 5_000 });
+    const afterLock = await readWin();
+    assert.ok(Math.abs(afterLock.width - initial.width) <= 4, `afterLock.width: ${afterLock.width}`);
+    assert.ok(Math.abs(afterLock.height - initial.height) <= 4, `afterLock.height: ${afterLock.height}`);
+    assert.equal(afterLock.resizable, true);
+    assert.deepEqual(afterLock.topCalls.at(-1), [false]);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await close();
+  }
+});

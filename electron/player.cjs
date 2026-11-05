@@ -3,7 +3,9 @@
 const { BrowserWindow, session, ipcMain } = require("electron");
 const path = require("path");
 const crypto = require("crypto");
-const { parseCookieString, isVideoId } = require("./security-utils.cjs");
+// [FEATURE:DOWNLOADS] INÍCIO — inclui isLocalMediaUrl para reprodução offline em yimusic-media://
+const { parseCookieString, isVideoId, isLocalMediaUrl } = require("./security-utils.cjs");
+// [FEATURE:DOWNLOADS] FIM
 
 const PARTITION = "ytm_player"; // sem "persist:" → cookies só em memória (Zero-Plaintext)
 const WATCH_URL = "https://music.youtube.com/watch?v=";
@@ -11,6 +13,9 @@ const VIDEO_ID_RE = /^[\w-]{11}$/;
 
 let win = null;
 let winPromise = null; // criação em andamento (evita duas janelas em cargas concorrentes)
+let warmWin = null; // janela oculta aquecida com a próxima faixa da fila (muda até ser promovida)
+let warmId = "";
+let warmGen = 0;
 let syncChain = Promise.resolve(); // sincronização de cookies serializada
 let sessionReady = false;
 let epoch = 0; // incrementa em destroy(): descarta criação que ficou para trás
@@ -18,14 +23,19 @@ let loadGen = 0; // último pedido de load vence
 let deps = null;
 let cookieSig = null;
 let autoplay = true;
-const settings = { eq: [0, 0, 0, 0, 0], volume: 0.8, normalize: true };
+const settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true };
 
 function init(options) {
   deps = options;
-  // Mensagens vindas da janela oculta (nunca do renderer principal)
+  // Mensagens vindas da janela oculta ativa ou da janela de pré-carregamento
   ipcMain.handle("player:ready", (event) => {
-    if (!isPlayerSender(event)) return null;
-    return { eq: settings.eq, volume: settings.volume, normalize: settings.normalize, autoplay };
+    if (isPlayerSender(event)) {
+      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, autoplay, preloaded: false };
+    }
+    if (isWarmSender(event)) {
+      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, autoplay: false, preloaded: true };
+    }
+    return null;
   });
   ipcMain.on("player:state", (event, state) => {
     if (!isPlayerSender(event)) return;
@@ -43,6 +53,17 @@ function init(options) {
 
 function isPlayerSender(event) {
   return !!win && !win.isDestroyed() && event.sender === win.webContents;
+}
+
+function isWarmSender(event) {
+  return !!warmWin && !warmWin.isDestroyed() && event.sender === warmWin.webContents;
+}
+
+function destroyWarm() {
+  warmGen += 1;
+  warmId = "";
+  if (warmWin && !warmWin.isDestroyed()) warmWin.destroy();
+  warmWin = null;
 }
 
 function sendToApp(channel, payload) {
@@ -118,7 +139,7 @@ function ensureWindow() {
   return winPromise;
 }
 
-async function createWindow() {
+async function spawnWindow({ muted = false } = {}) {
   const myEpoch = epoch;
   const ses = session.fromPartition(PARTITION);
   if (!sessionReady) {
@@ -128,16 +149,21 @@ async function createWindow() {
     ses.setPermissionCheckHandler(() => false);
     ses.setDevicePermissionHandler(() => false);
     ses.on("will-download", (event) => event.preventDefault());
+    // [FEATURE:DOWNLOADS] INÍCIO — protocolo local para tocar áudio offline com a mesma cadeia Web Audio DSP
+    ses.protocol.handle("yimusic-media", (req) =>
+      deps.handlePlayerMediaRequest ? deps.handlePlayerMediaRequest(req) : new Response("Not Found", { status: 404 })
+    );
+    // [FEATURE:DOWNLOADS] FIM
   }
   await syncCookies(ses);
   if (myEpoch !== epoch) throw new Error("Player encerrado antes de iniciar.");
 
   const w = new BrowserWindow({
-    show: deps.showWindow,
+    show: deps.showWindow && !muted,
     width: 1100,
     height: 720,
     title: "YiMusic — Player (debug)",
-    skipTaskbar: !deps.showWindow,
+    skipTaskbar: !deps.showWindow || muted,
     webPreferences: {
       session: ses,
       preload: path.join(__dirname, "player-preload.cjs"),
@@ -151,12 +177,14 @@ async function createWindow() {
       devTools: deps.isDev
     }
   });
-  win = w;
   w.webContents.setUserAgent(deps.userAgent);
+  if (muted) w.webContents.setAudioMuted(true);
 
   // A janela só navega em hosts Google/YouTube; pop-ups negados
   const guard = (event, url) => {
-    if (!deps.isAllowedUrl(url)) event.preventDefault();
+    // [FEATURE:DOWNLOADS] INÍCIO — permite também yimusic-media://local/... na janela oculta
+    if (!deps.isAllowedUrl(url) && !isLocalMediaUrl(url)) event.preventDefault();
+    // [FEATURE:DOWNLOADS] FIM
   };
   w.webContents.on("will-navigate", guard);
   w.webContents.on("will-redirect", guard);
@@ -165,16 +193,32 @@ async function createWindow() {
   // e a troca de faixa falhava (a faixa velha seguia tocando)
   w.webContents.on("will-prevent-unload", (e) => e.preventDefault());
   w.webContents.on("render-process-gone", (_e, details) => {
+    if (warmWin === w) {
+      warmWin = null;
+      warmId = "";
+      if (!w.isDestroyed()) w.destroy();
+      return;
+    }
+    if (win !== w) return;
     deps.onError(new Error(`Player encerrado: ${details?.reason || "motivo desconhecido"}`));
-    // Janela com renderer morto não responde a comando nenhum: descarta, o próximo load recria
-    if (win === w) win = null;
+    win = null;
     if (!w.isDestroyed()) w.destroy();
     sendToApp("player:state", sanitizeState({ error: "O player do YouTube Music foi encerrado." }));
   });
   // Uma janela antiga fechando não pode zerar a referência da janela nova
   w.on("closed", () => {
     if (win === w) win = null;
+    if (warmWin === w) {
+      warmWin = null;
+      warmId = "";
+    }
   });
+  return w;
+}
+
+async function createWindow() {
+  const w = await spawnWindow({ muted: false });
+  win = w;
   return w;
 }
 
@@ -183,11 +227,82 @@ function isAbortError(err) {
   return err?.code === "ERR_ABORTED" || err?.errno === -3 || /ERR_ABORTED|\(-3\)/.test(String(err?.message));
 }
 
+// Pré-aquece a próxima faixa em uma 2ª janela oculta totalmente muda; descartada se a fila mudar
+async function preload(videoId) {
+  if (!isVideoId(videoId)) {
+    destroyWarm();
+    return;
+  }
+  // [FEATURE:DOWNLOADS] INÍCIO — faixa já baixada carrega localmente em milissegundos, dispensa warmWin
+  if (deps?.resolveOfflineUrl?.(videoId)) {
+    destroyWarm();
+    return;
+  }
+  // [FEATURE:DOWNLOADS] FIM
+  if (warmWin && !warmWin.isDestroyed() && warmId === videoId) return;
+  destroyWarm();
+  const myGen = ++warmGen;
+  const myEpoch = epoch;
+  try {
+    const w = await spawnWindow({ muted: true });
+    if (myGen !== warmGen || myEpoch !== epoch) {
+      if (!w.isDestroyed()) w.destroy();
+      return;
+    }
+    warmWin = w;
+    warmId = videoId;
+    await w.loadURL(WATCH_URL + videoId);
+  } catch {
+    if (warmWin && myGen === warmGen) destroyWarm();
+  }
+}
+
 async function load(videoId, shouldAutoplay) {
   if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
   const gen = ++loadGen;
   // Antes dos awaits: um pause/play dado enquanto a janela abre vale mais que o pedido de carga (não pode ser sobrescrito depois)
   autoplay = shouldAutoplay !== false;
+  // [FEATURE:DOWNLOADS] INÍCIO — caminho prioritário offline: toca do disco local sem rede e sem anúncios
+  const offlineUrl = deps?.resolveOfflineUrl?.(videoId);
+  if (offlineUrl) {
+    destroyWarm();
+    const w = await ensureWindow();
+    if (gen !== loadGen) return;
+    if (w.isDestroyed()) throw new Error("O player foi encerrado.");
+    try {
+      await w.loadURL(offlineUrl);
+    } catch (err) {
+      if (!isAbortError(err)) throw err;
+    }
+    return;
+  }
+  // [FEATURE:DOWNLOADS] FIM
+
+  // Caminho rápido: a faixa já está aquecida em warmWin -> promove sem esperar navegação e libera o heap da janela anterior
+  if (warmWin && !warmWin.isDestroyed() && warmId === videoId) {
+    const promoted = warmWin;
+    warmWin = null;
+    warmId = "";
+    warmGen += 1;
+    const old = win;
+    win = promoted;
+    if (old && old !== promoted && !old.isDestroyed()) old.destroy();
+    promoted.webContents.setAudioMuted(false);
+    if (deps.showWindow) promoted.showInactive();
+    promoted.webContents.send("player:cmd", {
+      type: "activate",
+      value: {
+        eq: settings.eq,
+        preamp: settings.preamp,
+        volume: settings.volume,
+        normalize: settings.normalize,
+        autoplay
+      }
+    });
+    return;
+  }
+  destroyWarm();
+
   const w = await ensureWindow();
   await syncCookies(session.fromPartition(PARTITION)); // troca de conta entre faixas
   if (gen !== loadGen) return; // pedido mais novo assumiu: o último vence
@@ -210,8 +325,18 @@ function command(type, value) {
   if (type === "pause") autoplay = false;
   if (type === "volume") settings.volume = Math.max(0, Math.min(1, Number(value) || 0));
   if (type === "eq" && Array.isArray(value)) settings.eq = value.slice(0, 5).map((g) => Number(g) || 0);
+  if (type === "preamp") settings.preamp = Math.max(-12, Math.min(12, Number(value) || 0));
   if (type === "normalize") settings.normalize = value === true;
-  const sent = type === "volume" ? settings.volume : type === "eq" ? settings.eq : type === "normalize" ? settings.normalize : value;
+  const sent =
+    type === "volume"
+      ? settings.volume
+      : type === "eq"
+        ? settings.eq
+        : type === "preamp"
+          ? settings.preamp
+          : type === "normalize"
+            ? settings.normalize
+            : value;
   if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: sent });
 }
 
@@ -220,6 +345,7 @@ function command(type, value) {
 async function destroy({ wipe = false } = {}) {
   epoch += 1;
   loadGen += 1;
+  destroyWarm();
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
   if (!wipe) return true;
@@ -240,4 +366,4 @@ async function destroy({ wipe = false } = {}) {
   return ok;
 }
 
-module.exports = { init, load, command, destroy };
+module.exports = { init, load, preload, command, destroy };

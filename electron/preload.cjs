@@ -49,7 +49,13 @@ const api = {
     replaceInPlaylist: (playlistId, oldVideoId, oldSetVideoId, newVideoId, force) =>
       ipcRenderer.invoke("ytm:playlist-replace", { playlistId, oldVideoId, oldSetVideoId, newVideoId, force }),
     removeDuplicates: (playlistId) => ipcRenderer.invoke("ytm:playlist-dedupe", { playlistId }),
-    createPlaylist: (title, videoId) => ipcRenderer.invoke("ytm:playlist-create", { title, videoId }),
+    updatePlaylist: (playlistId, fields) => ipcRenderer.invoke("ytm:playlist-update", { playlistId, ...fields }),
+    deletePlaylist: (playlistId) => ipcRenderer.invoke("ytm:playlist-delete", { playlistId }),
+    createPlaylist: (title, videoIdOrIds) =>
+      ipcRenderer.invoke(
+        "ytm:playlist-create",
+        Array.isArray(videoIdOrIds) ? { title, videoIds: videoIdOrIds } : { title, videoId: videoIdOrIds }
+      ),
     lyrics: (track) => ipcRenderer.invoke("ytm:lyrics", track),
     coverColor: (url) => ipcRenderer.invoke("ytm:cover-color", url)
   },
@@ -61,7 +67,9 @@ const api = {
     seek: (seconds) => ipcRenderer.send("player:seek", seconds),
     setVolume: (volume) => ipcRenderer.send("player:volume", volume),
     setEq: (gains) => ipcRenderer.send("player:eq", gains),
+    setPreamp: (db) => ipcRenderer.send("player:preamp", db),
     setNormalize: (on) => ipcRenderer.send("player:normalize", on === true),
+    preload: (id) => ipcRenderer.send("player:preload", id),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);
       ipcRenderer.on("player:state", handler);
@@ -89,6 +97,21 @@ const api = {
       return () => ipcRenderer.removeListener("security:locked", handler);
     }
   },
+  // [FEATURE:DOWNLOADS] INÍCIO — API segura de Downloads Offline
+  downloads: {
+    list: () => ipcRenderer.invoke("downloads:list"),
+    add: (tracks) => ipcRenderer.invoke("downloads:add", tracks),
+    remove: (id) => ipcRenderer.invoke("downloads:remove", id),
+    cancel: (id) => ipcRenderer.invoke("downloads:cancel", id),
+    clear: () => ipcRenderer.invoke("downloads:clear"),
+    lyrics: (id) => ipcRenderer.invoke("downloads:lyrics", id),
+    onState: (callback) => {
+      const handler = (_event, state) => callback(state);
+      ipcRenderer.on("downloads:state", handler);
+      return () => ipcRenderer.removeListener("downloads:state", handler);
+    }
+  },
+  // [FEATURE:DOWNLOADS] FIM
   // Utilitários
   openExternal: (url) => ipcRenderer.invoke("open-external", url),
   getAppVersion: () => ipcRenderer.invoke("app:get-version"),
@@ -107,6 +130,7 @@ const api = {
   maximize: () => ipcRenderer.send("window-maximize"),
   close: () => ipcRenderer.send("window-close"),
   isMaximized: () => ipcRenderer.invoke("window-is-maximized"),
+  setMiniMode: (enabled) => ipcRenderer.invoke("window-set-mini", enabled === true),
   onMaximizedChange: (callback) => {
     const handler = (_event, maximized) => callback(maximized === true);
     ipcRenderer.on("window:maximized", handler);
@@ -132,9 +156,11 @@ if (IS_DEV) {
   });
 }
 
-// Perfil de teste E2E (main não empacotado + YIMUSIC_TEST_USER_DATA): os testes logados apagam a playlist temporária
-if (Array.isArray(process?.argv) && process.argv.includes("--yimusic-test")) {
-  api.ytm.deletePlaylist = (playlistId) => ipcRenderer.invoke("ytm:playlist-delete", { playlistId });
-}
-
+Object.freeze(api.ytm);
+Object.freeze(api.player);
+Object.freeze(api.security);
+Object.freeze(api.desktop);
+// [FEATURE:DOWNLOADS] INÍCIO
+Object.freeze(api.downloads);
+// [FEATURE:DOWNLOADS] FIM
 contextBridge.exposeInMainWorld("electronAPI", Object.freeze(api));

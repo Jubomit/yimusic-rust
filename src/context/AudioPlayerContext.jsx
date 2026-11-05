@@ -11,9 +11,12 @@ import {
   ACCOUNT_KEY,
   SESSION_KEY,
   SEARCH_HISTORY_KEY,
+  HISTORY_KEY,
   loadPrefs,
   loadSession,
   saveSession,
+  loadHistory,
+  saveHistory,
   writeJson,
   removeKeys
 } from "./player/storage";
@@ -25,6 +28,9 @@ import { useEqualizer } from "./player/useEqualizer";
 import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
 import { useDesktopPrefs } from "./player/useDesktopPrefs";
 import { resetLyricsOffsets } from "./player/lyricsOffset";
+// [FEATURE:DOWNLOADS] INÍCIO
+import { useDownloads } from "./player/useDownloads";
+// [FEATURE:DOWNLOADS] FIM
 
 // Valor do contexto com identidade estável: funções viram proxies fixos que chamam a versão mais recente
 // e o objeto só muda quando algum campo que não é função muda (comparação rasa). Sem isso todo render
@@ -99,7 +105,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [isMiniPlayer, setIsMiniPlayer] = useState(false);
 
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(loadHistory);
 
   // Conta saiu: nada da reprodução anterior pode sobrar para a próxima
   const resetPlayback = () => {
@@ -154,6 +160,9 @@ export const AudioPlayerProvider = ({ children }) => {
   const privatePlaylists = usePrivatePlaylists();
   const equalizer = useEqualizer(initialPrefs);
   const desktop = useDesktopPrefs();
+  // [FEATURE:DOWNLOADS] INÍCIO
+  const downloadsState = useDownloads({ enabled: accountOk && !locked, showToast });
+  // [FEATURE:DOWNLOADS] FIM
 
   // Logout/pânico: esquece também os dados locais do usuário (curtidas e histórico) para não vazar para a próxima conta
   const clearLocalUserData = () => {
@@ -162,7 +171,22 @@ export const AudioPlayerProvider = ({ children }) => {
     privatePlaylists.resetPrivatePlaylists();
     resetLyricsOffsets();
     setSleepTimerState(null);
-    removeKeys(ACCOUNT_KEY, SESSION_KEY, SEARCH_HISTORY_KEY);
+    removeKeys(ACCOUNT_KEY, SESSION_KEY, SEARCH_HISTORY_KEY, HISTORY_KEY);
+  };
+
+  const clearHistory = () => {
+    const prev = history;
+    setHistory([]);
+    removeKeys(HISTORY_KEY);
+    return prev;
+  };
+
+  const restoreHistory = (items) => {
+    if (Array.isArray(items) && items.length) setHistory(items);
+  };
+
+  const removeFromHistory = (trackId) => {
+    setHistory((prev) => prev.filter((t) => t.id !== trackId));
   };
 
   // Estados do player oculto
@@ -170,7 +194,21 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isBuffering, setIsBuffering] = useState(false);
 
   // Faixa atual com as cores da capa (quando já extraídas) e suas letras
-  const currentTrack = useCoverTheme(queue[currentTrackIndex] || EMPTY_TRACK);
+  // [FEATURE:DOWNLOADS] INÍCIO — usa capa e cores locais quando a faixa atual já está baixada (funciona offline)
+  const rawQueueTrack = queue[currentTrackIndex] || EMPTY_TRACK;
+  const resolvedQueueTrack = useMemo(() => {
+    if (!rawQueueTrack.id || !downloadsState.downloadedSet.has(rawQueueTrack.id)) return rawQueueTrack;
+    const local = downloadsState.downloadedTracks.find((t) => t.id === rawQueueTrack.id);
+    if (!local) return rawQueueTrack;
+    return {
+      ...rawQueueTrack,
+      cover: local.cover || rawQueueTrack.cover,
+      color: local.color || rawQueueTrack.color,
+      secondaryColor: local.secondaryColor || rawQueueTrack.secondaryColor
+    };
+  }, [rawQueueTrack, downloadsState.downloadedSet, downloadsState.downloadedTracks]);
+  const currentTrack = useCoverTheme(resolvedQueueTrack);
+  // [FEATURE:DOWNLOADS] FIM
   const lyrics = useLyrics(currentTrack);
 
   // Valores atuais para os callbacks de eventos do player (evita closures velhas)
@@ -188,11 +226,31 @@ export const AudioPlayerProvider = ({ children }) => {
   const endedRef = useRef(false); // a página atual avisou fim de faixa (silenciada até recarregar)
   const queueRef = useRef(queue);
   const playedRef = useRef(new Set()); // ids já sorteados no shuffle (repeat desligado termina quando acabam)
+  // Próxima faixa determinística para pré-aquecimento nos últimos ~22 s da faixa atual
+  const nextPreloadId = useMemo(() => {
+    if (!accountOk || locked || isShuffle || repeatMode === "one" || queue.length <= 1 || !currentTrack.id) return "";
+    const nextIdx = currentTrackIndex + 1 < queue.length ? currentTrackIndex + 1 : repeatMode === "all" ? 0 : -1;
+    const candidate = nextIdx >= 0 ? queue[nextIdx] : null;
+    return candidate?.id && candidate.id !== currentTrack.id ? candidate.id : "";
+  }, [accountOk, locked, isShuffle, repeatMode, queue, currentTrackIndex, currentTrack.id]);
+  const nextPreloadIdRef = useRef("");
+  const preloadedIdRef = useRef("");
   useLayoutEffect(() => {
     currentTrackRef.current = currentTrack;
     isPlayingRef.current = isPlaying;
     queueRef.current = queue;
+    nextPreloadIdRef.current = nextPreloadId;
   });
+  // Se a próxima faixa mudou (reordenação, shuffle, bloqueio), descarta a janela pré-aquecida antiga
+  useEffect(() => {
+    if (!isPlayerAvailable()) return;
+    if (preloadedIdRef.current && preloadedIdRef.current !== nextPreloadId) {
+      // A faixa pré-aquecida virou a atual (avanço da fila): o load() vai promovê-la; descartar aqui matava a janela aquecida
+      const promoted = preloadedIdRef.current === currentTrackRef.current.id;
+      preloadedIdRef.current = "";
+      if (!promoted) player.preload("");
+    }
+  }, [nextPreloadId]);
 
   // Carrega a faixa no player oculto. Falha de uma faixa que já foi trocada (troca rápida) é ignorada.
   // pageReadyRef: false entre o pedido de carga e a página nova responder; a página antiga (mesmo videoId)
@@ -270,6 +328,18 @@ export const AudioPlayerProvider = ({ children }) => {
       }
       if (s.duration > 0) setDuration(s.duration);
       setCurrentTime(s.currentTime);
+      // Pré-carrega a próxima faixa da fila nos últimos 22 s (troca quase instantânea ao acabar)
+      if (
+        s.playing &&
+        s.duration > 6 &&
+        s.duration - s.currentTime <= 22 &&
+        s.duration - s.currentTime > 1.2 &&
+        nextPreloadIdRef.current &&
+        preloadedIdRef.current !== nextPreloadIdRef.current
+      ) {
+        preloadedIdRef.current = nextPreloadIdRef.current;
+        player.preload(nextPreloadIdRef.current);
+      }
       // O botão segue o player real nos dois sentidos (o YouTube pausa/retoma sozinho, teclas de mídia do
       // Windows falam direto com a página oculta, erro passageiro de mídia...). Ignora o vai-e-vem logo
       // depois de um comando nosso e o início da faixa (carregando). O preload reenvia o estado a cada 1 s,
@@ -341,11 +411,65 @@ export const AudioPlayerProvider = ({ children }) => {
     if (isPlayerAvailable()) player.pause();
   }, []);
 
-  // Salva preferências do player
-  const { eqPreset, eqGains } = equalizer;
+  // Sincroniza o Mini-Player flutuante nativo (janela compacta alwaysOnTop no Electron)
+  // [FEATURE:DOWNLOADS] INÍCIO — Auto-cache opcional: baixa em segundo plano após 20 s ouvindo a mesma faixa
   useEffect(() => {
-    writeJson(PREFS_KEY, { volume, muted: isMuted, repeat: repeatMode, shuffle: isShuffle, autoRadio, normalize: normalizeVolume, eqPreset, eqGains });
-  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, eqPreset, eqGains]);
+    if (
+      !downloadsState.autoDownload ||
+      !accountOk ||
+      locked ||
+      !isPlaying ||
+      isAd ||
+      !currentTrack.id ||
+      downloadsState.downloadedSet.has(currentTrack.id) ||
+      downloadsState.queuedSet.has(currentTrack.id)
+    ) {
+      return undefined;
+    }
+    const id = currentTrack.id;
+    const timer = setTimeout(() => {
+      if (currentTrackRef.current.id === id && isPlayingRef.current) {
+        downloadsState.downloadTrack(currentTrackRef.current, { silent: true });
+      }
+    }, 20_000);
+    return () => clearTimeout(timer);
+  }, [
+    downloadsState.autoDownload,
+    downloadsState.downloadedSet,
+    downloadsState.queuedSet,
+    downloadsState.downloadTrack,
+    accountOk,
+    locked,
+    isPlaying,
+    isAd,
+    currentTrack.id
+  ]);
+  // [FEATURE:DOWNLOADS] FIM
+  useEffect(() => {
+    window.electronAPI?.setMiniMode?.(Boolean(isMiniPlayer && accountOk && !locked));
+  }, [isMiniPlayer, accountOk, locked]);
+
+  // Persiste o histórico de reprodução enquanto logado
+  useEffect(() => {
+    if (accountOk) saveHistory(history);
+  }, [history, accountOk]);
+
+  // Salva preferências do player
+  const { eqPreset, eqGains, eqPreamp, customEqPresets } = equalizer;
+  useEffect(() => {
+    writeJson(PREFS_KEY, {
+      volume,
+      muted: isMuted,
+      repeat: repeatMode,
+      shuffle: isShuffle,
+      autoRadio,
+      normalize: normalizeVolume,
+      eqPreset,
+      eqGains,
+      eqPreamp,
+      customEqPresets
+    });
+  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, eqPreset, eqGains, eqPreamp, customEqPresets]);
 
   // Carrega a faixa quando ela muda (com trava de autenticação estrita).
   // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
@@ -371,9 +495,11 @@ export const AudioPlayerProvider = ({ children }) => {
     setCurrentTime(0);
     setDuration(track.duration || 0);
 
-    // Adiciona ao histórico de reprodução
-    setHistory((prev) => [track, ...prev.filter((item) => item.id !== track.id)].slice(0, 30));
+    // Adiciona ao histórico de reprodução (com carimbo de horário)
+    setHistory((prev) => [{ ...track, playedAt: Date.now() }, ...prev.filter((item) => item.id !== track.id)].slice(0, 100));
 
+    // Se era a faixa pré-aquecida, ela está prestes a ser promovida por load()
+    if (preloadedIdRef.current === track.id) preloadedIdRef.current = "";
     loadInPlayer(track.id, track.title, isPlayingRef.current);
     // A faixa vem da ref (atualizada antes); só a troca de id ou de conta recarrega
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -634,6 +760,51 @@ export const AudioPlayerProvider = ({ children }) => {
     if (at <= currentTrackIndex) setCurrentTrackIndex(currentTrackIndex + 1);
   };
 
+  // Reordena um item da fila sem interromper a faixa atual
+  const moveQueueItem = (fromIndex, toIndex) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= queue.length ||
+      toIndex >= queue.length
+    ) {
+      return;
+    }
+    const next = [...queue];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    let nextIdx = currentTrackIndex;
+    if (fromIndex === currentTrackIndex) nextIdx = toIndex;
+    else if (fromIndex < currentTrackIndex && toIndex >= currentTrackIndex) nextIdx -= 1;
+    else if (fromIndex > currentTrackIndex && toIndex <= currentTrackIndex) nextIdx += 1;
+    setQueue(next);
+    setCurrentTrackIndex(nextIdx);
+  };
+
+  // Limpa o restante da fila mantendo só a faixa atual (devolve snapshot para Desfazer)
+  const clearQueue = () => {
+    if (queue.length <= 1) return null;
+    const snapshot = { queue: [...queue], index: currentTrackIndex };
+    const current = queue[currentTrackIndex];
+    if (current?.id) {
+      setQueue([current]);
+      setCurrentTrackIndex(0);
+    } else {
+      setQueue([]);
+      setCurrentTrackIndex(0);
+    }
+    return snapshot;
+  };
+
+  const restoreFullQueue = (snapshot) => {
+    if (!snapshot?.queue?.length) return;
+    const curId = currentTrackRef.current.id;
+    const idx = curId ? snapshot.queue.findIndex((t) => t.id === curId) : snapshot.index;
+    setQueue(snapshot.queue);
+    setCurrentTrackIndex(idx >= 0 ? idx : Math.min(snapshot.index || 0, snapshot.queue.length - 1));
+  };
+
   // "Tocar a seguir" / "Adicionar à fila": devolvem "ok", "current" (já tocando) ou "exists" (já na fila).
   // Sem nada tocando, a faixa simplesmente começa. A fila nunca guarda o mesmo id duas vezes.
   const playNext = (track) => {
@@ -776,22 +947,38 @@ export const AudioPlayerProvider = ({ children }) => {
   const stablePlayNext = useEvent(playNext);
   const stableAddToQueue = useEvent(addToQueue);
   const trackActions = useMemo(
-    () => ({ playTrack: stablePlayTrack, toggleLike: stableToggleLike, playNext: stablePlayNext, addToQueue: stableAddToQueue }),
-    [stablePlayTrack, stableToggleLike, stablePlayNext, stableAddToQueue]
+    () => ({
+      playTrack: stablePlayTrack,
+      toggleLike: stableToggleLike,
+      playNext: stablePlayNext,
+      addToQueue: stableAddToQueue,
+      // [FEATURE:DOWNLOADS] INÍCIO — Ações estáveis de download offline para TrackMenu e cartões
+      downloadTrack: downloadsState.downloadTrack,
+      removeDownload: downloadsState.removeDownload,
+      cancelDownload: downloadsState.cancelDownload
+      // [FEATURE:DOWNLOADS] FIM
+    }),
+    [stablePlayTrack, stableToggleLike, stablePlayNext, stableAddToQueue, downloadsState.downloadTrack, downloadsState.removeDownload, downloadsState.cancelDownload] // [FEATURE:DOWNLOADS]
   );
 
   // Linhas de lista leem isto (useTrackFlags) em vez do contexto inteiro
   const { likedSet } = likes;
   const { privateSet } = privatePlaylists;
+  // [FEATURE:DOWNLOADS] INÍCIO — Conjunto de faixas baixadas para o selo offline nas linhas
+  const { downloadedSet } = downloadsState;
+  // [FEATURE:DOWNLOADS] FIM
   useLayoutEffect(() => {
-    rowState.set({ currentTrackId: currentTrack.id, isPlaying, likedSet, privateSet });
-  }, [currentTrack.id, isPlaying, likedSet, privateSet]);
+    rowState.set({ currentTrackId: currentTrack.id, isPlaying, likedSet, privateSet, downloadedSet }); // [FEATURE:DOWNLOADS]
+  }, [currentTrack.id, isPlaying, likedSet, privateSet, downloadedSet]); // [FEATURE:DOWNLOADS]
 
   const value = useStableValue({
         queue,
         setQueue,
         removeFromQueue,
         restoreQueueItem,
+        moveQueueItem,
+        clearQueue,
+        restoreFullQueue,
         currentTrack,
         currentTrackIndex,
         isPlaying,
@@ -816,11 +1003,15 @@ export const AudioPlayerProvider = ({ children }) => {
         changeVolume,
         toggleMute,
         history,
+        clearHistory,
+        restoreHistory,
+        removeFromHistory,
         isAd,
         isBuffering,
         // Curtidas
         toggleLike: stableToggleLike,
         isLiked: likes.isLiked,
+        likesLoading: likes.likesLoading,
         likedTrackIds: likes.likedTrackIds,
         likedSet: likes.likedSet,
         likedTracksData: likes.likedTracksData,
@@ -848,6 +1039,9 @@ export const AudioPlayerProvider = ({ children }) => {
         togglePrivatePlaylist: privatePlaylists.togglePrivatePlaylist,
         // Windows: fechar para a bandeja, progresso no ícone (desktopPrefs, setDesktopPref)
         ...desktop,
+        // [FEATURE:DOWNLOADS] INÍCIO — estado e ações de Downloads Offline
+        ...downloadsState,
+        // [FEATURE:DOWNLOADS] FIM
         // Conta de usuário & sincronização (userAccount, connectAccount, disconnectAccount, syncLibrary...)
         ...account,
         clearLocalUserData

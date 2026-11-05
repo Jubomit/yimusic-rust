@@ -1,9 +1,9 @@
 import React from "react";
-import { 
-  Home, 
-  Compass, 
-  Library, 
-  Heart, 
+import {
+  Home,
+  Compass,
+  Library,
+  Heart,
   DownloadCloud,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,12 +16,23 @@ import { pressable } from "../utils/a11y";
 import { isSystemPlaylist } from "../utils/playlists";
 import { CoverImage } from "./MainViews/shared";
 
-
-export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPlaylist, collapsed = false, onToggleCollapsed }) => {
-  const { likedTrackIds, isPlaylistPrivate } = useAudioPlayer();
+export const Sidebar = ({
+  activeTab,
+  setActiveTab,
+  selectedPlaylist,
+  onSelectPlaylist,
+  collapsed = false,
+  onToggleCollapsed
+}) => {
+  // [FEATURE:DOWNLOADS] INÍCIO — Contadores de faixas baixadas e fila ativa na barra lateral
+  const { likedTrackIds, likesLoading, isPlaylistPrivate, downloadedTracks, downloadQueue, downloadsLoading } = useAudioPlayer();
+  const activeDownloads = (downloadQueue || []).filter((q) => q.status !== "error").length;
+  // [FEATURE:DOWNLOADS] FIM
   const { data } = useYtm(isYtmAvailable() ? "library" : null, () => ytm.library());
   // Só playlists de verdade: Curtidas (LM) e Episódios (SE) já têm entrada própria e álbuns ficam na Biblioteca
-  const playlists = (data?.playlists || []).filter((pl) => pl.kind === "playlist" && !isSystemPlaylist(pl) && !isPlaylistPrivate(pl.id));
+  const playlists = (data?.playlists || []).filter(
+    (pl) => pl.kind === "playlist" && !isSystemPlaylist(pl) && !isPlaylistPrivate(pl.id)
+  );
 
   return (
     <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
@@ -70,9 +81,9 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
           onClick={() => setActiveTab("liked")}
           title="Músicas Curtidas"
         >
-          <Heart size={20} className="nav-icon text-rose-500" />
+          <Heart size={20} className="nav-icon" />
           <span>Músicas Curtidas</span>
-          <span className="nav-badge">{likedTrackIds.length}</span>
+          <span className="nav-badge">{likesLoading ? "–" : likedTrackIds.length}</span>
         </button>
 
         <button
@@ -82,7 +93,17 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
         >
           <DownloadCloud size={20} className="nav-icon" />
           <span>Downloads</span>
-          <span className="nav-badge nav-badge-soon">Em breve</span>
+          {/* [FEATURE:DOWNLOADS] INÍCIO — Badge dinâmico de downloads offline */}
+          {activeDownloads > 0 ? (
+            <span className="nav-badge nav-badge-downloading" title="Downloads em andamento">
+              ↓ {activeDownloads}
+            </span>
+          ) : downloadsLoading ? (
+            <span className="nav-badge">–</span>
+          ) : downloadedTracks?.length > 0 ? (
+            <span className="nav-badge">{downloadedTracks.length}</span>
+          ) : null}
+          {/* [FEATURE:DOWNLOADS] FIM */}
         </button>
 
         <button
@@ -103,7 +124,9 @@ export const Sidebar = ({ activeTab, setActiveTab, selectedPlaylist, onSelectPla
       </div>
 
       <div className="playlists-list custom-scrollbar">
-        {data && playlists.length === 0 && <p className="sidebar-empty-hint">Nenhuma playlist ainda</p>}
+        {data && playlists.length === 0 && (
+          <p className="sidebar-empty-hint">Nenhuma playlist ainda</p>
+        )}
         {playlists.map((pl) => (
           <div
             key={pl.id}

@@ -12,6 +12,9 @@
 @import './queue.css';
 @import './miniplayer.css';
 @import './views.css';
+/* [FEATURE:DOWNLOADS] INÍCIO — Estilos de Downloads Offline */
+@import './downloads.css';
+/* [FEATURE:DOWNLOADS] FIM */
 @import './scrollbar.css';
 @import './account.css';
 @import './login.css';

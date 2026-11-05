@@ -40,8 +40,12 @@ export const ytm = {
     call("replaceInPlaylist", playlistId, oldVideoId, oldSetVideoId, newVideoId, force),
   // Tira as cópias repetidas da playlist: { removed }
   removeDuplicates: (playlistId) => call("removeDuplicates", playlistId),
-  // Playlist nova (privada) já com a faixa: { playlistId, title }
-  createPlaylist: (title, videoId) => call("createPlaylist", title, videoId),
+  // Renomeia e/ou altera a descrição de uma playlist do usuário
+  updatePlaylist: (playlistId, fields) => call("updatePlaylist", playlistId, fields),
+  // Apaga uma playlist criada pelo usuário
+  deletePlaylist: (playlistId) => call("deletePlaylist", playlistId),
+  // Playlist nova (privada) já com uma faixa ou lista de videoIds: { playlistId, title }
+  createPlaylist: (title, videoIdOrIds) => call("createPlaylist", title, videoIdOrIds),
   lyrics: (track) =>
     call("lyrics", { id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }),
   // { color, secondaryColor } em hex, extraídas da capa (processo main)

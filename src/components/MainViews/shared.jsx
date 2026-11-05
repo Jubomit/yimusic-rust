@@ -1,7 +1,7 @@
 import React, { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
-import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock } from "lucide-react";
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
-import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE } from "../../context/player/live";
+import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE, FLAG_DOWNLOADED } from "../../context/player/live"; // [FEATURE:DOWNLOADS]
 import { useTrackMenu } from "../../context/TrackMenuContext";
 import { useOpenArtist } from "../../context/ArtistNavContext";
 import { formatDuration } from "../../utils/time";
@@ -268,6 +268,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
   const active = !!(flags & FLAG_ACTIVE);
   const isPlaying = !!(flags & FLAG_PLAYING);
   const liked = !!(flags & FLAG_LIKED);
+  const downloaded = !!(flags & FLAG_DOWNLOADED); // [FEATURE:DOWNLOADS]
   const copies = track.copies > 1 ? track.copies : 0;
   return (
     <div
@@ -286,6 +287,13 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
       <div className="track-row-meta">
         <span className="track-row-title">
           {track.title}
+          {/* [FEATURE:DOWNLOADS] INÍCIO — Selo de música salva para ouvir offline */}
+          {downloaded && (
+            <span className="track-downloaded-badge" title="Disponível offline" aria-label="Disponível offline">
+              <ArrowDownToLine size={13} strokeWidth={2.4} />
+            </span>
+          )}
+          {/* [FEATURE:DOWNLOADS] FIM */}
           {copies > 0 && (
             <span className="track-copies-badge" title={`Está ${copies} vezes nesta playlist`}>
               {copies}×
@@ -398,12 +406,87 @@ export const TrackListSection = ({ tracks }) => {
             </span>
             <span className="th-action"></span>
           </div>
-          {visible.map((track, idx) => (
-            <TrackRow key={track.id} track={track} queue={visible} index={idx} />
-          ))}
+          <VirtualTrackList tracks={visible} queue={visible} />
         </div>
       )}
     </>
+  );
+};
+
+const VIRTUALIZE_THRESHOLD = 60;
+const ROW_STRIDE = 62; // 60 px da linha + 2 px de gap
+const OVERSCAN = 10;
+
+// Renderiza só a janela visível de faixas em listas grandes (> 60 itens),
+// acompanhando a rolagem de .main-scroll-area sem pular altura.
+export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
+  const wrapRef = useRef(null);
+  const shouldVirtualize = tracks.length > VIRTUALIZE_THRESHOLD;
+  const [range, setRange] = useState(() => [0, Math.min(tracks.length, 32)]);
+
+  useEffect(() => {
+    if (!shouldVirtualize) return undefined;
+    const el = wrapRef.current;
+    const scroller = el?.closest(".main-scroll-area");
+    if (!el || !scroller) return undefined;
+
+    let rafId = 0;
+    const measure = () => {
+      rafId = 0;
+      const wrapRect = el.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const scrolledPast = Math.max(0, scrollerRect.top - wrapRect.top);
+      const viewH = scroller.clientHeight || 800;
+      const start = Math.max(0, Math.floor(scrolledPast / ROW_STRIDE) - OVERSCAN);
+      const end = Math.min(tracks.length, Math.ceil((scrolledPast + viewH) / ROW_STRIDE) + OVERSCAN);
+      setRange((prev) => (prev[0] === start && prev[1] === end ? prev : [start, end]));
+    };
+
+    const schedule = () => {
+      if (!rafId) rafId = requestAnimationFrame(measure);
+    };
+
+    measure();
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+    ro?.observe(scroller);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      scroller.removeEventListener("scroll", schedule);
+      ro?.disconnect();
+    };
+  }, [shouldVirtualize, tracks.length]);
+
+  const targetQueue = queue || tracks;
+  if (!shouldVirtualize) {
+    return tracks.map((track, idx) => (
+      <TrackRow key={track.id} track={track} queue={targetQueue} index={idx} menuCtx={menuCtx} />
+    ));
+  }
+
+  const start = Math.min(range[0], Math.max(0, tracks.length - 1));
+  const end = Math.max(start + 1, Math.min(tracks.length, range[1]));
+  const slice = tracks.slice(start, end);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="virtual-tracks-slice"
+      style={{
+        paddingTop: start * ROW_STRIDE,
+        paddingBottom: Math.max(0, (tracks.length - end) * ROW_STRIDE)
+      }}
+    >
+      {slice.map((track, i) => (
+        <TrackRow
+          key={track.id}
+          track={track}
+          queue={targetQueue}
+          index={start + i}
+          menuCtx={menuCtx}
+        />
+      ))}
+    </div>
   );
 };
 

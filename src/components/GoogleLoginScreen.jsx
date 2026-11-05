@@ -283,7 +283,7 @@ export const GoogleLoginScreen = () => {
 
         {!deviceAuthData && !isLoading && isElectron && (
           <button type="button" className="lg-ghost-btn" onClick={handleDeviceLogin} id="btn-google-login-device">
-            Entrar com código (sem biblioteca da conta)
+            Entrar com código — só busca e reprodução
           </button>
         )}
 

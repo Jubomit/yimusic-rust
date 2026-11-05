@@ -79,9 +79,10 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
         replaceBadNew: await y.replaceInPlaylist("PLabcdef", ok, undefined, "x".repeat(500)),
         replaceBadSet: await y.replaceInPlaylist("PLabcdef", ok, "a b<script>", "fJ9rUzIMcZQ"),
         replaceSame: await y.replaceInPlaylist("PLabcdef", ok, undefined, ok),
-        // só existe no perfil de teste (YIMUSIC_TEST_USER_DATA), e também valida
+        updateLm: await y.updatePlaylist("LM", { title: "x" }),
+        updateEmpty: await y.updatePlaylist("PLabcdef", {}),
         deleteType: typeof y.deletePlaylist,
-        deleteLm: await y.deletePlaylist?.("LM")
+        deleteLm: await y.deletePlaylist("LM")
       };
     });
     // Perfil de artista: só id de canal (UC + 22); tudo o mais é recusado antes de qualquer pedido
@@ -119,6 +120,23 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
 
     const maximized = await page.evaluate(() => window.electronAPI.isMaximized());
     assert.equal(typeof maximized, "boolean");
+
+    // [FEATURE:DOWNLOADS] INÍCIO — Ponte downloads congelada e IPC recusando entradas inválidas
+    const dlBad = await page.evaluate(async () => ({
+      frozen: Object.isFrozen(window.electronAPI.downloads),
+      listOk: await window.electronAPI.downloads.list(),
+      addBad: await window.electronAPI.downloads.add({ id: "../../etc", title: "x" }),
+      removeBad: await window.electronAPI.downloads.remove("../etc"),
+      cancelBad: await window.electronAPI.downloads.cancel("curto"),
+      lyricsBad: await window.electronAPI.downloads.lyrics("../etc")
+    }));
+    assert.equal(dlBad.frozen, true);
+    assert.equal(dlBad.listOk.success, true);
+    assert.equal(dlBad.addBad.success, false);
+    assert.equal(dlBad.removeBad.success, false);
+    assert.equal(dlBad.cancelBad.success, false);
+    assert.equal(dlBad.lyricsBad.success, false);
+    // [FEATURE:DOWNLOADS] FIM
 
     // Miniatura da barra de tarefas e bandeja existem no main
     const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
@@ -165,3 +183,92 @@ test("security.enc ilegível abre bloqueado e a purga libera", { timeout: 60_000
     await close();
   }
 });
+
+
+// [FEATURE:DOWNLOADS] INÍCIO — E2E do ciclo de disco, protocolo yimusic-media://, bloqueio por PIN e purga de pânico
+test("downloads offline: carrega índice/letra/capa local, bloqueia capa com PIN e limpa na purga", { timeout: 60_000 }, async () => {
+  const vid = "dQw4w9WgXcQ";
+  const vid2 = "fJ9rUzIMcZQ";
+  // JPEG mínimo válido 1x1 para testar <img> sob PROD_CSP + protocolo yimusic-media://
+  const tinyJpg = Buffer.from(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+    "base64"
+  );
+  const fakeWebm = Buffer.alloc(8192);
+  fakeWebm.set([0x1a, 0x45, 0xdf, 0xa3], 0);
+
+  const { page, pageErrors, userData, close } = await launch((dir) => {
+    const dlDir = path.join(dir, "downloads");
+    fs.mkdirSync(path.join(dlDir, "audio"), { recursive: true });
+    fs.mkdirSync(path.join(dlDir, "covers"), { recursive: true });
+    fs.mkdirSync(path.join(dlDir, "lyrics"), { recursive: true });
+    fs.writeFileSync(path.join(dlDir, "audio", `${vid}.webm`), fakeWebm);
+    fs.writeFileSync(path.join(dlDir, "audio", `${vid2}.webm`), fakeWebm);
+    fs.writeFileSync(path.join(dlDir, "covers", `${vid}.jpg`), tinyJpg);
+    fs.writeFileSync(
+      path.join(dlDir, "lyrics", `${vid}.json`),
+      JSON.stringify({ lines: [{ time: 0, text: "Linha offline" }], synced: true })
+    );
+    fs.writeFileSync(
+      path.join(dlDir, "index.json"),
+      JSON.stringify({
+        version: 1,
+        tracks: [
+          { id: vid, title: "Faixa Um", artist: "Artista", ext: "webm", downloadedAt: 2000 },
+          { id: vid2, title: "Faixa Dois", artist: "Artista", ext: "webm", downloadedAt: 1000 }
+        ]
+      })
+    );
+  });
+
+  try {
+    await page.getByText("Entrar com o Google").first().waitFor({ timeout: 20_000 });
+
+    const listed = await page.evaluate(() => window.electronAPI.downloads.list());
+    assert.equal(listed.success, true);
+    assert.equal(listed.data.tracks.length, 2);
+    assert.equal(listed.data.totalBytes, 16384);
+    assert.equal(listed.data.tracks[0].cover, `yimusic-media://local/cover/${vid}`);
+
+    const lyr = await page.evaluate((id) => window.electronAPI.downloads.lyrics(id), vid);
+    assert.equal(lyr.success, true);
+    assert.equal(lyr.data?.lines?.[0]?.text, "Linha offline");
+
+    const loadCoverImg = (id) =>
+      page.evaluate(
+        (u) =>
+          new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve(true);
+            img.onerror = () => resolve(false);
+            img.src = u;
+          }),
+        `yimusic-media://local/cover/${id}?t=${Date.now()}`
+      );
+
+    // Desbloqueado: <img> carrega a capa local sem violar PROD_CSP
+    assert.equal(await loadCoverImg(vid), true);
+
+    // Bloqueado por PIN: IPC recusado e capa local retorna 403
+    await page.evaluate(() => window.electronAPI.security.setPin("123456"));
+    await page.evaluate(() => window.electronAPI.security.lock());
+    await assert.rejects(page.evaluate(() => window.electronAPI.downloads.list()));
+    assert.equal(await loadCoverImg(vid), false);
+
+    // Destrava, remove 1 faixa e confirma remoção do disco
+    await page.evaluate(() => window.electronAPI.security.unlock("123456"));
+    const rem = await page.evaluate((id) => window.electronAPI.downloads.remove(id), vid);
+    assert.equal(rem.success, true);
+    assert.equal(rem.data.state.tracks.length, 1);
+    assert.equal(fs.existsSync(path.join(userData, "downloads", "audio", `${vid}.webm`)), false);
+
+    // Purga de pânico destrói toda a pasta downloads/
+    await page.evaluate(() => window.electronAPI.panicPurge());
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(fs.existsSync(path.join(userData, "downloads")), false);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await close();
+  }
+});
+// [FEATURE:DOWNLOADS] FIM

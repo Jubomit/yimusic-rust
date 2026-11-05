@@ -7,9 +7,25 @@ import { AsyncState, EmptyState, TrackCard, PlaylistCard } from "./shared";
 import { pressable } from "../../utils/a11y";
 import { isSystemPlaylist } from "../../utils/playlists";
 import { normalize } from "../../utils/trackFilter";
+// [FEATURE:DOWNLOADS] INÍCIO — Formatação de tamanho em disco para o card Downloads Offline
+import { formatBytes } from "../../services/downloads";
+// [FEATURE:DOWNLOADS] FIM
 
 export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
-  const { likedTrackIds, likedSet, history, playTrack, likedTracksData, isPlaylistPrivate } = useAudioPlayer();
+  const {
+    likedTrackIds,
+    likedSet,
+    likesLoading,
+    history,
+    playTrack,
+    likedTracksData,
+    isPlaylistPrivate,
+    // [FEATURE:DOWNLOADS] INÍCIO — Dados dos downloads offline para o atalho da Biblioteca
+    downloadedTracks,
+    downloadsTotalBytes,
+    downloadsLoading
+    // [FEATURE:DOWNLOADS] FIM
+  } = useAudioPlayer();
   const [showPrivate, setShowPrivate] = useState(false);
   const [query, setQuery] = useState("");
   const [sortAz, setSortAz] = useState(false);
@@ -21,7 +37,9 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   const visible = showPrivate ? allPlaylists : allPlaylists.filter((pl) => !isPlaylistPrivate(pl.id));
   const q = normalize(query.trim());
   const filtered = q ? visible.filter((pl) => normalize(pl.title || "").includes(q)) : visible;
-  const playlists = sortAz ? [...filtered].sort((a, b) => (a.title || "").localeCompare(b.title || "", "pt-BR")) : filtered;
+  const playlists = sortAz
+    ? [...filtered].sort((a, b) => (a.title || "").localeCompare(b.title || "", "pt-BR"))
+    : filtered;
   const likedTracks = Object.values(likedTracksData).filter((t) => likedSet.has(t.id));
 
   return (
@@ -40,16 +58,17 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           </div>
           <div className="lib-card-info">
             <h2>Músicas Curtidas</h2>
-            <p>{likedTrackIds.length} faixas salvas</p>
+            <p>{likesLoading ? "Carregando…" : `${likedTrackIds.length} faixas salvas`}</p>
           </div>
           <button
             className="lib-play-hover"
             onClick={async (e) => {
               e.stopPropagation();
-              // Toca todas as curtidas da conta (não só as da sessão); sem rede/lista, cai nas locais ou abre a tela
               try {
                 const liked = await ytm.liked();
-                const tracks = (liked?.tracks || []).filter((t) => likedSet.has(t.id) || !likedTrackIds.length);
+                const tracks = (liked?.tracks || []).filter(
+                  (t) => likedSet.has(t.id) || !likedTrackIds.length
+                );
                 if (tracks.length > 0) return playTrack(tracks[0], tracks);
               } catch {
                 /* usa as locais */
@@ -62,28 +81,52 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           </button>
         </div>
 
-        {/* Recurso ainda não existe: sem ação (a tela Downloads continua só na barra lateral, marcada "Em breve") */}
-        <div className="lib-card lib-card-soon" role="group" aria-disabled="true" aria-label="Downloads Offline, em breve">
+        {/* [FEATURE:DOWNLOADS] INÍCIO — Card de acesso rápido aos Downloads Offline */}
+        <div className="lib-card downloads-gradient" {...pressable(() => setActiveTab("downloads"))}>
           <div className="lib-card-icon">
             <DownloadCloud size={32} />
           </div>
           <div className="lib-card-info">
             <h2>Downloads Offline</h2>
-            <p>Em breve</p>
+            <p>
+              {downloadsLoading
+                ? "Carregando…"
+                : downloadedTracks?.length > 0
+                  ? `${downloadedTracks.length} ${downloadedTracks.length === 1 ? "faixa" : "faixas"} • ${formatBytes(downloadsTotalBytes)}`
+                  : "0 faixas salvas"}
+            </p>
           </div>
+          <button
+            type="button"
+            className="lib-play-hover"
+            aria-label="Reproduzir downloads offline"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (downloadedTracks?.length > 0) playTrack(downloadedTracks[0], downloadedTracks);
+              else setActiveTab("downloads");
+            }}
+          >
+            <Play size={20} fill="currentColor" />
+          </button>
         </div>
+        {/* [FEATURE:DOWNLOADS] FIM */}
       </div>
 
       {history.length > 0 && (
         <section className="content-section">
           <div className="section-header">
-            <div className="flex items-center gap-2">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Clock size={18} />
-              <h2 className="section-title text-xl">Tocadas Recentemente</h2>
+              <h2 className="section-title">Tocadas Recentemente</h2>
             </div>
             {history.length > 4 && (
-              <button type="button" className="search-tag-chip" onClick={() => setShowAllRecent((v) => !v)} aria-expanded={showAllRecent}>
-                {showAllRecent ? "Ver menos" : `Ver tudo (${history.length})`}
+              <button
+                type="button"
+                className="search-tag-chip"
+                onClick={() => setShowAllRecent((v) => !v)}
+                aria-expanded={showAllRecent}
+              >
+                {showAllRecent ? "Ver menos" : `Mostrar (${history.length})`}
               </button>
             )}
           </div>
@@ -124,27 +167,51 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
                 maxLength={100}
               />
               {query && (
-                <button type="button" className="tracks-search-clear" onClick={() => setQuery("")} aria-label="Limpar busca">
+                <button
+                  type="button"
+                  className="tracks-search-clear"
+                  onClick={() => setQuery("")}
+                  aria-label="Limpar busca"
+                >
                   <X size={14} />
                 </button>
               )}
             </div>
-            <button type="button" className={`search-tag-chip${sortAz ? " active" : ""}`} onClick={() => setSortAz((v) => !v)} aria-pressed={sortAz}>
+            <button
+              type="button"
+              className={`search-tag-chip${sortAz ? " active" : ""}`}
+              onClick={() => setSortAz((v) => !v)}
+              aria-pressed={sortAz}
+            >
               A–Z
             </button>
           </div>
         )}
         <AsyncState loading={loading} error={error} onRetry={reload} />
-        {!loading && !error && playlists.length === 0 && (
-          query.trim() ? (
-            <EmptyState icon={Search} title="Nenhuma playlist encontrada" text={`Nada em “${query.trim()}”.`} />
+        {!loading &&
+          !error &&
+          playlists.length === 0 &&
+          (query.trim() ? (
+            <EmptyState
+              icon={Search}
+              title="Nenhuma playlist encontrada"
+              text={`Nada em “${query.trim()}”.`}
+            />
           ) : (
-            <EmptyState icon={ListMusic} title="Nenhuma playlist na sua biblioteca" text="Crie uma playlist pelo menu de uma faixa ou salve uma no YouTube Music." />
-          )
-        )}
+            <EmptyState
+              icon={ListMusic}
+              title="Nenhuma playlist na sua biblioteca"
+              text="Crie uma playlist pelo menu de uma faixa ou salve uma no YouTube Music."
+            />
+          ))}
         <div className="playlists-grid">
           {playlists.map((pl) => (
-            <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} showPrivate={showPrivate} />
+            <PlaylistCard
+              key={pl.id}
+              playlist={pl}
+              onOpen={onSelectPlaylist}
+              showPrivate={showPrivate}
+            />
           ))}
         </div>
       </section>

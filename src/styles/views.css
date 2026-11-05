@@ -161,8 +161,53 @@
 
 .detail-actions-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.playlist-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  max-width: 480px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--ov-05);
+  border: 1px solid var(--border-glass);
+}
+
+.playlist-edit-form input,
+.playlist-edit-form textarea {
+  width: 100%;
+  background: var(--ov-05);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  color: var(--c-white);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.playlist-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.am-btn.am-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+  color: #ffffff;
+}
+
+.am-btn.am-btn-primary:hover:not(:disabled) {
+  background: var(--accent-red-hover);
 }
 
 /* Biblioteca */

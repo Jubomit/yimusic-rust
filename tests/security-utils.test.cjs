@@ -7,6 +7,7 @@ const {
   isChannelId,
   cleanText,
   sanitizeEq,
+  sanitizePreamp,
   sanitizeVolume,
   sanitizeSeek,
   redactSecrets,
@@ -56,6 +57,15 @@ test("sanitizeEq exige 5 números e limita a ±24 dB", () => {
   assert.equal(sanitizeEq([0, 0, 0, 0, NaN]), null);
   assert.equal(sanitizeEq([0, 0, 0, 0, "1"]), null);
   assert.equal(sanitizeEq("x"), null);
+});
+
+test("sanitizePreamp limita a ±12 dB e recusa não números", () => {
+  assert.equal(sanitizePreamp(0), 0);
+  assert.equal(sanitizePreamp(-6.5), -6.5);
+  assert.equal(sanitizePreamp(20), 12);
+  assert.equal(sanitizePreamp(-30), -12);
+  assert.equal(sanitizePreamp(NaN), null);
+  assert.equal(sanitizePreamp("3"), null);
 });
 
 test("sanitizeVolume e sanitizeSeek", () => {
@@ -317,3 +327,65 @@ test("classifyInnertubeError: rede, sessão revogada (401) e o resto; 403 não r
   assert.equal(classifyInnertubeError({ message: "Request failed with status code 403" }), "error");
   assert.equal(classifyInnertubeError(undefined), "error");
 });
+
+
+// [FEATURE:DOWNLOADS] INÍCIO — Testes unitários de validação das URLs locais e metadados de Downloads Offline
+test("isLocalMediaUrl aceita só yimusic-media://local/{player,audio,cover} com videoId válido", () => {
+  const { isLocalMediaUrl } = require("../electron/security-utils.cjs");
+  assert.equal(isLocalMediaUrl("yimusic-media://local/player?v=dQw4w9WgXcQ"), true);
+  assert.equal(isLocalMediaUrl("yimusic-media://local/audio/dQw4w9WgXcQ"), true);
+  assert.equal(isLocalMediaUrl("yimusic-media://local/cover/dQw4w9WgXcQ"), true);
+  for (const bad of [
+    "https://local/cover/dQw4w9WgXcQ",
+    "yimusic-media://evil/cover/dQw4w9WgXcQ",
+    "yimusic-media://local:8080/cover/dQw4w9WgXcQ",
+    "yimusic-media://user:pw@local/cover/dQw4w9WgXcQ",
+    "yimusic-media://local/cover/../etc",
+    "yimusic-media://local/cover/curto",
+    "yimusic-media://local/player?v=../../etc",
+    "yimusic-media://local/other/dQw4w9WgXcQ",
+    null,
+    ""
+  ]) {
+    assert.equal(isLocalMediaUrl(bad), false, String(bad));
+  }
+});
+
+test("sanitizeDownloadTrack valida videoId, capa, artistas e cores", () => {
+  const { sanitizeDownloadTrack } = require("../electron/security-utils.cjs");
+  assert.equal(sanitizeDownloadTrack(null), null);
+  assert.equal(sanitizeDownloadTrack({ id: "../evil", title: "x" }), null);
+
+  const ok = sanitizeDownloadTrack({
+    id: "dQw4w9WgXcQ",
+    title: "  Never\u0000 Gonna ",
+    artist: "Rick Astley",
+    artists: [
+      { id: "UCuAXFkgsw1L7xaCfnd5JJOw", name: "Rick Astley" },
+      { id: "../bad", name: "Ignorar ID inválido" }
+    ],
+    album: "Whenever You Need Somebody",
+    duration: 213.4,
+    cover: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    color: "#112233",
+    secondaryColor: "javascript:alert(1)"
+  });
+  assert.equal(ok.id, "dQw4w9WgXcQ");
+  assert.equal(ok.title, "Never  Gonna");
+  assert.equal(ok.duration, 213);
+  assert.equal(ok.cover, "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+  assert.equal(ok.color, "#112233");
+  assert.equal(ok.secondaryColor, "");
+  assert.deepEqual(ok.artists, [
+    { id: "UCuAXFkgsw1L7xaCfnd5JJOw", name: "Rick Astley" },
+    { id: "", name: "Ignorar ID inválido" }
+  ]);
+
+  const badCover = sanitizeDownloadTrack({
+    id: "dQw4w9WgXcQ",
+    title: "Teste",
+    cover: "https://evil.example.com/cover.jpg"
+  });
+  assert.equal(badCover.cover, "");
+});
+// [FEATURE:DOWNLOADS] FIM

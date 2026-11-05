@@ -1,6 +1,5 @@
 /* Equalizador Modal */
-/* Param acima da PlayerBar: pausar/volume continuam clicáveis com o modal aberto
-   (antes o clique só fechava o modal e a música seguia) */
+/* Param acima da PlayerBar: pausar/volume continuam clicáveis com o modal aberto */
 .eq-modal-backdrop, .visualizer-overlay-modal, .queue-drawer-backdrop {
   position: fixed;
   inset: 0 0 var(--playerbar-height) 0;
@@ -15,8 +14,11 @@
 .eq-modal-card {
   animation: modalEnter 160ms cubic-bezier(0.16, 1, 0.3, 1);
   width: 620px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - var(--playerbar-height) - 28px);
+  overflow-y: auto;
   background: var(--bg-modal);
-  padding: 28px;
+  padding: 24px 26px;
   border-radius: var(--radius-lg);
   box-shadow: 0 20px 60px rgba(0, 0, 0, calc(var(--shadow-k) * 0.7));
 }
@@ -25,12 +27,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .eq-title-wrap {
   display: flex;
   align-items: center;
+  gap: 12px;
 }
 
 .eq-title-wrap h3 {
@@ -60,48 +63,172 @@
   background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
-  padding: 12px;
-  margin-bottom: 24px;
+  padding: 12px 14px 10px 10px;
+  margin-bottom: 14px;
 }
 
-.eq-svg {
-  width: 100%;
-  height: 100px;
-}
-
-.eq-db-indicator {
+.eq-curve-row {
   display: flex;
-  justify-content: space-between;
+  align-items: stretch;
+  gap: 8px;
+}
+
+/* Os rótulos seguem as linhas do SVG (viewBox 420x112: +12 dB em y=18, 0 dB em y=56, -12 dB em y=94);
+   a altura do eixo X é fixa (20px) para o cálculo bater com a altura do SVG */
+.eq-y-axis {
+  position: relative;
   font-size: 10px;
   color: var(--text-muted);
-  margin-top: 4px;
+  text-align: right;
+  min-width: 38px;
+  margin-bottom: 20px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.eq-y-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+
+.eq-y-axis span:nth-child(1) {
+  top: calc(18 / 112 * 100%);
+}
+
+.eq-y-axis span:nth-child(2) {
+  top: 50%;
+}
+
+.eq-y-axis span:nth-child(3) {
+  top: calc(94 / 112 * 100%);
+}
+
+.eq-curve-plot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Proporção do viewBox: sem altura fixa o SVG ficava menor que a caixa e os rótulos não batiam com os pontos */
+.eq-svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 420 / 112;
+  display: block;
+}
+
+/* Cada rótulo fica sob o seu ponto (left em % do viewBox, definido no JSX) */
+.eq-x-axis {
+  position: relative;
+  height: 20px;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-x-axis span {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Pré-amplificador */
+.eq-preamp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ov-04);
+  border: 1px solid var(--border-glass);
+  margin-bottom: 18px;
+}
+
+.eq-preamp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 112px;
+  gap: 8px;
+}
+
+.eq-preamp-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.eq-preamp-range {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  background: var(--ov-15);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.eq-preamp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent-red);
+  cursor: pointer;
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.eq-preamp-zero {
+  background: var(--ov-06);
+  border: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.eq-preamp-zero:hover:not(:disabled) {
+  color: var(--c-white);
+  background: var(--ov-12);
+}
+
+.eq-preamp-zero:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .eq-sliders-row {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .eq-band-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .eq-gain-val {
   font-size: 11px;
   font-weight: 700;
   color: var(--c-white);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Largura de layout = a do slider em pé (o range tem 120 px de comprimento, mas girado ocupa só ~16 px de largura).
-   Com 120 px por coluna as 5 colunas passavam do cartão e "Agudos / Ar" era cortado na borda direita. */
 .eq-slider-vertical-wrap {
   position: relative;
   width: 40px;
-  height: 140px;
+  height: 132px;
 }
 
 .eq-vertical-range {
@@ -110,7 +237,7 @@
   top: 50%;
   -webkit-appearance: none;
   appearance: none;
-  width: 120px;
+  width: 116px;
   height: 5px;
   transform: translate(-50%, -50%) rotate(-90deg);
   background: var(--ov-15);
@@ -141,26 +268,77 @@
   color: var(--text-muted);
 }
 
+.eq-presets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .presets-title {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--text-muted);
   display: block;
-  margin-bottom: 8px;
+}
+
+.eq-save-preset-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--ov-06);
+  border: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: var(--transition-ui);
+}
+
+.eq-save-preset-toggle:hover {
+  background: var(--ov-12);
+  color: var(--c-white);
+}
+
+.eq-save-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.eq-save-form input {
+  flex: 1;
+  min-width: 0;
+  background: var(--ov-05);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  color: var(--c-white);
+  font: inherit;
+  font-size: 12.5px;
 }
 
 .presets-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
+}
+
+.eq-custom-presets-block .presets-title {
+  margin-bottom: 8px;
 }
 
 .preset-btn {
   background: var(--ov-05);
   border: 1px solid var(--border-glass);
   color: var(--text-secondary);
+  font: inherit;
   font-size: 12px;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
@@ -168,9 +346,14 @@
   transition: var(--transition-ui);
 }
 
-.preset-btn:hover {
+.preset-btn:hover:not(:disabled) {
   background: var(--ov-10);
   color: var(--c-white);
+}
+
+.preset-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .preset-btn.active {
@@ -179,18 +362,77 @@
   border-color: var(--accent-red);
 }
 
+.preset-custom-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-glass);
+  background: var(--ov-05);
+  overflow: hidden;
+  transition: var(--transition-ui);
+}
+
+.preset-custom-pill.active {
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+}
+
+.preset-custom-apply {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.preset-custom-pill:hover:not(.active) .preset-custom-apply {
+  color: var(--c-white);
+}
+
+.preset-custom-pill.active .preset-custom-apply {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.preset-custom-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-left: 1px solid var(--border-glass);
+  color: var(--text-muted);
+  padding: 6px 7px;
+  cursor: pointer;
+}
+
+.preset-custom-pill.active .preset-custom-del {
+  color: rgba(255, 255, 255, 0.85);
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+
+.preset-custom-del:hover {
+  color: var(--tc-ff4d6d);
+  background: rgba(0, 0, 0, 0.18);
+}
+
 .eq-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-top: 4px;
 }
 
 .eq-reset-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  gap: 6px;
   background: none;
   border: none;
   color: var(--text-muted);
+  font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
@@ -205,8 +447,8 @@
   border: none;
   padding: 8px 20px;
   border-radius: var(--radius-full);
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
-

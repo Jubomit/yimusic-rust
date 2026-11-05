@@ -1,13 +1,29 @@
 /* ==========================================================================
-   MINI-PLAYER DESKTOP WIDGET (PIP MODE)
+   MINI-PLAYER DESKTOP WIDGET (ALWAYS-ON-TOP NATIVE WINDOW + WEB FALLBACK)
    ========================================================================== */
 
 .mini-player-overlay {
   position: fixed;
-  bottom: calc(var(--playerbar-height) + 16px); /* não cobre volume/EQ/fila da PlayerBar */
+  bottom: calc(var(--playerbar-height) + 16px);
   right: 24px;
   z-index: 500;
   animation: pop-widget 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* No Electron, a própria janela redimensiona para 368×166 e fica alwaysOnTop */
+.app-container.mini-window-mode > .titlebar,
+.app-container.mini-window-mode > .app-workspace,
+.app-container.mini-window-mode > .playerbar {
+  display: none !important;
+}
+
+.mini-player-overlay.is-native-window {
+  inset: 0;
+  bottom: 0;
+  right: 0;
+  width: 100vw;
+  height: 100vh;
+  animation: none;
 }
 
 @keyframes pop-widget {
@@ -17,13 +33,23 @@
 
 .mini-player-card {
   width: 320px;
-  background: rgba(14, 14, 18, 0.94);
+  background: rgba(14, 14, 18, 0.96);
   backdrop-filter: blur(30px);
   border: 1px solid var(--border-glass-hover);
   border-radius: var(--radius-lg);
   overflow: hidden;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 30px rgba(255, 0, 51, 0.15);
   position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.mini-player-overlay.is-native-window .mini-player-card {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  justify-content: space-between;
 }
 
 .mini-ambient-glow {
@@ -41,8 +67,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--border-glass);
+  flex-shrink: 0;
+}
+
+.mini-player-overlay.is-native-window .mini-topbar {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.mini-player-overlay.is-native-window .mini-top-actions,
+.mini-player-overlay.is-native-window button,
+.mini-player-overlay.is-native-window [role="slider"],
+.mini-player-overlay.is-native-window .artist-link {
+  -webkit-app-region: no-drag;
 }
 
 .mini-logo {
@@ -52,6 +91,14 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--text-secondary);
+}
+
+.mini-time-readout {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .mini-dot {
@@ -64,7 +111,7 @@
 .mini-top-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .mini-icon-btn {
@@ -72,27 +119,34 @@
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 3px;
+  padding: 4px;
   border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .mini-icon-btn:hover {
   color: white;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .mini-body {
   display: flex;
-  padding: 12px;
+  align-items: center;
+  padding: 12px 14px;
   gap: 12px;
+  flex: 1;
+  min-height: 0;
 }
 
 .mini-thumb-wrap {
-  width: 64px;
-  height: 64px;
-  border-radius: 8px;
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 
 .mini-thumb {
@@ -103,6 +157,7 @@
 
 .mini-details {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -110,26 +165,27 @@
 }
 
 .mini-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .mini-artist {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .mini-controls-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .mini-ctrl-btn, .mini-like-btn, .mini-lyrics-btn {
@@ -137,8 +193,10 @@
   border: none;
   color: var(--text-secondary);
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  padding: 2px;
 }
 
 .mini-ctrl-btn:hover, .mini-like-btn:hover, .mini-lyrics-btn:hover {
@@ -154,26 +212,39 @@
 }
 
 .mini-play-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: white;
   color: black;
   border: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+
+.mini-play-btn:hover {
+  transform: scale(1.06);
 }
 
 .mini-progress-bar {
-  height: 3px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
   width: 100%;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.mini-progress-bar:hover .mini-progress-fill,
+.mini-progress-bar:focus-visible .mini-progress-fill {
+  background: var(--tc-ff4d6d);
 }
 
 .mini-progress-fill {
   height: 100%;
   background: var(--accent-red);
+  transition: width 120ms linear;
 }
-

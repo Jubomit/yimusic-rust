@@ -387,7 +387,9 @@ async function playlist(id) {
     entries.push(...(pl.items || []).map((i) => playlistEntry(i, header.cover)).filter(Boolean));
     complete = !pl.has_continuation;
   }
-  const editable = /^PL/.test(pid) && entries.some((e) => e.setVideoId);
+  // Playlist vazia criada pelo usuário não tem itens com setVideoId, mas o cabeçalho traz ações de edição/exclusão
+  const headerEditable = entries.length === 0 && /deletePlaylist|playlistEdit|ACTION_SET_PLAYLIST/i.test(JSON.stringify(pl?.header || {}));
+  const editable = /^PL/.test(pid) && (entries.some((e) => e.setVideoId) || headerEditable);
   const { tracks, duplicates } = groupPlaylistItems(withoutRecentlyRemoved(pid, entries));
   if (/^PL/.test(pid)) members.set(pid, { tracks, at: Date.now() });
   return { id: pid, ...header, tracks, duplicates, editable, complete };
@@ -702,28 +704,56 @@ async function removeDuplicates({ playlistId }) {
   });
 }
 
-// Só para os testes apagarem a playlist temporária (canal registrado só no perfil de teste)
+// Renomeia e/ou edita a descrição de uma playlist do próprio usuário
+async function updatePlaylist({ playlistId, title, description }) {
+  const pid = userPlaylistId(playlistId);
+  requirePersonal();
+  const actions = [];
+  if (title !== undefined) {
+    const name = String(title || "").trim().slice(0, 150);
+    if (!name) throw Object.assign(new Error("Dê um nome à playlist."), { invalidInput: true });
+    actions.push({ action: "ACTION_SET_PLAYLIST_NAME", playlistName: name });
+  }
+  if (description !== undefined) {
+    if (typeof description !== "string") throw Object.assign(new Error("Descrição inválida."), { invalidInput: true });
+    actions.push({ action: "ACTION_SET_PLAYLIST_DESCRIPTION", playlistDescription: description.trim().slice(0, 1000) });
+  }
+  if (actions.length === 0) throw Object.assign(new Error("Nada para atualizar."), { invalidInput: true });
+  return withPlaylistLock(pid, async () => {
+    const result = await editPlaylist(pid, actions);
+    if (result === "failed") throw new Error("Não foi possível atualizar a playlist.");
+    return { playlistId: pid };
+  });
+}
+
+// Apaga uma playlist criada pelo próprio usuário
 async function deletePlaylist({ playlistId }) {
   const pid = userPlaylistId(playlistId);
   requirePersonal();
-  const client = await getClient();
-  const res = await client.actions.execute("/playlist/delete", { playlistId: pid });
-  members.delete(pid);
-  if (!res?.success) throw new Error("Não foi possível apagar a playlist.");
-  return { playlistId: pid };
+  return withPlaylistLock(pid, async () => {
+    const client = await getClient();
+    const res = await client.actions.execute("/playlist/delete", { playlistId: pid });
+    members.delete(pid);
+    if (!res?.success) throw new Error("Não foi possível apagar a playlist.");
+    return { playlistId: pid };
+  });
 }
 
-// Nova playlist (privada) já com a faixa
-async function createPlaylist({ title, videoId }) {
+// Nova playlist (privada) já com uma faixa ou lista de faixas (ex.: salvar fila)
+async function createPlaylist({ title, videoId, videoIds }) {
   const name = String(title || "").trim().slice(0, 150);
   if (!name) throw new Error("Dê um nome à playlist.");
-  if (!/^[\w-]{11}$/.test(String(videoId))) throw new Error("Faixa inválida.");
+  const rawIds = Array.isArray(videoIds) ? videoIds : [videoId];
+  const ids = [...new Set(rawIds.map((v) => String(v || "")).filter((v) => /^[\w-]{11}$/.test(v)))].slice(0, 200);
+  if (ids.length === 0 || (Array.isArray(videoIds) && ids.length !== new Set(videoIds).size && videoIds.some((v) => !/^[\w-]{11}$/.test(String(v || ""))))) {
+    throw new Error("Faixa inválida.");
+  }
   requirePersonal();
   const client = await getClient();
   const res = await client.actions.execute("/playlist/create", {
     title: name,
     privacyStatus: "PRIVATE",
-    videoIds: [String(videoId)]
+    videoIds: ids
   });
   const id = res?.data?.playlistId;
   if (!res?.success || typeof id !== "string") throw new Error("Não foi possível criar a playlist.");
@@ -931,6 +961,7 @@ module.exports = {
   replaceInPlaylist,
   artist,
   removeDuplicates,
+  updatePlaylist,
   deletePlaylist,
   createPlaylist,
   lyrics

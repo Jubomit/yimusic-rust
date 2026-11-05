@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Versão](https://img.shields.io/badge/Versão-1.1.1-red?style=for-the-badge)
+![Versão](https://img.shields.io/badge/Versão-1.1.4-red?style=for-the-badge)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-44-47848F?style=for-the-badge&logo=electron&logoColor=white)
@@ -26,28 +26,26 @@ O YiMusic (`productName`; pacote `yimusic`, autor Junior) usa **dados reais do Y
 
 ### Visual
 - Glassmorphism estilo Windows 11, temas **escuro, claro e automático**, luz ambiente que acompanha as cores da capa.
-- Barra de título própria com busca, mini player, equalizador, aviso de atualização e controles de janela.
-- Sidebar recolhível (72 px), layout responsivo (≤ 900 px e ≤ 640 px), skeletons de carregamento, toasts, transições de aba.
-- Acessibilidade: foco visível, `prefers-reduced-motion`, modais com trap de foco e Esc, contraste AA.
+- Barra de título própria com busca, mini player, equalizador e controles de janela.
+- Sidebar recolhível (72 px), listas grandes virtualizadas (> 60 faixas), skeletons de carregamento, toasts e transições de aba.
+- Acessibilidade: foco visível, `prefers-reduced-motion`, modais com trap de foco e Esc, rótulos ARIA nos controles de áudio/EQ, contraste AA.
 
 ### Reprodução e áudio
-- Play/pause, anterior/próxima, seek, volume, mudo, repeat (`off | all | one`), shuffle, fila (`QueueDrawer`).
-- **Equalizador de 5 bandas** (60 Hz, 250 Hz, 1 kHz, 4 kHz, 14 kHz; ±12 dB) com 6 presets: Plano, Bass Boost, Eletrônica/EDM, Realce Vocal, Rock, Acústico.
+- Play/pause, anterior/próxima, seek, volume, mudo, repeat (`off | all | one`), shuffle e **pré-aquecimento da próxima faixa** nos últimos ~22 s para transição quase instantânea.
+- **Fila completa** (`QueueDrawer`): separação de faixas anteriores × "A seguir", reordenação por arrastar ou setas, limpar fila com "Desfazer" e salvar a fila inteira como playlist privada no YouTube Music.
+- **Equalizador DSP de 5 bandas + Pré-amp** (60 Hz, 250 Hz, 1 kHz, 4 kHz, 14 kHz e Pré-amplificador ±12 dB), 6 presets recomendados + salvamento/exclusão de **presets personalizados**.
+- **Normalização de volume** (−14 LKFS), **rádio automático** ao fim da fila e **timer de sono** (Configurações → Reprodução).
 - **Visualizador de espectro** (32 barras, ~30 fps) e **tela "Tocando agora"** em tela cheia.
-- **Letras sincronizadas** (LRCLIB, com fallback de texto do YouTube Music); clique na linha para pular.
-- **Mini player** flutuante.
-- **Retomada de sessão:** volume, mudo, repeat, shuffle e EQ persistem; fila, faixa e posição voltam pausadas (≤ 100 faixas).
-- Curtir sincroniza com a conta (sessão por cookie); o histórico da conta é registrado pelo próprio YouTube.
+- **Letras sincronizadas** (LRCLIB, com ajuste de tempo ±10 s por faixa e fallback de texto do YouTube Music); clique na linha para pular.
+- **Mini player flutuante nativo** (`alwaysOnTop`, janela compacta 368×166 arrastável com barra de progresso interativa).
+- **Retomada de sessão e histórico local:** volume, mudo, repeat, shuffle, pré-amp e presets de EQ persistem; fila/posição (≤ 100 faixas) e **histórico de reprodução** (`ytm_play_history`, até 100 músicas) ficam salvos localmente e são apagados no logout/pânico.
 
-### Navegação
-- **Início** (recomendações reais + humores), **Explorar** (paradas, lançamentos e 8 gêneros), **Biblioteca**, **Músicas Curtidas**, **Busca** (debounce de 400 ms), **Detalhe de playlist/álbum**, **Configurações** (tema, bloqueio/privacidade, sobre com a versão).
-- **Downloads offline:** ainda não implementado (tela "em breve").
+### Navegação e gestão de playlists
+- **Início** (recomendações reais + humores), **Explorar** (paradas, lançamentos e gêneros), **Biblioteca**, **Músicas Curtidas**, **Downloads Offline** (áudio Opus/AAC + capa + letras sincronizadas salvos no disco, reprodução sem internet com EQ/normalização/espectro e modo "Baixar ao ouvir" — ver [docs/DOWNLOADS_OFFLINE.md](./docs/DOWNLOADS_OFFLINE.md)), **Busca** (músicas, vídeos, álbuns, playlists e abertura direta de links do YouTube), **Perfil de artista**, **Detalhe de playlist/álbum** e **Configurações**.
+- **Gestão completa de playlists da conta:** criar, adicionar faixa (com detecção de duplicata/versão), substituir na mesma posição, remover repetidas, renomear, editar descrição e excluir playlist.
 
 ### Segurança e privacidade
-- Sessão em cofre `vault.enc` (DPAPI), PIN com scrypt, auto-bloqueio (ociosidade, tela bloqueada, suspensão), purga de pânico, CSP, fuses, IPC validado, logs com redação. Sem telemetria.
-
-### Atualização automática
-- App instalado checa 10 s após abrir e a cada 4 h (GitHub Releases), baixa em segundo plano e instala ao fechar.
+- Sessão em cofre `vault.enc` (DPAPI), PIN com scrypt, auto-bloqueio (ociosidade, tela bloqueada, suspensão), purga de pânico, CSP única, fuses, IPC validado, logs com redação. Sem telemetria e sem auto-update remoto.
 
 ---
 
@@ -56,7 +54,7 @@ O YiMusic (`productName`; pacote `yimusic`, autor Junior) usa **dados reais do Y
 | Fluxo | Dá acesso a |
 |---|---|
 | **"Entrar com o Google"** — janela segura isolada (principal) | tudo: biblioteca, curtidas, home pessoal |
-| **Código no google.com/device** (link secundário) | busca e reprodução; **sem** biblioteca/curtidas |
+| **"Entrar com código — só busca e reprodução"** (secundário) | busca e reprodução; **sem** biblioteca/curtidas |
 | Cookie manual (só web/dev, "Opções avançadas") | igual ao principal |
 
 ```mermaid
@@ -168,12 +166,11 @@ Youtube-Music APP/
 | `npm run electron:dev` | Electron `--dev` (precisa do Vite) |
 | `npm run start:desktop` | Electron em modo produção (`dist/`) |
 | `npm run dist` | Build + instalador NSIS em `release/` (sem publicar) |
-| `npm run test:security` | 12 testes das funções puras de segurança |
-| `npm run security:check` | Auditoria estática (`--strict` no release) |
+| `npm run test:security` | Testes unitários das funções puras de segurança/busca/playlists (`node --test`) |
+| `npm run test:e2e` | Build + smoke/endurecimento E2E no Electron real (`playwright-core`, perfil descartável) |
+| `npm run security:check` | Auditoria estática (`--strict` antes de gerar o instalador) |
 | `npm run audit:prod` | `npm audit --omit=dev --audit-level=high` |
 | `npm run sbom` / `npm run hashes` | `release/sbom.json` / `release/SHA512SUMS.txt` |
-
-Não há testes de UI: verifique mudanças com `npm run lint`, `npm run build` e execução manual.
 
 ---
 
@@ -213,7 +210,7 @@ React 19 • Vite 8 • Electron 44 • `youtubei.js` 18 • `lucide-react` • 
 
 ## ⚠️ Limitações conhecidas
 
-Downloads offline não existem; troca de faixa leva ~1–2 s (sem gapless); anúncios podem aparecer em contas sem Premium; login por código não acessa biblioteca; setas do Header e sino ainda sem função.
+Downloads offline ainda não existem; faixas em modo aleatório ou pulo manual navegam na hora (~1–2 s), enquanto a sequência normal pré-aquece a próxima nos últimos ~22 s; anúncios podem aparecer em contas sem Premium; login por código não acessa biblioteca.
 
 ## 👨‍💻 Autor
 

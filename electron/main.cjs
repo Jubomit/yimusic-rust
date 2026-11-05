@@ -14,8 +14,11 @@ const { IS_DEV, IS_TEST_PROFILE, DEV_URL, CHROME_USER_AGENT, isAppFileUrl, isDev
 const logging = require("./logging.cjs");
 const auth = require("./auth.cjs");
 const { createIpcGuard } = require("./ipc-guard.cjs");
-const { registerIpcHandlers } = require("./ipc-handlers.cjs");
+const { registerIpcHandlers, applyMiniWindowMode } = require("./ipc-handlers.cjs");
 const desktop = require("./desktop.cjs");
+// [FEATURE:DOWNLOADS] INÍCIO
+const downloads = require("./downloads.cjs");
+// [FEATURE:DOWNLOADS] FIM
 
 const { writeDevErrorLog } = logging;
 
@@ -69,6 +72,9 @@ app.on("second-instance", () => desktop.showWindow());
 
 // Configura o User-Agent padrão global do Electron antes da criação de janelas
 app.userAgentFallback = CHROME_USER_AGENT;
+// [FEATURE:DOWNLOADS] INÍCIO — registra esquema privilegiado yimusic-media:// antes do whenReady
+downloads.registerScheme();
+// [FEATURE:DOWNLOADS] FIM
 
 // Desabilita recursos de WebAuthentication que disparam o pop-up nativo do Windows de chave de segurança física (USB)
 app.commandLine.appendSwitch("disable-features", "WebAuthentication,WebAuthnExtensions,WebAuthenticationUI");
@@ -212,6 +218,9 @@ function hardenMainSession() {
   mainSession.setPermissionCheckHandler((wc, permission) => allowPermission(wc, permission));
   mainSession.setDevicePermissionHandler(() => false);
   mainSession.on("will-download", (event) => event.preventDefault());
+  // [FEATURE:DOWNLOADS] INÍCIO — serve capas salvas localmente para a interface principal (recusado quando bloqueado)
+  mainSession.protocol.handle("yimusic-media", (req) => downloads.handleCoverRequest(req));
+  // [FEATURE:DOWNLOADS] FIM
   // A página do app é file://: sem filtro ela lia qualquer arquivo do disco (fetch/XHR/<img>). Só dist/
   mainSession.webRequest.onBeforeRequest({ urls: ["file://*/*"] }, (details, callback) =>
     callback({ cancel: !isAppFileUrl(details.url) })
@@ -254,6 +263,7 @@ app.whenReady().then(() => {
 
   lock.init({
     onLockChange: (locked) => {
+      if (locked && mainWindow && !mainWindow.isDestroyed()) applyMiniWindowMode(mainWindow, false);
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("security:locked", locked);
       desktop.refresh();
     }
@@ -263,11 +273,25 @@ app.whenReady().then(() => {
 
   const { secureHandle, isTrustedSender } = createIpcGuard({ getMainWindow });
 
+  // [FEATURE:DOWNLOADS] INÍCIO — inicializa motor de Downloads Offline
+  downloads.init({
+    sessionProvider: () => loadSecureSession(),
+    getMainWindow,
+    userAgent: CHROME_USER_AGENT,
+    ytmusic,
+    isLocked: () => lock.isLocked(),
+    onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "DownloadError", message: err?.message || String(err) })
+  });
+  // [FEATURE:DOWNLOADS] FIM
   // Player: janela oculta do YouTube Music
   player.init({
     sessionProvider: () => loadSecureSession(),
     getMainWindow,
     isAllowedUrl: isPlayerHost,
+    // [FEATURE:DOWNLOADS] INÍCIO — conecta reprodução local híbrida ao motor do player
+    resolveOfflineUrl: (id) => downloads.getOfflinePlayerUrl(id),
+    handlePlayerMediaRequest: (req) => downloads.handlePlayerMediaRequest(req),
+    // [FEATURE:DOWNLOADS] FIM
     userAgent: CHROME_USER_AGENT,
     isDev: IS_DEV,
     // Só em dev: YIMUSIC_SHOW_PLAYER=1 mostra a janela do player para depurar
@@ -300,6 +324,9 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   player.destroy();
   desktop.destroy();
+  // [FEATURE:DOWNLOADS] INÍCIO
+  downloads.stopWorker();
+  // [FEATURE:DOWNLOADS] FIM
 });
 
 app.on("window-all-closed", () => {

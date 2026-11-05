@@ -9,6 +9,18 @@
   gap: 2px;
 }
 
+.virtual-tracks-slice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.virtual-tracks-slice .top-track-row {
+  height: 60px;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 /* Busca + ordenação */
 .tracks-toolbar {
   display: flex;

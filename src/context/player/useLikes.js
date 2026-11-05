@@ -5,28 +5,42 @@ import { LIKED_KEY, readStringArray, writeJson, removeKeys } from "./storage";
 
 // Curtidas: ids persistidos + dados das faixas curtidas nesta sessão, sincronizados com a conta.
 // findTrack(id) acha a faixa quando toggleLike recebe só o id.
-// enabled: conta válida e app desbloqueado → traz as curtidas da conta já na abertura (o badge da Sidebar e o
-// card da Biblioteca liam só o localStorage e mostravam 0 até abrir "Músicas Curtidas"). Divide a consulta
-// ("liked") e o cache com a LikedView.
+// enabled: conta válida e app desbloqueado -> traz as curtidas da conta já na abertura e informa likesLoading
+// enquanto a 1ª consulta ainda não respondeu (evita mostrar "0" falso na Sidebar e na Biblioteca).
 export const useLikes = ({ findTrack, showToast, enabled = false }) => {
   const [likedTrackIds, setLikedTrackIds] = useState(() => readStringArray(LIKED_KEY));
-  const { data: accountLiked } = useYtm(enabled && isYtmAvailable() ? "liked" : null, () => ytm.liked());
+  const [syncedOnce, setSyncedOnce] = useState(false);
+  const { data: accountLiked, loading: accountLoading } = useYtm(enabled && isYtmAvailable() ? "liked" : null, () => ytm.liked());
 
   // Ids descurtidos nesta sessão: uma consulta de curtidas que começou antes da descurtida chegar ao servidor
   // pode ainda trazê-los; sem isso o merge abaixo devolveria a curtida
   const unlikedRef = useRef(new Set());
-
-  // Curtidas da conta passam a valer também localmente (mesma regra da LikedView)
-  useEffect(() => {
-    if (!accountLiked?.tracks?.length) return;
-    setLikedTrackIds((prev) => {
-      const merged = new Set(prev);
-      for (const t of accountLiked.tracks) if (!unlikedRef.current.has(t.id)) merged.add(t.id);
-      return merged.size === prev.length ? prev : [...merged];
-    });
-  }, [accountLiked]);
   // Dados das faixas curtidas nesta sessão (para exibir na tela de curtidas sem recarregar)
   const [likedTracksData, setLikedTracksData] = useState({});
+  const sessionLikedRef = useRef(likedTracksData);
+  sessionLikedRef.current = likedTracksData;
+
+  // Curtidas da conta passam a valer localmente e limpam ids antigos descurtidos fora do app
+  useEffect(() => {
+    if (!accountLiked || !Array.isArray(accountLiked.tracks)) return;
+    setSyncedOnce(true);
+    setLikedTrackIds((prev) => {
+      const nextSet = new Set();
+      for (const t of accountLiked.tracks) {
+        if (t?.id && !unlikedRef.current.has(t.id)) nextSet.add(t.id);
+      }
+      for (const id of Object.keys(sessionLikedRef.current)) {
+        if (!unlikedRef.current.has(id)) nextSet.add(id);
+      }
+      // Lista da conta truncada (teto de 1500 faixas/16 páginas ou continuação que falhou): não é a verdade completa.
+      // Mantém os ids locais, senão as curtidas mais antigas sumiriam e a lista truncada seria gravada em LIKED_KEY.
+      if (accountLiked.complete === false) {
+        for (const id of prev) if (!unlikedRef.current.has(id)) nextSet.add(id);
+      }
+      const next = [...nextSet];
+      return next.length === prev.length && next.every((id, i) => id === prev[i]) ? prev : next;
+    });
+  }, [accountLiked]);
 
   useEffect(() => {
     writeJson(LIKED_KEY, likedTrackIds);
@@ -74,13 +88,15 @@ export const useLikes = ({ findTrack, showToast, enabled = false }) => {
 
   const likedSet = useMemo(() => new Set(likedTrackIds), [likedTrackIds]);
   const isLiked = (trackId) => likedSet.has(trackId);
+  const likesLoading = Boolean(enabled && isYtmAvailable() && accountLoading && !syncedOnce && likedTrackIds.length === 0);
 
   const resetLikes = () => {
     unlikedRef.current.clear();
+    setSyncedOnce(false);
     setLikedTrackIds([]);
     setLikedTracksData({});
     removeKeys(LIKED_KEY);
   };
 
-  return { likedTrackIds, likedSet, setLikedTrackIds, likedTracksData, toggleLike, isLiked, resetLikes };
+  return { likedTrackIds, likedSet, likesLoading, setLikedTrackIds, likedTracksData, toggleLike, isLiked, resetLikes };
 };

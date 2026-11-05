@@ -25,8 +25,13 @@ export const PRIVATE_PLAYLISTS_KEY = "ytm_private_playlists";
 export const DESKTOP_PREFS_KEY = "ytm_desktop_prefs";
 export const LYRICS_OFFSETS_KEY = "ytm_lyrics_offsets";
 export const SEARCH_HISTORY_KEY = "ytm_search_history";
+export const HISTORY_KEY = "ytm_play_history";
+// [FEATURE:DOWNLOADS] INÍCIO
+export const AUTO_DOWNLOAD_KEY = "ytm_auto_download";
+// [FEATURE:DOWNLOADS] FIM
 
 const MAX_SAVED_QUEUE = 100;
+const MAX_SAVED_HISTORY = 100;
 const TRACK_FIELDS = ["id", "title", "artist", "album", "duration", "cover", "color", "secondaryColor"];
 
 export const readJson = (key) => {
@@ -62,9 +67,38 @@ export const readStringArray = (key) => {
 };
 
 // Preferências do player (volume, mudo, repeat, shuffle, EQ)
+const sanitizeCustomPresets = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id.trim().slice(0, 48) : "";
+    const name = typeof item.name === "string" ? item.name.trim().slice(0, 32) : "";
+    if (!id || !name || seen.has(id)) continue;
+    if (!Array.isArray(item.gains) || item.gains.length !== 5 || !item.gains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) continue;
+    const preamp = typeof item.preamp === "number" && Number.isFinite(item.preamp) ? Math.max(-12, Math.min(12, item.preamp)) : 0;
+    seen.add(id);
+    out.push({ id, name, gains: item.gains.map(Number), preamp });
+    if (out.length >= 20) break;
+  }
+  return out;
+};
+
 export const loadPrefs = () => {
   const p = readJson(PREFS_KEY);
-  const prefs = { volume: 0.8, muted: false, repeat: "all", shuffle: false, autoRadio: true, normalize: true, eqPreset: "flat", eqGains: [0, 0, 0, 0, 0] };
+  const prefs = {
+    volume: 0.8,
+    muted: false,
+    repeat: "all",
+    shuffle: false,
+    autoRadio: true,
+    normalize: true,
+    eqPreset: "flat",
+    eqGains: [0, 0, 0, 0, 0],
+    eqPreamp: 0,
+    customEqPresets: []
+  };
   if (!p || typeof p !== "object") return prefs;
   if (typeof p.autoRadio === "boolean") prefs.autoRadio = p.autoRadio;
   if (typeof p.normalize === "boolean") prefs.normalize = p.normalize;
@@ -72,9 +106,18 @@ export const loadPrefs = () => {
   if (typeof p.muted === "boolean") prefs.muted = p.muted;
   if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
   if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
+  if (typeof p.eqPreamp === "number" && Number.isFinite(p.eqPreamp) && Math.abs(p.eqPreamp) <= 12) {
+    prefs.eqPreamp = p.eqPreamp;
+  }
+  prefs.customEqPresets = sanitizeCustomPresets(p.customEqPresets);
   if (Array.isArray(p.eqGains) && p.eqGains.length === 5 && p.eqGains.every((g) => Number.isFinite(g) && Math.abs(g) <= 24)) {
     prefs.eqGains = p.eqGains;
-    prefs.eqPreset = p.eqPreset === "custom" || (typeof p.eqPreset === "string" && Object.hasOwn(EQUALIZER_PRESETS, p.eqPreset)) ? p.eqPreset : "custom";
+    const isBuiltIn = typeof p.eqPreset === "string" && Object.hasOwn(EQUALIZER_PRESETS, p.eqPreset);
+    const isCustomSaved =
+      typeof p.eqPreset === "string" &&
+      p.eqPreset.startsWith("user:") &&
+      prefs.customEqPresets.some((cp) => `user:${cp.id}` === p.eqPreset);
+    prefs.eqPreset = p.eqPreset === "custom" || isBuiltIn || isCustomSaved ? p.eqPreset : "custom";
   }
   return prefs;
 };
@@ -122,4 +165,39 @@ export const saveSession = ({ queue, index, time }) => {
     currentId: queue[index]?.id || "",
     time: Math.floor(time)
   });
+};
+
+// Histórico persistido de faixas tocadas (apagado em logout/pânico)
+export const loadHistory = () => {
+  const list = readJson(HISTORY_KEY);
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const t of list) {
+    if (!t || typeof t.id !== "string" || !/^[\w-]{11}$/.test(t.id) || seen.has(t.id)) continue;
+    seen.add(t.id);
+    const track = {
+      ...EMPTY_TRACK,
+      title: "Sem título",
+      artist: "Artista desconhecido",
+      ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]]).filter(([k, v]) => isValidTrackField(k, v)))
+    };
+    const artists = cleanArtists(t.artists);
+    const playedAt = typeof t.playedAt === "number" && Number.isFinite(t.playedAt) && t.playedAt > 0 ? t.playedAt : 0;
+    out.push({ ...(artists.length ? { ...track, artists } : track), ...(playedAt ? { playedAt } : {}) });
+    if (out.length >= MAX_SAVED_HISTORY) break;
+  }
+  return out;
+};
+
+export const saveHistory = (history) => {
+  if (!Array.isArray(history)) return;
+  writeJson(
+    HISTORY_KEY,
+    history.slice(0, MAX_SAVED_HISTORY).map((t) => ({
+      ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]])),
+      artists: cleanArtists(t.artists),
+      ...(typeof t.playedAt === "number" && Number.isFinite(t.playedAt) ? { playedAt: t.playedAt } : {})
+    }))
+  );
 };

@@ -191,10 +191,19 @@ const MainApp = () => {
       return <SettingsView />;
     }
     if (activeTab === "downloads") {
-      return <DownloadsView />;
+      return <DownloadsView onBack={() => setActiveTab("home")} onExplore={() => setActiveTab("explore")} />; // [FEATURE:DOWNLOADS]
     }
     if (activeTab === "playlist-detail" && selectedPlaylist) {
-      return <PlaylistDetailView playlist={selectedPlaylist} />;
+      return (
+        <PlaylistDetailView
+          playlist={selectedPlaylist}
+          onPlaylistUpdated={(updated) => setSelectedPlaylist(updated)}
+          onPlaylistDeleted={() => {
+            setSelectedPlaylist(null);
+            setActiveTab("library");
+          }}
+        />
+      );
     }
     if (activeTab === "artist-detail" && selectedArtist) {
       return <ArtistView artist={selectedArtist} onBack={handleBackFromArtist} onSelectPlaylist={handleSelectPlaylist} />;
@@ -234,9 +243,11 @@ const MainApp = () => {
     );
   }
 
+  const isNativeMini = Boolean(isMiniPlayer && window.electronAPI?.isElectron);
+
   return (
     <div 
-      className={`app-container ${isMiniPlayer ? "mini-mode" : ""}`}
+      className={`app-container ${isMiniPlayer ? "mini-mode" : ""} ${isNativeMini ? "mini-window-mode" : ""}`}
       style={{
         "--theme-ambient": currentTrack?.color || "#ff0033",
         "--theme-secondary": currentTrack?.secondaryColor || "#ff007f"
@@ -287,14 +298,14 @@ const MainApp = () => {
 
       {/* Modais & Recursos Especiais (só montados quando abertos: o chunk carrega na 1ª vez) */}
       <Suspense fallback={null}>
-        {showLyrics && <LyricsModal />}
+        {showLyrics && !isNativeMini && <LyricsModal />}
         {showNowPlaying && !isMiniPlayer && <NowPlaying />}
-        {showEqualizer && <EqualizerModal />}
-        {showVisualizer && <VisualizerOverlay />}
-        {showQueue && <QueueDrawer />}
+        {showEqualizer && !isNativeMini && <EqualizerModal />}
+        {showVisualizer && !isNativeMini && <VisualizerOverlay />}
+        {showQueue && !isNativeMini && <QueueDrawer />}
       </Suspense>
       <MiniPlayer />
-      <AccountModal />
+      {!isNativeMini && <AccountModal />}
     </div>
   );
 };

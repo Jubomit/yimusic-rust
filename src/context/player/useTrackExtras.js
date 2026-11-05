@@ -1,5 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ytm, isYtmAvailable } from "../../services/ytm";
+// [FEATURE:DOWNLOADS] INÍCIO
+import { downloads, isDownloadsAvailable } from "../../services/downloads";
+// [FEATURE:DOWNLOADS] FIM
 
 // Cores do tema vindas da capa (extraídas no main). Enquanto carrega ou se falhar, vale a cor da faixa.
 export const useCoverTheme = (track) => {
@@ -7,7 +10,9 @@ export const useCoverTheme = (track) => {
 
   useEffect(() => {
     const cover = track.cover;
-    if (!cover || !isYtmAvailable()) return undefined;
+    // [FEATURE:DOWNLOADS] INÍCIO — capas locais yimusic-media: já trazem color/secondaryColor salvas em index.json
+    if (!cover || cover.startsWith("yimusic-media:") || !isYtmAvailable()) return undefined;
+    // [FEATURE:DOWNLOADS] FIM
     let cancelled = false;
     ytm
       .coverColor(cover)
@@ -44,14 +49,28 @@ export const useLyrics = (track) => {
   useEffect(() => {
     if (!available) return undefined;
     let cancelled = false;
-    ytm
-      .lyrics(trackRef.current)
-      .then((res) => {
+    // [FEATURE:DOWNLOADS] INÍCIO — prioriza letra salva localmente para funcionar 100% offline
+    (async () => {
+      if (isDownloadsAvailable()) {
+        try {
+          const cached = await downloads.lyrics(id);
+          if (cancelled) return;
+          if (cached?.lines?.length > 0) {
+            setState({ id, lines: cached.lines, synced: !!cached.synced });
+            return;
+          }
+        } catch {
+          /* segue para consulta online */
+        }
+      }
+      try {
+        const res = await ytm.lyrics(trackRef.current);
         if (!cancelled) setState({ id, lines: res.lines || [], synced: !!res.synced });
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setState({ id, lines: [], synced: false });
-      });
+      }
+    })();
+    // [FEATURE:DOWNLOADS] FIM
     return () => {
       cancelled = true;
     };

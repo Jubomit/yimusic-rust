@@ -12,6 +12,9 @@ const {
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
 const lock = require("./lock.cjs");
+// [FEATURE:DOWNLOADS] INÍCIO
+const downloads = require("./downloads.cjs");
+// [FEATURE:DOWNLOADS] FIM
 const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
@@ -747,6 +750,9 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   report.authPartition = await wipeAuthSession();
   report.playerPartition = await player.destroy({ wipe: true }); // fecha o player e esquece os cookies copiados
   report.netPartitions = await wipeNetPartitions(); // cache HTTP do Innertube/LRCLIB
+  // [FEATURE:DOWNLOADS] INÍCIO — encerra extrator e limpa cookies em memória da partição de downloads
+  report.downloaderPartition = await downloads.stopWorker({ wipeSession: true });
+  // [FEATURE:DOWNLOADS] FIM
 
   try {
     if (full) {
@@ -768,6 +774,9 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
     // Pânico: PIN/preferências e logs (podem conter nomes de faixas e erros) também são destruídos
     report.lockSettings = lock.wipe();
     report.logs = wipeLogs();
+    // [FEATURE:DOWNLOADS] INÍCIO — purga de pânico apaga também todos os arquivos baixados em disco
+    report.downloads = await downloads.wipeAll();
+    // [FEATURE:DOWNLOADS] FIM
   }
 
   report.vaultRemoved = !hasSecureSession();

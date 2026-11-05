@@ -1,6 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink, UserRound } from "lucide-react";
+import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink, UserRound, Download, Trash2, X } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../context/AudioPlayerContext";
+// [FEATURE:DOWNLOADS] INÍCIO — Verificação de suporte a downloads offline
+import { isDownloadsAvailable } from "../services/downloads";
+// [FEATURE:DOWNLOADS] FIM
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { useOpenArtist } from "../context/ArtistNavContext";
 import { useToast } from "../context/ToastContext";
@@ -19,8 +22,12 @@ const editErrorText = (e, fallback) =>
 // Menu de ações de uma faixa (botão ⋯ ou clique direito); aberto por useTrackMenu()
 // ctx: { playlistId, editable } quando aberto numa playlist do usuário (habilita "Remover desta playlist")
 export const TrackMenu = ({ track, ctx, x, y, flipY = y, onClose }) => {
-  const { playNext, addToQueue, toggleLike } = useTrackActions();
-  const { isLiked } = useAudioPlayer();
+  // [FEATURE:DOWNLOADS] INÍCIO — Ações e estado de download offline da faixa
+  const { playNext, addToQueue, toggleLike, downloadTrack, removeDownload, cancelDownload } = useTrackActions();
+  const { isLiked, isDownloaded, isQueued } = useAudioPlayer();
+  const downloaded = isDownloaded?.(track.id);
+  const queued = isQueued?.(track.id);
+  // [FEATURE:DOWNLOADS] FIM
   const { openAddToPlaylist, openReplaceTrack } = useAddToPlaylist();
   const openArtist = useOpenArtist();
   // Vários artistas: o primeiro com id (os nomes ficam clicáveis nas linhas)
@@ -178,6 +185,25 @@ export const TrackMenu = ({ track, ctx, x, y, flipY = y, onClose }) => {
         <Heart size={16} fill={liked ? "currentColor" : "none"} aria-hidden="true" />
         <span>{liked ? "Remover das curtidas" : "Curtir"}</span>
       </button>
+      {/* [FEATURE:DOWNLOADS] INÍCIO — Ação de download offline no menu da faixa */}
+      {isDownloadsAvailable() &&
+        (downloaded ? (
+          <button type="button" role="menuitem" onClick={run(() => removeDownload(track.id, track.title))}>
+            <Trash2 size={16} aria-hidden="true" />
+            <span>Remover dos downloads</span>
+          </button>
+        ) : queued ? (
+          <button type="button" role="menuitem" onClick={run(() => cancelDownload(track.id))}>
+            <X size={16} aria-hidden="true" />
+            <span>Cancelar download</span>
+          </button>
+        ) : (
+          <button type="button" role="menuitem" onClick={run(() => downloadTrack(track))}>
+            <Download size={16} aria-hidden="true" />
+            <span>Baixar para ouvir offline</span>
+          </button>
+        ))}
+      {/* [FEATURE:DOWNLOADS] FIM */}
       <div className="track-menu-sep" role="separator" />
       <button type="button" role="menuitem" onClick={run(handleCopy)}>
         <Link2 size={16} aria-hidden="true" />

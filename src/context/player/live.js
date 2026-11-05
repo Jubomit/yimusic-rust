@@ -25,7 +25,9 @@ export const spectrum = createLive(new Uint8Array(32));
 // Estado que as linhas de lista precisam (faixa atual, tocando, curtidas, playlists privadas).
 // Cada linha assina só os próprios bits (useTrackFlags): pausar ou curtir uma faixa não re-renderiza as outras.
 const EMPTY_SET = new Set();
-let rowSnapshot = { currentTrackId: "", isPlaying: false, likedSet: EMPTY_SET, privateSet: EMPTY_SET };
+// [FEATURE:DOWNLOADS] INÍCIO — inclui downloadedSet no snapshot de flags por linha
+let rowSnapshot = { currentTrackId: "", isPlaying: false, likedSet: EMPTY_SET, privateSet: EMPTY_SET, downloadedSet: EMPTY_SET };
+// [FEATURE:DOWNLOADS] FIM
 const rowSubs = new Set();
 export const rowState = {
   set: (next) => {
@@ -34,7 +36,10 @@ export const rowState = {
       prev.currentTrackId === next.currentTrackId &&
       prev.isPlaying === next.isPlaying &&
       prev.likedSet === next.likedSet &&
-      prev.privateSet === next.privateSet
+      prev.privateSet === next.privateSet &&
+      // [FEATURE:DOWNLOADS] INÍCIO
+      prev.downloadedSet === next.downloadedSet
+      // [FEATURE:DOWNLOADS] FIM
     ) {
       return;
     }
@@ -51,6 +56,9 @@ export const FLAG_ACTIVE = 1; // é a faixa atual
 export const FLAG_PLAYING = 2; // é a faixa atual e está tocando
 export const FLAG_LIKED = 4;
 export const FLAG_PRIVATE = 8; // playlist privada
+// [FEATURE:DOWNLOADS] INÍCIO
+export const FLAG_DOWNLOADED = 16; // faixa baixada para reprodução offline
+// [FEATURE:DOWNLOADS] FIM
 
 const flagsFor = (id) => {
   const s = rowSnapshot;
@@ -58,6 +66,9 @@ const flagsFor = (id) => {
   if (id === s.currentTrackId) f |= s.isPlaying ? FLAG_ACTIVE | FLAG_PLAYING : FLAG_ACTIVE;
   if (s.likedSet.has(id)) f |= FLAG_LIKED;
   if (s.privateSet.has(id)) f |= FLAG_PRIVATE;
+  // [FEATURE:DOWNLOADS] INÍCIO
+  if (s.downloadedSet?.has(id)) f |= FLAG_DOWNLOADED;
+  // [FEATURE:DOWNLOADS] FIM
   return f;
 };
 
