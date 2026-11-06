@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['rust/**', '.github/workflows/ci.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/ci.yml']
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    # Windows-only: DPAPI, WebView2 e GetLastInputInfo
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+      - name: Testes (offline)
+        run: cargo test --workspace
