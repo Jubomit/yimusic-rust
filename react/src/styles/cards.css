@@ -176,7 +176,7 @@
 
 .hero-art-card.art-1 {
   left: 0;
-  transform: rotate(-8deg) scale(0.9);
+  transform: rotate(-12deg) scale(0.9) translateX(-10px);
   z-index: 1;
 }
 
@@ -188,16 +188,25 @@
 
 .hero-art-card.art-3 {
   left: 95px;
-  transform: rotate(-2deg) scale(1);
+  transform: rotate(6deg) scale(1.05) translateX(10px);
   z-index: 3;
 }
 
+/* Hover abre o leque um pouco mais (mesmo arco, só mais rotação e afastamento) */
 .hero-banner:hover .hero-art-card.art-1 {
-  transform: rotate(-12deg) scale(0.9) translateX(-10px);
+  transform: rotate(-15deg) scale(0.9) translateX(-16px);
+}
+
+.hero-banner:hover .hero-art-card.art-2 {
+  transform: rotate(4deg) scale(0.97) translateY(-3px);
 }
 
 .hero-banner:hover .hero-art-card.art-3 {
-  transform: rotate(6deg) scale(1.05) translateX(10px);
+  transform: rotate(9deg) scale(1.07) translateX(16px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-art-card { transition: none; }
 }
 
 /* Quick Picks Grid */
