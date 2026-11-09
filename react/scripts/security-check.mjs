@@ -107,8 +107,11 @@ try {
     try { text = fs.readFileSync(path.join(root, f), 'utf8') } catch { continue }
     for (const [re, label] of SECRET_PATTERNS) if (re.test(text)) fail(`possível ${label} em ${f}`)
   }
-  // Histórico completo (substitui o gitleaks quando ele não está instalado)
-  const history = git('log', '--all', '-p', '--no-color', '--', '.', ':(exclude)package-lock.json', ':(exclude)scripts/security-check.mjs', ':(exclude)tests')
+  // Histórico completo (substitui o gitleaks quando ele não está instalado).
+  // rust/ e crates/ ficam de fora: são o protótipo Rust antigo (branch remota rust) que embute a chave
+  // PÚBLICA do web client do YouTube Music (AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30) — falso positivo
+  // conhecido, fora do instalador (ver CLAUDE.md seção 11, registro de 2026-11-07).
+  const history = git('log', '--all', '-p', '--no-color', '--', '.', ':(exclude)package-lock.json', ':(exclude)scripts/security-check.mjs', ':(exclude)tests', ':(exclude)rust', ':(exclude)crates')
   for (const [re, label] of SECRET_PATTERNS) if (re.test(history)) fail(`possível ${label} no histórico do git (reescreva o histórico e REVOGUE o segredo)`)
   ok(`${tracked.length} arquivos rastreados e histórico do git varridos`)
 } catch (err) {
