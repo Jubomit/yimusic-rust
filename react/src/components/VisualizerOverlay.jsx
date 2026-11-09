@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from "react";
-import { X, Activity } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { X, Activity, Maximize2, Minimize2 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { spectrum } from "../context/player/live";
 import { useModalA11y } from "../hooks/useModalA11y";
@@ -7,12 +7,33 @@ import { useModalA11y } from "../hooks/useModalA11y";
 export const VisualizerOverlay = () => {
   const { showVisualizer, setShowVisualizer, currentTrack } = useAudioPlayer();
   const canvasRef = useRef(null);
+  const overlayRef = useRef(null);
+  // Tela cheia refletida no botão (o Esc nativo também sai, sem passar por aqui)
+  const [isFullscreen, setIsFullscreen] = useState(false);
   // O loop de desenho lê o espectro direto do store e a faixa por ref, sem recriar o efeito
   // (recriar limpava o canvas e piscava)
   const trackRef = useRef(currentTrack);
   useEffect(() => {
     trackRef.current = currentTrack;
   }, [currentTrack]);
+
+  // Botão de tela cheia acompanha o estado real (Esc nativo dispara fullscreenchange)
+  useEffect(() => {
+    if (!showVisualizer) return undefined;
+    const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, [showVisualizer]);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    overlayRef.current?.requestFullscreen?.().catch(() => {
+      /* Sem permissão/ Gesture inválida: segue no modo janela */
+    });
+  };
 
   useEffect(() => {
     if (!showVisualizer || !canvasRef.current) return;
@@ -97,31 +118,51 @@ export const VisualizerOverlay = () => {
     };
   }, [showVisualizer]);
 
-  const dialogRef = useModalA11y(showVisualizer, () => setShowVisualizer(false));
+  // Em tela cheia o Esc nativo só sai dela: não fechar o overlay junto
+  const dialogRef = useModalA11y(showVisualizer, () => {
+    if (document.fullscreenElement) return;
+    setShowVisualizer(false);
+  });
 
   if (!showVisualizer) return null;
 
   return (
-    <div className="visualizer-overlay-modal animate-fade-in" onClick={() => setShowVisualizer(false)}>
+    <div ref={overlayRef} className="visualizer-overlay-modal animate-fade-in" onClick={() => setShowVisualizer(false)}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Visualizador de espectro" className="visualizer-card glass-panel" onClick={(e) => e.stopPropagation()}>
         <div className="visualizer-header">
           <div className="visualizer-title">
             <Activity size={18} />
             <span>Espectro de Frequência em Tempo Real</span>
           </div>
-          <button 
-            className="visualizer-close-btn"
-            aria-label="Fechar visualizador"
-            title="Fechar"
-            onClick={() => setShowVisualizer(false)}
-          >
-            <X size={18} />
-          </button>
+          <div className="visualizer-header-actions">
+            <button
+              className="visualizer-close-btn"
+              aria-label={isFullscreen ? "Sair da tela cheia" : "Visualizador em tela cheia"}
+              title={isFullscreen ? "Sair da tela cheia (Esc)" : "Tela cheia"}
+              onClick={toggleFullscreen}
+            >
+              {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </button>
+            <button
+              className="visualizer-close-btn"
+              aria-label="Fechar visualizador"
+              title="Fechar"
+              onClick={() => setShowVisualizer(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="visualizer-canvas-wrap">
-          <canvas 
-            ref={canvasRef} 
+          {/* Capa desfocada atrás das barras: <img> estático (composição única) em vez de
+              ctx.filter por quadro — o blur redesenhado a ~30 fps custava GPU. Sem canvas
+              para a capa, não há taint nem crossOrigin (i.ytimg.com e yimusic-media://). */}
+          {currentTrack.cover && (
+            <img className="visualizer-bg-cover" src={currentTrack.cover} alt="" aria-hidden="true" />
+          )}
+          <canvas
+            ref={canvasRef}
             className="visualizer-canvas"
           />
         </div>

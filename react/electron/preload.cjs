@@ -69,6 +69,8 @@ const api = {
     setEq: (gains) => ipcRenderer.send("player:eq", gains),
     setPreamp: (db) => ipcRenderer.send("player:preamp", db),
     setNormalize: (on) => ipcRenderer.send("player:normalize", on === true),
+    setRate: (rate) => ipcRenderer.send("player:set-rate", rate),
+    setCompressor: (on) => ipcRenderer.send("player:set-compressor", on === true),
     preload: (id) => ipcRenderer.send("player:preload", id),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);
@@ -105,6 +107,9 @@ const api = {
     cancel: (id) => ipcRenderer.invoke("downloads:cancel", id),
     clear: () => ipcRenderer.invoke("downloads:clear"),
     lyrics: (id) => ipcRenderer.invoke("downloads:lyrics", id),
+    exportLyrics: (payload) => ipcRenderer.invoke("downloads:export-lyrics", payload),
+    // #53 (Fase 11): cota de espaço dos downloads em GB (0 = ilimitado)
+    setQuota: (gb) => ipcRenderer.invoke("downloads:set-quota", gb),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);
       ipcRenderer.on("downloads:state", handler);
@@ -119,6 +124,12 @@ const api = {
   desktop: {
     setPlayback: (state) => ipcRenderer.send("desktop:playback", state),
     setPrefs: (prefs) => ipcRenderer.send("desktop:prefs", prefs),
+    // #67: item de inicialização do Windows ("Iniciar com o Windows" + "Iniciar minimizado")
+    getLoginItem: () => ipcRenderer.invoke("settings:get-login-item"),
+    setLoginItem: (enabled, minimized) =>
+      ipcRenderer.invoke("settings:set-login-item", { enabled: enabled === true, minimized: minimized === true }),
+    // #78: notificação nativa de troca de faixa (o main decide se mostra: só com a janela desfocada)
+    notifyTrack: (track) => ipcRenderer.invoke("desktop:notify-track", track),
     onMediaAction: (callback) => {
       const handler = (_event, action) => callback(action);
       ipcRenderer.on("desktop:media-action", handler);

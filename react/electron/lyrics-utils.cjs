@@ -55,4 +55,28 @@ function parseLrc(lrc) {
   return lines.sort((a, b) => a.time - b.time);
 }
 
-module.exports = { cleanTitle, primaryArtist, pickLyricsResult, parseLrc };
+// #16 (Fase 4): serializa linhas de letra ({time em segundos, text}) para o formato .lrc.
+// O ajuste manual da sincronia (offset em segundos, positivo = letra adiantada) é aplicado
+// direto nos carimbos (t - offset, sem passar de 0) — o arquivo sai pronto para qualquer player.
+function serializeLrc(lines, { title = "", artist = "", offset = 0 } = {}) {
+  const list = Array.isArray(lines) ? lines.slice(0, LRC_MAX_LINES) : [];
+  const shift = Number.isFinite(offset) ? offset : 0;
+  const safe = (text) => String(text || "").replace(/[\r\n\]]/g, " ").trim();
+  const out = [];
+  if (title) out.push(`[ti:${safe(title).slice(0, 200)}]`);
+  if (artist) out.push(`[ar:${safe(artist).slice(0, 200)}]`);
+  const sorted = list
+    .map((l) => ({ time: Number(l?.time) || 0, text: safe(l?.text) }))
+    .sort((a, b) => a.time - b.time);
+  for (const l of sorted) {
+    // Carimbo em centésimos: t - offset, nunca abaixo de 0 (offset positivo = letra adiantada)
+    const cs = Math.max(0, Math.round((l.time - shift) * 100));
+    const mm = String(Math.floor(cs / 6000)).padStart(2, "0");
+    const ss = String(Math.floor((cs % 6000) / 100)).padStart(2, "0");
+    const cc = String(cs % 100).padStart(2, "0");
+    out.push(`[${mm}:${ss}.${cc}]${l.text}`);
+  }
+  return out.join("\r\n") + (out.length ? "\r\n" : "");
+}
+
+module.exports = { cleanTitle, primaryArtist, pickLyricsResult, parseLrc, serializeLrc };

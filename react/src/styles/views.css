@@ -88,6 +88,56 @@
   transform: rotate(25deg);
 }
 
+/* #31: resultados de ARTISTA na busca */
+.artists-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.artist-result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 116px;
+  padding: 12px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--ov-03);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.artist-result-card:hover:not(:disabled) {
+  background: var(--ov-06);
+  border-color: var(--ov-15);
+  transform: perspective(600px) rotateX(1.5deg) translateY(-2px);
+}
+
+.artist-result-card:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.artist-result-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.artist-result-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Detalhe de Playlist & Curtidas */
 .playlist-detail-hero {
   display: flex;
@@ -95,6 +145,31 @@
   padding: 32px 0 24px;
   margin-bottom: 24px;
   align-items: flex-end;
+}
+
+/* #43 Cor da capa no hero: as vars --hero-accent (hex) e --hero-cover (url) chegam inline na view
+   (useHeroAccent). Camada única desfocada atrás do conteúdo; sem capa, fica transparente como antes. */
+.playlist-detail-hero {
+  position: relative;
+}
+
+.playlist-detail-hero::before {
+  content: "";
+  position: absolute;
+  inset: -28px -36px -18px;
+  border-radius: 28px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--hero-accent, transparent) 24%, transparent) 0%, transparent 92%),
+    var(--hero-cover, none) center 30% / cover no-repeat;
+  filter: blur(70px) saturate(1.15);
+  opacity: 0.3;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.playlist-detail-hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 .detail-cover-box {
@@ -242,6 +317,18 @@
   color: #fff;
 }
 .lib-card.liked-gradient .lib-card-info p {
+  opacity: 1;
+}
+
+/* [FEATURE:SAVED] Card das Playlists Salvas (favoritas) */
+.lib-card.saved-gradient {
+  background: linear-gradient(135deg, #7b2ff7 0%, #4a1fb8 100%);
+}
+.lib-card.saved-gradient .lib-card-info h2,
+.lib-card.saved-gradient .lib-card-info p {
+  color: #fff;
+}
+.lib-card.saved-gradient .lib-card-info p {
   opacity: 1;
 }
 
@@ -524,4 +611,199 @@
   margin-top: 12px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+/* ==========================================================================
+   Histórico (#56/#58/#60): gráfico de escuta em CSS puro, streak e datas
+   ========================================================================== */
+
+.detail-cover-box.history-box {
+  background: linear-gradient(135deg, rgba(255, 0, 51, 0.35), rgba(121, 40, 202, 0.3));
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Selo "N dias" seguidos no cabeçalho (ícone Flame) */
+.history-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-red);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Gráfico de escuta: colunas flex com altura em % da maior barra (sem lib) */
+.history-chart {
+  margin-bottom: 20px;
+  padding: 14px 16px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card-tint);
+  border: 1px solid var(--border-glass);
+}
+
+.history-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.history-chart-total {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.history-chart-toggle {
+  display: flex;
+  gap: 4px;
+}
+
+.history-chart-toggle button {
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-glass);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-ui);
+}
+
+.history-chart-toggle button:hover {
+  background: var(--ov-05);
+  color: var(--text-primary);
+}
+
+.history-chart-toggle button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-red);
+}
+
+.history-chart-bars {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 110px;
+}
+
+.history-chart-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Trilho fixo: a barra cresce de baixo para cima dentro dele */
+.history-chart-track {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+}
+
+.history-chart-bar {
+  width: 100%;
+  max-width: 28px;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent-red);
+  opacity: 0.85;
+  transition: height var(--transition-smooth);
+}
+
+/* Dia sem faixa: marcação mínima cinza (a coluna existe, só não tocou nada) */
+.history-chart-bar[data-empty] {
+  background: var(--ov-12);
+  opacity: 1;
+}
+
+.history-chart-label {
+  font-size: 9px;
+  text-align: center;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Coluna "OUVIDA EM" da lista (ocupa o lugar da coluna ÁLBUM da grade) */
+.history-row-when {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   Cheat sheet de atalhos (#71): modal aberto pela tecla "?"
+   (reaproveita .eq-modal-backdrop/.eq-modal-card/.eq-header)
+   ========================================================================== */
+
+.shortcuts-modal {
+  width: 480px;
+}
+
+.shortcuts-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 24px;
+}
+
+.shortcuts-group h4 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.shortcuts-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcuts-group li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.shortcuts-group kbd {
+  flex-shrink: 0;
+  min-width: 34px;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-glass);
+  background: var(--ov-05);
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .shortcuts-body {
+    grid-template-columns: 1fr;
+  }
 }

@@ -151,6 +151,16 @@ function createMainWindow() {
     }
   });
 
+  // Alt+R recarrega a interface em dev (o menu padrão do Electron só cobre Ctrl+R)
+  if (IS_DEV) {
+    mainWindow.webContents.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && input.alt && input.code === "KeyR") {
+        event.preventDefault();
+        mainWindow.webContents.reload();
+      }
+    });
+  }
+
   // Diagnóstico de "piscadas": renderer da interface caindo ou travando (antes não ficava registro)
   mainWindow.webContents.on("render-process-gone", (_e, details) => {
     writeDevErrorLog({ source: "BACKEND", type: "RendererGone", message: `Interface encerrada: ${details?.reason} (código ${details?.exitCode})` });
@@ -172,6 +182,10 @@ function createMainWindow() {
   mainWindow.on("maximize", sendMaximized);
   mainWindow.on("unmaximize", sendMaximized);
   desktop.attachWindow(mainWindow);
+
+  // #67: "Iniciar com o Windows" + "Iniciar minimizado" registra --start-minimized no item de login:
+  // a janela nasce minimizada na barra de tarefas (a bandeja segue o "fechar para a bandeja" normal)
+  if (process.argv.includes("--start-minimized")) mainWindow.minimize();
 
   mainWindow.on("unresponsive", () => {
     writeDevErrorLog({ source: "BACKEND", type: "WindowUnresponsive", message: "A interface parou de responder." });
@@ -280,6 +294,8 @@ app.whenReady().then(() => {
     userAgent: CHROME_USER_AGENT,
     ytmusic,
     isLocked: () => lock.isLocked(),
+    // Faixa carregada no player agora: a cota de espaço (#53) nunca a remove
+    nowPlayingId: () => player.nowPlayingId(),
     onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "DownloadError", message: err?.message || String(err) })
   });
   // [FEATURE:DOWNLOADS] FIM

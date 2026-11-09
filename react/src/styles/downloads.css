@@ -32,6 +32,21 @@
   font-weight: 700;
 }
 
+/* #52: banner discreto de modo offline (aparece só sem rede) */
+.downloads-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .downloads-storage-pill {
   display: inline-flex;
   align-items: center;

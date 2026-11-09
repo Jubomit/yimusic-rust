@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Search, Play, Music, X } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
+import { useOpenArtist } from "../../context/ArtistNavContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
@@ -11,12 +12,15 @@ const SUGGESTIONS = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop"
 const TABS = [
   { key: "all", label: "Tudo" },
   { key: "tracks", label: "Músicas" },
+  { key: "videos", label: "Vídeos" },
   { key: "albums", label: "Álbuns" },
+  { key: "artists", label: "Artistas" },
   { key: "playlists", label: "Playlists" }
 ];
 
 export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) => {
   const { playTrack, isPlaylistPrivate } = useAudioPlayer();
+  const openArtist = useOpenArtist();
   const { history, remember, clear: clearHistory } = useSearchHistory();
 
   // Espera o usuário parar de digitar antes de consultar
@@ -30,11 +34,13 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
   const searchKey = debounced ? `search:${debounced.toLowerCase().replace(/\s+/g, " ")}` : null;
   const { data, loading, error, reload } = useYtm(searchKey, () => ytm.search(debounced));
   const tracks = data?.tracks || [];
+  const videos = data?.videos || [];
+  const artists = data?.artists || [];
   // Playlists ocultas no app não aparecem (o PlaylistCard já as esconde; aqui elas também não contam nas abas)
   const visibleCards = (data?.playlists || []).filter((pl) => pl.kind === "album" || !isPlaylistPrivate(pl.id));
   const albums = visibleCards.filter((pl) => pl.kind === "album");
   const playlists = visibleCards.filter((pl) => pl.kind !== "album");
-  const hasResults = tracks.length + albums.length + playlists.length > 0;
+  const hasResults = tracks.length + videos.length + artists.length + albums.length + playlists.length > 0;
 
   // Só termos que renderam resultado entram nos recentes
   useEffect(() => {
@@ -44,9 +50,11 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
   // A aba vale para o termo atual; outro termo volta para "Tudo"
   const [tabState, setTabState] = useState({ term: "", tab: "all" });
   const tab = tabState.term === debounced ? tabState.tab : "all";
-  const counts = { all: 1, tracks: tracks.length, albums: albums.length, playlists: playlists.length };
+  const counts = { all: 1, tracks: tracks.length, videos: videos.length, albums: albums.length, artists: artists.length, playlists: playlists.length };
   const showTracks = tab === "all" || tab === "tracks";
+  const showVideos = tab === "all" || tab === "videos";
   const showAlbums = tab === "all" || tab === "albums";
+  const showArtists = tab === "all" || tab === "artists";
   const showPlaylists = tab === "all" || tab === "playlists";
 
   return (
@@ -159,12 +167,40 @@ export const SearchView = ({ searchQuery, setSearchQuery, onSelectPlaylist }) =>
             </>
           )}
 
+          {showVideos && videos.length > 0 && (
+            <section className="content-section">
+              <h3 className="section-title">Vídeos ({videos.length})</h3>
+              <TrackListSection key={`videos-${debounced}`} tracks={videos} />
+            </section>
+          )}
+
           {showAlbums && albums.length > 0 && (
             <section className="content-section">
               <h3 className="section-title">Álbuns</h3>
               <div className="playlists-grid">
                 {albums.map((pl) => (
                   <PlaylistCard key={pl.id} playlist={pl} onOpen={onSelectPlaylist} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {showArtists && artists.length > 0 && (
+            <section className="content-section">
+              <h3 className="section-title">Artistas</h3>
+              <div className="artists-grid">
+                {artists.map((a) => (
+                  <button
+                    key={a.id || a.name}
+                    type="button"
+                    className="artist-result-card"
+                    onClick={() => openArtist(a)}
+                    disabled={!a.id}
+                    title={a.id ? `Abrir ${a.name}` : `${a.name} (sem perfil linkado)`}
+                  >
+                    <CoverImage src={a.cover} alt={a.name} className="artist-result-thumb" />
+                    <span className="artist-result-name">{a.name}</span>
+                  </button>
                 ))}
               </div>
             </section>

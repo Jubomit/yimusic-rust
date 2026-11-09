@@ -217,6 +217,19 @@ function toPlaylistCard(item) {
   };
 }
 
+// Cartão de artista da aba "Artistas" (#31): nome + id de canal (UC…) + foto.
+// Sem canal (id vazio), o cartão aparece mas não abre perfil. Duplicado por nome é descartado depois.
+function toArtistCard(item) {
+  const name = txt(item?.title) || txt(item?.flex_columns?.[0]?.title);
+  if (!name) return null;
+  const browseId = String(item?.id || item?.endpoint?.payload?.browseId || "");
+  return {
+    name,
+    id: CHANNEL_ID_RE.test(browseId) ? browseId : "",
+    cover: pickThumb(item)
+  };
+}
+
 function dedupeTracks(list) {
   const seen = new Set();
   return list.filter((t) => t && !seen.has(t.id) && seen.add(t.id));
@@ -283,27 +296,38 @@ async function search(query) {
     });
   // "Músicas" do YouTube Music não traz videoclipes, covers, remixes nem uploads: eles são "Vídeos".
   // A busca sem filtro só serve para o "Melhor resultado" do próprio YouTube (acerta até com erro de digitação)
-  const [songs, videos, playlists, all] = await Promise.all([
+  const [songs, videos, playlists, artists, all] = await Promise.all([
     settle(client.music.search(q, { type: "song" })),
     settle(client.music.search(q, { type: "video" })),
     settle(client.music.search(q, { type: "playlist" })),
+    settle(client.music.search(q, { type: "artist" })),
     settle(client.music.search(q))
   ]);
   // Todas falharam: propaga (offline/sessão revogada) em vez de fingir "sem resultados".
   // Sessão revogada numa só também propaga: o resto respondendo esconderia a revogação.
   const revoked = failures.find((err) => classifyInnertubeError(err) === "revoked");
   if (revoked) throw revoked;
-  if (failures.length === 4) throw failures[0];
+  if (failures.length === 5) throw failures[0];
   const songItems = shelfItems(songs, "songs");
   const videoItems = shelfItems(videos, "videos");
   const plItems = shelfItems(playlists, "playlists");
+  const artistItems = shelfItems(artists, "artists");
   const songTracks = songItems.map((i) => toTrack(i));
   const videoTracks = videoItems.map((i) => toTrack(i));
   const top = cardTrack((all?.contents || []).find((c) => c?.type === "MusicCardShelf"));
   const corrected = correctedQuery(songs) || correctedQuery(videos) || correctedQuery(all);
+  // Aba "Artistas" (#31): sem repetir nome; canal sem id (UC…) entra sem abrir perfil
+  const seenArtists = new Set();
+  const artistCards = artistItems
+    .map(toArtistCard)
+    .filter((a) => a && !seenArtists.has(a.name) && seenArtists.add(a.name))
+    .slice(0, 12);
   const result = {
     tracks: rankSearchTracks(q, songTracks, videoTracks, { top, corrected }),
     playlists: dedupeCards(plItems.map(toPlaylistCard)),
+    // Aba "Vídeos" (#32): os videoclipes crus (a aba "Músicas" os mistura por ranking)
+    videos: dedupeTracks(videoTracks),
+    artists: artistCards,
     correctedQuery: corrected
   };
   // Resultado parcial (alguma consulta falhou) não fica guardado: a próxima tentativa busca de novo

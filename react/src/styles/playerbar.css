@@ -127,7 +127,7 @@
   margin-left: 6px;
 }
 
-.like-btn, .quick-pip-btn {
+.like-btn, .quick-pip-btn, .download-btn {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -140,13 +140,48 @@
   transition: var(--transition-ui);
 }
 
-.like-btn:hover, .quick-pip-btn:hover {
+.like-btn:hover, .quick-pip-btn:hover, .download-btn:hover {
   color: var(--c-white);
   background: var(--ov-06);
 }
 
 .like-btn.liked {
   color: var(--accent-red);
+}
+
+/* #87: Download concluído (check verde) e porcentagem durante o download */
+.download-btn.downloaded {
+  color: var(--success);
+}
+
+.download-btn:disabled {
+  cursor: default;
+}
+
+.download-btn:disabled:hover {
+  background: none;
+  color: inherit;
+}
+
+.download-pct {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* #25: transição de troca de faixa (mesmo padrão do pop-widget do mini: fade + slide) */
+@keyframes track-swap {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.player-meta {
+  animation: track-swap 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* #85: a barra de progresso captura o ponteiro — sem scroll/arrasto do navegador por cima */
+.timeline-track-wrapper {
+  touch-action: none;
 }
 
 /* Player Seção Central */
@@ -365,6 +400,32 @@
 
 .tool-icon-btn.active {
   color: var(--accent-red);
+}
+
+/* Velocidade de reprodução ativa (chip discreto; some quando volta a 1×) */
+.rate-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 7px;
+  color: var(--accent-red);
+}
+
+/* #52: badge offline (só quando sem rede), chip discreto como o de velocidade */
+.offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-glass);
+  background: var(--bg-glass);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .mini-bars-indicator {

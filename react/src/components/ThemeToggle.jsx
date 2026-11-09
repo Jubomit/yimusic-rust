@@ -1,11 +1,13 @@
 import React from "react";
-import { Sun, Moon, Monitor } from "lucide-react";
+import { Sun, Moon, Monitor, Circle, Sunset } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 
 const OPTIONS = [
   { id: "light", label: "Tema claro", Icon: Sun },
   { id: "dark", label: "Tema escuro", Icon: Moon },
   { id: "auto", label: "Tema do sistema", Icon: Monitor },
+  { id: "oled", label: "Tema OLED (preto puro)", Icon: Circle },
+  { id: "sunset", label: "Tema sunset", Icon: Sunset },
 ];
 
 export const ThemeToggle = ({ className = "" }) => {

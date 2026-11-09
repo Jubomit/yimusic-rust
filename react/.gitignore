@@ -1,0 +1,16 @@
+# Complementa o .gitignore da raiz do repositório (a auditoria scripts/security-check.mjs
+# lê este arquivo): segredos, credenciais e saídas de build nunca são versionados
+logs
+*.log
+node_modules
+dist
+release
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+vault.enc
+security.enc
+*.enc

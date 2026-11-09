@@ -245,6 +245,11 @@ export const AccountModal = () => {
               </div>
             </div>
 
+            {/* #64: conta free — aviso discreto (sem alarmismo), só quando o plano não é Premium */}
+            {userAccount.isPremium === false && (
+              <p className="am-free-note">Conta sem Premium: algumas faixas podem conter anúncios.</p>
+            )}
+
             <div className="am-stats">
               <div className="am-stat">
                 <span className="am-stat-value"><ListMusic size={16} />{userAccount.syncedPlaylists}</span>

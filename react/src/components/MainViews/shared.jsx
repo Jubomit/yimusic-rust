@@ -1,5 +1,5 @@
 import React, { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Link2, ExternalLink, Users } from "lucide-react"; // [FEATURE:DOWNLOADS]
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Download, Link2, ExternalLink, Users, Bookmark, BookmarkCheck } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE, FLAG_DOWNLOADED } from "../../context/player/live"; // [FEATURE:DOWNLOADS]
 import { useTrackMenu } from "../../context/TrackMenuContext";
@@ -13,6 +13,9 @@ import "../../styles/artist.css"; // .artist-link vale no pacote principal (Play
 import "../../styles/trackmenu.css";
 import { useToast } from "../../context/ToastContext";
 import { copyText } from "../DevErrorLog/copyError";
+// Exportar a playlist em arquivo (#38): mesmo utilitário do detalhe da playlist
+import { downloadText, safeFileName, toM3U, toJSON } from "../../utils/playlistIO";
+import { ytm } from "../../services/ytm";
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
 // falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
@@ -57,6 +60,28 @@ export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
   }
   return (
     <img key={current.attempt} src={src} alt={alt} className={className} loading={loading} onError={handleError} />
+  );
+};
+
+// Capa mosaico 2×2 (#39): as 4 primeiras capas distintas das faixas como
+// fallback de playlist/álbum sem capa própria. Ocupa a mesma caixa do
+// CoverImage (o grid preenche o pai); com menos de 2 capas distintas não vale
+// mosaico (devolve null e o pai mantém o fallback de ícone).
+export const MosaicCover = ({ tracks, alt }) => {
+  const covers = [];
+  for (const t of tracks || []) {
+    if (t?.cover && !covers.includes(t.cover)) covers.push(t.cover);
+    if (covers.length === 4) break;
+  }
+  if (covers.length < 2) return null;
+  // Menos de 4 capas distintas: repete as que existem para fechar o grid
+  const cells = [0, 1, 2, 3].map((i) => covers[i % covers.length]);
+  return (
+    <div className="mosaic-cover" role="img" aria-label={alt}>
+      {cells.map((src, i) => (
+        <CoverImage key={`${src}-${i}`} src={src} alt="" />
+      ))}
+    </div>
   );
 };
 
@@ -267,7 +292,10 @@ const SpectrumBars = () => {
 };
 
 // menuCtx (opcional, estável): playlist editável onde a linha está → menu ganha "Remover desta playlist"
-export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx }) {
+// #74 Linha como item de lista para leitores de tela: o wrapper recebe role="listitem"
+// com posição/total da lista; o div interno mantém o role="button" clicável.
+// `total` é primitivo estável — o memo da linha não quebra ao rolar a lista virtualizada.
+export const TrackRow = memo(function TrackRow({ track, queue, index, total, menuCtx }) {
   const { playTrack, toggleLike } = useTrackActions();
   const { openTrackMenu } = useTrackMenu();
   const flags = useTrackFlags(track.id);
@@ -278,10 +306,15 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
   const copies = track.copies > 1 ? track.copies : 0;
   return (
     <div
-      className={`top-track-row ${active ? "is-active" : ""}`}
-      {...pressable(() => playTrack(track, queue))}
-      onContextMenu={(e) => openTrackMenu(track, e, menuCtx)}
+      role="listitem"
+      aria-setsize={total}
+      aria-posinset={index !== undefined ? index + 1 : undefined}
     >
+      <div
+        className={`top-track-row ${active ? "is-active" : ""}`}
+        {...pressable(() => playTrack(track, queue))}
+        onContextMenu={(e) => openTrackMenu(track, e, menuCtx)}
+      >
       <span className="rank-num">
         {isPlaying ? (
           <SpectrumBars />
@@ -291,8 +324,20 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
       </span>
       <CoverImage src={track.cover} alt={track.title} className="track-row-thumb" />
       <div className="track-row-meta">
-        <span className="track-row-title">
-          {track.title}
+        <span
+        className="track-row-title"
+        onMouseEnter={(e) => {
+          // #27 Marquee: só quando o título transborda; o deslocamento real vai na CSS var
+          const el = e.currentTarget;
+          const over = el.scrollWidth - el.clientWidth;
+          if (over > 4) {
+            el.style.setProperty("--marquee-shift", `-${over + 12}px`);
+            el.classList.add("marquee");
+          }
+        }}
+        onMouseLeave={(e) => e.currentTarget.classList.remove("marquee")}
+      >
+        <span className="track-row-title-text">{track.title}</span>
           {/* [FEATURE:DOWNLOADS] INÍCIO — Selo de música salva para ouvir offline */}
           {downloaded && (
             <span className="track-downloaded-badge" title="Disponível offline" aria-label="Disponível offline">
@@ -334,38 +379,63 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
           <Ellipsis size={16} />
         </button>
       </span>
+      </div>
     </div>
   );
 });
 
-// Busca + ordenação acima da tabela de faixas (estado fica na view)
-export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => (
-  <div className="tracks-toolbar">
-    <div className="tracks-search">
-      <Search size={16} aria-hidden="true" />
-      <input
-        type="text"
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), onQuery(""))}
-        placeholder="Buscar nesta lista"
-        aria-label="Buscar nesta lista"
-        maxLength={100}
-      />
-      {query && (
-        <button type="button" className="tracks-search-clear" onClick={() => onQuery("")} aria-label="Limpar busca">
-          <X size={14} />
-        </button>
+// Busca + ordenação acima da tabela de faixas (estado fica na view).
+// A digitação fica neste componente e só publica para a view após 200ms sem digitar:
+// o filtro pesado (filterTracks/sortTracks) não roda — e as linhas não re-renderizam — a cada tecla.
+export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => {
+  const [local, setLocal] = useState(query);
+  const timerRef = useRef(null);
+  const apply = (value, immediate) => {
+    setLocal(value);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (immediate) {
+      onQuery(value);
+      return;
+    }
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      onQuery(value);
+    }, 200);
+  };
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+  return (
+    <div className="tracks-toolbar">
+      <div className="tracks-search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          type="text"
+          value={local}
+          onChange={(e) => apply(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && local && (e.stopPropagation(), apply("", true))}
+          placeholder="Buscar nesta lista"
+          aria-label="Buscar nesta lista"
+          maxLength={100}
+        />
+        {query && (
+          <button type="button" className="tracks-search-clear" onClick={() => apply("", true)} aria-label="Limpar busca">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      <SortMenu sort={sort} onSort={onSort} />
+      {query.trim() && (
+        <span className="tracks-count">
+          {shown} de {total} músicas
+        </span>
       )}
     </div>
-    <SortMenu sort={sort} onSort={onSort} />
-    {query.trim() && (
-      <span className="tracks-count">
-        {shown} de {total} músicas
-      </span>
-    )}
-  </div>
-);
+  );
+};
 
 // Lista de faixas completa: Tocar/Aleatório, busca, ordenação, cabeçalho e linhas.
 // O estado de busca/ordem é local: use `key` para zerar ao trocar de lista.
@@ -464,10 +534,17 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
   }, [shouldVirtualize, tracks.length]);
 
   const targetQueue = queue || tracks;
+  // #74 A lista inteira é anunciada como lista (com o total) para leitores de tela;
+  // cada linha usa aria-posinset/aria-setsize, então a janela virtualizada não "some"
+  const listLabel = `${tracks.length} ${tracks.length === 1 ? "faixa" : "faixas"}`;
   if (!shouldVirtualize) {
-    return tracks.map((track, idx) => (
-      <TrackRow key={track.id} track={track} queue={targetQueue} index={idx} menuCtx={menuCtx} />
-    ));
+    return (
+      <div className="tracks-list" role="list" aria-label={listLabel}>
+        {tracks.map((track, idx) => (
+          <TrackRow key={track.id} track={track} queue={targetQueue} index={idx} total={tracks.length} menuCtx={menuCtx} />
+        ))}
+      </div>
+    );
   }
 
   const start = Math.min(range[0], Math.max(0, tracks.length - 1));
@@ -478,6 +555,8 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
     <div
       ref={wrapRef}
       className="virtual-tracks-slice"
+      role="list"
+      aria-label={listLabel}
       style={{
         paddingTop: start * ROW_STRIDE,
         paddingBottom: Math.max(0, (tracks.length - end) * ROW_STRIDE)
@@ -489,6 +568,7 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
           track={track}
           queue={targetQueue}
           index={start + i}
+          total={tracks.length}
           menuCtx={menuCtx}
         />
       ))}
@@ -566,6 +646,9 @@ const playlistUrl = (pl) =>
 // Reutiliza o estilo .track-menu do menu de faixa
 const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
   const { showToast } = useToast();
+  // Salvar/remover a referência local na Biblioteca ("Playlists Salvas")
+  const { isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer();
+  const saved = playlist.kind !== "album" && isPlaylistSaved(playlist.id);
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -605,6 +688,42 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
     if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
     else window.open(url, "_blank", "noopener,noreferrer");
   };
+  const handleSave = () => {
+    onClose();
+    if (saved) {
+      removeSavedPlaylist(playlist.id);
+      showToast("Removida das playlists salvas", "info");
+    } else {
+      saveCommunityPlaylist({
+        id: playlist.id,
+        kind: "playlist",
+        browseId: playlist.browseId || "",
+        title: playlist.title,
+        subtitle: playlist.subtitle || "Salva da comunidade",
+        cover: playlist.cover || ""
+      });
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
+    }
+  };
+  // Exportar a lista em arquivo (#38): busca as faixas e baixa .m3u8/.json
+  const handleExport = async (format) => {
+    onClose();
+    try {
+      const { tracks } = await ytm.playlist(playlist.id);
+      if (!tracks?.length) {
+        showToast("Nenhuma música para exportar", "info");
+        return;
+      }
+      if (format === "json") {
+        downloadText(safeFileName(playlist.title, "json"), JSON.stringify(toJSON(tracks, playlist.title), null, 2), "application/json");
+      } else {
+        downloadText(safeFileName(playlist.title, "m3u8"), toM3U(tracks, playlist.title), "audio/x-mpegurl");
+      }
+      showToast(`Lista exportada (${tracks.length} músicas)`, "success");
+    } catch {
+      showToast("Não foi possível exportar a lista", "error");
+    }
+  };
 
   return (
     <div
@@ -624,6 +743,24 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
         <ExternalLink size={16} aria-hidden="true" />
         <span>Abrir no YouTube Music</span>
       </button>
+      {playlist.kind !== "album" && (
+        <>
+          <button type="button" role="menuitem" onClick={() => handleExport("m3u8")}>
+            <Download size={16} aria-hidden="true" />
+            <span>Exportar .m3u8</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => handleExport("json")}>
+            <Download size={16} aria-hidden="true" />
+            <span>Exportar .json</span>
+          </button>
+        </>
+      )}
+      {playlist.kind !== "album" && (
+        <button type="button" role="menuitem" onClick={handleSave}>
+          {saved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}
+          <span>{saved ? "Remover das playlists salvas" : "Salvar na biblioteca"}</span>
+        </button>
+      )}
     </div>
   );
 };
@@ -631,12 +768,36 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
 // community: marca com o selo "salva da comunidade"; onRemove: botão ✕ para tirar da Biblioteca
-export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove }) => {
+// tracks (opcional): se a view já tem as faixas (ex.: detalhe), playlist sem capa
+// ganha o mosaico 2×2; sem tracks (Biblioteca), vale o fallback de ícone atual
+export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks, savable = true }) => {
   const flags = useTrackFlags(playlist.id);
   const [menu, setMenu] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Salvar na Biblioteca ("Playlists Salvas"): ícone de marcar no hover; salva fica visível
+  const { isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer();
+  const { showToast } = useToast();
+  const saved = !community && savable && playlist.kind !== "album" && isPlaylistSaved(playlist.id);
+  const canSave = savable && !community && playlist.kind !== "album";
+  const handleToggleSaved = () => {
+    if (saved) {
+      removeSavedPlaylist(playlist.id);
+      showToast("Removida das playlists salvas", "info");
+    } else {
+      saveCommunityPlaylist({
+        id: playlist.id,
+        kind: "playlist",
+        browseId: playlist.browseId || "",
+        title: playlist.title,
+        subtitle: playlist.subtitle || "Salva da comunidade",
+        cover: playlist.cover || ""
+      });
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
+    }
+  };
   const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
+  const mosaic = !playlist.cover && Array.isArray(tracks) && tracks.length > 1;
   return (
     <>
       <div
@@ -648,11 +809,29 @@ export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community 
         }}
       >
         <div className="card-thumb-wrap">
-          <CoverImage src={playlist.cover} alt={playlist.title} />
+          {mosaic ? (
+            <MosaicCover tracks={tracks} alt={playlist.title} />
+          ) : (
+            <CoverImage src={playlist.cover} alt={playlist.title} />
+          )}
           {isPrivate && (
             <span className="card-private-badge" title="Playlist privada">
               <Lock size={14} />
             </span>
+          )}
+          {canSave && (
+            <button
+              type="button"
+              className={`card-save-btn${saved ? " saved" : ""}`}
+              aria-label={saved ? `Remover ${playlist.title} das playlists salvas` : `Salvar ${playlist.title} na biblioteca`}
+              title={saved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleSaved();
+              }}
+            >
+              {saved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
+            </button>
           )}
           {community && (
             <span className="card-community-badge" title="Playlist salva da comunidade">

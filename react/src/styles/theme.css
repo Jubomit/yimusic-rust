@@ -1,4 +1,4 @@
-/* Tema claro/escuro/auto. data-theme="dark"|"light"|"auto" em <html> (ThemeContext). Escuro = :root em tokens.css. */
+/* Tema claro/escuro/auto/oled/sunset. data-theme="dark"|"light"|"auto"|"oled"|"sunset" em <html> (ThemeContext). Escuro = :root em tokens.css. */
 
 :root[data-theme="light"] {
   color-scheme: light;
@@ -66,7 +66,7 @@
 }
 
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="light"]) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]):not([data-theme="oled"]):not([data-theme="sunset"]) {
     color-scheme: light;
     --bg-base: #f4f4f7;
     --bg-surface: rgba(255, 255, 255, 0.8);
@@ -132,6 +132,48 @@
     }
 }
 
+/* OLED: preto puro (pixels apagados) e superfícies opacas — sem rgba, a luz ambiente não atravessa */
+:root[data-theme="oled"] {
+  color-scheme: dark;
+  --bg-base: #000000;
+  --bg-surface: #0a0a0c;
+  --bg-surface-elevated: #121216;
+  --bg-titlebar: rgba(0, 0, 0, 0.85);
+  --bg-sidebar: rgba(0, 0, 0, 0.7);
+  --bg-header: rgba(0, 0, 0, 0.75);
+  --bg-playerbar: rgba(0, 0, 0, 0.88);
+  --bg-modal: #0a0a0d;
+  --bg-modal-soft: rgba(8, 8, 10, 0.92);
+  --bg-card: #101014;
+  --bg-card-tint: rgba(10, 10, 14, 0.6);
+  --scrim: rgba(0, 0, 0, 0.8);
+}
+
+/* Sunset: entardecer — acento laranja/rosa sobre superfícies escuras quentes */
+:root[data-theme="sunset"] {
+  color-scheme: dark;
+  --accent-red: #ff6b35;
+  --accent-red-hover: #ff2d55;
+  --accent-glow: rgba(255, 107, 53, 0.35);
+  --accent-glow-strong: rgba(255, 107, 53, 0.5);
+  --accent-soft: rgba(255, 107, 53, 0.08);
+  --accent-tint: rgba(255, 107, 53, 0.15);
+  --accent-ring: rgba(255, 107, 53, 0.25);
+  --accent-border: rgba(255, 107, 53, 0.3);
+  --bg-base: #0f0705;
+  --bg-surface: rgba(32, 16, 12, 0.7);
+  --bg-surface-elevated: rgba(44, 22, 16, 0.85);
+  --bg-titlebar: rgba(22, 10, 7, 0.85);
+  --bg-sidebar: rgba(22, 10, 7, 0.6);
+  --bg-header: rgba(15, 7, 5, 0.7);
+  --bg-playerbar: rgba(26, 12, 8, 0.85);
+  --bg-modal: rgba(28, 13, 10, 0.96);
+  --bg-modal-soft: rgba(24, 11, 8, 0.72);
+  --bg-card: rgba(32, 15, 11, 0.95);
+  --bg-card-tint: rgba(28, 13, 9, 0.5);
+  --scrim: rgba(10, 4, 2, 0.7);
+}
+
 /* Camadas imersivas (letras, visualizador, mini player, tocando agora) ficam escuras nos dois temas */
 .lyrics-modal-backdrop,
 .visualizer-overlay-modal,
@@ -179,8 +221,21 @@
   --ov-70: rgba(255, 255, 255, 0.7);
 }
 
+/* Sunset: camadas imersivas seguem escuras (bloco acima), mas com o acento do tema
+   (o bloco acima fixa o vermelho padrão para o modo claro) */
+:root[data-theme="sunset"] .lyrics-modal-backdrop,
+:root[data-theme="sunset"] .visualizer-overlay-modal,
+:root[data-theme="sunset"] .mini-player-overlay,
+:root[data-theme="sunset"] .np-backdrop {
+  --accent-red: #ff6b35;
+  --accent-soft: rgba(255, 107, 53, 0.08);
+  --accent-tint: rgba(255, 107, 53, 0.15);
+  --accent-ring: rgba(255, 107, 53, 0.25);
+  --accent-border: rgba(255, 107, 53, 0.3);
+}
+
 /* Ajustes pontuais do tema claro */
 :root[data-theme="light"] .ambient-glow { opacity: 0.1; }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .ambient-glow { opacity: 0.1; }
+  :root:not([data-theme="dark"]):not([data-theme="light"]):not([data-theme="oled"]):not([data-theme="sunset"]) .ambient-glow { opacity: 0.1; }
 }
