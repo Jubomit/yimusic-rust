@@ -75,19 +75,24 @@ export const HomeView = ({ selectedMood, onSelectPlaylist }) => {
     () => mergeCoversIntoRecommended(feed.data?.sections || []),
     [feed.data]
   );
-  const sections = moodQuery
-    ? [
-        {
-          title: "Para o seu momento",
-          tracks: mood.data?.tracks || [],
-          playlists: mood.data?.playlists || []
-        }
-      ]
-    : feedSections;
+  const sections = useMemo(
+    () =>
+      moodQuery
+        ? [
+            {
+              title: "Para o seu momento",
+              tracks: mood.data?.tracks || [],
+              playlists: mood.data?.playlists || []
+            }
+          ]
+        : feedSections,
+    [moodQuery, mood.data, feedSections]
+  );
   const state = moodQuery ? mood : feed;
 
-  // A mesma faixa pode estar em duas seções: a fila não pode ter cópias (clicar na 2ª pularia para a 1ª)
-  const allTracks = dedupeBy(sections.flatMap((s) => s.tracks), "id");
+  // A mesma faixa pode estar em duas seções: a fila não pode ter cópias (clicar na 2ª pularia para a 1ª).
+  // useMemo: dedupe/flatMap rodavam a cada render (toggle "Ver mais", mudança do pai).
+  const allTracks = useMemo(() => dedupeBy(sections.flatMap((s) => s.tracks), "id"), [sections]);
   const heroTracks = allTracks.slice(0, 3);
 
   return (

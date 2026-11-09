@@ -7,7 +7,6 @@ import { Header } from "./components/Header";
 import { PlayerBar } from "./components/PlayerBar";
 import "./components/NowPlaying.css"; // também traz estilos globais (.tab-transition...)
 import { MiniPlayer } from "./components/MiniPlayer";
-import { AccountModal } from "./components/AccountModal";
 import { GoogleLoginScreen } from "./components/GoogleLoginScreen";
 import { DevErrorProvider, DEV_LOG_ENABLED } from "./context/DevErrorContext";
 import { PlaylistPickerProvider } from "./context/PlaylistPickerContext";
@@ -45,6 +44,8 @@ const EqualizerModal = named(() => import("./components/EqualizerModal"), "Equal
 const NowPlaying = named(() => import("./components/NowPlaying"), "NowPlaying");
 const VisualizerOverlay = named(() => import("./components/VisualizerOverlay"), "VisualizerOverlay");
 const QueueDrawer = named(() => import("./components/QueueDrawer"), "QueueDrawer");
+// Modal de conta é grande e raramente aberto: fora do pacote crítico.
+const AccountModal = named(() => import("./components/AccountModal"), "AccountModal");
 
 const TEXT_INPUT_TYPES = new Set(["text", "search", "password", "email", "number", "url", "tel"]);
 const isTextField = (el) =>
@@ -87,6 +88,13 @@ const MainApp = () => {
   // #71 Cheat sheet de atalhos (tecla "?")
   const [showShortcuts, setShowShortcuts] = useState(false);
   const scrollRef = useRef(null);
+
+  // Volume via ref: o atalho global de teclado lê o valor atual sem re-registrar
+  // o listener a cada passo do slider (volume sai das deps do efeito).
+  const volumeRef = useRef(volume);
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
 
   // Nova aba/playlist/artista começa no topo
   useEffect(() => {
@@ -182,11 +190,11 @@ const MainApp = () => {
         return;
       }
 
-      // #73 Volume em passos de 5%: Ctrl+Cima/Baixo (o changeVolume já limita em 0–1)
-      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === "ArrowUp" || e.code === "ArrowDown")) {
+      // #73 Volume em passos de 5% via ref (o changeVolume já limita em 0–1).
+      if (e.ctrlKey && !e.metaKey && !e.altKey && (e.code === "ArrowUp" || e.code === "ArrowDown")) {
         if (sliderOrFieldFocused) return;
         e.preventDefault();
-        changeVolume(volume + (e.code === "ArrowUp" ? 0.05 : -0.05));
+        changeVolume(volumeRef.current + (e.code === "ArrowUp" ? 0.05 : -0.05));
         return;
       }
 
@@ -208,7 +216,7 @@ const MainApp = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, toggleMute, changeVolume, nextTrack, prevTrack, volume, userAccount, locked]);
+  }, [togglePlay, toggleMute, changeVolume, nextTrack, prevTrack, userAccount, locked]);
 
   const handleSelectPlaylist = (playlist) => {
     setSelectedPlaylist(playlist);
@@ -392,7 +400,11 @@ const MainApp = () => {
         {showQueue && !isNativeMini && <QueueDrawer />}
       </Suspense>
       <MiniPlayer />
-      {!isNativeMini && <AccountModal />}
+      {!isNativeMini && (
+        <Suspense fallback={null}>
+          <AccountModal />
+        </Suspense>
+      )}
       {/* #71 Cheat sheet de atalhos (tecla "?") */}
       {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
     </div>

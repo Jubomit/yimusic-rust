@@ -770,7 +770,7 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
 // community: marca com o selo "salva da comunidade"; onRemove: botão ✕ para tirar da Biblioteca
 // tracks (opcional): se a view já tem as faixas (ex.: detalhe), playlist sem capa
 // ganha o mosaico 2×2; sem tracks (Biblioteca), vale o fallback de ícone atual
-export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks, savable = true }) => {
+const PlaylistCardBase = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks, savable = true }) => {
   const flags = useTrackFlags(playlist.id);
   const [menu, setMenu] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -862,3 +862,7 @@ export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community 
     </>
   );
 };
+
+// memo: digitar no filtro re-renderiza todos os cards; props por card são estáveis.
+export const PlaylistCard = memo(PlaylistCardBase);
+
