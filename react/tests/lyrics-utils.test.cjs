@@ -57,7 +57,7 @@ test("parseLrc aplica [offset:] (positivo = mais cedo) sem passar de 0", () => {
   ]);
 });
 
-test("parseLrc: linhas em branco em massa não travam (era O(n²) com \s* e flag m)", () => {
+test("parseLrc: linhas em branco em massa não travam (era O(n²) com \\s* e flag m)", () => {
   const t0 = Date.now();
   parseLrc("\n".repeat(200_000) + "[00:01.00]x");
   assert.ok(Date.now() - t0 < 500, "parseLrc demorou demais");
