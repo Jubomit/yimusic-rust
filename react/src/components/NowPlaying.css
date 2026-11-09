@@ -154,6 +154,14 @@
 .np-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .np-btn.active { color: var(--theme-ambient, #ff0033); }
 .np-btn.liked { color: #ff3b6b; }
+/* Seletor de velocidade: botão com texto ("1.25×") em vez de ícone */
+.np-btn.np-rate {
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
 .np-play {
   width: 64px;
   height: 64px;

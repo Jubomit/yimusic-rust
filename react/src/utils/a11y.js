@@ -14,6 +14,18 @@ export const pressable = (onActivate) => ({
   }
 });
 
+// Teclado do slider de volume: as setas já andam 1% (step do input); com Shift, 5%
+export const volumeKeys = ({ value, onChange }) => ({
+  onKeyDown: (e) => {
+    if (!e.shiftKey) return;
+    const delta = { ArrowRight: 0.05, ArrowUp: 0.05, ArrowLeft: -0.05, ArrowDown: -0.05 }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onChange(Math.max(0, Math.min(1, value + delta)));
+  }
+});
+
 // Barra de progresso clicável que também anda pelo teclado (←/→ 5 s, Home/End)
 export const seekKeys = ({ current, duration, onSeek }) => ({
   role: "slider",

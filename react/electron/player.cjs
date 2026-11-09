@@ -23,17 +23,17 @@ let loadGen = 0; // último pedido de load vence
 let deps = null;
 let cookieSig = null;
 let autoplay = true;
-const settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true };
+const settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false };
 
 function init(options) {
   deps = options;
   // Mensagens vindas da janela oculta ativa ou da janela de pré-carregamento
   ipcMain.handle("player:ready", (event) => {
     if (isPlayerSender(event)) {
-      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, autoplay, preloaded: false };
+      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, rate: settings.rate, compressor: settings.compressor, autoplay, preloaded: false };
     }
     if (isWarmSender(event)) {
-      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, autoplay: false, preloaded: true };
+      return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, rate: settings.rate, compressor: settings.compressor, autoplay: false, preloaded: true };
     }
     return null;
   });
@@ -296,6 +296,8 @@ async function load(videoId, shouldAutoplay) {
         preamp: settings.preamp,
         volume: settings.volume,
         normalize: settings.normalize,
+        rate: settings.rate,
+        compressor: settings.compressor,
         autoplay
       }
     });
@@ -327,6 +329,8 @@ function command(type, value) {
   if (type === "eq" && Array.isArray(value)) settings.eq = value.slice(0, 5).map((g) => Number(g) || 0);
   if (type === "preamp") settings.preamp = Math.max(-12, Math.min(12, Number(value) || 0));
   if (type === "normalize") settings.normalize = value === true;
+  if (type === "rate") settings.rate = Math.min(2, Math.max(0.5, Number(value) || 1));
+  if (type === "compressor") settings.compressor = value === true;
   const sent =
     type === "volume"
       ? settings.volume
@@ -336,7 +340,11 @@ function command(type, value) {
           ? settings.preamp
           : type === "normalize"
             ? settings.normalize
-            : value;
+            : type === "rate"
+              ? settings.rate
+              : type === "compressor"
+                ? settings.compressor
+                : value;
   if (win && !win.isDestroyed()) win.webContents.send("player:cmd", { type, value: sent });
 }
 

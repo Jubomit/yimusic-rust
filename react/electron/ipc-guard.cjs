@@ -30,6 +30,10 @@ const RATE_LIMITS = {
   "ytm:lyrics": [20, 10_000],
   "ytm:cover-color": [20, 10_000],
   "player:load": [20, 10_000],
+  // Comandos novos do player (velocidade e compressor): registrados com playerSend em ipc-handlers.cjs,
+  // que consulta esta tabela via rateLimitFor (o padrão 200/s fica para os canais antigos)
+  "player:set-rate": [20, 10_000],
+  "player:set-compressor": [20, 10_000],
   "auth:google-login": [6, 60_000],
   "auth:google-sandbox-login": [6, 60_000],
   "auth:start-device-login": [6, 60_000],
@@ -59,6 +63,10 @@ function limiterFor(channel) {
   const cfg = RATE_LIMITS[channel] || (channel.startsWith("ytm:") ? DEFAULT_YTM_LIMIT : null);
   return cfg ? createRateLimiter({ max: cfg[0], windowMs: cfg[1] }) : null;
 }
+
+// Limite cadastrado para um canal (ou null): o playerSend de ipc-handlers.cjs usa para os canais
+// novos de comando do player sem duplicar os números da tabela
+const rateLimitFor = (channel) => RATE_LIMITS[channel] || null;
 
 function createIpcGuard({ getMainWindow }) {
   function isTrustedSender(event) {
@@ -92,4 +100,4 @@ function createIpcGuard({ getMainWindow }) {
   return { isTrustedSender, secureHandle };
 }
 
-module.exports = { createIpcGuard };
+module.exports = { createIpcGuard, rateLimitFor };

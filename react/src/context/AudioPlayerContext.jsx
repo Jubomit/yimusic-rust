@@ -3,6 +3,8 @@ import { useEvent } from "../hooks/useEvent";
 import { player, isPlayerAvailable } from "../services/player";
 import { ytm } from "../services/ytm";
 import { isAccountValid } from "../utils/account";
+import { formatTime } from "../utils/time";
+import { shuffleQueueFrom } from "../utils/shuffle";
 import { useToast } from "./ToastContext";
 import { useSecurity } from "./SecurityContext";
 import {
@@ -17,6 +19,7 @@ import {
   saveSession,
   loadHistory,
   saveHistory,
+  resumePositionFrom,
   writeJson,
   removeKeys
 } from "./player/storage";
@@ -80,6 +83,11 @@ export const AudioPlayerProvider = ({ children }) => {
   // Fila acabou com repeat desligado: continua com faixas parecidas (rádio)
   const [autoRadio, setAutoRadio] = useState(initialPrefs.autoRadio);
   const [normalizeVolume, setNormalizeVolume] = useState(initialPrefs.normalize);
+  // Velocidade de reprodução (0.5×–2×) e compressor de áudio (depois do EQ, antes da normalização)
+  const [playbackRate, setPlaybackRate] = useState(initialPrefs.rate);
+  const [compressorEnabled, setCompressorEnabled] = useState(initialPrefs.compressor);
+  // Histórico de reprodução ligado/desligado (#59; o toggle visual entra em outra fase)
+  const [historyEnabled, setHistoryEnabled] = useState(initialPrefs.historyEnabled);
   // Timer de desligar: { endsAt } (pausa no horário) ou { endOfTrack: true } (pausa quando a faixa acabar)
   const [sleepTimer, setSleepTimerState] = useState(null);
   // Faixa restaurada que o player oculto ainda não carregou: carrega só no primeiro Play
@@ -227,6 +235,9 @@ export const AudioPlayerProvider = ({ children }) => {
   const endedRef = useRef(false); // a página atual avisou fim de faixa (silenciada até recarregar)
   const queueRef = useRef(queue);
   const playedRef = useRef(new Set()); // ids já sorteados no shuffle (repeat desligado termina quando acabam)
+  // Onde a faixa que estava tocando parou: gravado no histórico dela quando a faixa troca
+  // (para o "Continuar de onde parou" da Biblioteca)
+  const lastPlayedRef = useRef(null);
   // Próxima faixa determinística para pré-aquecimento nos últimos ~22 s da faixa atual
   const nextPreloadId = useMemo(() => {
     if (!accountOk || locked || isShuffle || repeatMode === "one" || queue.length <= 1 || !currentTrack.id) return "";
@@ -237,6 +248,10 @@ export const AudioPlayerProvider = ({ children }) => {
   const nextPreloadIdRef = useRef("");
   const preloadedIdRef = useRef("");
   useLayoutEffect(() => {
+    // A faixa que estava tocando saiu (troca de faixa): guarda onde parou antes de atualizar a ref
+    if (currentTrackRef.current.id && currentTrackRef.current.id !== currentTrack.id) {
+      lastPlayedRef.current = { id: currentTrackRef.current.id, time: timeRef.current };
+    }
     currentTrackRef.current = currentTrack;
     isPlayingRef.current = isPlaying;
     queueRef.current = queue;
@@ -398,14 +413,23 @@ export const AudioPlayerProvider = ({ children }) => {
     return () => clearInterval(timer);
   }, [isPlaying]);
 
-  // Volume vive na cadeia Web Audio da janela oculta (o EQ, em useEqualizer)
+  // Volume vive na cadeia Web Audio da janela oculta (o EQ, em useEqualizer).
+  // Curva perceptual (v²): o slider linear soa igual em todo o percurso ao ouvido
   useEffect(() => {
-    if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume);
+    if (isPlayerAvailable()) player.setVolume(isMuted ? 0 : volume * volume);
   }, [volume, isMuted]);
   // Normalização de volume (loudness da faixa) também na janela oculta
   useEffect(() => {
     if (isPlayerAvailable()) player.setNormalize(normalizeVolume);
   }, [normalizeVolume]);
+  // Velocidade de reprodução na janela oculta (persiste entre faixas: o player oculto reaplica a cada página)
+  useEffect(() => {
+    if (isPlayerAvailable()) player.setRate(playbackRate);
+  }, [playbackRate]);
+  // Compressor de áudio na janela oculta
+  useEffect(() => {
+    if (isPlayerAvailable()) player.setCompressor(compressorEnabled);
+  }, [compressorEnabled]);
 
   // Renderer recarregado (Ctrl+R/HMR) com a janela oculta ainda tocando: a UI nasce pausada, então pausa o áudio também
   useEffect(() => {
@@ -465,12 +489,15 @@ export const AudioPlayerProvider = ({ children }) => {
       shuffle: isShuffle,
       autoRadio,
       normalize: normalizeVolume,
+      rate: playbackRate,
+      compressor: compressorEnabled,
+      historyEnabled,
       eqPreset,
       eqGains,
       eqPreamp,
       customEqPresets
     });
-  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, eqPreset, eqGains, eqPreamp, customEqPresets]);
+  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, playbackRate, compressorEnabled, historyEnabled, eqPreset, eqGains, eqPreamp, customEqPresets]);
 
   // Carrega a faixa quando ela muda (com trava de autenticação estrita).
   // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
@@ -496,8 +523,29 @@ export const AudioPlayerProvider = ({ children }) => {
     setCurrentTime(0);
     setDuration(track.duration || 0);
 
-    // Adiciona ao histórico de reprodução (com carimbo de horário)
-    setHistory((prev) => [{ ...track, playedAt: Date.now() }, ...prev.filter((item) => item.id !== track.id)].slice(0, 100));
+    // Adiciona ao histórico de reprodução (com carimbo de horário); com o histórico pausado (#59),
+    // nada é registrado (nem a posição de onde a anterior parou)
+    const left = lastPlayedRef.current;
+    lastPlayedRef.current = null;
+    if (historyEnabled) {
+      // "Continuar de onde parou": a última audição desta faixa parou no meio — oferece a retomada.
+      // A posição vale uma vez: a entrada nova nasce sem ela (zera ao recomeçar ou ao aceitar)
+      const prior = history.find((item) => item.id === track.id);
+      const resumeAt = prior ? resumePositionFrom(prior) : 0;
+      setHistory((prev) => {
+        const withPosition =
+          left && left.time > 1
+            ? prev.map((item) => (item.id === left.id ? { ...item, position: Math.floor(left.time) } : item))
+            : prev;
+        return [{ ...track, playedAt: Date.now() }, ...withPosition.filter((item) => item.id !== track.id)].slice(0, 100);
+      });
+      if (resumeAt > 0) {
+        showToast(`Continuar "${track.title}" de onde parou (${formatTime(resumeAt)})?`, "info", {
+          label: "Continuar",
+          onClick: () => seekTo(resumeAt)
+        });
+      }
+    }
 
     // Se era a faixa pré-aquecida, ela está prestes a ser promovida por load()
     if (preloadedIdRef.current === track.id) preloadedIdRef.current = "";
@@ -682,28 +730,45 @@ export const AudioPlayerProvider = ({ children }) => {
     setIsPlaying(true);
   };
 
-  // Rádio: busca o "A seguir" do YouTube Music para a última faixa e emenda o que ainda não está na fila
+  // Rádio: busca o "A seguir" do YouTube Music para a faixa semente (ou a atual) e emenda o que
+  // ainda não está na fila. Automático (fila acabou): a primeira faixa nova começa a tocar.
+  // Manual (menu da faixa): a semente passa a tocar agora com as relacionadas logo depois dela
   const radioBusyRef = useRef(false);
-  const continueWithRadio = async () => {
+  const continueWithRadio = async (seedTrack = null) => {
     if (radioBusyRef.current) return;
+    const seed = seedTrack?.id || currentTrackRef.current.id;
+    if (!seed) return;
     radioBusyRef.current = true;
-    const seed = currentTrack.id;
     try {
       const { tracks } = await ytm.related(seed);
-      // A faixa mudou enquanto buscava (usuário escolheu outra): não mexe na fila
-      if (currentTrackRef.current.id !== seed) return;
-      // Fila mais recente (pode ter mudado durante a busca): o índice novo é o fim dela
+      // Rádio automático: a faixa mudou enquanto buscava (usuário escolheu outra): não mexe na fila
+      if (!seedTrack && currentTrackRef.current.id !== seed) return;
+      // Fila mais recente (pode ter mudado durante a busca)
       const latest = queueRef.current;
       const known = new Set(latest.map((t) => t.id));
       const fresh = (tracks || []).filter((t) => t?.id && !known.has(t.id)).slice(0, 25);
       if (!fresh.length) throw new Error("sem faixas");
-      setQueue([...latest, ...fresh]);
-      setCurrentTrackIndex(latest.length);
       playedRef.current.clear();
-      setIsPlaying(true);
-      showToast("Fila acabou: tocando músicas parecidas", "info");
+      if (seedTrack) {
+        // Manual: semente (entrou na fila se faltava) + relacionadas logo depois dela
+        const withSeed = known.has(seed) ? latest : [...latest, seedTrack];
+        const idx = withSeed.findIndex((t) => t.id === seed);
+        setQueue([...withSeed.slice(0, idx + 1), ...fresh, ...withSeed.slice(idx + 1)]);
+        setCurrentTrackIndex(idx);
+        setIsPlaying(true);
+        showToast(`Rádio a partir de "${seedTrack.title}": ${fresh.length} músicas parecidas na fila`, "info");
+      } else {
+        // Automático: o índice novo é o fim da fila (a faixa atual acabou de terminar)
+        setQueue([...latest, ...fresh]);
+        setCurrentTrackIndex(latest.length);
+        setIsPlaying(true);
+        showToast("Fila acabou: tocando músicas parecidas", "info");
+      }
     } catch {
-      if (currentTrackRef.current.id === seed) {
+      if (seedTrack) {
+        // Rádio manual falhou (sem rede, sem relacionadas): a reprodução atual não é interrompida
+        showToast("Não foi possível criar o rádio desta faixa.", "error");
+      } else if (currentTrackRef.current.id === seed) {
         player.pause();
         setIsPlaying(false);
       }
@@ -804,6 +869,14 @@ export const AudioPlayerProvider = ({ children }) => {
     const idx = curId ? snapshot.queue.findIndex((t) => t.id === curId) : snapshot.index;
     setQueue(snapshot.queue);
     setCurrentTrackIndex(idx >= 0 ? idx : Math.min(snapshot.index || 0, snapshot.queue.length - 1));
+  };
+
+  // Embaralha a fila a partir da faixa atual (botão da drawer): o começo, até a atual inclusive,
+  // fica no lugar e o resto muda de ordem. playedRef zera: no shuffle do "Próxima" todas voltam a ser sorteadas
+  const shuffleQueue = () => {
+    if (queue.length <= 1) return;
+    setQueue(shuffleQueueFrom(queue, currentTrackIndex));
+    playedRef.current.clear();
   };
 
   // "Tocar a seguir" / "Adicionar à fila": devolvem "ok", "current" (já tocando) ou "exists" (já na fila).
@@ -980,6 +1053,7 @@ export const AudioPlayerProvider = ({ children }) => {
         moveQueueItem,
         clearQueue,
         restoreFullQueue,
+        shuffleQueue,
         currentTrack,
         currentTrackIndex,
         isPlaying,
@@ -994,16 +1068,23 @@ export const AudioPlayerProvider = ({ children }) => {
         setAutoRadio,
         normalizeVolume,
         setNormalizeVolume,
+        playbackRate,
+        setPlaybackRate,
+        compressorEnabled,
+        setCompressorEnabled,
         sleepTimer,
         setSleepTimer,
         togglePlay,
         playTrack: stablePlayTrack,
         nextTrack,
         prevTrack,
+        continueWithRadio,
         seekTo,
         changeVolume,
         toggleMute,
         history,
+        historyEnabled,
+        setHistoryEnabled,
         clearHistory,
         restoreHistory,
         removeFromHistory,
