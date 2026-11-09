@@ -140,7 +140,7 @@ function ensureWindow() {
   return winPromise;
 }
 
-async function spawnWindow({ muted = false } = {}) {
+async function spawnWindow({ muted = false, warm = false } = {}) {
   const myEpoch = epoch;
   const ses = session.fromPartition(PARTITION);
   if (!sessionReady) {
@@ -172,7 +172,8 @@ async function spawnWindow({ muted = false } = {}) {
       contextIsolation: true,
       sandbox: true,
       webSecurity: true,
-      backgroundThrottling: false,
+      // Janela warm: throttling ativo (oculta, só pré-carrega). Ativa: throttling off.
+      backgroundThrottling: warm,
       autoplayPolicy: "no-user-gesture-required",
       spellcheck: false,
       devTools: deps.isDev
@@ -245,7 +246,7 @@ async function preload(videoId) {
   const myGen = ++warmGen;
   const myEpoch = epoch;
   try {
-    const w = await spawnWindow({ muted: true });
+    const w = await spawnWindow({ muted: true, warm: true });
     if (myGen !== warmGen || myEpoch !== epoch) {
       if (!w.isDestroyed()) w.destroy();
       return;
@@ -290,6 +291,8 @@ async function load(videoId, shouldAutoplay) {
     win = promoted;
     if (old && old !== promoted && !old.isDestroyed()) old.destroy();
     promoted.webContents.setAudioMuted(false);
+    // Janela warm promovida: reativa o pipeline completo (throttling off) antes de tocar
+    promoted.webContents.setBackgroundThrottling(false);
     if (deps.showWindow) promoted.showInactive();
     promoted.webContents.send("player:cmd", {
       type: "activate",
