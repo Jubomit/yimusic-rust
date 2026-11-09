@@ -3,7 +3,7 @@ import { ArrowLeft, Play, Shuffle, Clock, SearchX, UserRound } from "lucide-reac
 import { useTrackActions } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
-import { AsyncState, CoverImage, EmptyState, PlaylistCard, TrackCard, TrackRow, TrackToolbar } from "./shared";
+import { AsyncState, CoverImage, EmptyState, PlaylistCard, TrackCard, TrackToolbar, VirtualTrackList } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
@@ -92,9 +92,7 @@ export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
                 </span>
                 <span className="th-action"></span>
               </div>
-              {visibleTracks.map((track, idx) => (
-                <TrackRow key={track.id} track={track} queue={visibleTracks} index={idx} />
-              ))}
+              <VirtualTrackList tracks={visibleTracks} queue={visibleTracks} />
             </div>
           )}
         </section>
