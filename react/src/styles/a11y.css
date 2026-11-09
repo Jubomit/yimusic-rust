@@ -73,3 +73,32 @@ select:focus-visible {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* #75 Skip link: primeiro focável da página, invisível até receber foco (Tab).
+   Leva direto ao conteúdo (.main-scroll-area), pulando a Sidebar inteira. */
+.skip-link {
+  position: fixed;
+  top: -60px;
+  left: 16px;
+  z-index: 4000;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-red);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
+  transition: top 120ms ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+/* O alvo recebe foco via Tab/programaticamente: sem anel de foco (não é clicável).
+   Vence o :focus-visible global (!important) herdado quando o foco vem do skip link. */
+.main-scroll-area:focus,
+.main-scroll-area:focus-visible {
+  outline: none !important;
+}

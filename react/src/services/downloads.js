@@ -21,6 +21,7 @@ export const downloads = {
   cancel: (id) => call("cancel", id),
   clear: () => call("clear"),
   lyrics: (id) => call("lyrics", id),
+  exportLyrics: (payload) => call("exportLyrics", payload),
   onState: (callback) => (isDownloadsAvailable() ? window.electronAPI.downloads.onState(callback) : () => {})
 };
 

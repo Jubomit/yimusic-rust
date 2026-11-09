@@ -205,7 +205,8 @@
 }
 .np-line {
   margin: 0 0 18px;
-  font-size: 1.6rem;
+  /* #14: tamanho ajustável pela pref lyricsFontSize (var vem do container .np-lyrics) */
+  font-size: var(--lyrics-font-size, 1.6rem);
   font-weight: 700;
   line-height: 1.3;
   color: rgba(255, 255, 255, 0.35);
@@ -213,8 +214,9 @@
   transform-origin: left center;
 }
 .np-line.past { color: rgba(255, 255, 255, 0.5); }
-.np-line.plain { color: rgba(255, 255, 255, 0.8); font-size: 1.2rem; }
-.np-line.active { color: #fff; transform: scale(1.05); }
+.np-line.plain { color: rgba(255, 255, 255, 0.8); font-size: calc(var(--lyrics-font-size, 1.6rem) * 0.75); }
+/* Linha ativa com o tamanho da pref limitado (clamp): fonte grande não estoura a coluna */
+.np-line.active { color: #fff; transform: scale(1.05); font-size: clamp(1.2rem, var(--lyrics-font-size, 1.6rem), 3.4rem); }
 .np-line[class*="active"], .np-line.past { cursor: pointer; }
 .np-no-lyrics {
   height: 100%;

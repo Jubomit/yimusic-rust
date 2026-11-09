@@ -4,6 +4,7 @@ import {
   Compass,
   Library,
   Heart,
+  History,
   DownloadCloud,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,6 +15,7 @@ import { ytm, isYtmAvailable } from "../services/ytm";
 import { useYtm } from "../hooks/useYtm";
 import { pressable } from "../utils/a11y";
 import { isSystemPlaylist } from "../utils/playlists";
+import { preloadView } from "../routes";
 import { CoverImage } from "./MainViews/shared";
 
 export const Sidebar = ({
@@ -61,6 +63,8 @@ export const Sidebar = ({
         <button
           className={`nav-item ${activeTab === "explore" ? "active" : ""}`}
           onClick={() => setActiveTab("explore")}
+          onPointerEnter={() => preloadView("explore")}
+          onFocus={() => preloadView("explore")}
           title="Explorar"
         >
           <Compass size={20} className="nav-icon" />
@@ -70,6 +74,8 @@ export const Sidebar = ({
         <button
           className={`nav-item ${activeTab === "library" ? "active" : ""}`}
           onClick={() => setActiveTab("library")}
+          onPointerEnter={() => preloadView("library")}
+          onFocus={() => preloadView("library")}
           title="Biblioteca"
         >
           <Library size={20} className="nav-icon" />
@@ -79,6 +85,8 @@ export const Sidebar = ({
         <button
           className={`nav-item ${activeTab === "liked" ? "active" : ""}`}
           onClick={() => setActiveTab("liked")}
+          onPointerEnter={() => preloadView("liked")}
+          onFocus={() => preloadView("liked")}
           title="Músicas Curtidas"
         >
           <Heart size={20} className="nav-icon" />
@@ -87,8 +95,21 @@ export const Sidebar = ({
         </button>
 
         <button
+          className={`nav-item ${activeTab === "history" ? "active" : ""}`}
+          onClick={() => setActiveTab("history")}
+          onPointerEnter={() => preloadView("history")}
+          onFocus={() => preloadView("history")}
+          title="Histórico"
+        >
+          <History size={20} className="nav-icon" />
+          <span>Histórico</span>
+        </button>
+
+        <button
           className={`nav-item ${activeTab === "downloads" ? "active" : ""}`}
           onClick={() => setActiveTab("downloads")}
+          onPointerEnter={() => preloadView("downloads")}
+          onFocus={() => preloadView("downloads")}
           title="Downloads Offline"
         >
           <DownloadCloud size={20} className="nav-icon" />
@@ -109,6 +130,8 @@ export const Sidebar = ({
         <button
           className={`nav-item ${activeTab === "settings" ? "active" : ""}`}
           onClick={() => setActiveTab("settings")}
+          onPointerEnter={() => preloadView("settings")}
+          onFocus={() => preloadView("settings")}
           title="Configurações"
         >
           <Settings size={20} className="nav-icon" />
@@ -131,6 +154,8 @@ export const Sidebar = ({
           <div
             key={pl.id}
             className={`playlist-item ${activeTab === "playlist-detail" && selectedPlaylist?.id === pl.id ? "active" : ""}`}
+            onPointerEnter={() => preloadView("playlist")}
+            onFocus={() => preloadView("playlist")}
             {...pressable(() => onSelectPlaylist?.(pl))}
           >
             <div className="playlist-thumb">

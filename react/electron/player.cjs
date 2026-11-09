@@ -23,6 +23,7 @@ let loadGen = 0; // último pedido de load vence
 let deps = null;
 let cookieSig = null;
 let autoplay = true;
+let nowPlayingId = ""; // vídeo carregado na janela ativa: a cota de downloads (#53) nunca o remove
 const settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false };
 
 function init(options) {
@@ -260,6 +261,7 @@ async function preload(videoId) {
 async function load(videoId, shouldAutoplay) {
   if (!isVideoId(videoId)) throw new Error("Faixa inválida.");
   const gen = ++loadGen;
+  nowPlayingId = videoId; // último pedido de carga vence (a cota de downloads protege esta faixa)
   // Antes dos awaits: um pause/play dado enquanto a janela abre vale mais que o pedido de carga (não pode ser sobrescrito depois)
   autoplay = shouldAutoplay !== false;
   // [FEATURE:DOWNLOADS] INÍCIO — caminho prioritário offline: toca do disco local sem rede e sem anúncios
@@ -353,6 +355,7 @@ function command(type, value) {
 async function destroy({ wipe = false } = {}) {
   epoch += 1;
   loadGen += 1;
+  nowPlayingId = "";
   destroyWarm();
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
@@ -374,4 +377,4 @@ async function destroy({ wipe = false } = {}) {
   return ok;
 }
 
-module.exports = { init, load, preload, command, destroy };
+module.exports = { init, load, preload, command, destroy, nowPlayingId: () => nowPlayingId };

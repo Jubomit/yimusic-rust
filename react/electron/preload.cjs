@@ -107,6 +107,7 @@ const api = {
     cancel: (id) => ipcRenderer.invoke("downloads:cancel", id),
     clear: () => ipcRenderer.invoke("downloads:clear"),
     lyrics: (id) => ipcRenderer.invoke("downloads:lyrics", id),
+    exportLyrics: (payload) => ipcRenderer.invoke("downloads:export-lyrics", payload),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);
       ipcRenderer.on("downloads:state", handler);

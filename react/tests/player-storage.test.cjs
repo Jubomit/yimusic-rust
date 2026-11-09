@@ -84,3 +84,20 @@ test("loadPrefs: rate fora de 0.5–2 e tipos errados caem no padrão", async ()
   assert.equal(prefs.historyEnabled, true);
   assert.equal(prefs.volume, 0.5); // campo já existente continua sendo lido
 });
+
+// #14 (Fase 4): tamanho da fonte das letras (12–48 px, inteiro)
+test("loadPrefs: lyricsFontSize valida 12–48, arredonda e cai no padrão 32 com tipo errado", async () => {
+  const { loadPrefs, writeJson, PREFS_KEY } = await load("src/context/player/storage.js");
+  store.clear();
+  assert.equal(loadPrefs().lyricsFontSize, 32);
+  writeJson(PREFS_KEY, { lyricsFontSize: 40 });
+  assert.equal(loadPrefs().lyricsFontSize, 40);
+  writeJson(PREFS_KEY, { lyricsFontSize: 99 });
+  assert.equal(loadPrefs().lyricsFontSize, 48);
+  writeJson(PREFS_KEY, { lyricsFontSize: 3 });
+  assert.equal(loadPrefs().lyricsFontSize, 12);
+  writeJson(PREFS_KEY, { lyricsFontSize: 20.6 });
+  assert.equal(loadPrefs().lyricsFontSize, 21);
+  writeJson(PREFS_KEY, { lyricsFontSize: "x" });
+  assert.equal(loadPrefs().lyricsFontSize, 32);
+});

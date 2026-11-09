@@ -54,7 +54,9 @@ const RATE_LIMITS = {
   "downloads:remove": [30, 10_000],
   "downloads:cancel": [30, 10_000],
   "downloads:clear": [6, 60_000],
-  "downloads:lyrics": [30, 10_000]
+  "downloads:lyrics": [30, 10_000],
+  // #16 (Fase 4): exportar letra (.lrc/.txt) — diálogo de salvar e gravação no disco
+  "downloads:export-lyrics": [10, 60_000]
   // [FEATURE:DOWNLOADS] FIM
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];

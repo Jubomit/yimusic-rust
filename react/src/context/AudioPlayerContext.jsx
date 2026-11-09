@@ -88,6 +88,8 @@ export const AudioPlayerProvider = ({ children }) => {
   const [compressorEnabled, setCompressorEnabled] = useState(initialPrefs.compressor);
   // Histórico de reprodução ligado/desligado (#59; o toggle visual entra em outra fase)
   const [historyEnabled, setHistoryEnabled] = useState(initialPrefs.historyEnabled);
+  // #14 (Fase 4): tamanho da fonte das letras (12–48 px), no modal e no "Tocando agora"
+  const [lyricsFontSize, setLyricsFontSize] = useState(initialPrefs.lyricsFontSize);
   // Timer de desligar: { endsAt } (pausa no horário) ou { endOfTrack: true } (pausa quando a faixa acabar)
   const [sleepTimer, setSleepTimerState] = useState(null);
   // Faixa restaurada que o player oculto ainda não carregou: carrega só no primeiro Play
@@ -492,12 +494,13 @@ export const AudioPlayerProvider = ({ children }) => {
       rate: playbackRate,
       compressor: compressorEnabled,
       historyEnabled,
+      lyricsFontSize,
       eqPreset,
       eqGains,
       eqPreamp,
       customEqPresets
     });
-  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, playbackRate, compressorEnabled, historyEnabled, eqPreset, eqGains, eqPreamp, customEqPresets]);
+  }, [volume, isMuted, repeatMode, isShuffle, autoRadio, normalizeVolume, playbackRate, compressorEnabled, historyEnabled, lyricsFontSize, eqPreset, eqGains, eqPreamp, customEqPresets]);
 
   // Carrega a faixa quando ela muda (com trava de autenticação estrita).
   // Depende do booleano, não do objeto da conta: sincronizar a biblioteca recria o objeto e reiniciaria a faixa.
@@ -1085,6 +1088,9 @@ export const AudioPlayerProvider = ({ children }) => {
         history,
         historyEnabled,
         setHistoryEnabled,
+        // #14 (Fase 4): tamanho da fonte das letras (12–48 px)
+        lyricsFontSize,
+        setLyricsFontSize,
         clearHistory,
         restoreHistory,
         removeFromHistory,

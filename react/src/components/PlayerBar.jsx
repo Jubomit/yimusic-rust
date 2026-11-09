@@ -19,10 +19,12 @@ import {
   PictureInPicture2,
   ListPlus,
   Download,
-  Check
+  Check,
+  WifiOff
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { useTrackMenu } from "../context/TrackMenuContext";
 import { ArtistLink, CoverImage } from "./MainViews/shared";
@@ -70,6 +72,7 @@ export const PlayerBar = () => {
     downloadQueue
   } = useAudioPlayer();
   const currentTime = usePlaybackTime();
+  const isOnline = useOnlineStatus();
   const { openTrackMenu } = useTrackMenu();
 
   // Espectro: escreve direto no DOM (brilho do Play e mini barras), sem re-renderizar a barra ~30x/s
@@ -166,6 +169,13 @@ export const PlayerBar = () => {
             <span className="player-title" title={currentTrack.title}>
               {isAd ? "Anúncio do YouTube Music…" : isBuffering ? `${currentTrack.title} (carregando…)` : currentTrack.title}
             </span>
+            {/* #52: badge offline (só quando sem rede) */}
+            {!isOnline && (
+              <span className="offline-chip" title="Sem conexão com a internet">
+                <WifiOff size={11} aria-hidden="true" />
+                <span>Offline</span>
+              </span>
+            )}
           </div>
           <div className="track-artist-row">
             <ArtistLink track={currentTrack} className="player-artist" />

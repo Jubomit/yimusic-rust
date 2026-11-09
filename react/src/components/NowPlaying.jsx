@@ -23,7 +23,8 @@ export const NowPlaying = () => {
     togglePlay, nextTrack, prevTrack, seekTo, changeVolume, toggleMute,
     toggleLike, isLiked, showNowPlaying, setShowNowPlaying, isMiniPlayer,
     playbackRate, setPlaybackRate,
-    lyrics, lyricsSynced, lyricsLoading
+    lyrics, lyricsSynced, lyricsLoading,
+    lyricsFontSize // #14: tamanho da fonte das letras (aplicado como var no container)
   } = useAudioPlayer();
   const { openAddToPlaylist } = useAddToPlaylist();
   const currentTime = usePlaybackTime();
@@ -176,7 +177,8 @@ export const NowPlaying = () => {
           </div>
         </section>
 
-        <aside className="np-lyrics custom-scrollbar" ref={scrollRef}>
+        {/* #14: a var de fonte vale para as linhas de letra do "Tocando agora" */}
+        <aside className="np-lyrics custom-scrollbar" ref={scrollRef} style={{ "--lyrics-font-size": `${lyricsFontSize}px` }}>
           {lyrics.length > 0 ? (
             lyrics.map((line, idx) => {
               const isActive = idx === activeIndex;
