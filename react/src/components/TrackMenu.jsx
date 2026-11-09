@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink, UserRound, Download, Trash2, X } from "lucide-react"; // [FEATURE:DOWNLOADS]
+import { SkipForward, ListEnd, ListPlus, ListMinus, ArrowLeftRight, Heart, Link2, ExternalLink, UserRound, Download, Trash2, X, Radio } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../context/AudioPlayerContext";
 // [FEATURE:DOWNLOADS] INÍCIO — Verificação de suporte a downloads offline
 import { isDownloadsAvailable } from "../services/downloads";
@@ -24,7 +24,7 @@ const editErrorText = (e, fallback) =>
 export const TrackMenu = ({ track, ctx, x, y, flipY = y, onClose }) => {
   // [FEATURE:DOWNLOADS] INÍCIO — Ações e estado de download offline da faixa
   const { playNext, addToQueue, toggleLike, downloadTrack, removeDownload, cancelDownload } = useTrackActions();
-  const { isLiked, isDownloaded, isQueued } = useAudioPlayer();
+  const { isLiked, isDownloaded, isQueued, continueWithRadio } = useAudioPlayer();
   const downloaded = isDownloaded?.(track.id);
   const queued = isQueued?.(track.id);
   // [FEATURE:DOWNLOADS] FIM
@@ -158,6 +158,10 @@ export const TrackMenu = ({ track, ctx, x, y, flipY = y, onClose }) => {
       <button type="button" role="menuitem" onClick={run(handleAddToQueue)}>
         <ListEnd size={16} aria-hidden="true" />
         <span>Adicionar à fila</span>
+      </button>
+      <button type="button" role="menuitem" onClick={run(() => continueWithRadio(track))}>
+        <Radio size={16} aria-hidden="true" />
+        <span>Iniciar rádio a partir desta faixa</span>
       </button>
       <button type="button" role="menuitem" onClick={run(() => openAddToPlaylist(track))}>
         <ListPlus size={16} aria-hidden="true" />

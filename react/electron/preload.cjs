@@ -69,6 +69,8 @@ const api = {
     setEq: (gains) => ipcRenderer.send("player:eq", gains),
     setPreamp: (db) => ipcRenderer.send("player:preamp", db),
     setNormalize: (on) => ipcRenderer.send("player:normalize", on === true),
+    setRate: (rate) => ipcRenderer.send("player:set-rate", rate),
+    setCompressor: (on) => ipcRenderer.send("player:set-compressor", on === true),
     preload: (id) => ipcRenderer.send("player:preload", id),
     onState: (callback) => {
       const handler = (_event, state) => callback(state);

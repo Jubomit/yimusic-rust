@@ -367,6 +367,14 @@
   color: var(--accent-red);
 }
 
+/* Velocidade de reprodução ativa (chip discreto; some quando volta a 1×) */
+.rate-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 7px;
+  color: var(--accent-red);
+}
+
 .mini-bars-indicator {
   position: absolute;
   bottom: 4px;

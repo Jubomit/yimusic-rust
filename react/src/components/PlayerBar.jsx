@@ -24,7 +24,7 @@ import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { ArtistLink, CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
-import { seekKeys } from "../utils/a11y";
+import { seekKeys, volumeKeys } from "../utils/a11y";
 
 export const PlayerBar = () => {
   const {
@@ -57,7 +57,9 @@ export const PlayerBar = () => {
     isMiniPlayer,
     setIsMiniPlayer,
     isAd,
-    isBuffering
+    isBuffering,
+    playbackRate,
+    setPlaybackRate
   } = useAudioPlayer();
   const currentTime = usePlaybackTime();
 
@@ -284,6 +286,19 @@ export const PlayerBar = () => {
 
       {/* SEÇÃO DIREITA: Ferramentas, Áudio e Volume */}
       <div className="player-tools-group">
+        {/* Velocidade de reprodução (discreta: só aparece quando está longe de 1×) */}
+        {playbackRate !== 1 && (
+          <button
+            type="button"
+            className="tool-icon-btn rate-chip"
+            title={`Velocidade ${playbackRate}× — clique para voltar a 1×`}
+            aria-label={`Velocidade de reprodução ${playbackRate}×, clique para voltar a 1×`}
+            onClick={() => setPlaybackRate(1)}
+          >
+            {playbackRate}×
+          </button>
+        )}
+
         {/* Visualizador de Áudio em Tempo Real */}
         <button 
           className={`tool-icon-btn ${showVisualizer ? "active" : ""}`}
@@ -337,16 +352,18 @@ export const PlayerBar = () => {
             {getVolumeIcon()}
           </button>
           
-          <input 
-            type="range" 
-            min="0" 
-            max="1" 
+          <input
+            type="range"
+            min="0"
+            max="1"
             step="0.01"
             value={isMuted ? 0 : volume}
             onChange={(e) => changeVolume(parseFloat(e.target.value))}
+            {...volumeKeys({ value: isMuted ? 0 : volume, onChange: changeVolume })}
             className="volume-slider"
             aria-label="Volume"
             aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
+            title={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
             style={{
               "--volume-percent": `${(isMuted ? 0 : volume) * 100}%`
             }}

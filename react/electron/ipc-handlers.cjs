@@ -31,6 +31,7 @@ const {
 } = require("./security-utils.cjs");
 const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
 const { writeDevErrorLog } = require("./logging.cjs");
+const { rateLimitFor } = require("./ipc-guard.cjs");
 const auth = require("./auth.cjs");
 // [FEATURE:DOWNLOADS] INÍCIO
 const downloads = require("./downloads.cjs");
@@ -347,7 +348,10 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
   // allowLocked: pausar, volume e EQ não expõem dados e precisam valer com o app bloqueado (timer de desligar,
   // volume salvo enviado na abertura bloqueada); play/seek continuam recusados
   const playerSend = (channel, fn, { allowLocked = false } = {}) => {
-    const allow = createRateLimiter({ max: 200, windowMs: 1000 });
+    // Limite de taxa vem da tabela de ipc-guard.cjs (canais novos precisam de entrada lá);
+    // os canais antigos, sem entrada, ficam com o padrão 200/s
+    const [max, windowMs] = rateLimitFor(channel) || [200, 1000];
+    const allow = createRateLimiter({ max, windowMs });
     ipcMain.on(channel, (event, arg) => {
       if (!isTrustedSender(event) || (!allowLocked && lock.isLocked()) || !allow()) return;
       fn(arg);
@@ -373,6 +377,15 @@ function registerPlayerHandlers({ secureHandle, isTrustedSender }) {
   }, { allowLocked: true });
   playerSend("player:normalize", (on) => {
     if (typeof on === "boolean") player.command("normalize", on);
+  }, { allowLocked: true });
+  // Velocidade de reprodução: aceita qualquer número finito, o main limita a 0.5×–2×
+  playerSend("player:set-rate", (v) => {
+    const rate = Number(v);
+    if (Number.isFinite(rate)) player.command("rate", rate);
+  }, { allowLocked: true });
+  // Compressor de áudio (depois do EQ, antes da normalização)
+  playerSend("player:set-compressor", (on) => {
+    if (typeof on === "boolean") player.command("compressor", on);
   }, { allowLocked: true });
   playerSend("player:preload", (id) => {
     if (id === "" || id === null || isVideoId(id)) player.preload(id || "");

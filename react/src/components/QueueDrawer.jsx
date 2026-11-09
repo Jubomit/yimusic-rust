@@ -9,7 +9,8 @@ import {
   ChevronDown,
   ChevronRight,
   ListPlus,
-  Loader2
+  Loader2,
+  Shuffle
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { ArtistLink, CoverImage, EmptyState } from "./MainViews/shared";
@@ -38,6 +39,7 @@ export const QueueDrawer = () => {
     moveQueueItem,
     clearQueue,
     restoreFullQueue,
+    shuffleQueue,
     isPlaying
   } = useAudioPlayer();
 
@@ -255,6 +257,16 @@ export const QueueDrawer = () => {
                 <span>Salvar como playlist</span>
               </button>
             )}
+            <button
+              type="button"
+              className="queue-tool-chip"
+              disabled={queue.length <= 1}
+              onClick={shuffleQueue}
+              title="Embaralha as próximas faixas mantendo a atual no lugar"
+            >
+              <Shuffle size={14} />
+              <span>Embaralhar</span>
+            </button>
             <button
               type="button"
               className="queue-tool-chip"

@@ -9,8 +9,11 @@ import { useAddToPlaylist } from "../context/PlaylistPickerContext";
 import { ArtistLink } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
 import { useModalA11y } from "../hooks/useModalA11y";
-import { seekKeys } from "../utils/a11y";
+import { seekKeys, volumeKeys } from "../utils/a11y";
 import { useLyricsOffset } from "../context/player/lyricsOffset";
+
+// Velocidades oferecidas no seletor do "Tocando agora" (clicar avança para a próxima)
+const RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export const NowPlaying = () => {
   const {
@@ -18,6 +21,7 @@ export const NowPlaying = () => {
     repeatMode, setRepeatMode, isShuffle, setIsShuffle,
     togglePlay, nextTrack, prevTrack, seekTo, changeVolume, toggleMute,
     toggleLike, isLiked, showNowPlaying, setShowNowPlaying, isMiniPlayer,
+    playbackRate, setPlaybackRate,
     lyrics, lyricsSynced, lyricsLoading
   } = useAudioPlayer();
   const { openAddToPlaylist } = useAddToPlaylist();
@@ -60,6 +64,12 @@ export const NowPlaying = () => {
 
   const cycleRepeat = () =>
     setRepeatMode(repeatMode === "all" ? "one" : repeatMode === "one" ? "off" : "all");
+
+  // Velocidade de reprodução: clicar avança para a próxima da lista (dá a volta completa)
+  const cycleRate = () => {
+    const at = RATE_STEPS.indexOf(playbackRate);
+    setPlaybackRate(RATE_STEPS[(at + 1) % RATE_STEPS.length] ?? 1);
+  };
 
   const handleSeek = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -139,6 +149,14 @@ export const NowPlaying = () => {
             >
               <ListPlus size={20} />
             </button>
+            <button
+              className="np-btn np-rate"
+              onClick={cycleRate}
+              title={`Velocidade de reprodução: ${RATE_STEPS.join("×, ")}× (clique para mudar)`}
+              aria-label={`Velocidade de reprodução ${playbackRate}×, clique para mudar`}
+            >
+              {playbackRate}×
+            </button>
             <div className="np-volume">
               <button className="np-btn" onClick={toggleMute} title={isMuted ? "Desmutar" : "Mutar"}>
                 <VolIcon size={20} />
@@ -147,7 +165,11 @@ export const NowPlaying = () => {
                 type="range" min="0" max="1" step="0.01"
                 value={isMuted ? 0 : volume}
                 onChange={(e) => changeVolume(parseFloat(e.target.value))}
+                {...volumeKeys({ value: isMuted ? 0 : volume, onChange: changeVolume })}
                 className="volume-slider"
+                aria-label="Volume"
+                aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                title={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
                 style={{ "--volume-percent": `${(isMuted ? 0 : volume) * 100}%` }}
               />
             </div>

@@ -1,5 +1,5 @@
-import { EQUALIZER_PRESETS } from "../../data/mockData";
-import { cleanArtists } from "../../utils/trackArtists";
+import { EQUALIZER_PRESETS } from "../../data/mockData.js";
+import { cleanArtists } from "../../utils/trackArtists.js";
 
 // Faixa "vazia" exibida enquanto nada foi escolhido para tocar
 export const EMPTY_TRACK = {
@@ -95,6 +95,9 @@ export const loadPrefs = () => {
     shuffle: false,
     autoRadio: true,
     normalize: true,
+    rate: 1,
+    compressor: false,
+    historyEnabled: true,
     eqPreset: "flat",
     eqGains: [0, 0, 0, 0, 0],
     eqPreamp: 0,
@@ -107,6 +110,10 @@ export const loadPrefs = () => {
   if (typeof p.muted === "boolean") prefs.muted = p.muted;
   if (["off", "all", "one"].includes(p.repeat)) prefs.repeat = p.repeat;
   if (typeof p.shuffle === "boolean") prefs.shuffle = p.shuffle;
+  // Velocidade de reprodução (0.5×–2×) e compressor de áudio; histórico ligado por padrão (#59)
+  if (typeof p.rate === "number" && Number.isFinite(p.rate) && p.rate >= 0.5 && p.rate <= 2) prefs.rate = p.rate;
+  if (typeof p.compressor === "boolean") prefs.compressor = p.compressor;
+  if (typeof p.historyEnabled === "boolean") prefs.historyEnabled = p.historyEnabled;
   if (typeof p.eqPreamp === "number" && Number.isFinite(p.eqPreamp) && Math.abs(p.eqPreamp) <= 12) {
     prefs.eqPreamp = p.eqPreamp;
   }
@@ -185,10 +192,25 @@ export const loadHistory = () => {
     };
     const artists = cleanArtists(t.artists);
     const playedAt = typeof t.playedAt === "number" && Number.isFinite(t.playedAt) && t.playedAt > 0 ? t.playedAt : 0;
-    out.push({ ...(artists.length ? { ...track, artists } : track), ...(playedAt ? { playedAt } : {}) });
+    // Posição em que a faixa parou na última audição (para o "Continuar de onde parou")
+    const position = typeof t.position === "number" && Number.isFinite(t.position) && t.position > 0 ? Math.floor(t.position) : 0;
+    out.push({
+      ...(artists.length ? { ...track, artists } : track),
+      ...(playedAt ? { playedAt } : {}),
+      ...(position ? { position } : {})
+    });
     if (out.length >= MAX_SAVED_HISTORY) break;
   }
   return out;
+};
+
+// Posição aproveitável para o "Continuar de onde parou": só vale no meio da faixa
+// (depois de 30 s e antes de 95% da duração — no fim, a faixa já foi ouvida inteira)
+export const resumePositionFrom = (item) => {
+  if (!item || typeof item.position !== "number" || !Number.isFinite(item.position) || item.position <= 30) return 0;
+  const duration = typeof item.duration === "number" && Number.isFinite(item.duration) ? item.duration : 0;
+  if (duration > 0 && item.position >= duration * 0.95) return 0;
+  return item.position;
 };
 
 export const saveHistory = (history) => {
@@ -198,7 +220,8 @@ export const saveHistory = (history) => {
     history.slice(0, MAX_SAVED_HISTORY).map((t) => ({
       ...Object.fromEntries(TRACK_FIELDS.map((k) => [k, t[k]])),
       artists: cleanArtists(t.artists),
-      ...(typeof t.playedAt === "number" && Number.isFinite(t.playedAt) ? { playedAt: t.playedAt } : {})
+      ...(typeof t.playedAt === "number" && Number.isFinite(t.playedAt) ? { playedAt: t.playedAt } : {}),
+      ...(typeof t.position === "number" && Number.isFinite(t.position) && t.position > 0 ? { position: Math.floor(t.position) } : {})
     }))
   );
 };
