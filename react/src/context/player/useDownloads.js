@@ -2,7 +2,7 @@
 // Caso deseje remover a funcionalidade de Downloads no futuro, apague este arquivo e consulte docs/DOWNLOADS_OFFLINE.md.
 import { useState, useEffect, useMemo } from "react";
 import { downloads, isDownloadsAvailable } from "../../services/downloads";
-import { AUTO_DOWNLOAD_KEY, readJson, writeJson } from "./storage";
+import { AUTO_DOWNLOAD_KEY, loadQuotaGB, readJson, writeJson } from "./storage";
 import { useEvent } from "../../hooks/useEvent";
 
 const EMPTY_STATE = { tracks: [], queue: [], totalBytes: 0 };
@@ -17,6 +17,14 @@ export const useDownloads = ({ enabled, showToast }) => {
     setAutoDownloadState(next);
     writeJson(AUTO_DOWNLOAD_KEY, next);
   });
+
+  // #53 (Fase 11): aplica a cota salva no main logo no boot (o motor nasce com o padrão de 10 GB).
+  // Mesmo gate da lista: com o app bloqueado o canal recusa, e ao desbloquear reaplica.
+  useEffect(() => {
+    if (!enabled || !isDownloadsAvailable()) return undefined;
+    downloads.setQuota(loadQuotaGB()).catch(() => {});
+    return undefined;
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || !isDownloadsAvailable()) return undefined;

@@ -36,6 +36,8 @@ const auth = require("./auth.cjs");
 // [FEATURE:DOWNLOADS] INÍCIO
 const downloads = require("./downloads.cjs");
 // [FEATURE:DOWNLOADS] FIM
+// Sistema (#67/#78): item de login do Windows e notificação nativa de faixa (lógica em desktop.cjs)
+const desktop = require("./desktop.cjs");
 
 // ==========================================
 // Controles de Janela (sem lock nem taxa: ações inofensivas, só da janela principal)
@@ -453,8 +455,33 @@ function registerDownloadHandlers({ secureHandle }) {
     if (!isVideoId(p.videoId)) return { success: false, error: "Faixa inválida." };
     return { success: true, data: await downloads.exportLyrics(p) };
   });
+  // #53 (Fase 11): define a cota em GB (0 = ilimitado); mesma validação do setQuotaGB (0–1024)
+  secureHandle("downloads:set-quota", async (_event, value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 1024) return { success: false, error: "Parâmetro inválido." };
+    return { success: true, data: { applied: downloads.setQuotaGB(Math.floor(n)) } };
+  });
 }
 // [FEATURE:DOWNLOADS] FIM
+
+// ==========================================
+// Sistema: iniciar com o Windows (#67) e notificação nativa de faixa (#78)
+// A lógica vive em desktop.cjs (bandeja, miniatura, registro); aqui só o registro dos canais.
+// ==========================================
+function registerSystemHandlers({ secureHandle }) {
+  // #67: consulta e grava o item de login do registro ("Iniciar com o Windows" + "Iniciar minimizado")
+  secureHandle("settings:get-login-item", async () => desktop.getLoginItem());
+  secureHandle("settings:set-login-item", async (_event, arg) => {
+    const p = arg && typeof arg === "object" ? arg : {};
+    return desktop.setLoginItem({ enabled: p.enabled === true, minimized: p.minimized === true });
+  });
+  // #78: o renderer empurra a faixa nova (título/artista/capa); a exibição é decisão do desktop
+  secureHandle("desktop:notify-track", async (_event, arg) => {
+    const t = arg && typeof arg === "object" ? arg : {};
+    desktop.notifyTrack({ title: cleanText(t?.title, 120), artist: cleanText(t?.artist, 120), cover: t?.cover });
+    return { success: true };
+  });
+}
 
 function registerIpcHandlers(ctx) {
   registerWindowControls(ctx);
@@ -465,6 +492,7 @@ function registerIpcHandlers(ctx) {
   // [FEATURE:DOWNLOADS] INÍCIO
   registerDownloadHandlers(ctx);
   // [FEATURE:DOWNLOADS] FIM
+  registerSystemHandlers(ctx);
 }
 
 module.exports = { registerIpcHandlers, applyMiniWindowMode };

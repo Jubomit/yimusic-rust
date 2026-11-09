@@ -173,6 +173,10 @@ function createMainWindow() {
   mainWindow.on("unmaximize", sendMaximized);
   desktop.attachWindow(mainWindow);
 
+  // #67: "Iniciar com o Windows" + "Iniciar minimizado" registra --start-minimized no item de login:
+  // a janela nasce minimizada na barra de tarefas (a bandeja segue o "fechar para a bandeja" normal)
+  if (process.argv.includes("--start-minimized")) mainWindow.minimize();
+
   mainWindow.on("unresponsive", () => {
     writeDevErrorLog({ source: "BACKEND", type: "WindowUnresponsive", message: "A interface parou de responder." });
   });

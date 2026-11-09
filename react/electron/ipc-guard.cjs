@@ -56,7 +56,14 @@ const RATE_LIMITS = {
   "downloads:clear": [6, 60_000],
   "downloads:lyrics": [30, 10_000],
   // #16 (Fase 4): exportar letra (.lrc/.txt) — diálogo de salvar e gravação no disco
-  "downloads:export-lyrics": [10, 60_000]
+  "downloads:export-lyrics": [10, 60_000],
+  // #53 (Fase 11): cota de espaço dos downloads em GB (0 = ilimitado) — o valor vale para a sessão
+  "downloads:set-quota": [10, 60_000],
+  // #67 (Fase 11): item de inicialização do Windows — escrita no registro é rara e local
+  "settings:get-login-item": [20, 10_000],
+  "settings:set-login-item": [10, 60_000],
+  // #78 (Fase 11): notificação nativa de troca de faixa — uma por faixa nova, com skips rápidos cobertos
+  "desktop:notify-track": [6, 10_000]
   // [FEATURE:DOWNLOADS] FIM
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];

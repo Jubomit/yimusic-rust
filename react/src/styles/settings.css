@@ -61,6 +61,9 @@
 .st-switch input:checked + .st-switch-track { background: var(--accent-red); }
 .st-switch input:checked + .st-switch-track::after { transform: translateX(18px); }
 .st-switch input:focus-visible + .st-switch-track { outline: 2px solid var(--accent-red); outline-offset: 2px; }
+/* #67: "Iniciar minimizado" inativo enquanto "Iniciar com o Windows" está desligado */
+.st-switch:has(input:disabled) { opacity: 0.45; cursor: default; }
+.st-switch input:disabled { cursor: default; }
 
 .st-select {
   min-width: 170px;

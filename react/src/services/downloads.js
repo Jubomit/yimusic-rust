@@ -22,6 +22,8 @@ export const downloads = {
   clear: () => call("clear"),
   lyrics: (id) => call("lyrics", id),
   exportLyrics: (payload) => call("exportLyrics", payload),
+  // #53 (Fase 11): define a cota de espaço em GB (0 = ilimitado); o main devolve {applied}
+  setQuota: (gb) => call("setQuota", gb),
   onState: (callback) => (isDownloadsAvailable() ? window.electronAPI.downloads.onState(callback) : () => {})
 };
 
