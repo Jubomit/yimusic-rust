@@ -23,7 +23,7 @@ import {
 import { playbackTime, spectrum, rowState } from "./player/live";
 import { useAccount } from "./player/useAccount";
 import { useLikes } from "./player/useLikes";
-import { usePrivatePlaylists } from "./player/useUserPrefs";
+import { usePrivatePlaylists, useSavedPlaylists } from "./player/useUserPrefs";
 import { useEqualizer } from "./player/useEqualizer";
 import { useCoverTheme, useLyrics } from "./player/useTrackExtras";
 import { useDesktopPrefs } from "./player/useDesktopPrefs";
@@ -158,6 +158,7 @@ export const AudioPlayerProvider = ({ children }) => {
     enabled: accountOk && !locked
   });
   const privatePlaylists = usePrivatePlaylists();
+  const savedCommunity = useSavedPlaylists();
   const equalizer = useEqualizer(initialPrefs);
   const desktop = useDesktopPrefs();
   // [FEATURE:DOWNLOADS] INÍCIO
@@ -1037,6 +1038,11 @@ export const AudioPlayerProvider = ({ children }) => {
         privatePlaylistIds: privatePlaylists.privatePlaylistIds,
         isPlaylistPrivate: privatePlaylists.isPlaylistPrivate,
         togglePrivatePlaylist: privatePlaylists.togglePrivatePlaylist,
+        // Playlists salvas da comunidade (referências locais a playlists de outras pessoas)
+        savedCommunityPlaylists: savedCommunity.savedPlaylists,
+        isPlaylistSaved: savedCommunity.isPlaylistSaved,
+        saveCommunityPlaylist: savedCommunity.saveCommunityPlaylist,
+        removeSavedPlaylist: savedCommunity.removeSavedPlaylist,
         // Windows: fechar para a bandeja, progresso no ícone (desktopPrefs, setDesktopPref)
         ...desktop,
         // [FEATURE:DOWNLOADS] INÍCIO — estado e ações de Downloads Offline
