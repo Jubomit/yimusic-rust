@@ -338,34 +338,58 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
   );
 });
 
-// Busca + ordenação acima da tabela de faixas (estado fica na view)
-export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => (
-  <div className="tracks-toolbar">
-    <div className="tracks-search">
-      <Search size={16} aria-hidden="true" />
-      <input
-        type="text"
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), onQuery(""))}
-        placeholder="Buscar nesta lista"
-        aria-label="Buscar nesta lista"
-        maxLength={100}
-      />
-      {query && (
-        <button type="button" className="tracks-search-clear" onClick={() => onQuery("")} aria-label="Limpar busca">
-          <X size={14} />
-        </button>
+// Busca + ordenação acima da tabela de faixas (estado fica na view).
+// A digitação fica neste componente e só publica para a view após 200ms sem digitar:
+// o filtro pesado (filterTracks/sortTracks) não roda — e as linhas não re-renderizam — a cada tecla.
+export const TrackToolbar = ({ query, onQuery, sort, onSort, shown, total }) => {
+  const [local, setLocal] = useState(query);
+  const timerRef = useRef(null);
+  const apply = (value, immediate) => {
+    setLocal(value);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (immediate) {
+      onQuery(value);
+      return;
+    }
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      onQuery(value);
+    }, 200);
+  };
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+  return (
+    <div className="tracks-toolbar">
+      <div className="tracks-search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          type="text"
+          value={local}
+          onChange={(e) => apply(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && local && (e.stopPropagation(), apply("", true))}
+          placeholder="Buscar nesta lista"
+          aria-label="Buscar nesta lista"
+          maxLength={100}
+        />
+        {query && (
+          <button type="button" className="tracks-search-clear" onClick={() => apply("", true)} aria-label="Limpar busca">
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      <SortMenu sort={sort} onSort={onSort} />
+      {query.trim() && (
+        <span className="tracks-count">
+          {shown} de {total} músicas
+        </span>
       )}
     </div>
-    <SortMenu sort={sort} onSort={onSort} />
-    {query.trim() && (
-      <span className="tracks-count">
-        {shown} de {total} músicas
-      </span>
-    )}
-  </div>
-);
+  );
+};
 
 // Lista de faixas completa: Tocar/Aleatório, busca, ordenação, cabeçalho e linhas.
 // O estado de busca/ordem é local: use `key` para zerar ao trocar de lista.

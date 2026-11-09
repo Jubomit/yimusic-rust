@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X, Users } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
@@ -30,6 +30,19 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   } = useAudioPlayer();
   const [showPrivate, setShowPrivate] = useState(false);
   const [query, setQuery] = useState("");
+  // A digitação fica em searchText; o filtro (normalize/filter) roda 200ms depois de parar de digitar
+  const [searchText, setSearchText] = useState("");
+  const queryTimer = useRef(null);
+  const setSearchDebounced = (value) => {
+    setSearchText(value);
+    clearTimeout(queryTimer.current);
+    if (value === "") {
+      setQuery("");
+      return;
+    }
+    queryTimer.current = setTimeout(() => setQuery(value), 200);
+  };
+  useEffect(() => () => clearTimeout(queryTimer.current), []);
   const [sortAz, setSortAz] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const { data, loading, error, reload } = useYtm("library", () => ytm.library());
@@ -161,9 +174,9 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
               <Search size={16} aria-hidden="true" />
               <input
                 type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))}
+                value={searchText}
+                onChange={(e) => setSearchDebounced(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && searchText && (e.stopPropagation(), setSearchDebounced(""))}
                 placeholder="Buscar playlists e álbuns"
                 aria-label="Buscar playlists e álbuns"
                 maxLength={100}
@@ -172,7 +185,7 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
                 <button
                   type="button"
                   className="tracks-search-clear"
-                  onClick={() => setQuery("")}
+                  onClick={() => setSearchDebounced("")}
                   aria-label="Limpar busca"
                 >
                   <X size={14} />
