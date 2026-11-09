@@ -28,12 +28,13 @@ function electronPlugin() {
 
         const mainScript = path.resolve(__dirname, 'electron/main.cjs')
 
+        // ELECTRON_RUN_AS_NODE (herdado de VS Code/Claude Code) faz o Electron rodar como Node puro e quebra o `require("electron")`
+        const env = { ...process.env, VITE_DEV_SERVER_URL: devUrl }
+        delete env.ELECTRON_RUN_AS_NODE
+
         electronProcess = spawn(electron, [mainScript, '--dev'], {
           stdio: 'inherit',
-          env: {
-            ...process.env,
-            VITE_DEV_SERVER_URL: devUrl
-          }
+          env
         })
 
         electronProcess.on('close', () => {

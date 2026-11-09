@@ -151,6 +151,16 @@ function createMainWindow() {
     }
   });
 
+  // Alt+R recarrega a interface em dev (o menu padrão do Electron só cobre Ctrl+R)
+  if (IS_DEV) {
+    mainWindow.webContents.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && input.alt && input.code === "KeyR") {
+        event.preventDefault();
+        mainWindow.webContents.reload();
+      }
+    });
+  }
+
   // Diagnóstico de "piscadas": renderer da interface caindo ou travando (antes não ficava registro)
   mainWindow.webContents.on("render-process-gone", (_e, details) => {
     writeDevErrorLog({ source: "BACKEND", type: "RendererGone", message: `Interface encerrada: ${details?.reason} (código ${details?.exitCode})` });
