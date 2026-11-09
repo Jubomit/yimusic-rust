@@ -36,6 +36,10 @@ export const useCoverTheme = (track) => {
 
 // Letras da faixa (sincronizadas via LRCLIB, ou texto simples do YouTube Music).
 // "Carregando" é derivado: o estado guardado pertence a outra faixa.
+// Array vazio com identidade estável: um literal [] novo por render derrubaria a comparação rasa
+// do useStableValue (AudioPlayerContext) e recriaria o valor do provider a cada render sem letra.
+const EMPTY_LINES = [];
+
 export const useLyrics = (track) => {
   const [state, setState] = useState({ id: "", lines: [], synced: false });
   const trackRef = useRef(track);
@@ -78,7 +82,7 @@ export const useLyrics = (track) => {
 
   const ready = available && state.id === id;
   return {
-    lyrics: ready ? state.lines : [],
+    lyrics: ready ? state.lines : EMPTY_LINES,
     lyricsSynced: ready && state.synced,
     lyricsLoading: available && !ready
   };
