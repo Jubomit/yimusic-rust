@@ -185,20 +185,21 @@ export const AudioPlayerProvider = ({ children }) => {
     removeKeys(ACCOUNT_KEY, SESSION_KEY, SEARCH_HISTORY_KEY, HISTORY_KEY);
   };
 
-  const clearHistory = () => {
+  // Handlers de identidade estável (useEvent): mesma assinatura e semântica, sem recriar o valor do provider
+  const clearHistory = useEvent(() => {
     const prev = history;
     setHistory([]);
     removeKeys(HISTORY_KEY);
     return prev;
-  };
+  });
 
-  const restoreHistory = (items) => {
+  const restoreHistory = useEvent((items) => {
     if (Array.isArray(items) && items.length) setHistory(items);
-  };
+  });
 
-  const removeFromHistory = (trackId) => {
+  const removeFromHistory = useEvent((trackId) => {
     setHistory((prev) => prev.filter((t) => t.id !== trackId));
-  };
+  });
 
   // Estados do player oculto
   const [isAd, setIsAd] = useState(false);
@@ -394,15 +395,19 @@ export const AudioPlayerProvider = ({ children }) => {
   }, []);
 
   // Espectro para os visualizadores
-  useEffect(() => {
-    if (!isPlayerAvailable()) return undefined;
-    return player.onSpectrum((data) => spectrum.set(new Uint8Array(data)));
-  }, []);
-
-  // Pausado: o espectro decai gradativamente até zero
-  useEffect(() => {
-    if (isPlaying) return undefined;
-    const timer = setInterval(() => {
+  // Decay pausado: em vez de um interval eterno depois do 1º play, o intervalo se desliga sozinho
+  // quando o espectro chega a zero e é reiniciado pelo próximo evento que traz dados (spectrum
+  // do player oculto — play/timeupdate). Comportamento visual do decay (×0,85 a cada 50 ms) mantido.
+  const spectrumDecayRef = useRef(null);
+  const stopSpectrumDecay = () => {
+    if (spectrumDecayRef.current) {
+      clearInterval(spectrumDecayRef.current);
+      spectrumDecayRef.current = null;
+    }
+  };
+  const startSpectrumDecay = () => {
+    if (spectrumDecayRef.current) return;
+    spectrumDecayRef.current = setInterval(() => {
       const prev = spectrum.get();
       let hasVal = false;
       const copy = new Uint8Array(prev.length);
@@ -411,8 +416,24 @@ export const AudioPlayerProvider = ({ children }) => {
         if (copy[i] > 0) hasVal = true;
       }
       if (hasVal) spectrum.set(copy);
+      else stopSpectrumDecay(); // decaiu a zero: nada mais a apagar até chegarem dados novos
     }, 50);
-    return () => clearInterval(timer);
+  };
+
+  useEffect(() => {
+    if (!isPlayerAvailable()) return undefined;
+    return player.onSpectrum((data) => {
+      spectrum.set(new Uint8Array(data));
+      // Dados com o estado ainda "pausado" (início do play antes do setIsPlaying acomodar): decay volta a rodar
+      if (!isPlayingRef.current) startSpectrumDecay();
+    });
+  }, []);
+
+  // Pausado: o espectro decai gradativamente até zero (e o intervalo se desliga ao chegar lá)
+  useEffect(() => {
+    if (isPlaying) return undefined;
+    startSpectrumDecay();
+    return stopSpectrumDecay;
   }, [isPlaying]);
 
   // Volume vive na cadeia Web Audio da janela oculta (o EQ, em useEqualizer).
@@ -606,7 +627,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   // Controle de Play/Pause com Trava de Segurança
-  const togglePlay = () => {
+  const togglePlay = useEvent(() => {
     if (!accountOk) {
       setIsPlaying(false);
       if (isPlayerAvailable()) player.pause();
@@ -631,7 +652,7 @@ export const AudioPlayerProvider = ({ children }) => {
       player.play();
       setIsPlaying(true);
     }
-  };
+  });
 
   const playTrack = (track, newQueue = null) => {
     if (!accountOk) {
@@ -695,7 +716,7 @@ export const AudioPlayerProvider = ({ children }) => {
   };
 
   // Botão "Próxima" (auto = fim natural da faixa): com repeat desligado, a última faixa não volta ao início
-  const nextTrack = (auto = false) => {
+  const nextTrack = useEvent((auto = false) => {
     if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
     // Shuffle: sorteia entre as faixas que ainda não saíram (a atual conta como já tocada)
@@ -744,7 +765,7 @@ export const AudioPlayerProvider = ({ children }) => {
     }
     setCurrentTrackIndex(nextIdx);
     setIsPlaying(true);
-  };
+  });
 
   // Rádio: busca o "A seguir" do YouTube Music para a faixa semente (ou a atual) e emenda o que
   // ainda não está na fila. Automático (fila acabou): a primeira faixa nova começa a tocar.
@@ -793,7 +814,7 @@ export const AudioPlayerProvider = ({ children }) => {
     }
   };
 
-  const prevTrack = () => {
+  const prevTrack = useEvent(() => {
     if (!accountOk || queue.length === 0 || !isPlayerAvailable()) return;
 
     if (timeRef.current > 4) {
@@ -819,7 +840,7 @@ export const AudioPlayerProvider = ({ children }) => {
     }
     setCurrentTrackIndex(prevIdx);
     setIsPlaying(true);
-  };
+  });
 
   // Remove uma faixa da fila mantendo o índice da faixa atual coerente
   const removeFromQueue = (indexToRemove) => {
@@ -924,7 +945,7 @@ export const AudioPlayerProvider = ({ children }) => {
     return "ok";
   };
 
-  const seekTo = (seconds) => {
+  const seekTo = useEvent((seconds) => {
     if (!accountOk || !isPlayerAvailable() || isAd) return; // anúncio não pode ser pulado pela barra
     // Faixa restaurada ainda não carregada no player oculto: guarda a posição para o 1º Play
     if (restoredRef.current && restoredRef.current.id === currentTrack.id) {
@@ -942,13 +963,13 @@ export const AudioPlayerProvider = ({ children }) => {
     }
     player.seek(seconds);
     setCurrentTime(seconds);
-  };
+  });
 
-  const changeVolume = (newVol) => {
+  const changeVolume = useEvent((newVol) => {
     const clamped = Math.max(0, Math.min(1, newVol));
     setVolume(clamped);
     if (clamped > 0 && isMuted) setIsMuted(false);
-  };
+  });
 
   const toggleMute = () => setIsMuted((prev) => !prev);
 

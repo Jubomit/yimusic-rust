@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { invalidateYtmCache } from "../../hooks/useYtm";
+import { useEvent } from "../../hooks/useEvent";
 import { isAccountValid } from "../../utils/account";
 import { ACCOUNT_KEY, SESSION_KEY, removeKeys } from "./storage";
 
@@ -44,7 +45,9 @@ export const useAccount = ({ onDisconnect, showToast }) => {
     if (msg) showToast(msg, "error");
   };
 
-  const connectAccount = (accountData) => {
+  // Ações de identidade estável (useEvent): quem consome via contexto não re-renderiza por identidade nova.
+  // Os efeitos de montagem capturam o wrapper estável, que sempre chama a versão mais recente.
+  const connectAccount = useEvent((accountData) => {
     if (!isAccountValid(accountData)) {
       console.warn("[Segurança] Tentativa de conectar conta inválida ou adulterada.");
       return false;
@@ -61,16 +64,16 @@ export const useAccount = ({ onDisconnect, showToast }) => {
       console.warn("Erro ao salvar conta:", e);
     }
     return true;
-  };
+  });
 
-  const disconnectAccount = () => {
+  const disconnectAccount = useEvent(() => {
     onDisconnectRef.current();
     setUserAccount(null);
     setShowAccountModal(false);
     // Nada da conta anterior pode aparecer para a próxima: consultas em cache, fila e letras
     invalidateYtmCache();
     removeKeys(ACCOUNT_KEY, SESSION_KEY);
-  };
+  });
 
   // Os efeitos de montagem abaixo usam as funções do 1º render: elas só dependem de setters, refs e showToast (estáveis)
 
@@ -144,7 +147,7 @@ export const useAccount = ({ onDisconnect, showToast }) => {
     return res;
   };
 
-  const syncLibrary = async () => {
+  const syncLibrary = useEvent(async () => {
     setIsSyncingLibrary(true);
     try {
       if (window.electronAPI?.syncLibrary) {
@@ -166,7 +169,7 @@ export const useAccount = ({ onDisconnect, showToast }) => {
     } finally {
       setIsSyncingLibrary(false);
     }
-  };
+  });
 
   return {
     userAccount,
