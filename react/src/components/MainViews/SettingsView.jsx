@@ -145,7 +145,8 @@ export const SettingsView = () => {
           title="Pausar histórico de reprodução"
           desc="Para de registrar o que você ouve no app (o histórico já salvo é mantido)."
         >
-          <Switch checked={historyEnabled} onChange={setHistoryEnabled} label="Pausar histórico de reprodução" />
+          {/* Ligado = histórico PAUSADO (historyEnabled é o inverso) */}
+          <Switch checked={!historyEnabled} onChange={(paused) => setHistoryEnabled(!paused)} label="Pausar histórico de reprodução" />
         </Row>
       </section>
 
