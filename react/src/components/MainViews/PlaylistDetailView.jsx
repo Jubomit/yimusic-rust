@@ -148,8 +148,14 @@ export const PlaylistDetailView =({ playlist, onPlaylistUpdated, onPlaylistDelet
     }
   };
   // [FEATURE:DOWNLOADS] INÍCIO — Estado de download offline das faixas visíveis
-  const allDownloaded = visibleTracks.length > 0 && visibleTracks.every((t) => downloadedSet?.has(t.id));
-  const someQueued = visibleTracks.some((t) => queuedSet?.has(t.id));
+  // useMemo: escaneamentos O(n) rodavam em todo render (inclusive a cada tecla do filtro).
+  const [allDownloaded, someQueued] = useMemo(
+    () => [
+      visibleTracks.length > 0 && visibleTracks.every((t) => downloadedSet?.has(t.id)),
+      visibleTracks.some((t) => queuedSet?.has(t.id))
+    ],
+    [visibleTracks, downloadedSet, queuedSet]
+  );
   // [FEATURE:DOWNLOADS] FIM
 
   if (!playlist) return null;

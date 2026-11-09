@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X, Users, Bookmark } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
@@ -55,7 +55,11 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
   const playlists = sortAz
     ? [...filtered].sort((a, b) => (a.title || "").localeCompare(b.title || "", "pt-BR"))
     : filtered;
-  const likedTracks = Object.values(likedTracksData).filter((t) => likedSet.has(t.id));
+  // useMemo: rebuild a cada render (cada tecla do filtro, cada like) sem isso.
+  const likedTracks = useMemo(
+    () => Object.values(likedTracksData).filter((t) => likedSet.has(t.id)),
+    [likedTracksData, likedSet]
+  );
 
   return (
     <div className="library-view animate-fade-in">

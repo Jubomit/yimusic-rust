@@ -49,5 +49,20 @@ export const ytm = {
   lyrics: (track) =>
     call("lyrics", { id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }),
   // { color, secondaryColor } em hex, extraídas da capa (processo main)
-  coverColor: (url) => call("coverColor", url)
+  coverColor: coverColorCached
 };
+
+// Cores de capa são imutáveis por URL: cache módulo + dedup de chamadas em voo
+// evita refazer o IPC a cada mount de useCoverTheme/useHeroAccent.
+const coverColorCache = new Map();
+function coverColorCached(url) {
+  if (!url) return Promise.resolve(undefined);
+  let p = coverColorCache.get(url);
+  if (!p) {
+    if (coverColorCache.size > 1000) coverColorCache.clear();
+    p = call("coverColor", url);
+    p.catch(() => coverColorCache.delete(url)); // falha não fica em cache
+    coverColorCache.set(url, p);
+  }
+  return p;
+}
