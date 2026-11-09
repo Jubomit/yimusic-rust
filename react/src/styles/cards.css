@@ -373,6 +373,51 @@
   color: #fff;
 }
 
+/* Selo de playlist salva da comunidade (canto superior direito) */
+.card-community-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  height: 20px;
+  border-radius: 10px;
+  background: rgba(0, 150, 136, 0.85);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Botão ✕ para remover playlist salva da comunidade (aparece no hover) */
+.card-remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition-smooth);
+}
+
+.playlist-card:hover .card-remove-btn,
+.card-remove-btn:focus-visible {
+  opacity: 1;
+}
+
+.card-remove-btn:hover {
+  background: rgba(220, 38, 38, 0.9);
+}
+
 .card-title {
   font-size: 15px;
   font-weight: 600;

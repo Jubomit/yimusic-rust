@@ -1,5 +1,5 @@
-import React, { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
-import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine } from "lucide-react"; // [FEATURE:DOWNLOADS]
+import React, { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Link2, ExternalLink, Users } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE, FLAG_DOWNLOADED } from "../../context/player/live"; // [FEATURE:DOWNLOADS]
 import { useTrackMenu } from "../../context/TrackMenuContext";
@@ -9,11 +9,17 @@ import { SORT_OPTIONS, filterTracks, sortTracks } from "../../utils/trackFilter"
 import { shuffleList } from "../../utils/shuffle";
 import { pressable } from "../../utils/a11y";
 import "../../styles/skeleton.css";
-import "../../styles/artist.css"; // .artist-link vale no pacote principal (PlayerBar, linhas); o resto é do perfil
+import "../../styles/artist.css"; // .artist-link vale no pacote principal (PlayerBar, linhas); o resto é do perfil; .track-menu é reutilizado no menu da playlist
+import "../../styles/trackmenu.css";
+import { useToast } from "../../context/ToastContext";
+import { copyText } from "../DevErrorLog/copyError";
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
 // falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
 const COVER_RETRY_DELAYS = [1500, 4000, 8000, 15000, 30000];
+
+// Margem do menu da playlist em relação à borda da janela (igual ao menu de faixa)
+const EDGE = 8;
 
 // Capa com fallback (ícone) quando a imagem falha ou não existe
 export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
@@ -552,26 +558,128 @@ const SortMenu = ({ sort, onSort }) => {
   );
 };
 
+// Link público de uma playlist/álbum no YouTube Music
+const playlistUrl = (pl) =>
+  `https://music.youtube.com/playlist?list=${encodeURIComponent(pl.kind === "album" ? pl.browseId || pl.id : pl.id)}`;
+
+// Menu de ações de playlist/álbum (aberto pelo clique direito no PlaylistCard)
+// Reutiliza o estilo .track-menu do menu de faixa
+const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
+  const { showToast } = useToast();
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  // Cabe na janela: vira para a esquerda/para cima se passaria da borda
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    const left = Math.max(EDGE, Math.min(x, window.innerWidth - box.width - EDGE));
+    const top = y + box.height > window.innerHeight - EDGE ? Math.max(EDGE, flipY - box.height) : y;
+    setPos({ left, top });
+  }, [x, y, flipY]);
+
+  useEffect(() => {
+    const onPointerDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onClose();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [onClose]);
+
+  const handleCopy = async () => {
+    onClose();
+    const ok = await copyText(playlistUrl(playlist));
+    showToast(ok ? "Link copiado" : "Não foi possível copiar o link", ok ? "success" : "error");
+  };
+  const handleOpen = () => {
+    onClose();
+    const url = playlistUrl(playlist);
+    if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="track-menu"
+      role="menu"
+      aria-label={`Ações de ${playlist.title}`}
+      data-no-media-keys
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <button type="button" role="menuitem" onClick={handleCopy}>
+        <Link2 size={16} aria-hidden="true" />
+        <span>Copiar link</span>
+      </button>
+      <button type="button" role="menuitem" onClick={handleOpen}>
+        <ExternalLink size={16} aria-hidden="true" />
+        <span>Abrir no YouTube Music</span>
+      </button>
+    </div>
+  );
+};
+
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
-export const PlaylistCard = ({ playlist, onOpen, showPrivate = false }) => {
+// community: marca com o selo "salva da comunidade"; onRemove: botão ✕ para tirar da Biblioteca
+export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove }) => {
   const flags = useTrackFlags(playlist.id);
+  const [menu, setMenu] = useState(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
   return (
-    <div className="playlist-card glass-panel" {...pressable(() => onOpen(playlist))}>
-      <div className="card-thumb-wrap">
-        <CoverImage src={playlist.cover} alt={playlist.title} />
-        {isPrivate && (
-          <span className="card-private-badge" title="Playlist privada">
-            <Lock size={14} />
-          </span>
-        )}
+    <>
+      <div
+        className="playlist-card glass-panel"
+        {...pressable(() => onOpen(playlist))}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY, flipY: e.clientY });
+        }}
+      >
+        <div className="card-thumb-wrap">
+          <CoverImage src={playlist.cover} alt={playlist.title} />
+          {isPrivate && (
+            <span className="card-private-badge" title="Playlist privada">
+              <Lock size={14} />
+            </span>
+          )}
+          {community && (
+            <span className="card-community-badge" title="Playlist salva da comunidade">
+              <Users size={13} />
+            </span>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              className="card-remove-btn"
+              aria-label={`Remover ${playlist.title} das salvas da comunidade`}
+              title="Remover da biblioteca"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemove(playlist.id);
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <div className="card-info">
+          <h3 className="card-title">{playlist.title}</h3>
+          <p className="card-subtitle">{playlist.subtitle}</p>
+        </div>
       </div>
-      <div className="card-info">
-        <h3 className="card-title">{playlist.title}</h3>
-        <p className="card-subtitle">{playlist.subtitle}</p>
-      </div>
-    </div>
+      {menu && <PlaylistMenu playlist={playlist} x={menu.x} y={menu.y} flipY={menu.flipY} onClose={closeMenu} />}
+    </>
   );
 };
