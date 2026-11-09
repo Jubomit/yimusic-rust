@@ -118,7 +118,6 @@ function saveSecureSession(sessionPayload) {
   cached = null;
   const vaultFile = getVaultFile();
   const encryptedBuffer = safeStorage.encryptString(serialized);
-
   // Escrita atômica: grava em arquivo temporário e renomeia (evita cofre corrompido em queda de energia)
   const tmpFile = `${vaultFile}.${crypto.randomBytes(6).toString("hex")}.tmp`;
   fs.mkdirSync(path.dirname(vaultFile), { recursive: true });
@@ -139,6 +138,9 @@ function saveSecureSession(sessionPayload) {
     throw err;
   }
 
+  // Cofre existe de novo: invalida o cache negativo de existência
+  vaultExistsCache = { value: true, at: Date.now() };
+
   // Se existir o arquivo antigo em texto plano, destrói imediatamente para evitar vazamento
   try {
     shredFile(getLegacyFile());
@@ -149,13 +151,21 @@ function saveSecureSession(sessionPayload) {
  * Migração transparente do arquivo legado em texto plano (ytm-session.json → vault.enc)
  * Retorna o cookie migrado ou null.
  */
+// #Fase4: a checagem de migração legada roda 1× por boot — depois disso o resultado é
+// memoizado (o arquivo legado, quando existiu, já foi destruído ou migrado na 1ª chamada)
+let legacyMigrationDone = false;
 function migrateLegacySession() {
+  if (legacyMigrationDone) return null;
   const legacyFile = getLegacyFile();
-  if (!fs.existsSync(legacyFile)) return null;
+  if (!fs.existsSync(legacyFile)) {
+    legacyMigrationDone = true;
+    return null;
+  }
 
   // Se o cofre já existe, o legado é apenas lixo perigoso: destruir
   if (fs.existsSync(getVaultFile())) {
     try { shredFile(legacyFile); } catch {}
+    legacyMigrationDone = true;
     return null;
   }
 
@@ -164,6 +174,7 @@ function migrateLegacySession() {
     if (looksLikeAuthenticatedSession(raw?.cookie)) {
       saveSecureSession(raw.cookie); // também destrói o legado
       console.info("[Vault] Sessão legada migrada para vault.enc (DPAPI).");
+      legacyMigrationDone = true;
       return raw.cookie;
     }
     // Conteúdo inválido: remove
@@ -171,7 +182,20 @@ function migrateLegacySession() {
   } catch (err) {
     console.warn("[Vault] Falha na migração do arquivo legado:", err?.message);
   }
+  legacyMigrationDone = true;
   return null;
+}
+
+// #Fase4: cache negativo de existsSync com TTL curto — chamadas IPC frequentes (ytm:*)
+// não repetem a syscall quando o cofre não existe. Só de existência: o conteúdo é
+// sempre revalidado por statSync (mtime+size) abaixo, então sessão nova nunca é perdida.
+const VAULT_EXISTS_TTL_MS = 5000;
+let vaultExistsCache = { value: false, at: 0 };
+function vaultFileExists() {
+  if (Date.now() - vaultExistsCache.at < VAULT_EXISTS_TTL_MS) return vaultExistsCache.value;
+  const exists = fs.existsSync(getVaultFile());
+  vaultExistsCache = { value: exists, at: Date.now() };
+  return exists;
 }
 
 /**
@@ -183,7 +207,7 @@ function loadSecureSession() {
 
   const vaultFile = getVaultFile();
   lastLoadFailed = false;
-  if (!fs.existsSync(vaultFile)) return null;
+  if (!vaultFileExists()) return null;
 
   if (!isEncryptionAvailable()) {
     console.warn("[Vault] DPAPI indisponível no momento; a sessão não pode ser aberta.");
@@ -231,7 +255,7 @@ function loadSecureSession() {
  */
 function hasSecureSession() {
   try {
-    return fs.existsSync(getVaultFile());
+    return vaultFileExists();
   } catch {
     return false;
   }
@@ -251,6 +275,8 @@ function clearSecureSession() {
       console.error("[Vault] Erro na purga de credenciais:", e?.message);
     }
   }
+  // Cofre não existe mais: invalida o cache de existência
+  vaultExistsCache = { value: false, at: Date.now() };
   return ok;
 }
 

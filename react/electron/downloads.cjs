@@ -97,76 +97,112 @@ function lyricsFilePath(id) {
   return isVideoId(id) ? path.join(lyricsDir(), `${id}.json`) : "";
 }
 
-function writeAtomic(targetPath, data) {
+async function writeAtomic(targetPath, data) {
   ensureDirs();
   const tmp = `${targetPath}.${crypto.randomBytes(6).toString("hex")}.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, targetPath);
+  await fs.promises.writeFile(tmp, data);
+  await fs.promises.rename(tmp, targetPath);
 }
 
+// #Fase4: escrita do índice coalescida — mutações (enqueue/complete/remoção) marcam o
+// índice como sujo e um único flush debounced de ~500 ms persiste o estado final.
+// No fechamento, o flush síncrono em before-quit (registrado em init) evita perda.
+let indexDirty = false;
+let indexFlushTimer = null;
 function saveIndex() {
+  indexDirty = true;
+  if (indexFlushTimer) return;
+  indexFlushTimer = setTimeout(() => {
+    indexFlushTimer = null;
+    flushIndex();
+  }, 500);
+}
+
+async function flushIndex() {
+  if (!indexDirty) return;
+  indexDirty = false;
   try {
-    const payload = JSON.stringify({ version: 1, tracks: Array.from(entries.values()) }, null, 2);
-    writeAtomic(indexPath(), payload);
+    await writeAtomic(indexPath(), JSON.stringify({ version: 1, tracks: Array.from(entries.values()) }));
+  } catch (err) {
+    indexDirty = true; // tenta de novo no próximo saveIndex/ciclo
+    deps?.onError?.(new Error(`Falha ao salvar índice de downloads: ${err?.message}`));
+  }
+}
+
+// Flush síncrono do índice pendente ao fechar: dentro da janela do debounce de 500 ms
+// o app não perde a última mutação (o processo ainda está vivo durante o before-quit).
+function flushIndexSync() {
+  if (!indexDirty) return;
+  indexDirty = false;
+  try {
+    ensureDirs();
+    const tmp = `${indexPath()}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, tracks: Array.from(entries.values()) }));
+    fs.renameSync(tmp, indexPath());
   } catch (err) {
     deps?.onError?.(new Error(`Falha ao salvar índice de downloads: ${err?.message}`));
   }
 }
 
-function loadIndex() {
-  entries = new Map();
-  const root = baseDir();
-  if (!fs.existsSync(root)) return;
+// Remove resíduos de sessões interrompidas (.part / .tmp) num diretório
+async function rmJunkFiles(dir, names) {
+  await Promise.all(
+    names
+      .filter((f) => f.endsWith(".part") || f.endsWith(".tmp"))
+      .map((f) => fs.promises.rm(path.join(dir, f), { force: true }).catch(() => {}))
+  );
+}
+
+async function loadIndex() {
+  // #Fase4: 3 readdir em paralelo (root + dirs de conteúdo) substituem os existsSync/statSync por faixa
+  const scan = async (dir) => {
+    try {
+      return await fs.promises.readdir(dir);
+    } catch {
+      return [];
+    }
+  };
+  const dirs = [baseDir(), audioDir(), coversDir(), lyricsDir()];
+  const [rootNames, audioNames, coverNames, lyricsNames] = (await Promise.all(dirs.map(scan))).map(new Set);
 
   // Remove arquivos temporários de sessões interrompidas (.part / .tmp)
-  for (const dir of [root, audioDir(), coversDir(), lyricsDir()]) {
-    if (!fs.existsSync(dir)) continue;
-    try {
-      for (const f of fs.readdirSync(dir)) {
-        if (f.endsWith(".part") || f.endsWith(".tmp")) {
-          fs.rmSync(path.join(dir, f), { force: true });
-        }
-      }
-    } catch {
-      // ignora falha de limpeza residual
-    }
+  await Promise.all(
+    dirs.map((dir, i) =>
+      rmJunkFiles(dir, [...[rootNames, audioNames, coverNames, lyricsNames][i]].filter(
+        (f) => f.endsWith(".part") || f.endsWith(".tmp")
+      ))
+    )
+  );
+
+  let list = [];
+  try {
+    const raw = JSON.parse(await fs.promises.readFile(indexPath(), "utf8"));
+    list = Array.isArray(raw?.tracks) ? raw.tracks : [];
+  } catch {
+    // índice ausente ou corrompido: inicia vazio
   }
 
-  if (!fs.existsSync(indexPath())) return;
-  try {
-    const raw = JSON.parse(fs.readFileSync(indexPath(), "utf8"));
-    const list = Array.isArray(raw?.tracks) ? raw.tracks : [];
-    let dirty = false;
-    for (const item of list) {
-      if (!item || !isVideoId(item.id)) {
-        dirty = true;
-        continue;
-      }
-      const ext = item.ext === "m4a" ? "m4a" : "webm";
-      const file = path.join(audioDir(), `${item.id}.${ext}`);
-      if (!fs.existsSync(file)) {
-        dirty = true;
-        continue;
-      }
-      const stat = fs.statSync(file);
-      if (stat.size < 4096) {
-        dirty = true;
-        continue;
-      }
-      const hasCover = fs.existsSync(coverFilePath(item.id));
-      const hasLyrics = fs.existsSync(lyricsFilePath(item.id));
-      entries.set(item.id, {
-        ...item,
-        ext,
-        bytes: stat.size,
-        hasCover,
-        hasLyrics
-      });
+  let dirty = false;
+  for (const item of list) {
+    if (!item || !isVideoId(item.id)) {
+      dirty = true;
+      continue;
     }
-    if (dirty) saveIndex();
-  } catch (err) {
-    deps?.onError?.(new Error(`Índice de downloads corrompido, reiniciando: ${err?.message}`));
+    const ext = item.ext === "m4a" ? "m4a" : "webm";
+    // Validação contra os Sets do readdir: sem existsSync/statSync por faixa
+    if (!audioNames.has(`${item.id}.${ext}`)) {
+      dirty = true;
+      continue;
+    }
+    entries.set(item.id, {
+      ...item,
+      ext,
+      bytes: item.bytes || 0,
+      hasCover: coverNames.has(`${item.id}.jpg`),
+      hasLyrics: lyricsNames.has(`${item.id}.json`)
+    });
   }
+  if (dirty) saveIndex();
 }
 
 function init(options) {
@@ -174,6 +210,10 @@ function init(options) {
   if (!initialized) {
     initialized = true;
     loadIndex();
+    // #Fase4: dentro da janela do debounce, before-quit persiste o índice de forma síncrona
+    app.on("before-quit", () => {
+      if (indexDirty) flushIndexSync();
+    });
   }
 }
 
@@ -273,19 +313,19 @@ function getLyrics(videoId) {
 // ==========================================
 // Protocolo local seguro (yimusic-media://)
 // ==========================================
-function readSliceClosed(filePath, start, end) {
+async function readSliceClosed(filePath, start, end) {
   const len = end - start + 1;
   const buf = Buffer.allocUnsafe(len);
-  const fd = fs.openSync(filePath, "r");
+  const fh = await fs.promises.open(filePath, "r");
   try {
-    const bytesRead = fs.readSync(fd, buf, 0, len, start);
+    const { bytesRead } = await fh.read(buf, 0, len, start);
     return bytesRead === len ? buf : buf.subarray(0, bytesRead);
   } finally {
-    fs.closeSync(fd);
+    await fh.close();
   }
 }
 
-function handleCoverRequest(req) {
+async function handleCoverRequest(req) {
   if (deps?.isLocked?.()) return new Response("Locked", { status: 403 });
   if (!isLocalMediaUrl(req.url)) return new Response("Bad Request", { status: 400 });
   const u = new URL(req.url);
@@ -294,8 +334,8 @@ function handleCoverRequest(req) {
   const file = coverFilePath(m[1]);
   if (!file || !fs.existsSync(file)) return new Response("Not Found", { status: 404 });
   try {
-    const stat = fs.statSync(file);
-    const buf = readSliceClosed(file, 0, stat.size - 1);
+    const stat = await fs.promises.stat(file);
+    const buf = await readSliceClosed(file, 0, stat.size - 1);
     return new Response(buf, {
       status: 200,
       headers: {
@@ -309,7 +349,7 @@ function handleCoverRequest(req) {
   }
 }
 
-function handlePlayerMediaRequest(req) {
+async function handlePlayerMediaRequest(req) {
   if (!isLocalMediaUrl(req.url)) return new Response("Bad Request", { status: 400 });
   const u = new URL(req.url);
 
@@ -335,7 +375,7 @@ function handlePlayerMediaRequest(req) {
   if (!entry || !file || !fs.existsSync(file)) return new Response("Not Found", { status: 404 });
 
   try {
-    const total = fs.statSync(file).size;
+    const total = (await fs.promises.stat(file)).size;
     if (total <= 0) return new Response("Empty", { status: 404 });
     const mime = entry.ext === "m4a" ? "audio/mp4" : "audio/webm";
     const rangeHeader = req.headers.get("range");
@@ -352,7 +392,7 @@ function handlePlayerMediaRequest(req) {
       const requestedEnd = rm[2] ? Math.min(Number(rm[2]), total - 1) : total - 1;
       // Limita cada resposta parcial a 2 MB e fecha o FD na hora (evita EBUSY no Windows ao excluir arquivo)
       const end = Math.min(requestedEnd, start + CHUNK_BYTES - 1, total - 1);
-      const buf = readSliceClosed(file, start, end);
+      const buf = await readSliceClosed(file, start, end);
       return new Response(buf, {
         status: 206,
         headers: {
@@ -679,7 +719,7 @@ async function downloadAudioChunks(streamInfo, job, signal) {
   job.progress = 0;
   emitState(true);
 
-  const fd = fs.openSync(partPath, "w");
+  const fh = await fs.promises.open(partPath, "w");
   let offset = 0;
   let checkedMagic = false;
 
@@ -740,7 +780,7 @@ async function downloadAudioChunks(streamInfo, job, signal) {
           reader.cancel().catch(() => {});
           throw new Error("Download excedeu o tamanho máximo permitido.");
         }
-        fs.writeSync(fd, buf);
+        await fh.write(buf);
         offset += buf.length;
         chunkGot += buf.length;
         job.receivedBytes = offset;
@@ -756,12 +796,12 @@ async function downloadAudioChunks(streamInfo, job, signal) {
       throw new Error("Download de áudio incompleto.");
     }
   } catch (err) {
-    try { fs.closeSync(fd); } catch {}
+    try { await fh.close(); } catch {}
     try { fs.rmSync(partPath, { force: true }); } catch {}
     throw err;
   }
 
-  fs.closeSync(fd);
+  await fh.close();
   // Remove eventual arquivo antigo de outra extensão antes de renomear
   for (const ext of ["webm", "m4a"]) {
     const old = path.join(audioDir(), `${job.track.id}.${ext}`);

@@ -68,6 +68,11 @@ const RATE_LIMITS = {
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];
 
+// #Fase4: remetente rejeitado dispara existsSync+statSync+appendFileSync+regex síncronos
+// a cada chamada — um renderer hostil bombardeando canais IPC travaria o main process.
+// O throw de segurança continua em TODA chamada; só o log é limitado (10 em 10 s).
+const senderRejectLogLimiter = createRateLimiter({ max: 10, windowMs: 10_000 });
+
 function limiterFor(channel) {
   const cfg = RATE_LIMITS[channel] || (channel.startsWith("ytm:") ? DEFAULT_YTM_LIMIT : null);
   return cfg ? createRateLimiter({ max: cfg[0], windowMs: cfg[1] }) : null;
@@ -92,12 +97,14 @@ function createIpcGuard({ getMainWindow }) {
     const limiter = limiterFor(channel);
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isTrustedSender(event)) {
-        writeDevErrorLog({
-          source: "BACKEND",
-          type: "IpcSenderRejected",
-          message: `Chamada IPC "${channel}" recusada: remetente não autorizado.`,
-          extra: { url: event.senderFrame?.url || null }
-        });
+        if (senderRejectLogLimiter()) {
+          writeDevErrorLog({
+            source: "BACKEND",
+            type: "IpcSenderRejected",
+            message: `Chamada IPC "${channel}" recusada: remetente não autorizado.`,
+            extra: { url: event.senderFrame?.url || null }
+          });
+        }
         throw new Error("Remetente IPC não autorizado.");
       }
       if (lock.isLocked() && !isLockExempt(channel)) throw new Error("O app está bloqueado.");
