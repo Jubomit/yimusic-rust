@@ -92,6 +92,25 @@
   background: rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.5);
 }
+
+/* #24 Vinil no "Tocando agora": tocando, a capa vira disco (círculo com leve zoom que esconde os
+   cantos) e gira devagar; pausada, volta ao quadrado. Só aqui no overlay (escuro, sem blur embaixo):
+   a PlayerBar continua sem animação infinita por custo de GPU (playerbar.css:55). reduced-motion
+   é zerado em a11y.css; com o overlay fechado a animação nem existe no DOM. */
+.np-cover {
+  transition: border-radius 0.4s ease;
+}
+
+.np-cover-wrap.playing img.np-cover {
+  border-radius: 50%;
+  transform: scale(1.02);
+  animation: np-cover-spin 24s linear infinite;
+}
+
+@keyframes np-cover-spin {
+  from { transform: scale(1.02) rotate(0deg); }
+  to { transform: scale(1.02) rotate(360deg); }
+}
 .np-meta { text-align: center; max-width: 100%; }
 .np-title {
   margin: 0;
@@ -118,6 +137,8 @@
   align-items: center;
   cursor: pointer;
   position: relative;
+  /* #85: captura do ponteiro no arrasto — sem seleção/scroll do navegador por cima */
+  touch-action: none;
 }
 .np-seek-track::before {
   content: "";

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { ArrowLeft, Play, Shuffle, Clock, SearchX, UserRound } from "lucide-react";
 import { useTrackActions } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
+import { useHeroAccent } from "../../hooks/useHeroAccent";
 import { AsyncState, CoverImage, EmptyState, PlaylistCard, TrackCard, TrackToolbar, VirtualTrackList } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
@@ -16,9 +17,16 @@ export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("default");
+  // #47: bio expansível (o clamp de 3 linhas zera com .bio-open)
+  const [bioOpen, setBioOpen] = useState(false);
   const tracks = useMemo(() => data?.tracks || [], [data]);
   // O que o usuário vê é o que toca: Reproduzir, Aleatório e fila usam esta lista
   const visibleTracks = useMemo(() => sortTracks(filterTracks(tracks, query), sort), [tracks, query, sort]);
+  // #43: cor da capa para o gradiente/blurred do hero (mesmo padrão do PlaylistDetailView)
+  const heroAccent = useHeroAccent(data?.cover);
+  // #45: rolagem até a lista completa a partir do "Ver tudo" das Top músicas
+  const songsRef = useRef(null);
+  const bioLong = (data?.description || "").length > 200;
 
   if (!artist) return null;
 
@@ -33,14 +41,23 @@ export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
         <span>Voltar</span>
       </button>
 
-      <div className="playlist-detail-hero artist-hero">
+      <div className="playlist-detail-hero artist-hero" style={heroAccent ? { "--hero-accent": heroAccent } : undefined}>
         <div className="detail-cover-box artist-cover-box">
           {data?.cover ? <CoverImage src={data.cover} alt={name} /> : <UserRound size={72} aria-hidden="true" />}
         </div>
         <div className="detail-meta">
           <span className="detail-type">ARTISTA</span>
           <h1 className="detail-title">{name}</h1>
-          {data?.description && <p className="detail-desc artist-desc">{data.description}</p>}
+          {data?.description && (
+            <>
+              <p className={`detail-desc artist-desc${bioOpen ? " bio-open" : ""}`}>{data.description}</p>
+              {bioLong && (
+                <button type="button" className="bio-toggle" onClick={() => setBioOpen((v) => !v)}>
+                  {bioOpen ? "Menos" : "Mais"}
+                </button>
+              )}
+            </>
+          )}
           <div className="detail-stats">
             <span>YouTube Music{tracks.length ? ` • ${tracks.length} músicas` : ""}</span>
           </div>
@@ -69,10 +86,30 @@ export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
       {empty && <EmptyState icon={UserRound} title="Nada encontrado para este artista" text="O YouTube Music não devolveu músicas para esse perfil." />}
 
       {tracks.length > 0 && (
-        <section className="content-section artist-songs">
-          <div className="section-header">
-            <h2 className="section-title">Músicas</h2>
-          </div>
+        <>
+          {/* #45: as 5 primeiras da lista completa como "Top músicas"; "Ver tudo" rola até a lista */}
+          <section className="content-section">
+            <div className="section-header">
+              <h2 className="section-title">Top músicas</h2>
+              <button
+                type="button"
+                className="section-more-btn"
+                onClick={() => songsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                Ver tudo
+              </button>
+            </div>
+            <div className="quick-picks-grid">
+              {tracks.slice(0, 5).map((track) => (
+                <TrackCard key={track.id} track={track} queue={tracks} />
+              ))}
+            </div>
+          </section>
+
+          <section className="content-section artist-songs" ref={songsRef}>
+            <div className="section-header">
+              <h2 className="section-title">Músicas</h2>
+            </div>
           <TrackToolbar query={query} onQuery={setQuery} sort={sort} onSort={setSort} shown={visibleTracks.length} total={tracks.length} />
           {visibleTracks.length === 0 ? (
             <div className="empty-state-box">
@@ -95,7 +132,8 @@ export const ArtistView = ({ artist, onBack, onSelectPlaylist }) => {
               <VirtualTrackList tracks={visibleTracks} queue={visibleTracks} />
             </div>
           )}
-        </section>
+          </section>
+            </>
       )}
 
       {sections.map((section, i) => (

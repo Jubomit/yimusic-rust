@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 
 const KEY = "ytm_theme";
-const VALID = ["dark", "light", "auto"];
+const VALID = ["dark", "light", "auto", "oled", "sunset"];
 
 const readTheme = () => {
   try {

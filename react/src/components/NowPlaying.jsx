@@ -11,6 +11,7 @@ import { formatTime } from "../utils/time";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { seekKeys, volumeKeys } from "../utils/a11y";
 import { useLyricsOffset } from "../context/player/lyricsOffset";
+import { useTimelineDrag } from "../hooks/useTimelineDrag";
 
 // Velocidades oferecidas no seletor do "Tocando agora" (clicar avança para a próxima)
 const RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -27,6 +28,9 @@ export const NowPlaying = () => {
   const { openAddToPlaylist } = useAddToPlaylist();
   const currentTime = usePlaybackTime();
   const [lyricsOffset] = useLyricsOffset(currentTrack.id);
+
+  // #85: scrub arrastável (clique = seek; arrastar = preview do tempo + seek ao soltar)
+  const { isDragging, dragTime, bind: timelineDrag } = useTimelineDrag({ duration, onSeek: seekTo });
 
   const [brokenCover, setBrokenCover] = useState(null);
   const activeLineRef = useRef(null);
@@ -59,7 +63,9 @@ export const NowPlaying = () => {
   if (!open) return null;
 
   const coverBroken = !currentTrack.cover || brokenCover === currentTrack.cover;
-  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+  // Durante o arrasto o preenchimento e o tempo seguem o preview, não a posição real
+  const displayTime = isDragging && dragTime !== null ? dragTime : currentTime;
+  const progress = duration > 0 ? (displayTime / duration) * 100 : 0;
   const liked = isLiked(currentTrack.id);
 
   const cycleRepeat = () =>
@@ -69,12 +75,6 @@ export const NowPlaying = () => {
   const cycleRate = () => {
     const at = RATE_STEPS.indexOf(playbackRate);
     setPlaybackRate(RATE_STEPS[(at + 1) % RATE_STEPS.length] ?? 1);
-  };
-
-  const handleSeek = (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    seekTo(ratio * duration);
   };
 
   const VolIcon = isMuted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
@@ -112,8 +112,8 @@ export const NowPlaying = () => {
           </div>
 
           <div className="np-seek">
-            <span className="np-time">{formatTime(currentTime)}</span>
-            <div className="np-seek-track" onClick={handleSeek} {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}>
+            <span className="np-time">{formatTime(displayTime)}</span>
+            <div className="np-seek-track" {...timelineDrag} {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}>
               <div className="np-seek-fill" style={{ width: `${progress}%` }} />
             </div>
             <span className="np-time">{formatTime(duration)}</span>

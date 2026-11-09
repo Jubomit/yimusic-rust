@@ -60,6 +60,28 @@ export const CoverImage = ({ src, alt, className, loading = "lazy" }) => {
   );
 };
 
+// Capa mosaico 2×2 (#39): as 4 primeiras capas distintas das faixas como
+// fallback de playlist/álbum sem capa própria. Ocupa a mesma caixa do
+// CoverImage (o grid preenche o pai); com menos de 2 capas distintas não vale
+// mosaico (devolve null e o pai mantém o fallback de ícone).
+export const MosaicCover = ({ tracks, alt }) => {
+  const covers = [];
+  for (const t of tracks || []) {
+    if (t?.cover && !covers.includes(t.cover)) covers.push(t.cover);
+    if (covers.length === 4) break;
+  }
+  if (covers.length < 2) return null;
+  // Menos de 4 capas distintas: repete as que existem para fechar o grid
+  const cells = [0, 1, 2, 3].map((i) => covers[i % covers.length]);
+  return (
+    <div className="mosaic-cover" role="img" aria-label={alt}>
+      {cells.map((src, i) => (
+        <CoverImage key={`${src}-${i}`} src={src} alt="" />
+      ))}
+    </div>
+  );
+};
+
 const SkeletonGrid = ({ count = 8 }) => (
   <div className="sk-grid" aria-hidden="true">
     {Array.from({ length: count }, (_, i) => (
@@ -291,8 +313,20 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
       </span>
       <CoverImage src={track.cover} alt={track.title} className="track-row-thumb" />
       <div className="track-row-meta">
-        <span className="track-row-title">
-          {track.title}
+        <span
+        className="track-row-title"
+        onMouseEnter={(e) => {
+          // #27 Marquee: só quando o título transborda; o deslocamento real vai na CSS var
+          const el = e.currentTarget;
+          const over = el.scrollWidth - el.clientWidth;
+          if (over > 4) {
+            el.style.setProperty("--marquee-shift", `-${over + 12}px`);
+            el.classList.add("marquee");
+          }
+        }}
+        onMouseLeave={(e) => e.currentTarget.classList.remove("marquee")}
+      >
+        <span className="track-row-title-text">{track.title}</span>
           {/* [FEATURE:DOWNLOADS] INÍCIO — Selo de música salva para ouvir offline */}
           {downloaded && (
             <span className="track-downloaded-badge" title="Disponível offline" aria-label="Disponível offline">
@@ -655,12 +689,15 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
 // Cartão de playlist/álbum (a lista de faixas é carregada ao abrir)
 // Playlists privadas somem daqui, a menos que `showPrivate` (Biblioteca com "Mostrar privadas")
 // community: marca com o selo "salva da comunidade"; onRemove: botão ✕ para tirar da Biblioteca
-export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove }) => {
+// tracks (opcional): se a view já tem as faixas (ex.: detalhe), playlist sem capa
+// ganha o mosaico 2×2; sem tracks (Biblioteca), vale o fallback de ícone atual
+export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks }) => {
   const flags = useTrackFlags(playlist.id);
   const [menu, setMenu] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
+  const mosaic = !playlist.cover && Array.isArray(tracks) && tracks.length > 1;
   return (
     <>
       <div
@@ -672,7 +709,11 @@ export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community 
         }}
       >
         <div className="card-thumb-wrap">
-          <CoverImage src={playlist.cover} alt={playlist.title} />
+          {mosaic ? (
+            <MosaicCover tracks={tracks} alt={playlist.title} />
+          ) : (
+            <CoverImage src={playlist.cover} alt={playlist.title} />
+          )}
           {isPrivate && (
             <span className="card-private-badge" title="Playlist privada">
               <Lock size={14} />

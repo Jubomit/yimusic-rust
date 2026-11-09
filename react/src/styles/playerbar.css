@@ -127,7 +127,7 @@
   margin-left: 6px;
 }
 
-.like-btn, .quick-pip-btn {
+.like-btn, .quick-pip-btn, .download-btn {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -140,13 +140,48 @@
   transition: var(--transition-ui);
 }
 
-.like-btn:hover, .quick-pip-btn:hover {
+.like-btn:hover, .quick-pip-btn:hover, .download-btn:hover {
   color: var(--c-white);
   background: var(--ov-06);
 }
 
 .like-btn.liked {
   color: var(--accent-red);
+}
+
+/* #87: Download concluído (check verde) e porcentagem durante o download */
+.download-btn.downloaded {
+  color: var(--success);
+}
+
+.download-btn:disabled {
+  cursor: default;
+}
+
+.download-btn:disabled:hover {
+  background: none;
+  color: inherit;
+}
+
+.download-pct {
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* #25: transição de troca de faixa (mesmo padrão do pop-widget do mini: fade + slide) */
+@keyframes track-swap {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.player-meta {
+  animation: track-swap 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* #85: a barra de progresso captura o ponteiro — sem scroll/arrasto do navegador por cima */
+.timeline-track-wrapper {
+  touch-action: none;
 }
 
 /* Player Seção Central */

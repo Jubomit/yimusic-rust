@@ -42,6 +42,27 @@
   max-width: 640px;
 }
 
+/* #47: bio expansível — .bio-open zera o clamp; botão aparece só com bio longa */
+.artist-desc.bio-open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+.bio-toggle {
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.bio-toggle:hover {
+  color: var(--c-white);
+}
+
 /* Nome do artista clicável: parece texto, sublinha no hover/foco */
 .artist-link {
   color: inherit;

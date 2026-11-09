@@ -88,6 +88,56 @@
   transform: rotate(25deg);
 }
 
+/* #31: resultados de ARTISTA na busca */
+.artists-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.artist-result-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 116px;
+  padding: 12px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--ov-03);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.artist-result-card:hover:not(:disabled) {
+  background: var(--ov-06);
+  border-color: var(--ov-15);
+  transform: perspective(600px) rotateX(1.5deg) translateY(-2px);
+}
+
+.artist-result-card:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.artist-result-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.artist-result-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Detalhe de Playlist & Curtidas */
 .playlist-detail-hero {
   display: flex;
@@ -95,6 +145,31 @@
   padding: 32px 0 24px;
   margin-bottom: 24px;
   align-items: flex-end;
+}
+
+/* #43 Cor da capa no hero: as vars --hero-accent (hex) e --hero-cover (url) chegam inline na view
+   (useHeroAccent). Camada única desfocada atrás do conteúdo; sem capa, fica transparente como antes. */
+.playlist-detail-hero {
+  position: relative;
+}
+
+.playlist-detail-hero::before {
+  content: "";
+  position: absolute;
+  inset: -28px -36px -18px;
+  border-radius: 28px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--hero-accent, transparent) 24%, transparent) 0%, transparent 92%),
+    var(--hero-cover, none) center 30% / cover no-repeat;
+  filter: blur(70px) saturate(1.15);
+  opacity: 0.3;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.playlist-detail-hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 .detail-cover-box {
