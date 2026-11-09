@@ -10,6 +10,8 @@ import {
   Loader2,
   Pencil,
   Trash2,
+  BookmarkPlus,
+  BookmarkCheck,
   // [FEATURE:DOWNLOADS] INÍCIO — Ícones de download em lote
   DownloadCloud,
   Check
@@ -27,7 +29,7 @@ import { isDownloadsAvailable } from "../../services/downloads";
 // [FEATURE:DOWNLOADS] FIM
 
 export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDeleted }) => {
-  const { playTrack, isPlaylistPrivate, togglePrivatePlaylist, downloadTracks, downloadedSet, queuedSet } = useAudioPlayer(); // [FEATURE:DOWNLOADS]
+  const { playTrack, isPlaylistPrivate, togglePrivatePlaylist, downloadTracks, downloadedSet, queuedSet, isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer(); // [FEATURE:DOWNLOADS]
   const { showToast } = useToast();
 
   const isAlbum = playlist?.kind === "album";
@@ -60,6 +62,24 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
     [editable, playlistId]
   );
   const duplicates = editable ? data?.duplicates || 0 : 0;
+
+  // Playlist de outra pessoa: salva/remove a referência local na Biblioteca ("Salvas da comunidade")
+  const savedCommunity = !isAlbum && isPlaylistSaved(playlistId);
+  const handleToggleSaved = () => {
+    if (savedCommunity) {
+      removeSavedPlaylist(playlistId);
+      showToast("Removida das salvas da comunidade", "info");
+    } else {
+      saveCommunityPlaylist({
+        id: playlist.id,
+        kind: "playlist",
+        title,
+        subtitle: playlist.subtitle || "",
+        cover
+      });
+      showToast("Salva na biblioteca: Playlists da comunidade", "success");
+    }
+  };
   // [FEATURE:DOWNLOADS] INÍCIO — Estado de download offline das faixas visíveis
   const allDownloaded = visibleTracks.length > 0 && visibleTracks.every((t) => downloadedSet?.has(t.id));
   const someQueued = visibleTracks.some((t) => queuedSet?.has(t.id));
@@ -210,7 +230,8 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
               </button>
             )}
             {/* [FEATURE:DOWNLOADS] FIM */}
-            {!isAlbum && playlist.id !== "LM" && (
+            {/* Playlist de outra pessoa: salvar como "Salva da comunidade" na Biblioteca */}
+            {!editable && !isAlbum && !savedCommunity && playlist.id !== "LM" && (
               <button
                 type="button"
                 className="hero-shuffle-btn"
@@ -225,6 +246,13 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
               >
                 {isPlaylistPrivate(playlist.id) ? <Unlock size={18} /> : <Lock size={18} />}
                 <span>{isPlaylistPrivate(playlist.id) ? "Tornar visível" : "Privar"}</span>
+              </button>
+            )}
+            {/* Playlist de outra pessoa: salvar como "Salva da comunidade" na Biblioteca */}
+            {!editable && !isAlbum && playlist.id !== "LM" && (
+              <button type="button" className="hero-shuffle-btn" onClick={handleToggleSaved}>
+                {savedCommunity ? <BookmarkCheck size={18} /> : <BookmarkPlus size={18} />}
+                <span>{savedCommunity ? "Salva da comunidade" : "Salvar na biblioteca"}</span>
               </button>
             )}
             {editable && (

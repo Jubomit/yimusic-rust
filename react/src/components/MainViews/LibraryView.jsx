@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X } from "lucide-react";
+import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X, Users } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
@@ -20,6 +20,8 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
     playTrack,
     likedTracksData,
     isPlaylistPrivate,
+    savedCommunityPlaylists,
+    removeSavedPlaylist,
     // [FEATURE:DOWNLOADS] INÍCIO — Dados dos downloads offline para o atalho da Biblioteca
     downloadedTracks,
     downloadsTotalBytes,
@@ -215,6 +217,30 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
           ))}
         </div>
       </section>
+
+      {/* Playlists de outras pessoas salvas pelo usuário (referências locais) */}
+      {savedCommunityPlaylists.length > 0 && (
+        <section className="content-section">
+          <div className="section-header">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Users size={18} />
+              <h2 className="section-title">Salvas da Comunidade</h2>
+            </div>
+            <span className="section-subtitle">{savedCommunityPlaylists.length}</span>
+          </div>
+          <div className="playlists-grid">
+            {savedCommunityPlaylists.map((pl) => (
+              <PlaylistCard
+                key={`community-${pl.id}`}
+                playlist={pl}
+                onOpen={onSelectPlaylist}
+                community
+                onRemove={removeSavedPlaylist}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };
