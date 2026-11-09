@@ -14,6 +14,9 @@ const LOGS_DIR = app.isPackaged || process.env.YIMUSIC_TEST_USER_DATA
   : path.join(__dirname, "../logs");
 const DEV_LOG_FILE = path.join(LOGS_DIR, "dev-errors.log");
 
+// Fila de appends: serializa as escritas assíncronas mantendo a ordem dos registros
+let logAppendQueue = Promise.resolve();
+
 let getWindow = () => null;
 function setWindowProvider(fn) {
   getWindow = fn;
@@ -29,19 +32,21 @@ function ensureLogsDir() {
   }
 }
 
-// Rotação: passando de 1 MB o log atual vira .1 (o .1 anterior é destruído)
 const LOG_MAX_BYTES = 1024 * 1024;
+// Tamanho em cache: -1 = desconhecido (descoberto via statSync na 1ª rotação/checagem)
+let logSizeCache = -1;
 function rotateLogIfNeeded() {
   try {
     if (!fs.existsSync(DEV_LOG_FILE) || fs.statSync(DEV_LOG_FILE).size < LOG_MAX_BYTES) return;
     const old = `${DEV_LOG_FILE}.1`;
     if (fs.existsSync(old)) shredFile(old);
     fs.renameSync(DEV_LOG_FILE, old);
+    logSizeCache = 0;
   } catch {}
 }
 
-// Grava o erro no arquivo de log, exibe no terminal com formatação e notifica o frontend.
-// Todo texto passa por redactSecrets: cookies, tokens e query strings nunca chegam ao disco.
+// Append assíncrono em fila: preserva a ordem dos registros sem travar o main process.
+// Falha marca o cache como desconhecido para o próximo append re-sincronizar com o disco.
 function writeDevErrorLog(entry) {
   const source = entry.source || "BACKEND";
   const type = entry.type || "Error";
@@ -58,11 +63,15 @@ function writeDevErrorLog(entry) {
     (extra ? `Detalhes: ${JSON.stringify(extra, null, 2)}\n` : "") +
     "-".repeat(70) + "\n";
 
-  try {
-    fs.appendFileSync(DEV_LOG_FILE, logEntry, "utf-8");
-  } catch (err) {
-    console.error("Erro ao salvar log no arquivo:", err);
-  }
+  logAppendQueue = logAppendQueue
+    .then(() => fs.promises.appendFile(DEV_LOG_FILE, logEntry, "utf-8"))
+    .then(() => {
+      logSizeCache += Buffer.byteLength(logEntry, "utf-8");
+    })
+    .catch((err) => {
+      logSizeCache = -1; // re-sincroniza com o disco no próximo append
+      console.error("Erro ao salvar log no arquivo:", err);
+    });
 
   // Cores ANSI para destacar no terminal do desenvolvedor
   const colors = {
