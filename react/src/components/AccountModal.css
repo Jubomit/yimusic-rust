@@ -120,6 +120,17 @@
   white-space: nowrap;
 }
 
+/* #64: aviso discreto de conta free (algumas faixas podem ter anúncios) */
+.am-free-note {
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--ov-03);
+  border: 1px solid var(--ov-08);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 /* Métricas */
 .am-stats {
   display: grid;

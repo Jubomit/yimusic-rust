@@ -29,6 +29,8 @@ export const SEARCH_HISTORY_KEY = "ytm_search_history";
 export const HISTORY_KEY = "ytm_play_history";
 // [FEATURE:DOWNLOADS] INÍCIO
 export const AUTO_DOWNLOAD_KEY = "ytm_auto_download";
+// #53: cota de espaço dos downloads em GB (0 = ilimitado). Do computador: sobrevive ao logout.
+export const DOWNLOADS_QUOTA_KEY = "ytm_downloads_quota";
 // [FEATURE:DOWNLOADS] FIM
 
 const MAX_SAVED_QUEUE = 100;
@@ -229,4 +231,21 @@ export const saveHistory = (history) => {
       ...(typeof t.position === "number" && Number.isFinite(t.position) && t.position > 0 ? { position: Math.floor(t.position) } : {})
     }))
   );
+};
+
+// #53: cota de espaço dos downloads em GB (padrão 10; 0 = ilimitado), mesma validação do main
+// (downloads.cjs setQuotaGB: 0–1024). Valor adulterado no localStorage cai no padrão.
+export const QUOTA_GB_DEFAULT = 10;
+
+export const loadQuotaGB = () => {
+  const n = Number(readJson(DOWNLOADS_QUOTA_KEY));
+  if (!Number.isFinite(n) || n < 0) return QUOTA_GB_DEFAULT;
+  return Math.min(1024, Math.floor(n));
+};
+
+export const saveQuotaGB = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return false;
+  writeJson(DOWNLOADS_QUOTA_KEY, Math.min(1024, Math.floor(n)));
+  return true;
 };

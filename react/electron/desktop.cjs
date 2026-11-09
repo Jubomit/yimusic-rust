@@ -1,7 +1,7 @@
 // Integração com o Windows: bandeja, botões da miniatura da barra de tarefas, progresso no ícone,
 // fechar para a bandeja e ações de mídia (teclas/SMTC, miniatura, bandeja) repassadas ao renderer.
 // O renderer informa o estado da reprodução por "desktop:playback" e as preferências por "desktop:prefs".
-const { app, Tray, Menu, nativeImage, ipcMain } = require("electron");
+const { app, Tray, Menu, nativeImage, ipcMain, Notification } = require("electron");
 const path = require("path");
 
 const ACTIONS = new Set(["play", "pause", "toggle", "next", "previous"]);
@@ -10,7 +10,9 @@ let deps = null;
 let tray = null;
 let quitting = false;
 let playback = { playing: false, hasTrack: false, title: "", artist: "", progress: -1 };
-const prefs = { closeToTray: false, taskbarProgress: true };
+// #67/#78: o item de inicialização é consultado no registro (fonte da verdade) e as notificações
+// de faixa são opt-in (pref desktopNotifications, default false)
+const prefs = { closeToTray: false, taskbarProgress: true, desktopNotifications: false };
 
 // Ícones da miniatura desenhados em código (BGRA, 4x4 de superamostragem): sem arquivos extras no pacote
 function glyph(kind, size = 32) {
@@ -179,8 +181,76 @@ function init(options) {
     if (!deps.isTrustedSender(event) || !p || typeof p !== "object") return;
     if (typeof p.closeToTray === "boolean") prefs.closeToTray = p.closeToTray && !!tray;
     if (typeof p.taskbarProgress === "boolean") prefs.taskbarProgress = p.taskbarProgress;
+    if (typeof p.desktopNotifications === "boolean") prefs.desktopNotifications = p.desktopNotifications;
     updateProgress();
   });
+}
+
+// ==========================================
+// #67: iniciar com o Windows (item de login do registro)
+// ==========================================
+// No Windows o "iniciar minimizado" é um argumento na chamada (openAsHidden é só do macOS):
+// o main.cjs minimiza a janela quando o processo nasce com --start-minimized.
+const START_MINIMIZED_ARG = "--start-minimized";
+
+// Estado real do registro: enabled = openAtLogin; minimized = registrado com o argumento
+function getLoginItem() {
+  try {
+    const s = app.getLoginItemSettings();
+    if (process.platform === "win32") {
+      const minimized = (s.launchItems || []).some((i) => {
+        const args = typeof i.args === "string" ? i.args.split(/\s+/) : Array.isArray(i.args) ? i.args : [];
+        return args.includes(START_MINIMIZED_ARG);
+      });
+      return { supported: true, enabled: !!s.openAtLogin, minimized };
+    }
+    if (process.platform === "darwin") {
+      return { supported: true, enabled: !!s.openAtLogin, minimized: !!s.openAsHidden };
+    }
+    return { supported: true, enabled: !!s.openAtLogin, minimized: false };
+  } catch {
+    return { supported: false, enabled: false, minimized: false };
+  }
+}
+
+// Liga/desliga o item de login e devolve o estado real logo depois (o registro é a fonte da verdade)
+function setLoginItem({ enabled, minimized } = {}) {
+  try {
+    if (process.platform === "win32") {
+      app.setLoginItemSettings({ openAtLogin: enabled === true, args: enabled && minimized ? [START_MINIMIZED_ARG] : [] });
+    } else if (process.platform === "darwin") {
+      app.setLoginItemSettings({ openAtLogin: enabled === true, openAsHidden: enabled === true && minimized === true });
+    } else {
+      app.setLoginItemSettings({ openAtLogin: enabled === true });
+    }
+  } catch {
+    return { supported: false, enabled: false, minimized: false };
+  }
+  return getLoginItem();
+}
+
+// ==========================================
+// #78: notificação nativa de troca de faixa
+// ==========================================
+// O renderer empurra título/artista/capa (o main só conhece o videoId). Mostra só com a janela
+// principal fora de foco, a pref ligada e o app desbloqueado (o título não pode vazar na tela de PIN).
+function notifyTrack({ title, artist, cover } = {}) {
+  if (!prefs.desktopNotifications || isLocked() || !app.isReady()) return;
+  const w = deps?.getMainWindow?.();
+  if (!w || w.isDestroyed() || w.isFocused()) return;
+  const t = str(title, 120);
+  if (!t) return;
+  const options = { title: t, body: str(artist, 120) || "YiMusic", silent: true };
+  // Capa https (o Windows baixa a imagem do toast); capa local (yimusic-media://) e URL estranha ficam sem ícone
+  if (typeof cover === "string" && /^https:\/\//i.test(cover) && cover.length <= 2048) options.icon = cover;
+  try {
+    new Notification(options).show();
+  } catch {
+    // Ícone/capa problemática não pode derrubar a notificação: tenta de novo sem o ícone
+    try {
+      new Notification({ title: options.title, body: options.body, silent: true }).show();
+    } catch {}
+  }
 }
 
 // Chamado pelo main ao criar a janela principal
@@ -216,4 +286,4 @@ function destroy() {
   tray = null;
 }
 
-module.exports = { init, attachWindow, mediaAction, showWindow, refresh, destroy };
+module.exports = { init, attachWindow, mediaAction, showWindow, refresh, destroy, getLoginItem, setLoginItem, notifyTrack };

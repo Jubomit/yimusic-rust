@@ -476,6 +476,19 @@ export const AudioPlayerProvider = ({ children }) => {
     window.electronAPI?.setMiniMode?.(Boolean(isMiniPlayer && accountOk && !locked));
   }, [isMiniPlayer, accountOk, locked]);
 
+  // #78: notificação nativa na troca de faixa. O renderer empurra título/artista/capa (o main só conhece
+  // o videoId); o main mostra a notificação só com a janela principal fora de foco, a pref ligada e o app desbloqueado.
+  const notifiedTrackIdRef = useRef("");
+  useEffect(() => {
+    const t = currentTrackRef.current;
+    if (!t.id || t.id === notifiedTrackIdRef.current) return;
+    // Faixa restaurada da sessão ainda não tocou de verdade: sem notificação
+    if (restoredRef.current?.id === t.id) return;
+    notifiedTrackIdRef.current = t.id;
+    window.electronAPI?.desktop?.notifyTrack?.({ title: t.title, artist: t.artist, cover: t.cover });
+    // Só a troca de faixa avisa; capa/artista vêm da ref (sempre atuais) e não disparam de novo
+  }, [currentTrack.id]);
+
   // Persiste o histórico de reprodução enquanto logado
   useEffect(() => {
     if (accountOk) saveHistory(history);
