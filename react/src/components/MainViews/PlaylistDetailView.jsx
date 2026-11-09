@@ -12,7 +12,6 @@ import {
   Trash2,
   BookmarkPlus,
   BookmarkCheck,
-  Download,
   Upload,
   // [FEATURE:DOWNLOADS] INÍCIO — Ícones de download em lote
   DownloadCloud,
@@ -27,14 +26,17 @@ import { AsyncState, ArtistLink, CoverImage, EmptyState, MosaicCover, TrackToolb
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 // Import/export da playlist em arquivo (#38)
-import { downloadText, parseJSON, parseM3U, safeFileName, toM3U, toJSON } from "../../utils/playlistIO";
+import { parseJSON, parseM3U } from "../../utils/playlistIO";
 // Cor de destaque do hero extraída da capa (#43)
 import { useHeroAccent } from "../../hooks/useHeroAccent";
 // [FEATURE:DOWNLOADS] INÍCIO — Suporte a download em lote de playlists e álbuns
 import { isDownloadsAvailable } from "../../services/downloads";
 // [FEATURE:DOWNLOADS] FIM
 
-export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDeleted }) => {
+// Teto de faixas por criação (mesmo limite do canal ytm:playlist-create em ipc-handlers.cjs)
+const IMPORT_MAX_TRACKS = 200;
+
+export const PlaylistDetailView =({ playlist, onPlaylistUpdated, onPlaylistDeleted }) => {
   const { playTrack, isPlaylistPrivate, togglePrivatePlaylist, downloadTracks, downloadedSet, queuedSet, isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer(); // [FEATURE:DOWNLOADS]
   const { showToast } = useToast();
 
@@ -78,16 +80,6 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
   const fileInputRef = useRef(null);
   const [importing, setImporting] = useState(false);
 
-  const handleExport = (format) => {
-    if (!tracks.length) return;
-    if (format === "json") {
-      downloadText(safeFileName(title, "json"), JSON.stringify(toJSON(tracks, title), null, 2), "application/json");
-    } else {
-      downloadText(safeFileName(title, "m3u8"), toM3U(tracks, title), "audio/x-mpegurl");
-    }
-    showToast(`Lista exportada (${tracks.length} músicas)`, "success");
-  };
-
   const handleImportFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // permite escolher o mesmo arquivo de novo
@@ -108,9 +100,16 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
     setImporting(true);
     try {
       const newTitle = parsed.title || `${title} (importada)`;
-      const created = await ytm.createPlaylist(newTitle, parsed.ids);
+      // O canal de criação aceita até 200 faixas por vez: o resto fica de fora, com aviso (antes: "Parâmetro inválido.")
+      const ids = parsed.ids.slice(0, IMPORT_MAX_TRACKS);
+      const created = await ytm.createPlaylist(newTitle, ids);
       invalidateYtmCache("library");
-      showToast(`Playlist “${created?.title || newTitle}” criada com ${parsed.ids.length} músicas`, "success");
+      showToast(
+        parsed.ids.length > ids.length
+          ? `Playlist “${created?.title || newTitle}” criada com as primeiras ${ids.length} de ${parsed.ids.length} músicas (limite de ${IMPORT_MAX_TRACKS} por importação)`
+          : `Playlist “${created?.title || newTitle}” criada com ${ids.length} músicas`,
+        parsed.ids.length > ids.length ? "info" : "success"
+      );
     } catch (err) {
       showToast(
         err?.needsCookie
@@ -136,7 +135,7 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
   const handleToggleSaved = () => {
     if (savedCommunity) {
       removeSavedPlaylist(playlistId);
-      showToast("Removida das salvas da comunidade", "info");
+      showToast("Removida das playlists salvas", "info");
     } else {
       saveCommunityPlaylist({
         id: playlist.id,
@@ -145,7 +144,7 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
         subtitle: playlist.subtitle || "",
         cover
       });
-      showToast("Salva na biblioteca: Playlists da comunidade", "success");
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
     }
   };
   // [FEATURE:DOWNLOADS] INÍCIO — Estado de download offline das faixas visíveis
@@ -364,27 +363,7 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
                   <Trash2 size={16} />
                   <span>Excluir</span>
                 </button>
-                {/* [FEATURE:DOWNLOADS] INÍCIO — Exportar a lista da playlist em arquivo */}
-                <button
-                  type="button"
-                  className="hero-shuffle-btn"
-                  onClick={() => handleExport("m3u8")}
-                  title="Baixar a lista em formato M3U (.m3u8)"
-                  disabled={tracks.length === 0}
-                >
-                  <Download size={16} />
-                  <span>Exportar .m3u8</span>
-                </button>
-                <button
-                  type="button"
-                  className="hero-shuffle-btn"
-                  onClick={() => handleExport("json")}
-                  title="Baixar a lista em formato JSON (.json)"
-                  disabled={tracks.length === 0}
-                >
-                  <Download size={16} />
-                  <span>Exportar .json</span>
-                </button>
+                {/* [FEATURE:DOWNLOADS] Exportar a lista virou item do menu de contexto da playlist (clique direito no card) */}
                 {/* Importar playlist de arquivo: cria uma nova na conta (exige cookie) */}
                 <button
                   type="button"
