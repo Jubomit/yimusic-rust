@@ -16,6 +16,7 @@ const lock = require("./lock.cjs");
 const downloads = require("./downloads.cjs");
 // [FEATURE:DOWNLOADS] FIM
 const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
+const { isPremiumFromAccountMenu } = require("./account-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
 
@@ -79,7 +80,8 @@ function toPublicProfile(data = {}) {
     // E-mail/canal só quando o Google informar de fato (nada inventado)
     email: typeof data.email === "string" ? data.email : "",
     avatar: typeof data.avatar === "string" ? data.avatar : DEFAULT_AVATAR,
-    isPremium: !!data.isPremium,
+    // true/false só quando o YouTube informou; sem informação fica undefined (a UI não afirma "free")
+    isPremium: typeof data.isPremium === "boolean" ? data.isPremium : undefined,
     channelId: typeof data.channelId === "string" ? data.channelId : "",
     syncedPlaylists: Number.isFinite(data.syncedPlaylists) ? data.syncedPlaylists : 0,
     syncedLikes: Number.isFinite(data.syncedLikes) ? data.syncedLikes : 0,
@@ -164,6 +166,18 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
     console.warn("[Auth] Informações detalhadas de conta:", e?.message);
   }
 
+  // Plano: o menu da conta (web) só mostra "Benefícios do Premium" para assinante. Só cookie; falha = desconhecido.
+  let isPremium;
+  if (typeof sessionData === "string") {
+    try {
+      const menu = await yt.actions.execute("/account/account_menu");
+      isPremium = isPremiumFromAccountMenu(menu?.data);
+    } catch (e) {
+      if (classifyInnertubeError(e) === "revoked") return { status: "revoked" };
+      console.warn("[Auth] Plano da conta:", e?.message);
+    }
+  }
+
   // Biblioteca pessoal só responde com sessão por cookie (OAuth recebe HTTP 400 no YouTube Music)
   try {
     if (typeof sessionData === "string") {
@@ -192,6 +206,7 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
     account: toPublicProfile({
       name,
       avatar,
+      isPremium,
       syncedPlaylists: playlistsCount,
       syncedLikes: likesCount,
       lastSync: "Agora mesmo"
