@@ -15,6 +15,13 @@
   gap: 2px;
 }
 
+/* #74 Wrapper acessível (role="list") das listas curtas (sem virtualização) */
+.tracks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .virtual-tracks-slice .top-track-row {
   height: 60px;
   content-visibility: visible;

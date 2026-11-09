@@ -289,7 +289,10 @@ const SpectrumBars = () => {
 };
 
 // menuCtx (opcional, estável): playlist editável onde a linha está → menu ganha "Remover desta playlist"
-export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx }) {
+// #74 Linha como item de lista para leitores de tela: o wrapper recebe role="listitem"
+// com posição/total da lista; o div interno mantém o role="button" clicável.
+// `total` é primitivo estável — o memo da linha não quebra ao rolar a lista virtualizada.
+export const TrackRow = memo(function TrackRow({ track, queue, index, total, menuCtx }) {
   const { playTrack, toggleLike } = useTrackActions();
   const { openTrackMenu } = useTrackMenu();
   const flags = useTrackFlags(track.id);
@@ -300,10 +303,15 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
   const copies = track.copies > 1 ? track.copies : 0;
   return (
     <div
-      className={`top-track-row ${active ? "is-active" : ""}`}
-      {...pressable(() => playTrack(track, queue))}
-      onContextMenu={(e) => openTrackMenu(track, e, menuCtx)}
+      role="listitem"
+      aria-setsize={total}
+      aria-posinset={index !== undefined ? index + 1 : undefined}
     >
+      <div
+        className={`top-track-row ${active ? "is-active" : ""}`}
+        {...pressable(() => playTrack(track, queue))}
+        onContextMenu={(e) => openTrackMenu(track, e, menuCtx)}
+      >
       <span className="rank-num">
         {isPlaying ? (
           <SpectrumBars />
@@ -368,6 +376,7 @@ export const TrackRow = memo(function TrackRow({ track, queue, index, menuCtx })
           <Ellipsis size={16} />
         </button>
       </span>
+      </div>
     </div>
   );
 });
@@ -522,10 +531,17 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
   }, [shouldVirtualize, tracks.length]);
 
   const targetQueue = queue || tracks;
+  // #74 A lista inteira é anunciada como lista (com o total) para leitores de tela;
+  // cada linha usa aria-posinset/aria-setsize, então a janela virtualizada não "some"
+  const listLabel = `${tracks.length} ${tracks.length === 1 ? "faixa" : "faixas"}`;
   if (!shouldVirtualize) {
-    return tracks.map((track, idx) => (
-      <TrackRow key={track.id} track={track} queue={targetQueue} index={idx} menuCtx={menuCtx} />
-    ));
+    return (
+      <div className="tracks-list" role="list" aria-label={listLabel}>
+        {tracks.map((track, idx) => (
+          <TrackRow key={track.id} track={track} queue={targetQueue} index={idx} total={tracks.length} menuCtx={menuCtx} />
+        ))}
+      </div>
+    );
   }
 
   const start = Math.min(range[0], Math.max(0, tracks.length - 1));
@@ -536,6 +552,8 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
     <div
       ref={wrapRef}
       className="virtual-tracks-slice"
+      role="list"
+      aria-label={listLabel}
       style={{
         paddingTop: start * ROW_STRIDE,
         paddingBottom: Math.max(0, (tracks.length - end) * ROW_STRIDE)
@@ -547,6 +565,7 @@ export const VirtualTrackList = ({ tracks, queue, menuCtx }) => {
           track={track}
           queue={targetQueue}
           index={start + i}
+          total={tracks.length}
           menuCtx={menuCtx}
         />
       ))}

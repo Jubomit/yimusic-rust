@@ -280,6 +280,8 @@ app.whenReady().then(() => {
     userAgent: CHROME_USER_AGENT,
     ytmusic,
     isLocked: () => lock.isLocked(),
+    // Faixa carregada no player agora: a cota de espaço (#53) nunca a remove
+    nowPlayingId: () => player.nowPlayingId(),
     onError: (err) => writeDevErrorLog({ source: "BACKEND", type: "DownloadError", message: err?.message || String(err) })
   });
   // [FEATURE:DOWNLOADS] FIM

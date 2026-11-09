@@ -446,6 +446,13 @@ function registerDownloadHandlers({ secureHandle }) {
     if (!isVideoId(id)) return { success: false, error: "Faixa inválida." };
     return { success: true, data: downloads.getLyrics(id) };
   });
+  // #16 (Fase 4): exporta a letra da faixa (.lrc sincronizada ou .txt) para arquivo escolhido
+  // pelo usuário no diálogo de salvar (downloads.exportLyrics valida a entrada e o offset)
+  secureHandle("downloads:export-lyrics", async (_event, payload) => {
+    const p = payload && typeof payload === "object" ? payload : {};
+    if (!isVideoId(p.videoId)) return { success: false, error: "Faixa inválida." };
+    return { success: true, data: await downloads.exportLyrics(p) };
+  });
 }
 // [FEATURE:DOWNLOADS] FIM
 

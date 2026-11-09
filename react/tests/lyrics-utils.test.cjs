@@ -1,7 +1,7 @@
 // Testes das funções puras de letras. Rodar: npm run test:security
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc } = require("../electron/lyrics-utils.cjs");
+const { cleanTitle, primaryArtist, pickLyricsResult, parseLrc, serializeLrc } = require("../electron/lyrics-utils.cjs");
 
 test("cleanTitle remove ruído de vídeo/remaster/feat", () => {
   assert.equal(cleanTitle("Blinding Lights (Official Video)"), "Blinding Lights");
@@ -67,4 +67,28 @@ test("parseLrc: teto de linhas e offset ainda funciona", () => {
   const big = Array.from({ length: 9000 }, (_, i) => `[00:${String(i % 60).padStart(2, "0")}.00]a`).join("\n");
   assert.ok(parseLrc(big).length <= 5000);
   assert.equal(parseLrc("[offset:+500]\n[00:10.00]x")[0].time, 9.5);
+});
+
+// #16 (Fase 4): serialização para .lrc na exportação da letra
+test("serializeLrc: carimbos [mm:ss.xx], ordenação e tags ti/ar", () => {
+  const out = serializeLrc(
+    [{ time: 61.5, text: "refrão" }, { time: 5, text: "intro" }],
+    { title: "Faixa", artist: "Artista" }
+  );
+  assert.equal(out, "[ti:Faixa]\r\n[ar:Artista]\r\n[00:05.00]intro\r\n[01:01.50]refrão\r\n");
+});
+
+test("serializeLrc aplica o ajuste manual nos carimbos (t − offset, sem passar de 0)", () => {
+  const lines = [{ time: 10, text: "a" }, { time: 0.4, text: "b" }, { time: 120, text: "c" }];
+  // As linhas saem em ordem de tempo (como o parseLrc lê), com o ajuste aplicado
+  assert.equal(serializeLrc(lines, { offset: 1 }), "[00:00.00]b\r\n[00:09.00]a\r\n[01:59.00]c\r\n");
+  assert.equal(serializeLrc(lines, { offset: -0.5 }), "[00:00.90]b\r\n[00:10.50]a\r\n[02:00.50]c\r\n");
+  // offset inválido vale 0
+  assert.equal(serializeLrc([{ time: 10, text: "a" }], { offset: "x" }), "[00:10.00]a\r\n");
+});
+
+test("serializeLrc: texto com quebra/colchete vira uma linha LRC válida; arredonda centésimos", () => {
+  assert.equal(serializeLrc([{ time: 9.999, text: "a\nb]c" }]), "[00:10.00]a b c\r\n");
+  // sem linhas não há conteúdo (o chamador recusa antes)
+  assert.equal(serializeLrc(null), "");
 });

@@ -98,6 +98,7 @@ export const loadPrefs = () => {
     rate: 1,
     compressor: false,
     historyEnabled: true,
+    lyricsFontSize: 32, // #14 (Fase 4): tamanho da fonte das letras (12–48 px)
     eqPreset: "flat",
     eqGains: [0, 0, 0, 0, 0],
     eqPreamp: 0,
@@ -114,6 +115,10 @@ export const loadPrefs = () => {
   if (typeof p.rate === "number" && Number.isFinite(p.rate) && p.rate >= 0.5 && p.rate <= 2) prefs.rate = p.rate;
   if (typeof p.compressor === "boolean") prefs.compressor = p.compressor;
   if (typeof p.historyEnabled === "boolean") prefs.historyEnabled = p.historyEnabled;
+  // #14 (Fase 4): tamanho da fonte das letras (12–48 px, inteiro)
+  if (typeof p.lyricsFontSize === "number" && Number.isFinite(p.lyricsFontSize)) {
+    prefs.lyricsFontSize = Math.round(Math.max(12, Math.min(48, p.lyricsFontSize)));
+  }
   if (typeof p.eqPreamp === "number" && Number.isFinite(p.eqPreamp) && Math.abs(p.eqPreamp) <= 12) {
     prefs.eqPreamp = p.eqPreamp;
   }

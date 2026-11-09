@@ -410,6 +410,24 @@
   color: var(--accent-red);
 }
 
+/* #52: badge offline (só quando sem rede), chip discreto como o de velocidade */
+.offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-glass);
+  background: var(--bg-glass);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .mini-bars-indicator {
   position: absolute;
   bottom: 4px;
