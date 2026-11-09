@@ -413,6 +413,7 @@ function finishTrack() {
   hijacked = false; // libera o envio deste último estado
   emit({ playing: false, ended: true, currentTime: songDuration });
   hijacked = wasHijacked;
+  heartbeat = null; // faixa encerrada: o keep-alive dorme até o próximo comando
 }
 
 // Faixa indisponível: o YouTube troca a URL (sem v=) antes de a faixa tocar. Não é fim de faixa
@@ -424,6 +425,7 @@ function failUnavailable() {
   applySettings();
   video.pause();
   emit({ playing: false, ended: false, unavailable: true, error: "Faixa indisponível no YouTube Music." });
+  heartbeat = null; // faixa encerrada: o keep-alive dorme até o próximo comando
 }
 
 // Fim da faixa: a duração fixa (ou a troca de vídeo pela própria página) marca a fronteira
@@ -450,12 +452,17 @@ setInterval(() => {
   // [FEATURE:DOWNLOADS] INÍCIO — mídia local termina pelo evento nativo "ended" do <video>
   if (!IS_LOCAL_MEDIA && songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
   // [FEATURE:DOWNLOADS] FIM
-}, 50);
+}, 250);
 
 // Parado o <video> não emite timeupdate: reenvia o estado para o app conferir o botão Play/Pause
-setInterval(() => {
-  if (video && video.paused) emit();
-}, 1000);
+// Sem faixa em jogo (nada carregada ou já encerrada) o timer dorme; o próximo comando o reacorda
+let heartbeat = null;
+function startHeartbeat() {
+  if (heartbeat) return;
+  heartbeat = setInterval(() => {
+    if (video && video.paused) emit();
+  }, 1000);
+}
 
 // Espectro para o visualizador (~30 fps, só enquanto toca)
 setInterval(() => {
@@ -467,6 +474,7 @@ setInterval(() => {
 
 ipcRenderer.on("player:cmd", (_event, cmd) => {
   if (!cmd || typeof cmd.type !== "string") return;
+  startHeartbeat(); // qualquer comando reacorda o keep-alive (o fim da faixa o desliga)
   switch (cmd.type) {
     case "play":
       if (silenced) break; // faixa acabou: o app recarrega a página para recomeçar

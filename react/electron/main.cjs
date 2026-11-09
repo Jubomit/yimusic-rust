@@ -98,6 +98,7 @@ function createMainWindow() {
     minHeight: 680,
     title: "YiMusic — Desktop Pro",
     backgroundColor: "#030305",
+    show: false, // só aparece quando o renderer está pronto (evita flash branco no boot)
     frame: false, // 100% frameless: a TitleBar do React desenha busca e controles de janela
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -111,6 +112,9 @@ function createMainWindow() {
       additionalArguments: IS_DEV ? ["--yimusic-dev"] : IS_TEST_PROFILE ? ["--yimusic-test"] : []
     }
   });
+
+  // Janela só aparece quando o renderer está pronto: evita flash branco no boot
+  mainWindow.once("ready-to-show", () => mainWindow.show());
 
   // Carrega diretamente o build compilado de alta performance ou o servidor local se passado --dev
   const indexPath = path.join(__dirname, "../dist/index.html");
@@ -248,7 +252,8 @@ function hardenMainSession() {
   });
 
   // Mascarar cabeçalhos Sec-Ch-Ua para evitar o bloqueio "Navegador ou app não seguro" da Google
-  mainSession.webRequest.onBeforeSendHeaders((details, callback) => {
+  // (só nas origens da Google: nada mais na sessão precisa disso)
+  mainSession.webRequest.onBeforeSendHeaders({ urls: ["*://*.youtube.com/*", "*://*.googleusercontent.com/*", "*://*.ggpht.com/*"] }, (details, callback) => {
     const headers = { ...details.requestHeaders };
     headers["User-Agent"] = CHROME_USER_AGENT;
     delete headers["Sec-Ch-Ua"];
