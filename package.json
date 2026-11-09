@@ -1,0 +1,14 @@
+{
+  "name": "yimusic-root",
+  "private": true,
+  "description": "Atalhos na raiz: repassam os comandos para ./react",
+  "scripts": {
+    "dev": "npm --prefix react run dev",
+    "build": "npm --prefix react run build",
+    "lint": "npm --prefix react run lint",
+    "start:desktop": "npm --prefix react run start:desktop",
+    "dist": "npm --prefix react run dist",
+    "test:security": "npm --prefix react run test:security",
+    "test:e2e": "npm --prefix react run test:e2e"
+  }
+}
