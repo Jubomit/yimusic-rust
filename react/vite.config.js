@@ -99,6 +99,18 @@ export default defineConfig({
   server: {
     open: false
   },
-  plugins: [react(), electronPlugin(), cspPlugin()]
+  plugins: [react(), electronPlugin(), cspPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Vendor estável em chunks próprios: mudam raramente, então o cache
+        // do navegador sobrevive a atualizações do código do app.
+        manualChunks(id) {
+          if (id.includes('/node_modules/lucide-react/')) return 'lucide'
+          if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('/node_modules/scheduler/')) return 'react'
+        }
+      }
+    }
+  }
 })
 
