@@ -30,6 +30,10 @@ const RATE_LIMITS = {
   "ytm:lyrics": [20, 10_000],
   "ytm:cover-color": [20, 10_000],
   "player:load": [20, 10_000],
+  // Comandos novos do player (velocidade e compressor): registrados com playerSend em ipc-handlers.cjs,
+  // que consulta esta tabela via rateLimitFor (o padrão 200/s fica para os canais antigos)
+  "player:set-rate": [20, 10_000],
+  "player:set-compressor": [20, 10_000],
   "auth:google-login": [6, 60_000],
   "auth:google-sandbox-login": [6, 60_000],
   "auth:start-device-login": [6, 60_000],
@@ -50,7 +54,16 @@ const RATE_LIMITS = {
   "downloads:remove": [30, 10_000],
   "downloads:cancel": [30, 10_000],
   "downloads:clear": [6, 60_000],
-  "downloads:lyrics": [30, 10_000]
+  "downloads:lyrics": [30, 10_000],
+  // #16 (Fase 4): exportar letra (.lrc/.txt) — diálogo de salvar e gravação no disco
+  "downloads:export-lyrics": [10, 60_000],
+  // #53 (Fase 11): cota de espaço dos downloads em GB (0 = ilimitado) — o valor vale para a sessão
+  "downloads:set-quota": [10, 60_000],
+  // #67 (Fase 11): item de inicialização do Windows — escrita no registro é rara e local
+  "settings:get-login-item": [20, 10_000],
+  "settings:set-login-item": [10, 60_000],
+  // #78 (Fase 11): notificação nativa de troca de faixa — uma por faixa nova, com skips rápidos cobertos
+  "desktop:notify-track": [6, 10_000]
   // [FEATURE:DOWNLOADS] FIM
 };
 const DEFAULT_YTM_LIMIT = [40, 10_000];
@@ -59,6 +72,10 @@ function limiterFor(channel) {
   const cfg = RATE_LIMITS[channel] || (channel.startsWith("ytm:") ? DEFAULT_YTM_LIMIT : null);
   return cfg ? createRateLimiter({ max: cfg[0], windowMs: cfg[1] }) : null;
 }
+
+// Limite cadastrado para um canal (ou null): o playerSend de ipc-handlers.cjs usa para os canais
+// novos de comando do player sem duplicar os números da tabela
+const rateLimitFor = (channel) => RATE_LIMITS[channel] || null;
 
 function createIpcGuard({ getMainWindow }) {
   function isTrustedSender(event) {
@@ -92,4 +109,4 @@ function createIpcGuard({ getMainWindow }) {
   return { isTrustedSender, secureHandle };
 }
 
-module.exports = { createIpcGuard };
+module.exports = { createIpcGuard, rateLimitFor };

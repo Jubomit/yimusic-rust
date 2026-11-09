@@ -17,6 +17,8 @@ import { ToastProvider } from "./context/ToastContext";
 import { SecurityProvider, useSecurity } from "./context/SecurityContext";
 import { LockScreen } from "./components/LockScreen";
 import { ThemeProvider } from "./context/ThemeContext";
+import { ShortcutsModal } from "./components/ShortcutsModal";
+import { viewLoaders } from "./routes";
 import { 
   DevErrorToast, 
   DevErrorFloatingBadge, 
@@ -24,18 +26,20 @@ import {
   ErrorBoundary 
 } from "./components/DevErrorLog";
 
-// Vistas Principais: Início no pacote inicial; o resto (e os overlays) em chunks carregados na 1ª abertura
+// Vistas Principais: Início no pacote inicial; o resto (e os overlays) em chunks carregados na 1ª abertura.
+// Os loaders vivem em routes.js: a Sidebar pré-carrega o mesmo chunk no hover/foco (#93)
 import { HomeView } from "./components/MainViews/HomeView";
 import { AsyncState } from "./components/MainViews/shared";
 const named = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
-const ExploreView = named(() => import("./components/MainViews/ExploreView"), "ExploreView");
-const LibraryView = named(() => import("./components/MainViews/LibraryView"), "LibraryView");
-const LikedView = named(() => import("./components/MainViews/LikedView"), "LikedView");
-const SearchView = named(() => import("./components/MainViews/SearchView"), "SearchView");
-const DownloadsView = named(() => import("./components/MainViews/DownloadsView"), "DownloadsView");
-const SettingsView = named(() => import("./components/MainViews/SettingsView"), "SettingsView");
-const PlaylistDetailView = named(() => import("./components/MainViews/PlaylistDetailView"), "PlaylistDetailView");
-const ArtistView = named(() => import("./components/MainViews/ArtistView"), "ArtistView");
+const ExploreView = named(viewLoaders.explore, "ExploreView");
+const LibraryView = named(viewLoaders.library, "LibraryView");
+const LikedView = named(viewLoaders.liked, "LikedView");
+const SearchView = named(viewLoaders.search, "SearchView");
+const HistoryView = named(viewLoaders.history, "HistoryView");
+const DownloadsView = named(viewLoaders.downloads, "DownloadsView");
+const SettingsView = named(viewLoaders.settings, "SettingsView");
+const PlaylistDetailView = named(viewLoaders.playlist, "PlaylistDetailView");
+const ArtistView = named(viewLoaders.artist, "ArtistView");
 const LyricsModal = named(() => import("./components/LyricsModal"), "LyricsModal");
 const EqualizerModal = named(() => import("./components/EqualizerModal"), "EqualizerModal");
 const NowPlaying = named(() => import("./components/NowPlaying"), "NowPlaying");
@@ -53,6 +57,11 @@ const MainApp = () => {
   const { 
     currentTrack, 
     togglePlay,
+    toggleMute,
+    changeVolume,
+    nextTrack,
+    prevTrack,
+    volume,
     showLyrics,
     isMiniPlayer,
     showEqualizer,
@@ -75,12 +84,30 @@ const MainApp = () => {
   const [selectedPlaylist, setSelectedPlaylist] = useState(null);
   const [selectedArtist, setSelectedArtist] = useState(null); // { id, name }
   const [artistReturn, setArtistReturn] = useState(null); // onde o usuário estava antes de abrir o artista
+  // #71 Cheat sheet de atalhos (tecla "?")
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const scrollRef = useRef(null);
 
   // Nova aba/playlist/artista começa no topo
   useEffect(() => {
     scrollRef.current?.scrollTo(0, 0);
   }, [activeTab, selectedPlaylist?.id, selectedArtist?.id]);
+
+  // #93 Preload dos chunks das 3 abas mais usadas em tempo ocioso
+  // (Início já vem no pacote inicial; as outras chegam no hover/foco da Sidebar)
+  useEffect(() => {
+    const preload = () => {
+      viewLoaders.library();
+      viewLoaders.search();
+      viewLoaders.liked();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload, { timeout: 2000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(preload, 2000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Saiu da conta (logout, sessão revogada, pânico): a próxima conta não herda aba, playlist aberta nem busca
   const accountOkNav = isAccountValid(userAccount);
@@ -122,7 +149,7 @@ const MainApp = () => {
 
       // Tecla segurada repetiria o comando ~30x/s (pular faixas, piscar play/mudo)
       if (e.repeat) return;
-      // Ignorar só onde se digita: o slider de volume (input range) não pode engolir Espaço/M
+      // Ignorar só onde se digita: campos de texto não disparam atalhos (Espaço, M, ?, setas)
       if (isTextField(e.target)) return;
       // Espaço marca/desmarca o checkbox ou radio focado (Configurações, Segurança)
       if (e.code === "Space" && e.target?.tagName === "INPUT" && (e.target.type === "checkbox" || e.target.type === "radio")) return;
@@ -131,15 +158,57 @@ const MainApp = () => {
       // acionar o botão focado (era sempre o "Fechar").
       if (e.target.closest?.("[data-no-media-keys]")) return;
 
+      // Setas e modificadores: input range e sliders (role="slider") já usam as setas para si —
+      // o atalho global não pode disputar o mesmo comando com o elemento focado
+      const focused = document.activeElement;
+      const sliderOrFieldFocused =
+        focused?.tagName === "INPUT" ||
+        focused?.tagName === "TEXTAREA" ||
+        focused?.tagName === "SELECT" ||
+        focused?.isContentEditable ||
+        focused?.getAttribute?.("role") === "slider" ||
+        Boolean(focused?.closest?.('[role="slider"]'));
+
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
+        return;
+      }
+
+      // #73 Tecla M: mute (sem modificadores, para não brigar com atalhos do sistema)
+      if (e.code === "KeyM" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        toggleMute();
+        return;
+      }
+
+      // #73 Volume em passos de 5%: Ctrl+Cima/Baixo (o changeVolume já limita em 0–1)
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === "ArrowUp" || e.code === "ArrowDown")) {
+        if (sliderOrFieldFocused) return;
+        e.preventDefault();
+        changeVolume(volume + (e.code === "ArrowUp" ? 0.05 : -0.05));
+        return;
+      }
+
+      // #73 Faixa anterior/próxima pelas setas: só quando nenhum slider/campo tem foco
+      if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (sliderOrFieldFocused) return;
+        e.preventDefault();
+        if (e.code === "ArrowLeft") prevTrack();
+        else nextTrack();
+        return;
+      }
+
+      // #71 "?" abre a cheat sheet de atalhos (fora de campos de texto — já garantido acima)
+      if (e.key === "?" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        setShowShortcuts(true);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, userAccount, locked]);
+  }, [togglePlay, toggleMute, changeVolume, nextTrack, prevTrack, volume, userAccount, locked]);
 
   const handleSelectPlaylist = (playlist) => {
     setSelectedPlaylist(playlist);
@@ -186,6 +255,9 @@ const MainApp = () => {
     }
     if (activeTab === "liked") {
       return <LikedView />;
+    }
+    if (activeTab === "history") {
+      return <HistoryView />;
     }
     if (activeTab === "settings") {
       return <SettingsView />;
@@ -253,6 +325,21 @@ const MainApp = () => {
         "--theme-secondary": currentTrack?.secondaryColor || "#ff007f"
       }}
     >
+      {/* #75 Skip link: primeiro focável da página, pula a Sidebar e vai direto ao conteúdo */}
+      <a
+        className="skip-link"
+        href="#main-scroll-area"
+        onClick={(e) => {
+          e.preventDefault();
+          const el = scrollRef.current;
+          if (!el) return;
+          el.focus();
+          el.scrollIntoView();
+        }}
+      >
+        Pular para o conteúdo
+      </a>
+
       {/* Luz ambiente dinâmica global que reage à capa do álbum atual */}
       <div className="ambient-background">
         <div className="ambient-glow glow-1"></div>
@@ -278,7 +365,7 @@ const MainApp = () => {
           onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <div className="main-scroll-area custom-scrollbar" ref={scrollRef}>
+        <div className="main-scroll-area custom-scrollbar" id="main-scroll-area" tabIndex={-1} ref={scrollRef}>
           <Header 
             selectedMood={selectedMood} 
             setSelectedMood={setSelectedMood} 
@@ -306,6 +393,8 @@ const MainApp = () => {
       </Suspense>
       <MiniPlayer />
       {!isNativeMini && <AccountModal />}
+      {/* #71 Cheat sheet de atalhos (tecla "?") */}
+      {showShortcuts && <ShortcutsModal onClose={() => setShowShortcuts(false)} />}
     </div>
   );
 };

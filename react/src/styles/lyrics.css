@@ -128,7 +128,8 @@
 
 .lyrics-line {
   font-family: var(--font-heading);
-  font-size: 32px;
+  /* #14: tamanho ajustável pela pref lyricsFontSize (12–48 px; var vem do container do modal) */
+  font-size: var(--lyrics-font-size, 32px);
   font-weight: 700;
   line-height: 1.35;
   cursor: pointer;
@@ -213,4 +214,52 @@
 .lyrics-offset .lyrics-offset-value:disabled {
   cursor: default;
   color: rgba(255, 255, 255, 0.6);
+}
+
+/* #14: tamanho da fonte das letras (pill no header, ao lado do ajuste de sincronia) */
+.lyrics-fontsize {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-full);
+  padding: 4px 12px;
+  color: #fff;
+}
+
+.lyrics-fontsize input[type="range"] {
+  width: 90px;
+  accent-color: var(--tc-ff4d6d);
+}
+
+.lyrics-fontsize .lyrics-fontsize-value {
+  min-width: 24px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* #16: botão de exportar a letra (.lrc/.txt), menor que o de fechar */
+.lyrics-export-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: var(--transition-ui);
+}
+
+.lyrics-export-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.lyrics-export-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

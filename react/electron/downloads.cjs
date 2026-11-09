@@ -1,6 +1,6 @@
 // [FEATURE:DOWNLOADS] INÍCIO — Módulo completo de Downloads Offline (Abordagem 1: Interceptação nativa de stream assinado).
 // Caso deseje remover a aba Downloads no futuro, apague este arquivo e consulte docs/DOWNLOADS_OFFLINE.md.
-const { app, BrowserWindow, session, protocol, nativeImage } = require("electron");
+const { app, BrowserWindow, session, protocol, nativeImage, dialog } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -13,6 +13,8 @@ const {
   sanitizeDownloadTrack
 } = require("./security-utils.cjs");
 const { imageSize, dominantColors } = require("./cover-color.cjs");
+const { serializeLrc } = require("./lyrics-utils.cjs");
+const { planQuotaEviction } = require("./downloads-utils.cjs");
 const { netFetch } = require("./app-env.cjs");
 
 const DL_PARTITION = "ytm_downloader"; // Em memória (Zero-Plaintext): nunca persiste cookies em SQLite
@@ -24,6 +26,12 @@ const MAX_AUDIO_BYTES =250 * 1024 * 1024; // Teto de segurança por faixa (250 M
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const WORKER_IDLE_MS = 15_000; // Destrói a janela oculta de extração após 15 s ociosa (0 MB de RAM parada)
 const CAPTURE_TIMEOUT_MS = 30_000;
+// #49: retry automático de jobs com erro — 2 tentativas com backoff (30 s e 2 min) antes do erro final
+const RETRY_DELAYS_MS = [30_000, 120_000];
+// #53: cota de espaço dos downloads (padrão 10 GB; 0 = ilimitado). O toggle visual entra na Fase 11
+// (SettingsView), que chamará setQuotaGB com o valor escolhido — aqui ele só nasce validado.
+const DEFAULT_QUOTA_GB = 10;
+const GB_BYTES = 1024 ** 3;
 
 let deps = null;
 let initialized = false;
@@ -41,6 +49,9 @@ let workerEpoch = 0;
 let idleTimer = null;
 let lastEmitAt = 0;
 let emitTimer = null;
+let retryTimer = null; // #49: acorda o processQueue quando o backoff do retry vence
+let quotaGB = DEFAULT_QUOTA_GB; // #53: cota em GB (0 = ilimitado)
+let quotaBytes = quotaGB * GB_BYTES;
 
 // Deve rodar ANTES de app.whenReady() em main.cjs
 function registerScheme() {
@@ -199,7 +210,12 @@ function getState() {
     progress: q.progress || 0,
     receivedBytes: q.receivedBytes || 0,
     expectedBytes: q.expectedBytes || 0,
-    error: q.error || ""
+    error: q.error || "",
+    // #49: job em backoff de retry automático — a UI mostra "tentando de novo" no status
+    retrying: Boolean(q.retrying && q.retryAt),
+    retryAttempt: q.retryAttempt || 0,
+    retryTotal: RETRY_DELAYS_MS.length,
+    retryInSeconds: q.retrying && q.retryAt ? Math.max(0, Math.ceil((q.retryAt - Date.now()) / 1000)) : 0
   }));
   return { tracks, queue: queuePublic, totalBytes };
 }
@@ -829,7 +845,8 @@ async function processQueue() {
   processing = true;
   try {
     for (;;) {
-      const job = queue.find((q) => q.status === "queued");
+      // Jobs em backoff de retry (#49) só voltam a rodar quando o prazo (retryAt) vence
+      const job = queue.find((q) => q.status === "queued" && (!q.retryAt || q.retryAt <= Date.now()));
       if (!job) break;
 
       activeId = job.track.id;
@@ -875,10 +892,8 @@ async function processQueue() {
           queue = queue.filter((q) => q.track.id !== job.track.id);
           emitState(true);
         } else {
-          job.status = "error";
-          job.error = String(err?.message || "Não foi possível baixar esta faixa.").slice(0, 160);
-          deps?.onError?.(new Error(`Download falhou (${job.track.id}): ${job.error}`));
-          emitState(true);
+          // #49: erro de job vira retry automático com backoff antes do erro final
+          markJobError(job, err);
         }
       } finally {
         activeId = "";
@@ -888,13 +903,58 @@ async function processQueue() {
   } finally {
     processing = false;
     scheduleWorkerIdleClose();
+    // Job(s) em backoff de retry: acorda o processQueue no prazo do mais próximo
+    scheduleRetryRun();
   }
+}
+
+// #49: marca o erro do job. Com tentativas restantes, volta para a fila em backoff
+// (retryAt = agora + atraso) e a UI mostra "tentando de novo"; esgotadas, erro final.
+function markJobError(job, err) {
+  const message = String(err?.message || "Não foi possível baixar esta faixa.").slice(0, 160);
+  const attempts = (job.attempts || 0) + 1;
+  const delay = RETRY_DELAYS_MS[attempts - 1];
+  if (delay) {
+    job.attempts = attempts;
+    job.status = "queued";
+    job.retrying = true;
+    job.retryAttempt = attempts;
+    job.retryTotal = RETRY_DELAYS_MS.length;
+    job.retryAt = Date.now() + delay;
+    job.error = message;
+    emitState(true);
+  } else {
+    job.status = "error";
+    job.retrying = false;
+    job.retryAt = 0;
+    job.error = message;
+    deps?.onError?.(new Error(`Download falhou (${job.track.id}): ${message}`));
+    emitState(true);
+  }
+}
+
+// #49: se há job em backoff, (re)agenda o processQueue para o prazo mais próximo
+function scheduleRetryRun() {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  const pending = queue.find((q) => q.status === "queued" && q.retryAt && q.retryAt > Date.now());
+  if (!pending) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    processQueue();
+  }, Math.max(50, pending.retryAt - Date.now()));
 }
 
 function enqueue(rawTracks) {
   const list = Array.isArray(rawTracks) ? rawTracks : [rawTracks];
   let added = 0;
   let skipped = 0;
+
+  // #53: cota de espaço — se o total em disco passou da cota, remove as faixas mais antigas
+  // por downloadedAt até caber. Nunca remove a faixa tocando offline agora nem as em fila.
+  applyQuota();
 
   for (const raw of list.slice(0, 200)) {
     const track = sanitizeDownloadTrack(raw);
@@ -910,6 +970,11 @@ function enqueue(rawTracks) {
         existing.error = "";
         existing.progress = 0;
         existing.receivedBytes = 0;
+        // #49: retry manual (botão "Tentar novamente") recomeça a contagem das tentativas automáticas
+        existing.attempts = 0;
+        existing.retrying = false;
+        existing.retryAt = 0;
+        existing.retryAttempt = 0;
         added += 1;
       } else {
         skipped += 1;
@@ -932,6 +997,39 @@ function enqueue(rawTracks) {
     processQueue();
   }
   return { added, skipped, state: getState() };
+}
+
+// #53: aplica a cota de espaço — se o total em disco passou da cota, remove as faixas
+// mais antigas por downloadedAt (via planQuotaEviction) até caber. Nunca remove a faixa
+// tocando offline agora (player.nowPlayingId) nem as em fila de download ativa.
+function applyQuota() {
+  if (quotaBytes <= 0 || entries.size === 0) return;
+  const playingId = typeof deps?.nowPlayingId === "function" ? deps.nowPlayingId() : "";
+  const protectedIds = [playingId, activeId].filter(Boolean);
+  const removeIds = planQuotaEviction({
+    tracks: Array.from(entries.values()),
+    quotaBytes,
+    protectedIds
+  });
+  if (!removeIds.length) return;
+  for (const id of removeIds) {
+    entries.delete(id);
+    try {
+      deleteTrackFiles(id);
+    } catch (err) {
+      deps?.onError?.(new Error(`Falha ao apagar arquivos de ${id} (cota): ${err?.message}`));
+    }
+  }
+  saveIndex();
+}
+
+// #53: define a cota em GB (0 = ilimitado). Valor validado; o toggle visual entra na Fase 11.
+function setQuotaGB(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return false;
+  quotaGB = Math.min(1024, Math.floor(n));
+  quotaBytes = quotaGB * GB_BYTES;
+  return true;
 }
 
 function cancel(videoId) {
@@ -997,6 +1095,10 @@ async function stopWorker({ wipeSession = false } = {}) {
     clearTimeout(idleTimer);
     idleTimer = null;
   }
+  if (retryTimer) {
+    clearTimeout(retryTimer); // #49: sem fila, não há retry para acordar
+    retryTimer = null;
+  }
   queue = [];
   if (activeAbort) activeAbort.abort();
   if (workerWin && !workerWin.isDestroyed()) workerWin.destroy();
@@ -1028,6 +1130,54 @@ async function wipeAll() {
   }
 }
 
+// #16 (Fase 4): exporta a letra da faixa (.lrc sincronizada ou .txt) para um arquivo escolhido
+// pelo usuário. Lê do cache em disco; sem cache, busca pelo mesmo caminho do ytm:lyrics e grava.
+// O ajuste manual da sincronia (offset, em segundos) é aplicado nos carimbos na serialização.
+async function exportLyrics({ videoId, title, artist, offset = 0 } = {}) {
+  if (!isVideoId(videoId)) throw Object.assign(new Error("Parâmetro inválido."), { invalidInput: true });
+  const shift = Number.isFinite(offset) ? Math.max(-10, Math.min(10, offset)) : 0;
+
+  // 1) letra do cache em disco; 2) sem cache: busca (mesmo caminho do ytm:lyrics) e grava
+  let data = getLyrics(videoId);
+  if (!data) {
+    const ok = await cacheLyrics({
+      id: videoId,
+      title: String(title || "").slice(0, 200),
+      artist: String(artist || "").slice(0, 200),
+      album: "",
+      duration: 0
+    });
+    data = ok ? getLyrics(videoId) : null;
+  }
+  if (!data || !Array.isArray(data.lines) || data.lines.length === 0) {
+    return { exported: false, error: "Nenhuma letra disponível para esta faixa." };
+  }
+
+  const safeName = (String(title || "").replace(/[\\/:*?"<>|]/g, " ").trim() || videoId).slice(0, 80);
+  const ext = data.synced ? "lrc" : "txt";
+  const content = data.synced
+    ? serializeLrc(data.lines, { title: String(title || ""), artist: String(artist || ""), offset: shift })
+    : data.lines.map((l) => String(l?.text || "").replace(/\s*[\r\n]+\s*/g, " ").trim()).join("\r\n") + "\r\n";
+
+  const win = deps?.getMainWindow?.();
+  const options = {
+    title: "Exportar letra",
+    defaultPath: `${safeName}.${ext}`,
+    filters: [
+      { name: data.synced ? "Letra sincronizada (LRC)" : "Texto (TXT)", extensions: [ext] },
+      { name: "Todos os arquivos", extensions: ["*"] }
+    ]
+  };
+  const result = win && !win.isDestroyed() ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) {
+    return { exported: false, canceled: true };
+  }
+  // Garante a extensão escolhida mesmo se o usuário digitar o nome sem ela
+  const target = result.filePath.toLowerCase().endsWith(`.${ext}`) ? result.filePath : `${result.filePath}.${ext}`;
+  fs.writeFileSync(target, content, "utf8");
+  return { exported: true, format: ext, path: target };
+}
+
 module.exports = {
   registerScheme,
   init,
@@ -1041,6 +1191,8 @@ module.exports = {
   getOfflinePlayerUrl,
   handleCoverRequest,
   handlePlayerMediaRequest,
+  exportLyrics,
+  setQuotaGB,
   stopWorker,
   wipeAll
 };

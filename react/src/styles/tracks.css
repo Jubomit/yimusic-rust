@@ -15,6 +15,13 @@
   gap: 2px;
 }
 
+/* #74 Wrapper acessível (role="list") das listas curtas (sem virtualização) */
+.tracks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .virtual-tracks-slice .top-track-row {
   height: 60px;
   content-visibility: visible;
@@ -235,6 +242,27 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* #27 Marquee: título longo rola no hover. A classe .marquee é setada no mouseenter SÓ quando o
+   texto transborda (scrollWidth > clientWidth); reduced-motion é zerado em a11y.css. */
+.track-row-title .track-row-title-text {
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.track-row-title.marquee {
+  text-overflow: clip;
+}
+
+.track-row-title.marquee .track-row-title-text {
+  animation: track-marquee 9s linear 0.4s infinite alternate;
+}
+
+@keyframes track-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--marquee-shift, -40px)); }
 }
 
 .track-row-artist {

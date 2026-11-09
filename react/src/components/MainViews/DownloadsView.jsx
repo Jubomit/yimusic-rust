@@ -12,15 +12,23 @@ import {
   Loader2,
   SearchX,
   Sparkles,
-  Check
+  Check,
+  WifiOff
 } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { formatBytes, isDownloadsAvailable } from "../../services/downloads";
+import { useOnlineStatus } from "../../hooks/useOnlineStatus";
 import { AsyncState, CoverImage, EmptyState, TrackToolbar, VirtualTrackList } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
 
 function formatQueueStatus(item) {
+  // #49: job em backoff de retry automático — a UI mostra "tentando de novo" no status
+  if (item.retrying) {
+    const secs = Math.max(0, Math.ceil(item.retryInSeconds || 0));
+    const when = secs >= 60 ? `${Math.round(secs / 60)} min` : `${secs} s`;
+    return `Tentando de novo em ${when} (tentativa ${item.retryAttempt || 0}/${item.retryTotal || 2})`;
+  }
   if (item.status === "error") return item.error || "Falha no download";
   if (item.status === "preparing") return "Preparando stream seguro…";
   if (item.status === "downloading") {
@@ -68,9 +76,17 @@ export const DownloadsView = ({ onBack, onExplore }) => {
   };
 
   const activeJobsCount = downloadQueue.filter((q) => q.status !== "error").length;
+  const isOnline = useOnlineStatus();
 
   return (
     <div className="downloads-view animate-fade-in">
+      {/* #52: banner discreto de modo offline (sem rede, toca as faixas baixadas) */}
+      {!isOnline && (
+        <div className="downloads-offline-banner" role="status">
+          <WifiOff size={15} aria-hidden="true" />
+          <span>Sem conexão — tocando suas faixas baixadas</span>
+        </div>
+      )}
       <div className="playlist-detail-hero">
         <div className="detail-cover-box downloads-box">
           <DownloadCloud size={80} strokeWidth={1.8} />

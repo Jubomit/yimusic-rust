@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useRef } from "react";
 import { 
   Play, 
   Pause, 
@@ -17,14 +17,20 @@ import {
   Activity,
   Maximize2,
   PictureInPicture2,
-  ListPlus
+  ListPlus,
+  Download,
+  Check,
+  WifiOff
 } from "lucide-react";
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime, useSpectrumFrames } from "../context/player/live";
+import { useOnlineStatus } from "../hooks/useOnlineStatus";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { useTrackMenu } from "../context/TrackMenuContext";
 import { ArtistLink, CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
-import { seekKeys } from "../utils/a11y";
+import { seekKeys, volumeKeys } from "../utils/a11y";
+import { useTimelineDrag } from "../hooks/useTimelineDrag";
 
 export const PlayerBar = () => {
   const {
@@ -57,9 +63,17 @@ export const PlayerBar = () => {
     isMiniPlayer,
     setIsMiniPlayer,
     isAd,
-    isBuffering
+    isBuffering,
+    playbackRate,
+    setPlaybackRate,
+    downloadTrack,
+    cancelDownload,
+    isDownloaded,
+    downloadQueue
   } = useAudioPlayer();
   const currentTime = usePlaybackTime();
+  const isOnline = useOnlineStatus();
+  const { openTrackMenu } = useTrackMenu();
 
   // Espectro: escreve direto no DOM (brilho do Play e mini barras), sem re-renderizar a barra ~30x/s
   const playBtnRef = useRef(null);
@@ -77,30 +91,32 @@ export const PlayerBar = () => {
   });
 
   const { openAddToPlaylist } = useAddToPlaylist();
-  const [hoverTime, setHoverTime] = useState(null);
-  const [isHoveringTimeline, setIsHoveringTimeline] = useState(false);
 
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  // #85: scrub arrastável (clique = seek imediato; arrastar = preview do tempo + seek ao soltar).
+  // hoverPreview liga o tooltip de tempo no hover (antes nos handlers de mouse duplicados).
+  const { dragTime, isDragging, bind: timelineDrag } = useTimelineDrag({
+    duration,
+    onSeek: seekTo,
+    hoverPreview: true
+  });
+
+  // #87: estado do download da faixa atual (mesma fila/progresso que a DownloadsView mostra)
+  const currentJob = downloadQueue.find((q) => q.id === currentTrack.id);
+  const downloadPct =
+    currentJob && (currentJob.status === "downloading" || currentJob.status === "preparing")
+      ? Math.min(100, Math.max(0, Math.round(currentJob.progress || 0)))
+      : null;
+  const isCurrentDownloaded = Boolean(currentTrack.id && isDownloaded(currentTrack.id));
+
+  // Durante o arrasto o preenchimento e o tempo seguem o preview, não a posição real
+  const displayTime = isDragging && dragTime !== null ? dragTime : currentTime;
+  const progressPercent = duration > 0 ? (displayTime / duration) * 100 : 0;
 
   // Lógica do botão de repetição: all -> one -> off
   const handleRepeatCycle = () => {
     if (repeatMode === "all") setRepeatMode("one");
     else if (repeatMode === "one") setRepeatMode("off");
     else setRepeatMode("all");
-  };
-
-  const handleTimelineClick = (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const clickRatio = Math.max(0, Math.min(1, clickX / rect.width));
-    seekTo(clickRatio * duration);
-  };
-
-  const handleTimelineMouseMove = (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const ratio = Math.max(0, Math.min(1, clickX / rect.width));
-    setHoverTime(ratio * duration);
   };
 
   const getVolumeIcon = () => {
@@ -120,15 +136,21 @@ export const PlayerBar = () => {
       {/* Luz ambiente reflexiva inferior */}
       <div className="playerbar-ambient-glow"></div>
 
-      {/* SEÇÃO ESQUERDA: Faixa Atual */}
-      <div className="player-track-info">
-        <div className="player-thumb-wrapper">
+      {/* SEÇÃO ESQUERDA: Faixa Atual (duplo clique abre o "Tocando agora") */}
+      <div
+        className="player-track-info"
+        onDoubleClick={() => setShowNowPlaying(true)}
+      >
+        <div
+          className="player-thumb-wrapper"
+          onContextMenu={(e) => openTrackMenu(currentTrack, e)}
+        >
           <CoverImage
             src={currentTrack.cover}
             alt={currentTrack.title}
             className={`player-thumb ${isPlaying ? "playing" : ""}`}
           />
-          <button 
+          <button
             className="thumb-expand-btn"
             title="Tocando agora (tela cheia)"
             onClick={() => setShowNowPlaying(true)}
@@ -137,11 +159,23 @@ export const PlayerBar = () => {
           </button>
         </div>
 
-        <div className="player-meta">
+        {/* #25: key pela faixa remonta o bloco e dispara a animação de troca (playerbar.css) */}
+        <div
+          className="player-meta"
+          key={currentTrack.id}
+          onContextMenu={(e) => openTrackMenu(currentTrack, e)}
+        >
           <div className="track-title-row">
             <span className="player-title" title={currentTrack.title}>
               {isAd ? "Anúncio do YouTube Music…" : isBuffering ? `${currentTrack.title} (carregando…)` : currentTrack.title}
             </span>
+            {/* #52: badge offline (só quando sem rede) */}
+            {!isOnline && (
+              <span className="offline-chip" title="Sem conexão com a internet">
+                <WifiOff size={11} aria-hidden="true" />
+                <span>Offline</span>
+              </span>
+            )}
           </div>
           <div className="track-artist-row">
             <ArtistLink track={currentTrack} className="player-artist" />
@@ -150,16 +184,47 @@ export const PlayerBar = () => {
           </div>
         </div>
 
-        <div className="track-fav-actions">
-          <button 
+        <div className="track-fav-actions" onDoubleClick={(e) => e.stopPropagation()}>
+          <button
             className={`like-btn ${isLiked(currentTrack.id) ? "liked" : ""}`}
             title={isLiked(currentTrack.id) ? "Remover dos favoritos" : "Marcar como favorito"}
             onClick={() => toggleLike(currentTrack.id)}
           >
-            <Heart 
-              size={19} 
-              fill={isLiked(currentTrack.id) ? "currentColor" : "none"} 
+            <Heart
+              size={19}
+              fill={isLiked(currentTrack.id) ? "currentColor" : "none"}
             />
+          </button>
+
+          {/* #87: Download offline direto da barra (estados: baixando %, concluído, erro) */}
+          <button
+            className={`like-btn download-btn ${isCurrentDownloaded ? "downloaded" : ""}`}
+            title={
+              isCurrentDownloaded
+                ? "Baixada para ouvir offline"
+                : downloadPct !== null
+                ? `Baixando ${downloadPct}% — clique para cancelar`
+                : currentJob?.status === "error"
+                ? "Falha no download — clique para tentar de novo"
+                : "Baixar para ouvir offline"
+            }
+            aria-label={
+              isCurrentDownloaded
+                ? "Baixada para ouvir offline"
+                : downloadPct !== null
+                ? `Baixando ${downloadPct}%, clique para cancelar`
+                : "Baixar para ouvir offline"
+            }
+            disabled={!currentTrack.id || isCurrentDownloaded}
+            onClick={() => (downloadPct !== null ? cancelDownload(currentTrack.id) : downloadTrack(currentTrack))}
+          >
+            {downloadPct !== null ? (
+              <span className="download-pct">{downloadPct}%</span>
+            ) : isCurrentDownloaded ? (
+              <Check size={18} />
+            ) : (
+              <Download size={18} />
+            )}
           </button>
 
           <button
@@ -244,35 +309,29 @@ export const PlayerBar = () => {
 
         {/* Linha do Tempo e Barra de Progresso */}
         <div className="player-timeline-row">
-          <span className="time-display">{formatTime(currentTime)}</span>
+          <span className="time-display">{formatTime(displayTime)}</span>
 
-          <div 
+          <div
             className="timeline-track-wrapper"
-            onClick={handleTimelineClick}
+            {...timelineDrag}
             {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}
-            onMouseEnter={() => setIsHoveringTimeline(true)}
-            onMouseLeave={() => {
-              setIsHoveringTimeline(false);
-              setHoverTime(null);
-            }}
-            onMouseMove={handleTimelineMouseMove}
           >
             <div className="timeline-track-bg">
-              {/* Progresso de Reprodução */}
-              <div 
+              {/* Progresso de Reprodução (segue o preview durante o arrasto) */}
+              <div
                 className="timeline-progress-fill"
                 style={{ width: `${progressPercent}%` }}
               >
                 <div className="timeline-scrubber-handle"></div>
               </div>
 
-              {/* Tooltip de Pré-visualização de Tempo */}
-              {isHoveringTimeline && hoverTime !== null && (
-                <div 
+              {/* Tooltip de Pré-visualização de Tempo (hover e arrasto) */}
+              {dragTime !== null && (
+                <div
                   className="timeline-tooltip"
-                  style={{ left: `${(hoverTime / duration) * 100}%` }}
+                  style={{ left: `${(dragTime / duration) * 100}%` }}
                 >
-                  {formatTime(hoverTime)}
+                  {formatTime(dragTime)}
                 </div>
               )}
             </div>
@@ -284,6 +343,19 @@ export const PlayerBar = () => {
 
       {/* SEÇÃO DIREITA: Ferramentas, Áudio e Volume */}
       <div className="player-tools-group">
+        {/* Velocidade de reprodução (discreta: só aparece quando está longe de 1×) */}
+        {playbackRate !== 1 && (
+          <button
+            type="button"
+            className="tool-icon-btn rate-chip"
+            title={`Velocidade ${playbackRate}× — clique para voltar a 1×`}
+            aria-label={`Velocidade de reprodução ${playbackRate}×, clique para voltar a 1×`}
+            onClick={() => setPlaybackRate(1)}
+          >
+            {playbackRate}×
+          </button>
+        )}
+
         {/* Visualizador de Áudio em Tempo Real */}
         <button 
           className={`tool-icon-btn ${showVisualizer ? "active" : ""}`}
@@ -337,16 +409,18 @@ export const PlayerBar = () => {
             {getVolumeIcon()}
           </button>
           
-          <input 
-            type="range" 
-            min="0" 
-            max="1" 
+          <input
+            type="range"
+            min="0"
+            max="1"
             step="0.01"
             value={isMuted ? 0 : volume}
             onChange={(e) => changeVolume(parseFloat(e.target.value))}
+            {...volumeKeys({ value: isMuted ? 0 : volume, onChange: changeVolume })}
             className="volume-slider"
             aria-label="Volume"
             aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
+            title={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
             style={{
               "--volume-percent": `${(isMuted ? 0 : volume) * 100}%`
             }}

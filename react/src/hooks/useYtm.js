@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pruneLruCache } from "../utils/lruCache";
 
 const TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 50; // Teto LRU: sem isso o cache cresce a sessão inteira e pesa na memória do renderer
 const cache = new Map(); // key -> { data, at }
 const inflight = new Map(); // key -> Promise (consultas iguais em andamento dividem a mesma requisição)
 let epoch = 0; // sobe a cada invalidação: respostas de antes dela não entram no cache
@@ -34,7 +36,10 @@ function fetchShared(key, loader) {
   if (running) return running;
   const startedAt = epoch;
   const promise = loader().then((data) => {
-    if (startedAt === epoch) cache.set(key, { data, at: Date.now() });
+    if (startedAt === epoch) {
+      cache.set(key, { data, at: Date.now() });
+      pruneLruCache(cache, Date.now(), TTL_MS, MAX_CACHE_ENTRIES);
+    }
     return data;
   });
   const clear = () => {

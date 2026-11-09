@@ -7,20 +7,22 @@ const END_MARGIN_S = 0.15; // pausa um pouco antes do fim da faixa (o YouTube em
 const END_FADE_S = 0.08; // rampa curta até o silêncio no fim exato da faixa (sem estalo)
 const END_SAFETY_S = 0.15; // folga: approxDurationMs pode passar ~30 ms da fronteira real
 const END_FALLBACK_S = 0.4; // sem duração precisa: a duração do <video> é arredondada, corta antes
-const VOLUME_TAU_S = 0.015; // constante de tempo da curva de volume (~50 ms até o valor novo)
+const FADE_IN_S = 0.3; // fade-in no começo de cada faixa nova (sobe do silêncio até o volume em ~300 ms)
 // Normalização: alvo de -14 LKFS (padrão de streaming), só atenua (reforçar exigiria limitador contra clipping).
 // O YouTube mede contra -7 LKFS e só atenua acima disso, o que quase não muda nada na prática.
 const NORM_TARGET_LKFS = -14;
 const NORM_TAU_S = 0.08;
 
-let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, autoplay: true };
+let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false, autoplay: true };
 let preloaded = false; // janela aquecida em segundo plano: fica muda e pausada até receber "activate"
 let mediaSessionInstalled = false;
 let ctx = null;
 let preampNode = null; // pré-amplificação em dB antes dos 5 filtros (evita saturação com reforço de bandas)
 let filters = [];
-let gainNode = null;
-let normNode = null; // normalização de volume (entre o EQ e o volume: o volume tem a automação do fim)
+let compressorNode = null; // compressor de áudio (entre o EQ e a normalização; desligado fica transparente)
+let volGain = null; // só o volume (setTargetAtTime: arrastar o slider nunca cancela automação nem estala)
+let endGain = null; // automação do fim (fade-in e corte no fim da faixa; o volume não mexe aqui)
+let normNode = null; // normalização de volume (entre o EQ e o volume)
 let analyser = null;
 let video = null; // <video> da faixa pedida (o YouTube pode trocar o elemento: ver scanMedia)
 const routed = new WeakSet(); // elementos ligados à cadeia Web Audio (volume/EQ/fim valem para eles)
@@ -31,6 +33,7 @@ let silenced = false; // faixa acabou: volume 0 e play() bloqueado até a págin
 let hijacked = false; // a página pulou sozinha para outra faixa da fila do YouTube
 let songDuration = 0; // duração da faixa pedida; o <video> cresce quando o YouTube anexa a próxima (gapless)
 let firstPlayHandled = false;
+let pendingFadeIn = false; // fade-in do começo da faixa pendente (aplicado no próximo agendamento de volume)
 let lastTime = 0; // última posição conhecida (no loadstart o currentTime já voltou a 0)
 const expectedId = new URLSearchParams(location.search).get("v") || "";
 // [FEATURE:DOWNLOADS] INÍCIO — detecta reprodução offline local via protocolo yimusic-media://
@@ -136,7 +139,7 @@ function emit(extra = {}) {
   });
 }
 
-const graphOk = () => !!(ctx && gainNode && video && routed.has(video));
+const graphOk = () => !!(ctx && volGain && endGain && video && routed.has(video));
 
 // Ganho da normalização: só reduz faixas mais altas que o alvo; sem dado (ou desligada) fica em 1
 function applyNormalize() {
@@ -144,14 +147,34 @@ function applyNormalize() {
   const gain = settings.normalize && trackLkfs !== null ? Math.min(1, 10 ** ((NORM_TARGET_LKFS - trackLkfs) / 20)) : 1;
   normNode.gain.setTargetAtTime(gain, ctx.currentTime, NORM_TAU_S);
 }
+
+// Compressor (depois do EQ, antes da normalização): ligado usa -24 dB / 4:1 (o makeup do
+// DynamicsCompressorNode é o próprio comportamento do nó); desligado, razão 1:1 não comprime nada
+function applyCompressor() {
+  if (!ctx || !compressorNode) return;
+  const t = ctx.currentTime;
+  compressorNode.threshold.setTargetAtTime(settings.compressor ? -24 : 0, t, 0.05);
+  compressorNode.ratio.setTargetAtTime(settings.compressor ? 4 : 1, t, 0.05);
+}
 const mediaElements = () => document.querySelectorAll("video, audio");
 
-function applySettings() {
+// Volume nos nós dedicados (volGain + elementos fora da cadeia). setTargetAtTime aproxima
+// sem cancelar nada: arrastar o slider não reagenda a automação do fim nem estala.
+function applyVolume() {
   const vol = silenced || preloaded ? 0 : Math.max(0, Math.min(1, settings.volume));
-  if (graphOk()) scheduleEndMute(true);
+  if (ctx && volGain) volGain.gain.setTargetAtTime(vol, ctx.currentTime, 0.03);
   // Web Audio indisponível para algum elemento: volume direto nele (sem EQ)
   for (const el of mediaElements()) {
     if (!routed.has(el) && Math.abs(el.volume - vol) > 0.001) el.volume = vol;
+  }
+}
+
+function applySettings() {
+  applyVolume();
+  if (graphOk()) scheduleEndMute(true);
+  // Velocidade de reprodução (0.5×–2×) no <video> controlado; persiste entre faixas (reaplicada a cada página)
+  if (video && Number.isFinite(settings.rate) && settings.rate > 0 && video.playbackRate !== settings.rate) {
+    video.playbackRate = settings.rate;
   }
   if (ctx && preampNode) {
     const db = Math.max(-12, Math.min(12, Number(settings.preamp) || 0));
@@ -161,17 +184,19 @@ function applySettings() {
     f.gain.value = Number(settings.eq[i]) || 0;
   });
   applyNormalize();
+  applyCompressor();
 }
 
-// Silêncio no fim da faixa agendado na thread de áudio. Perto do fim a página do YouTube trava a
-// thread principal por ~0,5 s preparando a próxima faixa: os timers do preload não rodam e o áudio
-// seguia para a faixa emendada. A automação do GainNode corta no instante certo mesmo assim.
+// Silêncio no fim da faixa agendado na thread de áudio (endGain; o volume vive no volGain e nunca
+// cancela esta automação). Perto do fim a página do YouTube trava a thread principal por ~0,5 s
+// preparando a próxima faixa: os timers do preload não rodam e o áudio seguia para a faixa
+// emendada. A automação do GainNode corta no instante certo mesmo assim.
 let scheduledEnd = 0; // ctx.currentTime em que o ganho chega a 0 (0 = nada agendado)
+let fadeEnd = 0; // ctx.currentTime em que o fade-in do começo da faixa termina (0 = sem fade pendente)
 function scheduleEndMute(force = false) {
   if (!graphOk()) return;
-  const g = gainNode.gain;
+  const g = endGain.gain;
   const now = ctx.currentTime;
-  const vol = silenced || preloaded ? 0 : Math.max(0, Math.min(1, settings.volume));
   lockDuration();
   // [FEATURE:DOWNLOADS] INÍCIO — mídia local não precisa de rampa de corte contra próxima faixa do YouTube
   const active = !IS_LOCAL_MEDIA && !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
@@ -180,28 +205,39 @@ function scheduleEndMute(force = false) {
   const end = active ? now + Math.max(0, left) : 0;
   // timeupdate a cada ~250 ms: só reagenda se o fim previsto mudou (evita estalo no meio da rampa)
   if (!force && active && scheduledEnd && Math.abs(end - scheduledEnd) < 0.05) return;
-  // Mantém o valor do instante atual (cancelScheduledValues voltaria ao último evento) e chega ao volume
-  // novo por uma curva curta: trocar o ganho de uma vez estala ao arrastar o slider
+  // Mantém o valor do instante atual (cancelScheduledValues voltaria ao último evento)
   if (typeof g.cancelAndHoldAtTime === "function") g.cancelAndHoldAtTime(now);
   else g.cancelScheduledValues(now);
-  const toVol = () => (silenced || preloaded ? g.setValueAtTime(vol, now) : g.setTargetAtTime(vol, now, VOLUME_TAU_S));
+  // Fade-in do começo da faixa: parte do silêncio e sobe até 1 em ~300 ms (o volume fica no volGain)
+  const settle = () => {
+    if (pendingFadeIn) {
+      pendingFadeIn = false;
+      fadeEnd = now + FADE_IN_S;
+    }
+    if (fadeEnd > now) {
+      // Chamadas repetidas (play/activate) continuam o fade de onde está
+      g.linearRampToValueAtTime(1, fadeEnd);
+      return;
+    }
+    g.setValueAtTime(1, now);
+  };
   if (!active) {
     scheduledEnd = 0;
-    toVol();
+    settle();
     return;
   }
   scheduledEnd = end;
   if (left <= END_FADE_S) {
-    g.setValueAtTime(left <= 0 ? 0 : vol, now);
+    g.setValueAtTime(left <= 0 ? 0 : 1, now);
     if (left > 0) g.linearRampToValueAtTime(0, end);
     return;
   }
-  toVol();
-  g.setValueAtTime(vol, end - END_FADE_S);
+  settle();
+  g.setValueAtTime(1, end - END_FADE_S);
   g.linearRampToValueAtTime(0, end);
 }
 
-// source(s) -> 5 biquads -> normalização -> gain (volume) -> analyser -> saída. Todo <video>/<audio> da página entra
+// source(s) -> 5 biquads -> normalização -> volume -> fim (fade/corte) -> analyser -> saída. Todo <video>/<audio> da página entra
 // na mesma cadeia: um elemento fora dela tocaria sem volume, EQ ou corte de fim.
 function route(el) {
   if (routed.has(el)) return true;
@@ -225,8 +261,14 @@ function ensureGraph() {
     analyser = ctx.createAnalyser();
     analyser.fftSize = 64;
     preampNode = ctx.createGain();
-    gainNode = ctx.createGain();
+    volGain = ctx.createGain();
+    endGain = ctx.createGain();
     normNode = ctx.createGain();
+    compressorNode = ctx.createDynamicsCompressor();
+    // Curva do compressor quando ligado (limiar/razão mudam no applyCompressor); ataque/release curtos
+    compressorNode.knee.value = 30;
+    compressorNode.attack.value = 0.003;
+    compressorNode.release.value = 0.25;
     filters = FREQS.map((freq, idx) => {
       const f = ctx.createBiquadFilter();
       f.type = idx === 0 ? "lowshelf" : idx === FREQS.length - 1 ? "highshelf" : "peaking";
@@ -240,9 +282,11 @@ function ensureGraph() {
       last.connect(f);
       last = f;
     });
-    last.connect(normNode);
-    normNode.connect(gainNode);
-    gainNode.connect(analyser);
+    last.connect(compressorNode);
+    compressorNode.connect(normNode);
+    normNode.connect(volGain);
+    volGain.connect(endGain);
+    endGain.connect(analyser);
     analyser.connect(ctx.destination);
   }
 }
@@ -290,6 +334,8 @@ function attach(el) {
     // O 1º play da faixa decide o autoplay (o de um anúncio não conta: a pausa cairia nele)
     if (!firstPlayHandled && !isAd()) {
       firstPlayHandled = true;
+      // Faixa nova começando: fade-in de ~300 ms do silêncio até o volume
+      pendingFadeIn = true;
       if (!settings.autoplay) el.pause();
     }
     emit();
@@ -303,6 +349,8 @@ function attach(el) {
   }
   on("timeupdate", () => {
     if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
+    // O YouTube pode zerar a velocidade sozinho (troca de qualidade/anúncio): mantém a escolhida
+    if (Number.isFinite(settings.rate) && settings.rate > 0 && el.playbackRate !== settings.rate) el.playbackRate = settings.rate;
     if ((songDuration && !preciseEnd) || trackLkfs === null) fetchPreciseEnd();
     emit();
     scheduleEndMute();
@@ -445,7 +493,7 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
       break;
     case "volume":
       settings.volume = Number(cmd.value) || 0;
-      applySettings();
+      applyVolume(); // só o volGain: arrastar o slider não cancela/reagenda o corte do fim
       break;
     case "eq":
       if (Array.isArray(cmd.value)) settings.eq = cmd.value.slice(0, 5).map(Number);
@@ -459,12 +507,21 @@ ipcRenderer.on("player:cmd", (_event, cmd) => {
       settings.normalize = cmd.value === true;
       applyNormalize();
       break;
+    case "rate":
+      settings.rate = Math.min(2, Math.max(0.5, Number(cmd.value) || 1));
+      applySettings();
+      break;
+    case "compressor":
+      settings.compressor = cmd.value === true;
+      applyCompressor();
+      break;
     case "activate": {
       const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};
       settings = { ...settings, ...next };
       preloaded = false;
       silenced = false;
       endedSent = false;
+      pendingFadeIn = true; // faixa nova promovida da janela aquecida: fade-in também
       installMediaSession();
       applySettings();
       if (video) {

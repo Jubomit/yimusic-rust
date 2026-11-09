@@ -182,6 +182,12 @@
   margin-bottom: 10px;
 }
 
+/* #84: linha ativa da letra sincronizada no lugar do artista (só exibição, sem interação) */
+.mini-lyric {
+  color: var(--accent-red);
+  font-style: italic;
+}
+
 .mini-controls-row {
   display: flex;
   align-items: center;
@@ -236,6 +242,8 @@
   cursor: pointer;
   flex-shrink: 0;
   position: relative;
+  /* #85: captura do ponteiro no arrasto — sem scroll do navegador por cima */
+  touch-action: none;
 }
 
 .mini-progress-bar:hover .mini-progress-fill,

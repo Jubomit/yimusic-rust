@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Play,
   Shuffle,
@@ -12,6 +12,7 @@ import {
   Trash2,
   BookmarkPlus,
   BookmarkCheck,
+  Upload,
   // [FEATURE:DOWNLOADS] INÍCIO — Ícones de download em lote
   DownloadCloud,
   Check
@@ -21,14 +22,21 @@ import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { useToast } from "../../context/ToastContext";
 import { ytm } from "../../services/ytm";
 import { useYtm, invalidateYtmCache, dropYtmCache } from "../../hooks/useYtm";
-import { AsyncState, CoverImage, EmptyState, TrackToolbar, VirtualTrackList } from "./shared";
+import { AsyncState, ArtistLink, CoverImage, EmptyState, MosaicCover, TrackToolbar, VirtualTrackList } from "./shared";
 import { shuffleList } from "../../utils/shuffle";
 import { filterTracks, sortTracks } from "../../utils/trackFilter";
+// Import/export da playlist em arquivo (#38)
+import { parseJSON, parseM3U } from "../../utils/playlistIO";
+// Cor de destaque do hero extraída da capa (#43)
+import { useHeroAccent } from "../../hooks/useHeroAccent";
 // [FEATURE:DOWNLOADS] INÍCIO — Suporte a download em lote de playlists e álbuns
 import { isDownloadsAvailable } from "../../services/downloads";
 // [FEATURE:DOWNLOADS] FIM
 
-export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDeleted }) => {
+// Teto de faixas por criação (mesmo limite do canal ytm:playlist-create em ipc-handlers.cjs)
+const IMPORT_MAX_TRACKS = 200;
+
+export const PlaylistDetailView =({ playlist, onPlaylistUpdated, onPlaylistDeleted }) => {
   const { playTrack, isPlaylistPrivate, togglePrivatePlaylist, downloadTracks, downloadedSet, queuedSet, isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer(); // [FEATURE:DOWNLOADS]
   const { showToast } = useToast();
 
@@ -57,6 +65,65 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
   );
   const playlistId = data?.id || playlist?.id;
   const editable = !isAlbum && !!data?.editable;
+  // #44: o álbum não traz `artists` no topo (o main só usa no fallback das faixas,
+  // com o id do canal do strapline) — deriva do 1º trecho de faixa com id de canal
+  const albumArtists = useMemo(() => {
+    if (!isAlbum) return null;
+    if (data?.artists?.length) return data.artists;
+    const withId = (data?.tracks || []).find((t) => t.artists?.some((a) => a.id));
+    return withId?.artists?.length ? withId.artists : null;
+  }, [isAlbum, data]);
+  // #43: capa para o gradiente/blurred do hero — lida antes do early-return (regra dos hooks)
+  const heroCover = data?.cover || playlist?.cover;
+  const heroAccent = useHeroAccent(heroCover);
+  // Importar playlist de arquivo (.m3u8/.json): input escondido + estado do botão
+  const fileInputRef = useRef(null);
+  const [importing, setImporting] = useState(false);
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // permite escolher o mesmo arquivo de novo
+    if (!file || importing) return;
+    let parsed;
+    try {
+      const text = await file.text();
+      // Detecção pelo conteúdo (tolerante à extensão): objeto/array = JSON, senão M3U
+      parsed = /^\s*[[{]/.test(text) ? parseJSON(text) : parseM3U(text);
+    } catch {
+      showToast("Arquivo inválido: não foi possível ler como .m3u8 nem .json", "error");
+      return;
+    }
+    if (!parsed.ids.length) {
+      showToast("Nenhuma música reconhecida no arquivo", "error");
+      return;
+    }
+    setImporting(true);
+    try {
+      const newTitle = parsed.title || `${title} (importada)`;
+      // O canal de criação aceita até 200 faixas por vez: o resto fica de fora, com aviso (antes: "Parâmetro inválido.")
+      const ids = parsed.ids.slice(0, IMPORT_MAX_TRACKS);
+      const created = await ytm.createPlaylist(newTitle, ids);
+      invalidateYtmCache("library");
+      showToast(
+        parsed.ids.length > ids.length
+          ? `Playlist “${created?.title || newTitle}” criada com as primeiras ${ids.length} de ${parsed.ids.length} músicas (limite de ${IMPORT_MAX_TRACKS} por importação)`
+          : `Playlist “${created?.title || newTitle}” criada com ${ids.length} músicas`,
+        parsed.ids.length > ids.length ? "info" : "success"
+      );
+    } catch (err) {
+      showToast(
+        err?.needsCookie
+          ? "Criar playlist exige conta conectada: reconecte pela janela do Google"
+          : err?.offline
+            ? "Sem conexão com o YouTube Music"
+            : err?.message || "Não foi possível importar a playlist",
+        "error"
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const menuCtx = useMemo(
     () => (editable && playlistId ? { playlistId, editable: true } : undefined),
     [editable, playlistId]
@@ -68,7 +135,7 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
   const handleToggleSaved = () => {
     if (savedCommunity) {
       removeSavedPlaylist(playlistId);
-      showToast("Removida das salvas da comunidade", "info");
+      showToast("Removida das playlists salvas", "info");
     } else {
       saveCommunityPlaylist({
         id: playlist.id,
@@ -77,7 +144,7 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
         subtitle: playlist.subtitle || "",
         cover
       });
-      showToast("Salva na biblioteca: Playlists da comunidade", "success");
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
     }
   };
   // [FEATURE:DOWNLOADS] INÍCIO — Estado de download offline das faixas visíveis
@@ -170,11 +237,30 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
   };
 
   return (
-    <div className="playlist-detail-view animate-fade-in">
+    <div
+      className="playlist-detail-view animate-fade-in"
+      style={{
+        ...(heroAccent ? { "--hero-accent": heroAccent } : null),
+        ...(heroCover ? { "--hero-cover": `url("${heroCover}")` } : null),
+      }}
+    >
       <div className="playlist-detail-hero">
-        <div className="detail-cover-box">{cover && <CoverImage src={cover} alt={title} />}</div>
+        <div className="detail-cover-box">
+          {cover ? (
+            <CoverImage src={cover} alt={title} />
+          ) : (
+            // Sem capa própria: mosaico 2×2 com as capas das faixas (#39)
+            tracks.length > 1 && <MosaicCover tracks={tracks} alt={title} />
+          )}
+        </div>
         <div className="detail-meta">
           <span className="detail-type">{isAlbum ? "ÁLBUM" : "PLAYLIST"}</span>
+          {isAlbum && albumArtists && (
+            <ArtistLink
+              track={{ artist: albumArtists.map((a) => a.name).join(", "), artists: albumArtists }}
+              className="detail-artist-link"
+            />
+          )}
           <h1 className="detail-title">{title}</h1>
           {description && <p className="detail-desc">{description}</p>}
           <div className="detail-stats">
@@ -277,6 +363,27 @@ export const PlaylistDetailView = ({ playlist, onPlaylistUpdated, onPlaylistDele
                   <Trash2 size={16} />
                   <span>Excluir</span>
                 </button>
+                {/* [FEATURE:DOWNLOADS] Exportar a lista virou item do menu de contexto da playlist (clique direito no card) */}
+                {/* Importar playlist de arquivo: cria uma nova na conta (exige cookie) */}
+                <button
+                  type="button"
+                  className="hero-shuffle-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={importing}
+                >
+                  {importing ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  <span>Importar</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".m3u8,.m3u,.json,audio/x-mpegurl,application/json"
+                  style={{ display: "none" }}
+                  onChange={handleImportFile}
+                  aria-hidden="true"
+                  tabIndex={-1}
+                />
+                {/* [FEATURE:DOWNLOADS] FIM */}
               </>
             )}
           </div>
