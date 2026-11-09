@@ -1,5 +1,5 @@
 import React, { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Link2, ExternalLink, Users, Bookmark, BookmarkCheck } from "lucide-react"; // [FEATURE:DOWNLOADS]
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Download, Link2, ExternalLink, Users, Bookmark, BookmarkCheck } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE, FLAG_DOWNLOADED } from "../../context/player/live"; // [FEATURE:DOWNLOADS]
 import { useTrackMenu } from "../../context/TrackMenuContext";
@@ -13,6 +13,9 @@ import "../../styles/artist.css"; // .artist-link vale no pacote principal (Play
 import "../../styles/trackmenu.css";
 import { useToast } from "../../context/ToastContext";
 import { copyText } from "../DevErrorLog/copyError";
+// Exportar a playlist em arquivo (#38): mesmo utilitário do detalhe da playlist
+import { downloadText, safeFileName, toM3U, toJSON } from "../../utils/playlistIO";
+import { ytm } from "../../services/ytm";
 
 // Atrasos das novas tentativas: muitas capas ao mesmo tempo (busca) às vezes
 // falham por limite do CDN do Google; falha transitória não pode virar ícone para sempre
@@ -702,6 +705,25 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
       showToast("Salva na biblioteca: Playlists Salvas", "success");
     }
   };
+  // Exportar a lista em arquivo (#38): busca as faixas e baixa .m3u8/.json
+  const handleExport = async (format) => {
+    onClose();
+    try {
+      const { tracks } = await ytm.playlist(playlist.id);
+      if (!tracks?.length) {
+        showToast("Nenhuma música para exportar", "info");
+        return;
+      }
+      if (format === "json") {
+        downloadText(safeFileName(playlist.title, "json"), JSON.stringify(toJSON(tracks, playlist.title), null, 2), "application/json");
+      } else {
+        downloadText(safeFileName(playlist.title, "m3u8"), toM3U(tracks, playlist.title), "audio/x-mpegurl");
+      }
+      showToast(`Lista exportada (${tracks.length} músicas)`, "success");
+    } catch {
+      showToast("Não foi possível exportar a lista", "error");
+    }
+  };
 
   return (
     <div
@@ -721,6 +743,18 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
         <ExternalLink size={16} aria-hidden="true" />
         <span>Abrir no YouTube Music</span>
       </button>
+      {playlist.kind !== "album" && (
+        <>
+          <button type="button" role="menuitem" onClick={() => handleExport("m3u8")}>
+            <Download size={16} aria-hidden="true" />
+            <span>Exportar .m3u8</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => handleExport("json")}>
+            <Download size={16} aria-hidden="true" />
+            <span>Exportar .json</span>
+          </button>
+        </>
+      )}
       {playlist.kind !== "album" && (
         <button type="button" role="menuitem" onClick={handleSave}>
           {saved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}
