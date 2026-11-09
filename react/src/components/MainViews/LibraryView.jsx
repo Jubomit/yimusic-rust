@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X, Users } from "lucide-react";
+import { Heart, Play, DownloadCloud, Clock, Eye, EyeOff, ListMusic, Search, X, Users, Bookmark } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
 import { ytm } from "../../services/ytm";
 import { useYtm } from "../../hooks/useYtm";
@@ -95,6 +95,49 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
             <Play size={20} fill="currentColor" />
           </button>
         </div>
+
+        {/* [FEATURE:SAVED] INÍCIO — Card de acesso rápido às playlists salvas (favoritas) */}
+        <div
+          className="lib-card saved-gradient"
+          {...pressable(() => {
+            const el = document.getElementById("saved-playlists-section");
+            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+          })}
+        >
+          <div className="lib-card-icon">
+            <Bookmark size={32} />
+          </div>
+          <div className="lib-card-info">
+            <h2>Playlists Salvas</h2>
+            <p>
+              {savedCommunityPlaylists.length === 0
+                ? "Nenhuma playlist salva"
+                : `${savedCommunityPlaylists.length} ${savedCommunityPlaylists.length === 1 ? "playlist salva" : "playlists salvas"}`}
+            </p>
+          </div>
+          {savedCommunityPlaylists.length > 0 && (
+            <button
+              type="button"
+              className="lib-play-hover"
+              aria-label="Reproduzir primeira playlist salva"
+              onClick={async (e) => {
+                e.stopPropagation();
+                const first = savedCommunityPlaylists[0];
+                try {
+                  const data = await ytm.playlist(first.id);
+                  const tracks = data?.tracks || [];
+                  if (tracks.length > 0) return playTrack(tracks[0], tracks);
+                } catch {
+                  /* fallback: abre a playlist */
+                }
+                onSelectPlaylist(first);
+              }}
+            >
+              <Play size={20} fill="currentColor" />
+            </button>
+          )}
+        </div>
+        {/* [FEATURE:SAVED] FIM */}
 
         {/* [FEATURE:DOWNLOADS] INÍCIO — Card de acesso rápido aos Downloads Offline */}
         <div className="lib-card downloads-gradient" {...pressable(() => setActiveTab("downloads"))}>
@@ -225,23 +268,32 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
               key={pl.id}
               playlist={pl}
               onOpen={onSelectPlaylist}
+              savable={false}
               showPrivate={showPrivate}
             />
           ))}
         </div>
       </section>
 
-      {/* Playlists de outras pessoas salvas pelo usuário (referências locais) */}
-      {savedCommunityPlaylists.length > 0 && (
-        <section className="content-section">
-          <div className="section-header">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Users size={18} />
-              <h2 className="section-title">Salvas da Comunidade</h2>
-            </div>
-            <span className="section-subtitle">{savedCommunityPlaylists.length}</span>
+      {/* Playlists salvas (favoritas) — referências locais a playlists de outras pessoas */}
+      <section className="content-section" id="saved-playlists-section">
+        <div className="section-header">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Users size={18} />
+            <h2 className="section-title">Playlists Salvas</h2>
           </div>
-          <div className="playlists-grid">
+          {savedCommunityPlaylists.length > 0 && (
+            <span className="section-subtitle">{savedCommunityPlaylists.length}</span>
+          )}
+        </div>
+        {savedCommunityPlaylists.length === 0 && (
+          <EmptyState
+            icon={Bookmark}
+            title="Nenhuma playlist salva"
+            text="Abra uma playlist de outra pessoa e use o ícone de marcar para salvá-la aqui."
+          />
+        )}
+        <div className="playlists-grid">
             {savedCommunityPlaylists.map((pl) => (
               <PlaylistCard
                 key={`community-${pl.id}`}
@@ -253,7 +305,6 @@ export const LibraryView = ({ onSelectPlaylist, setActiveTab }) => {
             ))}
           </div>
         </section>
-      )}
     </div>
   );
 };

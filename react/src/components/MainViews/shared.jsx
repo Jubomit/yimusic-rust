@@ -1,5 +1,5 @@
 import React, { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Link2, ExternalLink, Users } from "lucide-react"; // [FEATURE:DOWNLOADS]
+import { Play, Heart, Ellipsis, Loader2, WifiOff, RefreshCw, KeyRound, Music, Lock, Search, SearchX, X, ArrowUpDown, ChevronDown, Check, Shuffle, Clock, ArrowDownToLine, Link2, ExternalLink, Users, Bookmark, BookmarkCheck } from "lucide-react"; // [FEATURE:DOWNLOADS]
 import { useAudioPlayer, useTrackActions } from "../../context/AudioPlayerContext";
 import { useTrackFlags, useSpectrumFrames, FLAG_ACTIVE, FLAG_PLAYING, FLAG_LIKED, FLAG_PRIVATE, FLAG_DOWNLOADED } from "../../context/player/live"; // [FEATURE:DOWNLOADS]
 import { useTrackMenu } from "../../context/TrackMenuContext";
@@ -643,6 +643,9 @@ const playlistUrl = (pl) =>
 // Reutiliza o estilo .track-menu do menu de faixa
 const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
   const { showToast } = useToast();
+  // Salvar/remover a referência local na Biblioteca ("Playlists Salvas")
+  const { isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer();
+  const saved = playlist.kind !== "album" && isPlaylistSaved(playlist.id);
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -682,6 +685,23 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
     if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
     else window.open(url, "_blank", "noopener,noreferrer");
   };
+  const handleSave = () => {
+    onClose();
+    if (saved) {
+      removeSavedPlaylist(playlist.id);
+      showToast("Removida das playlists salvas", "info");
+    } else {
+      saveCommunityPlaylist({
+        id: playlist.id,
+        kind: "playlist",
+        browseId: playlist.browseId || "",
+        title: playlist.title,
+        subtitle: playlist.subtitle || "Salva da comunidade",
+        cover: playlist.cover || ""
+      });
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
+    }
+  };
 
   return (
     <div
@@ -701,6 +721,12 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
         <ExternalLink size={16} aria-hidden="true" />
         <span>Abrir no YouTube Music</span>
       </button>
+      {playlist.kind !== "album" && (
+        <button type="button" role="menuitem" onClick={handleSave}>
+          {saved ? <BookmarkCheck size={16} aria-hidden="true" /> : <Bookmark size={16} aria-hidden="true" />}
+          <span>{saved ? "Remover das playlists salvas" : "Salvar na biblioteca"}</span>
+        </button>
+      )}
     </div>
   );
 };
@@ -710,10 +736,31 @@ const PlaylistMenu = ({ playlist, x, y, flipY = y, onClose }) => {
 // community: marca com o selo "salva da comunidade"; onRemove: botão ✕ para tirar da Biblioteca
 // tracks (opcional): se a view já tem as faixas (ex.: detalhe), playlist sem capa
 // ganha o mosaico 2×2; sem tracks (Biblioteca), vale o fallback de ícone atual
-export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks }) => {
+export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community = false, onRemove, tracks, savable = true }) => {
   const flags = useTrackFlags(playlist.id);
   const [menu, setMenu] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Salvar na Biblioteca ("Playlists Salvas"): ícone de marcar no hover; salva fica visível
+  const { isPlaylistSaved, saveCommunityPlaylist, removeSavedPlaylist } = useAudioPlayer();
+  const { showToast } = useToast();
+  const saved = !community && savable && playlist.kind !== "album" && isPlaylistSaved(playlist.id);
+  const canSave = savable && !community && playlist.kind !== "album";
+  const handleToggleSaved = () => {
+    if (saved) {
+      removeSavedPlaylist(playlist.id);
+      showToast("Removida das playlists salvas", "info");
+    } else {
+      saveCommunityPlaylist({
+        id: playlist.id,
+        kind: "playlist",
+        browseId: playlist.browseId || "",
+        title: playlist.title,
+        subtitle: playlist.subtitle || "Salva da comunidade",
+        cover: playlist.cover || ""
+      });
+      showToast("Salva na biblioteca: Playlists Salvas", "success");
+    }
+  };
   const isPrivate = playlist.kind !== "album" && !!(flags & FLAG_PRIVATE);
   if (isPrivate && !showPrivate) return null;
   const mosaic = !playlist.cover && Array.isArray(tracks) && tracks.length > 1;
@@ -737,6 +784,20 @@ export const PlaylistCard = ({ playlist, onOpen, showPrivate = false, community 
             <span className="card-private-badge" title="Playlist privada">
               <Lock size={14} />
             </span>
+          )}
+          {canSave && (
+            <button
+              type="button"
+              className={`card-save-btn${saved ? " saved" : ""}`}
+              aria-label={saved ? `Remover ${playlist.title} das playlists salvas` : `Salvar ${playlist.title} na biblioteca`}
+              title={saved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleSaved();
+              }}
+            >
+              {saved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
+            </button>
           )}
           {community && (
             <span className="card-community-badge" title="Playlist salva da comunidade">
