@@ -198,11 +198,10 @@ function getLoginItem() {
   try {
     const s = app.getLoginItemSettings();
     if (process.platform === "win32") {
-      const minimized = (s.launchItems || []).some((i) => {
-        const args = typeof i.args === "string" ? i.args.split(/\s+/) : Array.isArray(i.args) ? i.args : [];
-        return args.includes(START_MINIMIZED_ARG);
-      });
-      return { supported: true, enabled: !!s.openAtLogin, minimized };
+      // O Electron só reconhece a entrada do registro com os MESMOS args da consulta (launchItems vem vazio):
+      // sem args não enxerga a entrada gravada com --start-minimized. Consulta as duas formas.
+      const minimized = !!app.getLoginItemSettings({ args: [START_MINIMIZED_ARG] }).openAtLogin;
+      return { supported: true, enabled: !!s.openAtLogin || minimized, minimized };
     }
     if (process.platform === "darwin") {
       return { supported: true, enabled: !!s.openAtLogin, minimized: !!s.openAsHidden };
