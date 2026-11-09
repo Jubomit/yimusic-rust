@@ -16,9 +16,11 @@ import {
 import { useAudioPlayer } from "../context/AudioPlayerContext";
 import { usePlaybackTime } from "../context/player/live";
 import { useAddToPlaylist } from "../context/PlaylistPickerContext";
+import { useLyricsOffset } from "../context/player/lyricsOffset";
 import { ArtistLink, CoverImage } from "./MainViews/shared";
 import { formatTime } from "../utils/time";
 import { seekKeys } from "../utils/a11y";
+import { useTimelineDrag } from "../hooks/useTimelineDrag";
 
 export const MiniPlayer = () => {
   const {
@@ -36,25 +38,31 @@ export const MiniPlayer = () => {
     isMiniPlayer,
     setIsMiniPlayer,
     showLyrics,
-    setShowLyrics
+    setShowLyrics,
+    lyrics,
+    lyricsSynced
   } = useAudioPlayer();
 
   const { openAddToPlaylist } = useAddToPlaylist();
   const currentTime = usePlaybackTime();
+  const [lyricsOffset] = useLyricsOffset(currentTrack.id);
+  // #85: scrub arrastável (clique = seek; arrastar = preview do tempo + seek ao soltar)
+  const { dragTime, isDragging, bind: timelineDrag } = useTimelineDrag({ duration, onSeek: seekTo });
 
   if (!isMiniPlayer) return null;
 
   const isElectron = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
-  const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  const displayTime = isDragging && dragTime !== null ? dragTime : currentTime;
+  const progress = duration > 0 ? Math.min(100, (displayTime / duration) * 100) : 0;
   const liked = isLiked(currentTrack.id);
 
-  const handleSeekClick = (e) => {
-    if (!duration) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    seekTo(ratio * duration);
-  };
+  // #84: linha ativa da letra sincronizada no lugar do artista (só exibição, sem interação;
+  // sem letra sincronizada, mostra o artista como antes)
+  const activeLineIndex = !lyricsSynced || lyrics.length === 0
+    ? -1
+    : lyrics.reduce((latest, line, idx) => (currentTime + lyricsOffset >= line.time ? idx : latest), -1); // -1: intro sem destaque
+  const activeLyric = activeLineIndex >= 0 ? lyrics[activeLineIndex].text : null;
 
   const handleOpenAddToPlaylist = () => {
     if (!currentTrack.id) return;
@@ -85,18 +93,25 @@ export const MiniPlayer = () => {
           style={{ background: currentTrack.color || "#ff0033" }}
         ></div>
 
-        {/* Barra superior arrastável na janela flutuante */}
-        <div className="mini-topbar">
+        {/* Barra superior arrastável na janela flutuante (duplo clique expande; na janela nativa
+            a região de arrasto engole o duplo clique — use a capa, que não é drag) */}
+        <div
+          className="mini-topbar"
+          onDoubleClick={() => setIsMiniPlayer(false)}
+        >
           <div className="mini-logo">
             <span className="mini-dot"></span>
             <span>YiMusic Mini</span>
             {duration > 0 && (
               <span className="mini-time-readout">
-                {formatTime(currentTime)} / {formatTime(duration)}
+                {formatTime(displayTime)} / {formatTime(duration)}
               </span>
             )}
           </div>
-          <div className="mini-top-actions">
+          <div
+            className="mini-top-actions"
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="mini-icon-btn"
@@ -140,7 +155,10 @@ export const MiniPlayer = () => {
 
         {/* Corpo do Mini Player */}
         <div className="mini-body">
-          <div className="mini-thumb-wrap">
+          <div
+            className="mini-thumb-wrap"
+            onDoubleClick={() => setIsMiniPlayer(false)}
+          >
             <CoverImage src={currentTrack.cover} alt={currentTrack.title} className="mini-thumb" />
           </div>
 
@@ -148,9 +166,15 @@ export const MiniPlayer = () => {
             <h4 className="mini-title" title={currentTrack.title}>
               {currentTrack.title}
             </h4>
-            <p className="mini-artist">
-              <ArtistLink track={currentTrack} />
-            </p>
+            {activeLyric ? (
+              <p className="mini-artist mini-lyric" title={activeLyric}>
+                {activeLyric}
+              </p>
+            ) : (
+              <p className="mini-artist">
+                <ArtistLink track={currentTrack} />
+              </p>
+            )}
 
             <div className="mini-controls-row">
               <button
@@ -222,10 +246,10 @@ export const MiniPlayer = () => {
           </div>
         </div>
 
-        {/* Mini barra de progresso interativa */}
+        {/* Mini barra de progresso interativa (clique = seek; arrastar = preview + seek ao soltar) */}
         <div
           className="mini-progress-bar"
-          onClick={handleSeekClick}
+          {...timelineDrag}
           {...seekKeys({ current: currentTime, duration, onSeek: seekTo })}
         >
           <div className="mini-progress-fill" style={{ width: `${progress}%` }}></div>

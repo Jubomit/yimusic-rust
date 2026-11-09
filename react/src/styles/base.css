@@ -52,6 +52,21 @@ body {
   background: var(--theme-secondary, #7928ca);
 }
 
+/* #28 Aurora: drift lento e sutil dos dois glows (transform em camada pré-desfocada = barato na GPU;
+   a11y.css zera a animação com prefers-reduced-motion). */
+@keyframes ambient-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(70px, 40px) scale(1.08); }
+}
+
+@keyframes ambient-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-60px, -30px) scale(1.06); }
+}
+
+.ambient-glow.glow-1 { animation: ambient-drift-1 46s ease-in-out infinite; }
+.ambient-glow.glow-2 { animation: ambient-drift-2 58s ease-in-out infinite; }
+
 /* ==========================================================================
    LAYOUT PRINCIPAL
    ========================================================================== */
