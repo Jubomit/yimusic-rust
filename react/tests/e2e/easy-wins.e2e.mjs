@@ -34,7 +34,8 @@ async function launch({ copyRealProfile = false, prepare } = {}) {
     );
     if (!candidates.length) console.error("[e2e] nenhum cofre real encontrado (YiMusic nem yimusic-dev): vai abrir na tela de login e o teste pula");
     const source = candidates[0];
-    for (const f of ["vault.enc", "security.enc"]) {
+    // "Local State" guarda a chave do safeStorage: sem ele o cofre copiado não decifra (cai no login).
+    for (const f of ["vault.enc", "security.enc", "Local State"]) {
       if (fs.existsSync(path.join(source, f))) fs.copyFileSync(path.join(source, f), path.join(userData, f));
     }
   }
@@ -116,9 +117,22 @@ test("fase 2 na conta real: velocidade persiste, posição no histórico, toast 
   const { app, page, pageErrors, close } = await launch({ copyRealProfile: true });
   try {
     // Sem sessão real no perfil: nada a validar aqui
-    const login = await page.getByText("Entrar com o Google").first().waitFor({ timeout: 8_000 }).then(() => true).catch(() => false);
-    if (login) return test.skip("perfil real sem sessão configurada");
+    // A tela de login aparece por instantes enquanto a conta valida: só vale como "sem sessão" se a Sidebar não vier.
+    const logged = await page.getByText("Configurações").first().waitFor({ timeout: 20_000 }).then(() => true).catch(() => false);
+    if (!logged) return test.skip("perfil real sem sessão configurada");
 
+    // A cópia do perfil traz só o cofre (sem localStorage): semeia uma sessão com faixas longas da busca real
+    const seeded = await page.evaluate(async () => {
+      const r = await window.electronAPI.ytm.search("queen bohemian rhapsody");
+      const tracks = (r?.data?.tracks || []).filter((t) => t?.id && t.duration > 120).slice(0, 6);
+      if (tracks.length < 3) return false;
+      const pick = ({ id, title, artist, album, duration, cover, color, secondaryColor }) => ({ id, title, artist, album, duration, cover, color, secondaryColor });
+      localStorage.setItem("ytm_player_session", JSON.stringify({ queue: tracks.map(pick), index: 0, currentId: tracks[0].id, time: 0 }));
+      return true;
+    });
+    assert.equal(seeded, true, "busca real não devolveu 3+ faixas longas para semear a sessão");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByText("Configurações").first().waitFor({ timeout: 30_000 });
     // PlayerBar pronta; sessão restaurada fica pausada — o 1º Play retoma
     await page.locator(".player-meta").first().waitFor({ timeout: 20_000 });
 
@@ -139,6 +153,12 @@ test("fase 2 na conta real: velocidade persiste, posição no histórico, toast 
     await page.getByLabel("Reproduzir", { exact: true }).click();
     await page.waitForTimeout(2500);
     await page.getByLabel("Pausar", { exact: true }).waitFor({ timeout: 20_000 }); // está tocando
+
+    // Faixa restaurada da sessão não entra no histórico (só entra ao "virar atual"): avança uma
+    // para que a faixa seguinte seja uma audição normal, com entrada de histórico e posição gravável.
+    await page.getByTitle("Próxima Faixa").click();
+    await page.waitForTimeout(2500);
+    await page.getByLabel("Pausar", { exact: true }).waitFor({ timeout: 20_000 });
 
     // --- Posição no histórico: pula para o meio da faixa e troca de faixa ---
     const dur = await page.evaluate(() => {
