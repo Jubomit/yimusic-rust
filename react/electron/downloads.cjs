@@ -927,6 +927,10 @@ async function processQueue() {
         };
 
         entries.set(entry.id, entry);
+        // Cota reavaliada onde os bytes commitam, não só no enqueue (auditoria run-1,
+        // downloads.quota.enqueue-only-enforcement). activeId ainda cobre o track recém-concluído
+        // (o finally que limpa activeId roda depois), então ele está protegido da evicção.
+        applyQuota();
         saveIndex();
         queue = queue.filter((q) => q.track.id !== entry.id);
         emitState(true);
