@@ -230,6 +230,19 @@ function isCoverUrl(url) {
 const COOKIE_NAME_RE = /^[\w.!#$%&'*+^`|~-]{1,128}$/;
 const COOKIE_VALUE_RE = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{0,4096}$/;
 
+// Cookies de sessão que o Google marca HttpOnly na origem. Ao recopiar a sessão em partições que
+// carregam conteúdo remoto (player/downloads), esses nomes precisam voltar HttpOnly — sem a flag,
+// um script na página lê a cadeia de sessão via document.cookie (auditoria run-1,
+// player.cookie-copy-drops-httponly). SAPISID/APISID ficam de fora de propósito: o JS do YouTube
+// precisa lê-los para montar o cabeçalho SAPISIDHASH. Variantes __Secure-*PSIDTS ficam de fora
+// também: são reescritas pelo próprio JS do Google (document.cookie) e HttpOnly as quebraria.
+const HTTPONLY_COOKIE_RE =
+  /^(?:SID|HSID|SSID|SIDCC|__Secure-[13]PSID|__Secure-[13]PSIDCC)$/;
+
+function isHttpOnlyCookieName(name) {
+  return typeof name === "string" && HTTPONLY_COOKIE_RE.test(name);
+}
+
 // Divide "a=b; c=d" em pares válidos; descarta nomes/valores malformados (injeção de atributos)
 function parseCookieString(cookie) {
   const out = [];
@@ -321,6 +334,7 @@ module.exports = {
   isLoginNavHost,
   isCoverUrl,
   parseCookieString,
+  isHttpOnlyCookieName,
   // [FEATURE:DOWNLOADS] INÍCIO
   isLocalMediaUrl,
   sanitizeDownloadTrack
