@@ -16,7 +16,8 @@ const {
   isPlayerHost,
   isExternalOpenAllowed,
   isLoginNavHost,
-  parseCookieString
+  parseCookieString,
+  isHttpOnlyCookieName
 } = require("../electron/security-utils.cjs");
 const { PROD_CSP, PROD_CSP_HEADER, DEV_CSP } = require("../electron/csp.cjs");
 
@@ -133,6 +134,17 @@ test("parseCookieString descarta pares malformados", () => {
     ["A", "B", "F"]
   );
   assert.deepEqual(parseCookieString(undefined), []);
+});
+
+test("isHttpOnlyCookieName marca a cadeia de sessão e preserva SAPISID/APISID/PSIDTS legíveis ao JS", () => {
+  // Cadeia de credenciais que o Google marca HttpOnly na origem — volta HttpOnly na partição remota
+  for (const name of ["SID", "HSID", "SSID", "SIDCC", "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PSIDCC", "__Secure-3PSIDCC"]) {
+    assert.equal(isHttpOnlyCookieName(name), true, name);
+  }
+  // O JS do YouTube lê SAPISID/APISID (SAPISIDHASH) e reescreve PSIDTS via document.cookie
+  for (const name of ["SAPISID", "APISID", "__Secure-1PSIDTS", "__Secure-3PSIDTS", "VISITOR_INFO1_LIVE", "YSC", "PREF", "__Host-PLATSID"]) {
+    assert.equal(isHttpOnlyCookieName(name), false, name);
+  }
 });
 
 test("CSP de produção tem as diretivas essenciais", () => {

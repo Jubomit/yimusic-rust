@@ -10,7 +10,8 @@ const {
   isPlayerHost,
   isLocalMediaUrl,
   parseCookieString,
-  sanitizeDownloadTrack
+  sanitizeDownloadTrack,
+  isHttpOnlyCookieName
 } = require("./security-utils.cjs");
 const { imageSize, dominantColors } = require("./cover-color.cjs");
 const { serializeLrc } = require("./lyrics-utils.cjs");
@@ -447,7 +448,9 @@ async function syncWorkerCookies(ses) {
           ...(hostOnly ? {} : { domain: ".youtube.com" }),
           path: "/",
           secure: true,
-          sameSite: "no_restriction"
+          sameSite: "no_restriction",
+          // Restaura o HttpOnly da origem nos cookies de sessão (a cópia name=value perde a flag)
+          httpOnly: isHttpOnlyCookieName(name)
         });
       } catch {
         // ignora cookie recusado na partição de download

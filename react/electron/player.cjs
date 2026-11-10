@@ -4,7 +4,7 @@ const { BrowserWindow, session, ipcMain } = require("electron");
 const path = require("path");
 const crypto = require("crypto");
 // [FEATURE:DOWNLOADS] INÍCIO — inclui isLocalMediaUrl para reprodução offline em yimusic-media://
-const { parseCookieString, isVideoId, isLocalMediaUrl } = require("./security-utils.cjs");
+const { parseCookieString, isHttpOnlyCookieName, isVideoId, isLocalMediaUrl, createRateLimiter } = require("./security-utils.cjs");
 // [FEATURE:DOWNLOADS] FIM
 
 const PARTITION = "ytm_player"; // sem "persist:" → cookies só em memória (Zero-Plaintext)
@@ -28,26 +28,34 @@ const settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true,
 
 function init(options) {
   deps = options;
+  // Limites por canal: mesmos controles do secureHandle (ipc-guard.cjs) — os canais diretos da
+  // página remota (música.youtube.com, principal não confiável) não podiam ficar sem medidor
+  // (auditoria run-1, player.direct-ipc-unthrottled). O preload também emite por evento de mídia
+  // sintético (dispatchEvent), então main precisa do limite próprio.
+  const stateLimit = createRateLimiter({ max: 20, windowMs: 1000 });   // player:state (timeupdate legítimo ~4/s)
+  const spectrumLimit = createRateLimiter({ max: 40, windowMs: 1000 }); // player:spectrum (desenho ~30/s)
+  const actionLimit = createRateLimiter({ max: 10, windowMs: 1000 });   // player:media-action
+  const readyLimit = createRateLimiter({ max: 20, windowMs: 1000 });    // player:ready (1x por carga de página)
   // Mensagens vindas da janela oculta ativa ou da janela de pré-carregamento
   ipcMain.handle("player:ready", (event) => {
-    if (isPlayerSender(event)) {
+    if (isPlayerSender(event) && readyLimit()) {
       return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, rate: settings.rate, compressor: settings.compressor, autoplay, preloaded: false };
     }
-    if (isWarmSender(event)) {
+    if (isWarmSender(event) && readyLimit()) {
       return { eq: settings.eq, preamp: settings.preamp, volume: settings.volume, normalize: settings.normalize, rate: settings.rate, compressor: settings.compressor, autoplay: false, preloaded: true };
     }
     return null;
   });
   ipcMain.on("player:state", (event, state) => {
-    if (!isPlayerSender(event)) return;
+    if (!isPlayerSender(event) || !stateLimit()) return;
     sendToApp("player:state", sanitizeState(state));
   });
   ipcMain.on("player:media-action", (event, action) => {
-    if (!isPlayerSender(event) || typeof action !== "string") return;
+    if (!isPlayerSender(event) || typeof action !== "string" || !actionLimit()) return;
     deps.onMediaAction?.(action);
   });
   ipcMain.on("player:spectrum", (event, data) => {
-    if (!isPlayerSender(event) || !(data instanceof Uint8Array) || data.length > 256) return;
+    if (!isPlayerSender(event) || !spectrumLimit() || !(data instanceof Uint8Array) || data.length > 256) return;
     sendToApp("player:spectrum", data);
   });
 }
@@ -120,7 +128,9 @@ async function doSyncCookies(ses) {
           ...(hostOnly ? {} : { domain: ".youtube.com" }),
           path: "/",
           secure: true,
-          sameSite: "no_restriction"
+          sameSite: "no_restriction",
+          // Restaura o HttpOnly da origem nos cookies de sessão (a cópia name=value perde a flag)
+          httpOnly: isHttpOnlyCookieName(name)
         });
       } catch (err) {
         deps.onError(new Error(`Cookie "${name}" recusado no player: ${err?.message}`));
