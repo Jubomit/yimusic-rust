@@ -16,7 +16,7 @@ const lock = require("./lock.cjs");
 const downloads = require("./downloads.cjs");
 // [FEATURE:DOWNLOADS] FIM
 const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
-const { isPremiumFromAccountMenu } = require("./account-utils.cjs");
+const { isPremiumFromAccountMenu, isSignedOutSession } = require("./account-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
 
@@ -64,6 +64,10 @@ const REJECTED_BROWSER_MESSAGE =
 const REVOKED_SESSION_MESSAGE =
   "Sua sessão do Google foi encerrada ou revogada (ex.: troca de senha ou logout remoto). " +
   "Por segurança, as credenciais locais foram apagadas. Conecte-se novamente.";
+
+// Cookie ainda no cofre, mas o Google já o trata como visitante: nada é apagado, só pede novo login
+const SIGNED_OUT_MESSAGE =
+  "Sua conta Google está desconectada (a sessão expirou). Entre de novo para ver biblioteca, curtidas e playlists.";
 
 // Vazio: o renderer mostra o bonequinho padrão (componente Avatar)
 const DEFAULT_AVATAR = "";
@@ -141,12 +145,14 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
 
   let name = "Sua Conta Google";
   let nameFound = false;
+  let infoOk = false;
   let avatar = DEFAULT_AVATAR;
   let playlistsCount = 0;
   let likesCount = 0;
 
   try {
     const info = await yt.account.getInfo();
+    infoOk = true;
     const accountData = info?.contents?.contents?.[0];
     if (accountData?.account_name?.text) {
       name = accountData.account_name.text;
@@ -199,6 +205,10 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
   const libraryProof = playlistsCount > 0 || likesCount > 0;
   if (strict && typeof sessionData === "string" && !nameFound && !libraryProof) {
     return { status: "unconfirmed" };
+  }
+  // Sessão já salva que o Google passou a tratar como visitante (cookie vencido): não é "ok"
+  if (!strict && isSignedOutSession({ isCookie: typeof sessionData === "string", infoOk, nameFound, playlistsCount, likesCount })) {
+    return { status: "signed-out" };
   }
 
   return {
@@ -810,6 +820,7 @@ module.exports = {
   init,
   isLoginInProgress,
   REVOKED_SESSION_MESSAGE,
+  SIGNED_OUT_MESSAGE,
   buildFallbackProfile,
   classifyInnertubeError,
   fetchAccountWithInnertube,

@@ -16,4 +16,12 @@ function isPremiumFromAccountMenu(data) {
   return /premium_member_hub|premium_benefits/i.test(text);
 }
 
-module.exports = { isPremiumFromAccountMenu };
+// Sessão por cookie que o Google passou a tratar como visitante (cookie vencido sem 401): a consulta de
+// conta respondeu, mas sem nome e sem nada pessoal na biblioteca. Só vale com getInfo() respondido de fato
+// (erro de parser/rede não prova nada) e só para cookie (OAuth nunca tem biblioteca).
+function isSignedOutSession({ isCookie, infoOk, nameFound, playlistsCount, likesCount }) {
+  if (!isCookie || !infoOk || nameFound) return false;
+  return !(playlistsCount > 0 || likesCount > 0);
+}
+
+module.exports = { isPremiumFromAccountMenu, isSignedOutSession };
