@@ -121,8 +121,8 @@ export const useAccount = ({ onDisconnect, showToast }) => {
             setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
             disconnectAccount();
           } else if (res?.reason === "signed-out") {
-            // Google trata o cookie como visitante: bloqueia na tela de login com aviso (cofre intacto até o novo login)
-            setSessionNotice(res.message || "Sua conta Google está desconectada. Entre de novo.");
+            // Google trata o cookie como visitante: tela de login com aviso (cofre intacto até o novo login)
+            setSessionNotice(res.message || "Sua conta Google foi desconectada. Entre de novo.");
             disconnectAccount();
           } else if (res?.reason === "vault-unreadable") {
             showToast("Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.", "error");

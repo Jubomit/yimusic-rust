@@ -2,6 +2,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  applyRotatedCookies,
+  isRotatingCookieName,
   isVideoId,
   isBrowseId,
   isChannelId,
@@ -401,3 +403,25 @@ test("sanitizeDownloadTrack valida videoId, capa, artistas e cores", () => {
   assert.equal(badCover.cover, "");
 });
 // [FEATURE:DOWNLOADS] FIM
+
+test("applyRotatedCookies: grava só cookies de rotação conhecidos e informa se mudou", () => {
+  const jar = "SID=aaa; __Secure-1PSIDTS=old1; __Secure-3PSIDTS=old3; SAPISID=sap";
+  assert.equal(isRotatingCookieName("__Secure-1PSIDTS"), true);
+  assert.equal(isRotatingCookieName("SAPISID"), false);
+  // valor novo substitui o antigo, o resto da cadeia fica igual
+  assert.equal(
+    applyRotatedCookies(jar, [{ name: "__Secure-1PSIDTS", value: "new1" }]),
+    "SID=aaa; __Secure-1PSIDTS=new1; __Secure-3PSIDTS=old3; SAPISID=sap"
+  );
+  // mesmo valor = nada a gravar
+  assert.equal(applyRotatedCookies(jar, [{ name: "__Secure-1PSIDTS", value: "old1" }]), null);
+  // nome fora da lista (tentativa de trocar SID/SAPISID) e valor malformado são ignorados
+  assert.equal(applyRotatedCookies(jar, [{ name: "SID", value: "evil" }, { name: "SAPISID", value: "x" }]), null);
+  assert.equal(applyRotatedCookies(jar, [{ name: "__Secure-1PSIDTS", value: "a; SID=evil" }]), null);
+  assert.equal(applyRotatedCookies(jar, [{ name: "__Secure-1PSIDTS", value: "" }]), null);
+  // cookie de rotação que ainda não existia na sessão entra
+  assert.match(applyRotatedCookies(jar, [{ name: "SIDCC", value: "cc" }]), /; SIDCC=cc$/);
+  // entradas inválidas
+  assert.equal(applyRotatedCookies("", [{ name: "SIDCC", value: "cc" }]), null);
+  assert.equal(applyRotatedCookies(jar, null), null);
+});

@@ -1,15 +1,22 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isPremiumFromAccountMenu, isSignedOutSession } = require("../electron/account-utils.cjs");
+const { isPremiumFromAccountMenu, isGuestLibraryError, isSignedOutSession } = require("../electron/account-utils.cjs");
 
-test("isSignedOutSession: cookie sem nome e sem biblioteca = desconectada", () => {
-  const base = { isCookie: true, infoOk: true, nameFound: false, playlistsCount: 0, likesCount: 0 };
+test("isGuestLibraryError: só o ItemSection de visitante", () => {
+  assert.equal(isGuestLibraryError(new Error("Expected node of any type Grid, MusicShelf, got ItemSection")), true);
+  assert.equal(isGuestLibraryError(new Error("Expected node of any type Grid, MusicShelf, got Shelf")), false);
+  assert.equal(isGuestLibraryError(new Error("fetch failed")), false);
+  assert.equal(isGuestLibraryError(undefined), false);
+});
+
+test("isSignedOutSession: exige biblioteca de visitante, sem nome e sem conteúdo", () => {
+  const base = { isCookie: true, nameFound: false, libraryGuestPage: true, playlistsCount: 0, likesCount: 0 };
   assert.equal(isSignedOutSession(base), true);
+  assert.equal(isSignedOutSession({ ...base, libraryGuestPage: false }), false); // nome ausente sozinho não basta
   assert.equal(isSignedOutSession({ ...base, nameFound: true }), false);
   assert.equal(isSignedOutSession({ ...base, playlistsCount: 3 }), false);
   assert.equal(isSignedOutSession({ ...base, likesCount: 1 }), false);
-  assert.equal(isSignedOutSession({ ...base, infoOk: false }), false); // erro de parser/rede não prova nada
-  assert.equal(isSignedOutSession({ ...base, isCookie: false }), false); // OAuth nunca tem biblioteca
+  assert.equal(isSignedOutSession({ ...base, isCookie: false }), false);
 });
 
 // Menu de conta realista o bastante (>1000 chars, com compactLinkRenderer)

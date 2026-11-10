@@ -16,12 +16,19 @@ function isPremiumFromAccountMenu(data) {
   return /premium_member_hub|premium_benefits/i.test(text);
 }
 
-// Sessão por cookie que o Google passou a tratar como visitante (cookie vencido sem 401): a consulta de
-// conta respondeu, mas sem nome e sem nada pessoal na biblioteca. Só vale com getInfo() respondido de fato
-// (erro de parser/rede não prova nada) e só para cookie (OAuth nunca tem biblioteca).
-function isSignedOutSession({ isCookie, infoOk, nameFound, playlistsCount, likesCount }) {
-  if (!isCookie || !infoOk || nameFound) return false;
+// A biblioteca do YT Music de um visitante vem como `ItemSection` (login pedido) no lugar de Grid/MusicShelf;
+// o youtubei.js lança "Expected node of any type Grid, MusicShelf, got ItemSection". Medido com cookie
+// vencido: getInfo() falha ("Page contents not found") e a biblioteca lança isso. Conta real nunca.
+function isGuestLibraryError(err) {
+  return /got ItemSection/i.test(String(err?.message || ""));
+}
+
+// Cookie que o Google passou a tratar como visitante (vencido, sem 401). Exige o sinal específico da
+// biblioteca de visitante; nome ausente sozinho (parser do getInfo quebrado) ou biblioteca vazia/lenta
+// NÃO bastam (derrubavam conta válida). Só cookie (OAuth nunca tem biblioteca).
+function isSignedOutSession({ isCookie, nameFound, libraryGuestPage, playlistsCount, likesCount }) {
+  if (!isCookie || !libraryGuestPage || nameFound) return false;
   return !(playlistsCount > 0 || likesCount > 0);
 }
 
-module.exports = { isPremiumFromAccountMenu, isSignedOutSession };
+module.exports = { isPremiumFromAccountMenu, isGuestLibraryError, isSignedOutSession };
