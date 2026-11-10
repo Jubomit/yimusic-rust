@@ -31,10 +31,10 @@ export const filterTracks = (tracks, query) => {
 
 const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
 
-// "Adicionadas (recentes)": usa addedAt (epoch em ms) da faixa. HOJE o backend
-// (electron/ytmusic.cjs) não envia addedAt/addedText nenhum — quando o YouTube
-// passar a enviar a data em que a faixa entrou na playlist, o comparador já
-// funciona: sem addedAt a faixa vai para o fim (mais antiga).
+// "Adicionadas (recentes)": usa addedAt (epoch em ms) da faixa. O backend
+// (electron/ytmusic.cjs, playlist()) preenche com o voteSortValue nas playlists
+// do usuário (^PL). Sem addedAt (ex.: curtidas "LM", que já vêm do mais novo
+// para o mais antigo) a ordem original é mantida (sort estável).
 const addedTime = (t) => {
   const v = Number(t?.addedAt);
   return Number.isFinite(v) ? v : 0;

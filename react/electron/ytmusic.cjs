@@ -414,7 +414,24 @@ async function playlist(id) {
   // Playlist vazia criada pelo usuário não tem itens com setVideoId, mas o cabeçalho traz ações de edição/exclusão
   const headerEditable = entries.length === 0 && /deletePlaylist|playlistEdit|ACTION_SET_PLAYLIST/i.test(JSON.stringify(pl?.header || {}));
   const editable = /^PL/.test(pid) && (entries.some((e) => e.setVideoId) || headerEditable);
-  const { tracks, duplicates } = groupPlaylistItems(withoutRecentlyRemoved(pid, entries));
+  const grouped = groupPlaylistItems(withoutRecentlyRemoved(pid, entries));
+  const { duplicates } = grouped;
+  let tracks = grouped.tracks;
+  // "Adicionadas (recentes)": horário em que a faixa entrou (voteSortValue, s → ms; com cópias vale a mais recente).
+  // Só playlists do usuário; "LM" já vem do mais novo para o mais antigo, e sem addedAt a ordem original vale.
+  if (/^PL/.test(pid) && tracks.length) {
+    try {
+      const times = await addedTimes(pid);
+      if (times.size) {
+        tracks = tracks.map((t) => {
+          const secs = t.setVideoIds.map((s) => times.get(s)).filter(Number.isFinite);
+          return secs.length ? { ...t, addedAt: Math.max(...secs) * 1000 } : t;
+        });
+      }
+    } catch (err) {
+      console.warn("[YTM] Horário de adição indisponível:", err?.message);
+    }
+  }
   if (/^PL/.test(pid)) members.set(pid, { tracks, at: Date.now() });
   return { id: pid, ...header, tracks, duplicates, editable, complete };
 }
