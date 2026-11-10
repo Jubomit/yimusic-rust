@@ -143,6 +143,10 @@ function registerAuthHandlers({ secureHandle }) {
       if (!staleVerdict(savedCookie)) await auth.purgeCredentials({ full: false });
       return { isConnected: false, reason: "revoked", message: auth.REVOKED_SESSION_MESSAGE };
     }
+    if (result.status === "signed-out") {
+      // Sem purga: o cofre fica até o novo login substituí-lo (o veredito pode ser um falso positivo raro)
+      return { isConnected: false, reason: "signed-out", message: auth.SIGNED_OUT_MESSAGE };
+    }
     // offline / erro temporário: mantém a sessão e o perfil local
     return { isConnected: false, reason: result.status };
   });
@@ -187,6 +191,9 @@ function registerAuthHandlers({ secureHandle }) {
     if (result.status === "revoked") {
       if (!staleVerdict(savedCookie)) await auth.purgeCredentials({ full: false });
       return { success: false, revoked: true, error: auth.REVOKED_SESSION_MESSAGE };
+    }
+    if (result.status === "signed-out") {
+      return { success: false, signedOut: true, error: auth.SIGNED_OUT_MESSAGE };
     }
     if (result.status === "offline") {
       return { success: false, offline: true, error: "Sem conexão com os servidores do YouTube. Tente novamente em instantes." };

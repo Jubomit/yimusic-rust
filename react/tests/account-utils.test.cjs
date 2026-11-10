@@ -1,6 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isPremiumFromAccountMenu } = require("../electron/account-utils.cjs");
+const { isPremiumFromAccountMenu, isSignedOutSession } = require("../electron/account-utils.cjs");
+
+test("isSignedOutSession: cookie sem nome e sem biblioteca = desconectada", () => {
+  const base = { isCookie: true, infoOk: true, nameFound: false, playlistsCount: 0, likesCount: 0 };
+  assert.equal(isSignedOutSession(base), true);
+  assert.equal(isSignedOutSession({ ...base, nameFound: true }), false);
+  assert.equal(isSignedOutSession({ ...base, playlistsCount: 3 }), false);
+  assert.equal(isSignedOutSession({ ...base, likesCount: 1 }), false);
+  assert.equal(isSignedOutSession({ ...base, infoOk: false }), false); // erro de parser/rede não prova nada
+  assert.equal(isSignedOutSession({ ...base, isCookie: false }), false); // OAuth nunca tem biblioteca
+});
 
 // Menu de conta realista o bastante (>1000 chars, com compactLinkRenderer)
 const pad = "x".repeat(1200);

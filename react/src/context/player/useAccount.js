@@ -120,6 +120,10 @@ export const useAccount = ({ onDisconnect, showToast }) => {
           } else if (res?.reason === "revoked") {
             setSessionNotice(res.message || "Sua sessão foi revogada. Conecte-se novamente.");
             disconnectAccount();
+          } else if (res?.reason === "signed-out") {
+            // Google trata o cookie como visitante: bloqueia na tela de login com aviso (cofre intacto até o novo login)
+            setSessionNotice(res.message || "Sua conta Google está desconectada. Entre de novo.");
+            disconnectAccount();
           } else if (res?.reason === "vault-unreadable") {
             showToast("Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.", "error");
           } else if (res?.reason === "no-session") {
@@ -156,7 +160,7 @@ export const useAccount = ({ onDisconnect, showToast }) => {
           connectAccount({ ...res.account, lastSync: "Agora mesmo" });
           invalidateYtmCache(); // biblioteca e curtidas em cache ficaram velhas
           showToast("Biblioteca sincronizada", "success");
-        } else if (res?.revoked) {
+        } else if (res?.revoked || res?.signedOut) {
           setSessionNotice(res.error || "Sua sessão foi revogada. Conecte-se novamente.");
           disconnectAccount();
         } else if (res && !res.success) {
