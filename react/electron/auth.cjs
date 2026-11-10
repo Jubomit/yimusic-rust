@@ -16,7 +16,7 @@ const lock = require("./lock.cjs");
 const downloads = require("./downloads.cjs");
 // [FEATURE:DOWNLOADS] FIM
 const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs");
-const { isPremiumFromAccountMenu, isSignedOutSession } = require("./account-utils.cjs");
+const { isPremiumFromAccountMenu, isGuestLibraryError, isSignedOutSession } = require("./account-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
 
@@ -145,14 +145,13 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
 
   let name = "Sua Conta Google";
   let nameFound = false;
-  let infoOk = false;
   let avatar = DEFAULT_AVATAR;
   let playlistsCount = 0;
   let likesCount = 0;
+  let libraryGuestPage = false;
 
   try {
     const info = await yt.account.getInfo();
-    infoOk = true;
     const accountData = info?.contents?.contents?.[0];
     if (accountData?.account_name?.text) {
       name = accountData.account_name.text;
@@ -195,6 +194,7 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
     if (classifyInnertubeError(e) === "revoked") {
       return { status: "revoked" };
     }
+    if (isGuestLibraryError(e)) libraryGuestPage = true;
     console.warn("[Auth] Biblioteca detalhada:", e?.message);
   }
 
@@ -206,8 +206,8 @@ async function fetchAccountWithInnertube(sessionData, { strict = false } = {}) {
   if (strict && typeof sessionData === "string" && !nameFound && !libraryProof) {
     return { status: "unconfirmed" };
   }
-  // Sessão já salva que o Google passou a tratar como visitante (cookie vencido): não é "ok"
-  if (!strict && isSignedOutSession({ isCookie: typeof sessionData === "string", infoOk, nameFound, playlistsCount, likesCount })) {
+  // Cofre com cookie que o Google já trata como visitante (venceu sem 401): sem sinal de conta real
+  if (!strict && isSignedOutSession({ isCookie: typeof sessionData === "string", nameFound, libraryGuestPage, playlistsCount, likesCount })) {
     return { status: "signed-out" };
   }
 

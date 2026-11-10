@@ -144,7 +144,7 @@ function registerAuthHandlers({ secureHandle }) {
       return { isConnected: false, reason: "revoked", message: auth.REVOKED_SESSION_MESSAGE };
     }
     if (result.status === "signed-out") {
-      // Sem purga: o cofre fica até o novo login substituí-lo (o veredito pode ser um falso positivo raro)
+      // Sem purga: o cofre fica até o novo login substituí-lo
       return { isConnected: false, reason: "signed-out", message: auth.SIGNED_OUT_MESSAGE };
     }
     // offline / erro temporário: mantém a sessão e o perfil local

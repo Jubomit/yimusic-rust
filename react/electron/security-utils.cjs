@@ -259,7 +259,39 @@ function parseCookieString(cookie) {
   return out;
 }
 
-const NETWORK_ERROR_RE = /(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_\w+|ERR_TIMED_OUT|socket hang up|network)/i;
+// Cookies que o Google reescreve sozinho com a sessão em uso (rotação). A página do player rotaciona na
+// partição em memória; se o cofre guardar o valor antigo, o Google invalida a sessão ("expira rápido").
+const ROTATING_COOKIE_RE = /^(?:__Secure-[13]PSID(?:TS|CC)|SIDCC)$/;
+
+function isRotatingCookieName(name) {
+  return typeof name === "string" && ROTATING_COOKIE_RE.test(name);
+}
+
+// Aplica à cadeia de cookies do cofre os valores rotacionados ({name, value}). Só atualiza nomes que já
+// existem na sessão ou que são de rotação conhecidos; nome/valor malformado é descartado. Devolve a
+// cadeia nova, ou `null` se nada mudou (nada a gravar).
+function applyRotatedCookies(cookie, rotated) {
+  if (typeof cookie !== "string" || !cookie || !Array.isArray(rotated)) return null;
+  const pairs = parseCookieString(cookie);
+  if (!pairs.length) return null;
+  let changed = false;
+  for (const r of rotated) {
+    if (!r || !isRotatingCookieName(r.name) || !COOKIE_VALUE_RE.test(String(r.value ?? "")) || !r.value) continue;
+    const hit = pairs.find((p) => p.name === r.name);
+    if (hit) {
+      if (hit.value !== r.value) {
+        hit.value = r.value;
+        changed = true;
+      }
+    } else if (pairs.length < 80) {
+      pairs.push({ name: r.name, value: r.value });
+      changed = true;
+    }
+  }
+  return changed ? pairs.map((p) => `${p.name}=${p.value}`).join("; ") : null;
+}
+
+const NETWORK_ERROR_RE =/(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_\w+|ERR_TIMED_OUT|socket hang up|network)/i;
 // Só sinais inequívocos de sessão inválida. 403 NÃO entra: o YouTube devolve 403 por rate limit,
 // verificação de bot e restrição regional sem a sessão ter sido revogada (e "revoked" apaga o cofre).
 const AUTH_ERROR_RE = /(status code 401|must be signed in|not logged in|login required|unauthenticated|unauthorized)/i;
@@ -316,6 +348,8 @@ function sanitizeDownloadTrack(raw) {
 // [FEATURE:DOWNLOADS] FIM
 
 module.exports = {
+  isRotatingCookieName,
+  applyRotatedCookies,
   classifyInnertubeError,
   isVideoId,
   isBrowseId,

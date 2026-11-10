@@ -4,7 +4,7 @@ const { BrowserWindow, session, ipcMain } = require("electron");
 const path = require("path");
 const crypto = require("crypto");
 // [FEATURE:DOWNLOADS] INÍCIO — inclui isLocalMediaUrl para reprodução offline em yimusic-media://
-const { parseCookieString, isHttpOnlyCookieName, isVideoId, isLocalMediaUrl, createRateLimiter } = require("./security-utils.cjs");
+const { parseCookieString, isHttpOnlyCookieName, isRotatingCookieName, applyRotatedCookies, isVideoId, isLocalMediaUrl, createRateLimiter } = require("./security-utils.cjs");
 // [FEATURE:DOWNLOADS] FIM
 
 const PARTITION = "ytm_player"; // sem "persist:" → cookies só em memória (Zero-Plaintext)
@@ -140,6 +140,34 @@ async function doSyncCookies(ses) {
   if (myEpoch === epoch) cookieSig = sig; // sem cookie (ex.: login por código): toca anônimo
 }
 
+// A página do YouTube na janela oculta rotaciona __Secure-*PSIDTS/PSIDCC (e SIDCC) só na partição em memória.
+// Sem gravar de volta, o cofre fica com o valor antigo e o Google invalida a sessão em poucos dias/horas.
+let rotationTimer = null;
+function watchCookieRotation(ses) {
+  ses.cookies.on("changed", (_event, cookie, _cause, removed) => {
+    if (removed || !cookie || !isRotatingCookieName(cookie.name)) return;
+    if (!/(^|\.)youtube\.com$/.test(String(cookie.domain || ""))) return;
+    const myEpoch = epoch;
+    clearTimeout(rotationTimer);
+    rotationTimer = setTimeout(() => {
+      persistRotatedCookies(ses, myEpoch).catch((err) => deps.onError(new Error(`Rotação de cookies: ${err?.message}`)));
+    }, 3000);
+  });
+}
+
+async function persistRotatedCookies(ses, myEpoch) {
+  if (myEpoch !== epoch || !deps.saveSession) return;
+  const raw = deps.sessionProvider();
+  if (typeof raw !== "string" || !raw) return; // sem sessão no cofre (logout/purga): nunca recria
+  const live = await ses.cookies.get({ url: "https://music.youtube.com" });
+  if (myEpoch !== epoch || deps.sessionProvider() !== raw) return; // purga ou login novo durante a leitura
+  const merged = applyRotatedCookies(raw, live.filter((c) => isRotatingCookieName(c.name)));
+  if (!merged) return;
+  deps.saveSession(merged);
+  // O player já tem esses valores: o próximo syncCookies não precisa limpar e recopiar
+  cookieSig = crypto.createHash("sha256").update(merged).digest("hex");
+}
+
 function ensureWindow() {
   if (win && !win.isDestroyed()) return Promise.resolve(win);
   if (!winPromise) {
@@ -160,6 +188,7 @@ async function spawnWindow({ muted = false, warm = false } = {}) {
     ses.setPermissionCheckHandler(() => false);
     ses.setDevicePermissionHandler(() => false);
     ses.on("will-download", (event) => event.preventDefault());
+    watchCookieRotation(ses);
     // [FEATURE:DOWNLOADS] INÍCIO — protocolo local para tocar áudio offline com a mesma cadeia Web Audio DSP
     ses.protocol.handle("yimusic-media", (req) =>
       deps.handlePlayerMediaRequest ? deps.handlePlayerMediaRequest(req) : new Response("Not Found", { status: 404 })

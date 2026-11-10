@@ -4,7 +4,7 @@
 const { app, BrowserWindow, session, Menu, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
-const { loadSecureSession } = require("./vault.cjs");
+const { loadSecureSession, saveSecureSession } = require("./vault.cjs");
 const ytmusic = require("./ytmusic.cjs");
 const player = require("./player.cjs");
 const lock = require("./lock.cjs");
@@ -307,6 +307,8 @@ app.whenReady().then(() => {
   // Player: janela oculta do YouTube Music
   player.init({
     sessionProvider: () => loadSecureSession(),
+    // Grava de volta os cookies que o Google rotacionou na página do player (senão a sessão expira)
+    saveSession: (cookie) => saveSecureSession(cookie),
     getMainWindow,
     isAllowedUrl: isPlayerHost,
     // [FEATURE:DOWNLOADS] INÍCIO — conecta reprodução local híbrida ao motor do player
