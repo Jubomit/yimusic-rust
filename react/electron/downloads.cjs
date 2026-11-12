@@ -176,9 +176,11 @@ async function loadIndex() {
   );
 
   let list = [];
+  let indexOk = false;
   try {
     const raw = JSON.parse(await fs.promises.readFile(indexPath(), "utf8"));
     list = Array.isArray(raw?.tracks) ? raw.tracks : [];
+    indexOk = true;
   } catch {
     // índice ausente ou corrompido: inicia vazio
   }
@@ -204,6 +206,20 @@ async function loadIndex() {
     });
   }
   if (dirty) saveIndex();
+
+  // Órfãos: arquivo de faixa sem entrada no índice (crash entre o rename e o saveIndex).
+  // Só varre com índice lido com sucesso: índice corrompido não pode apagar a biblioteca.
+  if (indexOk) {
+    const sweep = (dir, names, re) =>
+      [...names]
+        .filter((f) => re.test(f) && !entries.has(f.slice(0, 11)))
+        .map((f) => fs.promises.rm(path.join(dir, f), { force: true }).catch(() => {}));
+    await Promise.all([
+      ...sweep(audioDir(), audioNames, /^[\w-]{11}\.(webm|m4a)$/),
+      ...sweep(coversDir(), coverNames, /^[\w-]{11}\.jpg$/),
+      ...sweep(lyricsDir(), lyricsNames, /^[\w-]{11}\.json$/)
+    ]);
+  }
 }
 
 function init(options) {
@@ -407,7 +423,7 @@ async function handlePlayerMediaRequest(req) {
     }
 
     const end = Math.min(total - 1, CHUNK_BYTES * 4 - 1);
-    const buf = readSliceClosed(file, 0, end);
+    const buf = await readSliceClosed(file, 0, end);
     const full = buf.length === total;
     return new Response(buf, {
       status: full ? 200 : 206,
