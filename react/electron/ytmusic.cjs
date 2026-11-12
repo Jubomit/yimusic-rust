@@ -432,7 +432,11 @@ async function playlist(id) {
       console.warn("[YTM] Horário de adição indisponível:", err?.message);
     }
   }
-  if (/^PL/.test(pid)) members.set(pid, { tracks, at: Date.now() });
+  if (/^PL/.test(pid)) {
+    members.delete(pid); // reinserir move para o fim (LRU simples)
+    members.set(pid, { tracks, at: Date.now() });
+    if (members.size > MEMBERS_CACHE_MAX) members.delete(members.keys().next().value);
+  }
   return { id: pid, ...header, tracks, duplicates, editable, complete };
 }
 
@@ -498,6 +502,7 @@ async function setLike({ id, like }) {
 // sem ler a playlist inteira a cada adição. Escrita feita fora do app há menos de 60 s escapa do cache, mas o
 // DEDUPE_OPTION_CHECK do YouTube ainda pega o id idêntico.
 const MEMBERS_TTL_MS = 60_000;
+const MEMBERS_CACHE_MAX = 20;
 const members = new Map(); // pid → { tracks, at }
 const playlistLocks = new Map(); // pid → fim da última operação
 
