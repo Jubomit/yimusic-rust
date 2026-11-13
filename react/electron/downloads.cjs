@@ -164,7 +164,7 @@ async function loadIndex() {
     }
   };
   const dirs = [baseDir(), audioDir(), coversDir(), lyricsDir()];
-  const [rootNames, audioNames, coverNames, lyricsNames] = (await Promise.all(dirs.map(scan))).map(new Set);
+  const [rootNames, audioNames, coverNames, lyricsNames] = (await Promise.all(dirs.map(scan))).map((names) => new Set(names));
 
   // Remove arquivos temporários de sessões interrompidas (.part / .tmp)
   await Promise.all(
