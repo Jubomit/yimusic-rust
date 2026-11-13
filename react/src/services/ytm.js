@@ -3,6 +3,8 @@
 
 export const isYtmAvailable = () => typeof window !== "undefined" && !!window.electronAPI?.ytm;
 
+export const SESSION_LOST_EVENT = "ytm:session-lost";
+
 async function call(method, ...args) {
   if (!isYtmAvailable()) {
     throw new Error("O YouTube Music só está disponível no app desktop (Electron).");
@@ -13,6 +15,9 @@ async function call(method, ...args) {
     err.offline = !!res?.offline;
     err.revoked = !!res?.revoked;
     err.needsCookie = !!res?.needsCookie;
+    err.signedOut = !!res?.signedOut;
+    // Sessão perdida no meio do uso: o useAccount leva o usuário de volta ao login
+    if (err.signedOut || err.revoked) window.dispatchEvent(new CustomEvent(SESSION_LOST_EVENT, { detail: { message: err.message } }));
     err.duplicate = !!res?.duplicate;
     err.version = !!res?.version;
     err.existingTitle = res?.existingTitle || "";
