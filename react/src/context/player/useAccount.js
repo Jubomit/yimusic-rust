@@ -2,7 +2,11 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { invalidateYtmCache } from "../../hooks/useYtm";
 import { useEvent } from "../../hooks/useEvent";
 import { isAccountValid } from "../../utils/account";
+import { SESSION_LOST_EVENT } from "../../services/ytm";
 import { ACCOUNT_KEY, SESSION_KEY, removeKeys } from "./storage";
+
+// Intervalo mínimo entre reconferências da conta com o main (foco, visibilidade e timer)
+const RECHECK_MIN_MS = 10 * 60 * 1000;
 
 const loadStoredAccount = () => {
   try {
@@ -134,7 +138,39 @@ export const useAccount = ({ onDisconnect, showToast }) => {
         })
         .catch((e) => console.warn("Verificação de conta no Electron:", e));
     verify();
-    return () => unsubscribe?.();
+
+    // Sessão derrubada com o app aberto: o main avisa pelas consultas (ytm.js) e reconferimos ao voltar o foco
+    // e de tempos em tempos. Sem conta salva (já deslogada) não há o que fazer.
+    const hasAccount = () => {
+      try {
+        return !!localStorage.getItem(ACCOUNT_KEY);
+      } catch {
+        return false;
+      }
+    };
+    const onSessionLost = (e) => {
+      if (!hasAccount()) return;
+      setSessionNotice(e.detail?.message || "Sua conta Google foi desconectada. Entre de novo.");
+      disconnectAccount();
+    };
+    let lastCheck = Date.now();
+    const recheck = () => {
+      if (!hasAccount() || Date.now() - lastCheck < RECHECK_MIN_MS) return;
+      lastCheck = Date.now();
+      verify();
+    };
+    const onVisible = () => document.visibilityState === "visible" && recheck();
+    window.addEventListener(SESSION_LOST_EVENT, onSessionLost);
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(recheck, RECHECK_MIN_MS);
+    return () => {
+      unsubscribe?.();
+      window.removeEventListener(SESSION_LOST_EVENT, onSessionLost);
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(timer);
+    };
     // Só na montagem (ver comentário acima dos efeitos)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

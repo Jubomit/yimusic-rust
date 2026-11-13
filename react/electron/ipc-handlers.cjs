@@ -33,6 +33,7 @@ const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
 const { writeDevErrorLog } = require("./logging.cjs");
 const { rateLimitFor } = require("./ipc-guard.cjs");
 const auth = require("./auth.cjs");
+const { isGuestLibraryError } = require("./account-utils.cjs");
 // [FEATURE:DOWNLOADS] INÍCIO
 const downloads = require("./downloads.cjs");
 // [FEATURE:DOWNLOADS] FIM
@@ -114,6 +115,23 @@ function registerWindowControls({ isTrustedSender, getMainWindow }) {
 // ==========================================
 // Veredito "revogada" de uma consulta antiga não vale se o cofre mudou (login novo) ou há login em andamento
 const staleVerdict = (checkedCookie) => loadSecureSession() !== checkedCookie || auth.isLoginInProgress();
+
+// Biblioteca de visitante no meio do uso = o Google derrubou a sessão (sem 401). Um erro só não basta
+// (derrubaria conta válida): reconfere o perfil inteiro; consultas simultâneas dividem a mesma checagem.
+let signedOutCheck = null;
+function confirmSignedOut() {
+  if (signedOutCheck) return signedOutCheck;
+  const cookie = loadSecureSession();
+  if (typeof cookie !== "string") return Promise.resolve(false);
+  signedOutCheck = auth
+    .fetchAccountWithInnertube(cookie)
+    .then((r) => r.status === "signed-out" && !staleVerdict(cookie))
+    .catch(() => false)
+    .finally(() => {
+      signedOutCheck = null;
+    });
+  return signedOutCheck;
+}
 
 function registerAuthHandlers({ secureHandle }) {
   // Verificar se há uma conta já salva no cofre ao iniciar
@@ -251,6 +269,9 @@ function registerYtmHandlers({ secureHandle }) {
         const status = auth.classifyInnertubeError(err);
         console.warn(`[YTM] ${channel}:`, redactSecrets(err?.message));
         if (err?.needsCookie) return { success: false, needsCookie: true, error: err.message };
+        if (isGuestLibraryError(err) && (await confirmSignedOut())) {
+          return { success: false, signedOut: true, error: auth.SIGNED_OUT_MESSAGE };
+        }
         // Entrada recusada pela validação: não é falha do YouTube (nem vai para o log de erros)
         if (err?.invalidInput) return { success: false, invalid: true, error: err.message };
         if (err?.duplicate) {
