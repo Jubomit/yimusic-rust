@@ -223,6 +223,13 @@ function scheduleEndMute(force = false) {
   };
   if (!active) {
     scheduledEnd = 0;
+    // Passou do corte (YouTube emendou a próxima, trocou o v=, bufferizou na fronteira ou a faixa já acabou):
+    // segura o silêncio. Voltar a 1 aqui deixava vazar a faixa seguinte até o laço de 250 ms pausar.
+    const pastEnd = !IS_LOCAL_MEDIA && songDuration > 2 && video && !isAd() && video.currentTime >= cutTime();
+    if (!IS_LOCAL_MEDIA && (silenced || hijacked || currentId() !== expectedId || pastEnd)) {
+      g.linearRampToValueAtTime(0, now + 0.02);
+      return;
+    }
     settle();
     return;
   }
