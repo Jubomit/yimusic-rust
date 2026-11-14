@@ -41,7 +41,6 @@ export const TitleBar = ({ searchQuery = "", setSearchQuery = () => {}, activeTa
             <Play size={14} fill="currentColor" strokeWidth={0} />
           </div>
           <span className="logo-text">YiMusic</span>
-          <span className="desktop-tag">PRO</span>
         </div>
 
       </div>
