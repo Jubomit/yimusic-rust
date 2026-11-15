@@ -176,8 +176,9 @@ export const SecurityPanel = () => {
         </span>
       </label>
       <p className="sp-hint">
-        O YiMusic não tem telemetria nem analytics. O login pela janela do Google usa uma identificação de navegador alternativa
-        (contra os termos do Google); o login por código é o fluxo oficial, mas não libera biblioteca nem curtidas.
+        O YiMusic não tem telemetria nem analytics. O login principal abre seu navegador padrão e captura a sessão localmente;
+        a janela sandbox antiga usava uma identificação alternativa (contra os termos do Google). O login por código é oficial,
+        mas não libera biblioteca nem curtidas.
       </p>
     </div>
   );

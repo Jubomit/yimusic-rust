@@ -19,6 +19,7 @@ const {
   isExternalOpenAllowed,
   isLoginNavHost,
   parseCookieString,
+  parseCookieHeader,
   isHttpOnlyCookieName
 } = require("../electron/security-utils.cjs");
 const { PROD_CSP, PROD_CSP_HEADER, DEV_CSP } = require("../electron/csp.cjs");
@@ -136,6 +137,17 @@ test("parseCookieString descarta pares malformados", () => {
     ["A", "B", "F"]
   );
   assert.deepEqual(parseCookieString(undefined), []);
+});
+
+test("parseCookieHeader aceita o cabeçalho Cookie: ou a linha crua", () => {
+  assert.equal(parseCookieHeader("Cookie: A=1; B=2"), "A=1; B=2");
+  assert.equal(parseCookieHeader("  cookie:   A=1; B=2  "), "A=1; B=2");
+  assert.equal(parseCookieHeader("A=1; B=2"), "A=1; B=2");
+  assert.equal(parseCookieHeader("Cookie: A=1;\n B=2"), "A=1; B=2");
+  assert.equal(parseCookieHeader("Accept: */*\nCookie: A=1; B=2\nReferer: x"), "A=1; B=2");
+  assert.equal(parseCookieHeader("Accept: */*\nCookie:\nHost: x"), "");
+  assert.equal(parseCookieHeader("Cookie: A=1; B=2\r"), "A=1; B=2");
+  assert.equal(parseCookieHeader(undefined), "");
 });
 
 test("isHttpOnlyCookieName marca a cadeia de sessão e preserva SAPISID/APISID/PSIDTS legíveis ao JS", () => {
@@ -339,6 +351,8 @@ test("classifyInnertubeError: rede, sessão revogada (401) e o resto; 403 não r
   assert.equal(classifyInnertubeError({ message: "Request failed with status code 401" }), "revoked");
   assert.equal(classifyInnertubeError({ message: "You must be signed in" }), "revoked");
   assert.equal(classifyInnertubeError({ message: "Request failed with status code 403" }), "error");
+  // 403 com "unauthorized" no corpo também não é revogação (rate limit/verificação de bot)
+  assert.equal(classifyInnertubeError({ message: "Request failed with status code 403: Unauthorized" }), "error");
   assert.equal(classifyInnertubeError(undefined), "error");
 });
 

@@ -154,14 +154,14 @@ export const AsyncState = ({ loading, error, onRetry, label = "Carregando do You
 
 // Sessão por código não acessa dados pessoais: oferece reconectar pela janela do Google
 const ReconnectNotice = ({ message }) => {
-  const { reconnectWithCookies } = useAudioPlayer();
+  const { reconnectWithBrowser } = useAudioPlayer();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const handleClick = async () => {
     setBusy(true);
     setFeedback("");
     try {
-      const res = await reconnectWithCookies();
+      const res = await reconnectWithBrowser();
       if (!res?.success && !res?.cancelled) setFeedback(res?.error || "Não foi possível reconectar.");
     } finally {
       setBusy(false);
@@ -174,7 +174,7 @@ const ReconnectNotice = ({ message }) => {
       {feedback && <p>{feedback}</p>}
       <button className="storage-btn" onClick={handleClick} disabled={busy}>
         {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} />}
-        <span>{busy ? "Aguardando login..." : "Reconectar pela janela do Google"}</span>
+        <span>{busy ? "Aguardando login..." : "Reconectar pelo navegador"}</span>
       </button>
     </div>
   );

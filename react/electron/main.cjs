@@ -345,6 +345,7 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => {
+  auth.cancelBrowserLogin();
   player.destroy();
   desktop.destroy();
   // [FEATURE:DOWNLOADS] INÍCIO
