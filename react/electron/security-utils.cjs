@@ -259,6 +259,15 @@ function parseCookieString(cookie) {
   return out;
 }
 
+// Aceita o cabeçalho "Cookie: ..." (copiado do DevTools) ou só a linha de cookies.
+// Devolve a linha normalizada, sem quebras de linha, pronta para parseCookieString.
+function parseCookieHeader(input) {
+  if (typeof input !== "string") return "";
+  // Pega a linha "Cookie:" (inclusive continuação indentada) em um bloco de cabeçalhos; senão usa a entrada crua
+  const match = /(?:^|\n)[ \t]*cookie:[ \t]*([^\n]*(?:\n[ \t]+[^\n]*)*)/i.exec(input);
+  return (match ? match[1] : input).replace(/\s*\n\s*/g, " ").replace(/\r/g, "").trim();
+}
+
 // Cookies que o Google reescreve sozinho com a sessão em uso (rotação). A página do player rotaciona na
 // partição em memória; se o cofre guardar o valor antigo, o Google invalida a sessão ("expira rápido").
 const ROTATING_COOKIE_RE = /^(?:__Secure-[13]PSID(?:TS|CC)|SIDCC)$/;
@@ -294,7 +303,8 @@ function applyRotatedCookies(cookie, rotated) {
 const NETWORK_ERROR_RE =/(fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_\w+|ERR_TIMED_OUT|socket hang up|network)/i;
 // Só sinais inequívocos de sessão inválida. 403 NÃO entra: o YouTube devolve 403 por rate limit,
 // verificação de bot e restrição regional sem a sessão ter sido revogada (e "revoked" apaga o cofre).
-const AUTH_ERROR_RE = /(status code 401|must be signed in|not logged in|login required|unauthenticated|unauthorized)/i;
+// "unauthorized" sozinho também não entra: aparece em 403 e derrubava conta válida.
+const AUTH_ERROR_RE = /(status code 401|must be signed in|not logged in|login required|unauthenticated)/i;
 
 // Classifica a falha para diferenciar "sem internet" de "sessão revogada pelo Google"
 function classifyInnertubeError(err) {
@@ -368,6 +378,7 @@ module.exports = {
   isLoginNavHost,
   isCoverUrl,
   parseCookieString,
+  parseCookieHeader,
   isHttpOnlyCookieName,
   // [FEATURE:DOWNLOADS] INÍCIO
   isLocalMediaUrl,

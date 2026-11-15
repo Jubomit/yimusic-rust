@@ -7,7 +7,7 @@ const { isAppFileUrl, isDevOrigin } = require("./app-env.cjs");
 const { writeDevErrorLog } = require("./logging.cjs");
 
 // Canais que continuam respondendo com o app bloqueado (PIN)
-const LOCK_EXEMPT = new Set(["auth:get-account", "auth:security-status", "app:get-version"]);
+const LOCK_EXEMPT = new Set(["auth:get-account", "auth:security-status", "app:get-version", "auth:cancel-browser-login"]);
 // Purga de pânico responde bloqueado só com security.enc ilegível: única saída sem PIN (apaga, não expõe dados)
 const isLockExempt = (channel) =>
   channel.startsWith("security:") || LOCK_EXEMPT.has(channel) || (channel === "auth:panic-purge" && lock.isUnreadable());
@@ -36,8 +36,11 @@ const RATE_LIMITS = {
   "player:set-compressor": [20, 10_000],
   "auth:google-login": [6, 60_000],
   "auth:google-sandbox-login": [6, 60_000],
+  "auth:browser-login": [6, 60_000],
+  "auth:cancel-browser-login": [10, 10_000],
   "auth:start-device-login": [6, 60_000],
   "auth:sync-library": [6, 60_000],
+  "auth:import-cookie": [6, 60_000],
   "open-external": [10, 10_000],
   "auth:get-account": [10, 10_000],
   "auth:logout": [6, 60_000],

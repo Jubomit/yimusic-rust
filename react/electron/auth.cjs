@@ -1,5 +1,5 @@
-// Autenticação Google: perfil público, login por janela sandbox (cookie) e por código (OAuth TV),
-// revogação no Google e purga local. Ver docs/AUTH_AND_SECURITY.md.
+// Autenticação Google: perfil público, login pelo navegador padrão (cookie via CDP), janela sandbox
+// (legado) e por código (OAuth TV), revogação no Google e purga local. Ver docs/AUTH_AND_SECURITY.md.
 const { BrowserWindow, session } = require("electron");
 const {
   saveSecureSession,
@@ -19,6 +19,7 @@ const { isLoginNavHost, classifyInnertubeError } = require("./security-utils.cjs
 const { isPremiumFromAccountMenu, isGuestLibraryError, isSignedOutSession } = require("./account-utils.cjs");
 const { IS_DEV, CHROME_USER_AGENT, openExternalSafe, apiFetch, netFetch, wipeNetPartitions } = require("./app-env.cjs");
 const { writeDevErrorLog, wipeLogs } = require("./logging.cjs");
+const browserLogin = require("./browser-login.cjs");
 
 let getMainWindow = () => null;
 function init({ getMainWindow: getter }) {
@@ -34,12 +35,10 @@ function sendToMain(channel, payload) {
 }
 
 // User-Agent da janela de autenticação.
-// O Google cruza o User-Agent "Chrome" com os Client Hints (Sec-CH-UA) e com APIs exclusivas do Chrome;
-// no Electron essas informações não batem e o login é bloqueado ("Navegador não seguro").
-// Um User-Agent Firefox é coerente com a AUSÊNCIA de Client Hints (o Firefox não os envia),
-// o que elimina a inconsistência mais usada na detecção. Atualize a versão periodicamente.
-const AUTH_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0";
+// Usa o Chrome com a versão real do Chromium embutido: o UA e os Client Hints (Sec-CH-UA) ficam
+// coerentes. O UA Firefox anterior não batia com navigator.vendor/Client Hints do Chromium e o
+// Google passou a recusar o login em /signin/rejected.
+const AUTH_USER_AGENT = CHROME_USER_AGENT;
 
 // Partição dedicada da janela de login.
 // SEM o prefixo "persist:" → os cookies vivem apenas em memória e nunca são gravados no
@@ -59,7 +58,7 @@ const AUTH_CONFIRM_DELAY_MS = 1500;
 const AUTH_REJECTED_PATH_RE = /\/signin\/(?:v\d\/)?rejected|\/signin\/(?:v\d\/)?deniedsigninrejected/i;
 
 const REJECTED_BROWSER_MESSAGE =
-  "O Google recusou a janela de login deste app. Use \"Entrar com código (sem biblioteca da conta)\" abaixo do botão.";
+  "O Google recusou a janela de login deste app. Use \"Colar cookies do navegador\" nas opções avançadas ou o login por código.";
 
 const REVOKED_SESSION_MESSAGE =
   "Sua sessão do Google foi encerrada ou revogada (ex.: troca de senha ou logout remoto). " +
@@ -235,13 +234,9 @@ function getAuthSession() {
     authSessionConfigured = true;
     authSession.setUserAgent(AUTH_USER_AGENT);
 
-    // Cabeçalhos coerentes: UA Firefox e nenhum Client Hint do Chromium
+    // UA Chrome coerente com os Client Hints do Chromium embutido (sem remover sec-ch-ua*)
     authSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      const headers = { ...details.requestHeaders };
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase().startsWith("sec-ch-ua")) delete headers[key];
-      }
-      headers["User-Agent"] = AUTH_USER_AGENT;
+      const headers = { ...details.requestHeaders, "User-Agent": AUTH_USER_AGENT };
       callback({ cancel: false, requestHeaders: headers });
     });
 
@@ -504,7 +499,7 @@ function startSecureGoogleLogin() {
           captured = true;
           if (!authWindow.isDestroyed()) authWindow.destroy();
           wipeAuthSession();
-          settle({ success: false, error: REJECTED_BROWSER_MESSAGE });
+          settle({ success: false, reason: "browser-rejected", error: REJECTED_BROWSER_MESSAGE });
           return;
         }
         tryFinalize();
@@ -719,6 +714,107 @@ function startGoogleDeviceLogin() {
   });
 }
 
+let pendingBrowserLogin = null;
+let activeBrowserLogin = null;
+
+// Cancela o login pelo navegador (fecha a janela e apaga o perfil temporário)
+function cancelBrowserLogin() {
+  if (!activeBrowserLogin) return;
+  try {
+    activeBrowserLogin.cancel();
+  } catch {}
+  activeBrowserLogin = null;
+}
+
+/**
+ * Login automático pelo navegador padrão (Chromium). Abre uma janela real com perfil temporário,
+ * captura os cookies via CDP, valida no Innertube e sela no cofre. Sem copiar/colar do DevTools.
+ */
+function startBrowserLogin() {
+  if (pendingBrowserLogin) return pendingBrowserLogin;
+
+  pendingBrowserLogin = (async () => {
+    const browser = browserLogin.findChromiumBrowser();
+    if (!browser) {
+      return {
+        success: false,
+        reason: "no-browser",
+        error: "Nenhum navegador Chromium encontrado. Use \"Colar cookies do navegador\" nas opções avançadas."
+      };
+    }
+
+    let cancelled = false;
+    const capture = browserLogin.captureCookies({
+      executable: browser.executable,
+      loginUrl: AUTH_LOGIN_URL,
+      timeoutMs: AUTH_LOGIN_TIMEOUT_MS
+    });
+    activeBrowserLogin = {
+      cancel: () => {
+        cancelled = true;
+        capture.cancel();
+      }
+    };
+
+    try {
+      const captured = await capture.promise;
+      if (cancelled || captured.cancelled) return { success: false, cancelled: true };
+      if (captured.error) {
+        return { success: false, reason: captured.reason || "error", error: captured.error };
+      }
+
+      let result = await fetchAccountWithInnertube(captured.cookieString, { strict: true });
+      for (
+        let attempt = 1;
+        !cancelled && attempt < AUTH_CONFIRM_ATTEMPTS && (result.status === "unconfirmed" || result.status === "error");
+        attempt++
+      ) {
+        await new Promise((r) => setTimeout(r, AUTH_CONFIRM_DELAY_MS));
+        if (cancelled) return { success: false, cancelled: true };
+        result = await fetchAccountWithInnertube(captured.cookieString, { strict: true });
+      }
+
+      if (cancelled) return { success: false, cancelled: true };
+      if (result.status === "offline") {
+        return { success: false, reason: "offline", error: "Sem conexão para confirmar a sessão. Verifique a internet e tente de novo." };
+      }
+      if (result.status !== "ok") {
+        writeDevErrorLog({
+          source: "BACKEND",
+          type: "BrowserLoginNotConfirmed",
+          message: `Sessão do navegador não confirmada (status: ${result.status}).`,
+          extra: { browser: browser.name }
+        });
+        return {
+          success: false,
+          reason: "validation-failed",
+          error: "O Google não confirmou a sessão do navegador. Tente novamente."
+        };
+      }
+
+      try {
+        saveSecureSession(captured.cookieString);
+      } catch (err) {
+        return { success: false, reason: "vault-failed", error: "Não foi possível selar a sessão no cofre DPAPI: " + err.message };
+      }
+      return { success: true, account: result.account || buildFallbackProfile(), browser: browser.name };
+    } finally {
+      activeBrowserLogin = null;
+    }
+  })()
+    .catch((err) => ({
+      success: false,
+      reason: "launch-failed",
+      error: err?.message || "Falha ao abrir o navegador."
+    }))
+    .finally(() => {
+      activeBrowserLogin = null;
+      pendingBrowserLogin = null;
+    });
+
+  return pendingBrowserLogin;
+}
+
 /**
  * Encerra a sessão também no servidor do Google (melhor esforço, 5 s).
  * - OAuth: revoga o refresh/access token no endpoint oficial.
@@ -764,8 +860,9 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   // Fecha uma janela de login aberta, se houver
   if (activeAuthWindow && !activeAuthWindow.isDestroyed()) activeAuthWindow.destroy();
 
-  // Login por código em andamento não pode regravar o cofre depois da purga
+  // Login por código ou pelo navegador em andamento não pode regravar o cofre depois da purga
   cancelDeviceLogin();
+  cancelBrowserLogin();
 
   // Guarda a sessão em memória para revogar no Google DEPOIS da purga local (a revogação pode levar 5 s)
   const sessionToRevoke = revoke ? loadSecureSession() : null;
@@ -811,9 +908,15 @@ async function purgeCredentials({ full = false, revoke = false } = {}) {
   return report;
 }
 
-// Há login em andamento (janela do Google aberta ou código de dispositivo pendente)?
+// Há login em andamento (janela sandbox, navegador externo ou código de dispositivo pendente)?
 function isLoginInProgress() {
-  return !!pendingLogin || !!activeDeviceAuth || !!(activeAuthWindow && !activeAuthWindow.isDestroyed());
+  return (
+    !!pendingLogin ||
+    !!pendingBrowserLogin ||
+    !!activeBrowserLogin ||
+    !!activeDeviceAuth ||
+    !!(activeAuthWindow && !activeAuthWindow.isDestroyed())
+  );
 }
 
 module.exports = {
@@ -825,6 +928,8 @@ module.exports = {
   classifyInnertubeError,
   fetchAccountWithInnertube,
   startSecureGoogleLogin,
+  startBrowserLogin,
+  cancelBrowserLogin,
   startGoogleDeviceLogin,
   cancelDeviceLogin,
   purgeCredentials

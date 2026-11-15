@@ -38,9 +38,13 @@ export const GoogleLoginScreen = () => {
   const [codeCopied, setCodeCopied] = useState(false);
 
   const [showAdvancedMode, setShowAdvancedMode] = useState(false);
+  const [browserLoginActive, setBrowserLoginActive] = useState(false);
 
   const isElectron = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
-  const hasDevCookieMethod = typeof window !== "undefined" && typeof window.electronAPI?.devLoginWithCookie === "function";
+  const canImportCookie =
+    typeof window !== "undefined" &&
+    (typeof window.electronAPI?.importCookie === "function" ||
+      typeof window.electronAPI?.devLoginWithCookie === "function");
 
   // Eventos do Device Code vindos do processo principal
   useEffect(() => {
@@ -123,34 +127,50 @@ export const GoogleLoginScreen = () => {
     }
   };
 
-  // Login principal: janela segura do Google (sessão por cookie, libera biblioteca e curtidas)
-  const handleSandboxLogin = async () => {
+  // Login principal: abre o navegador padrão (Chromium) e captura os cookies via CDP.
+  // Libera biblioteca e curtidas sem copiar/colar do DevTools.
+  const handleBrowserLogin = async () => {
     setIsLoading(true);
     setLoginError("");
     setDeviceAuthData(null);
     if (sessionNotice && setSessionNotice) setSessionNotice("");
 
-    if (!isElectron || !window.electronAPI?.loginGoogleSandbox) {
+    if (!isElectron || !window.electronAPI?.loginGoogleBrowser) {
       setIsLoading(false);
-      setLoginError("O login pela janela do Google só está disponível no app desktop.");
+      setLoginError("O login pelo navegador só está disponível no app desktop.");
       return;
     }
 
-    setLoadingStep("Aguardando login na janela do Google...");
+    setBrowserLoginActive(true);
+    setLoadingStep("Aguardando login no navegador...");
     try {
-      const result = await window.electronAPI.loginGoogleSandbox();
+      const result = await window.electronAPI.loginGoogleBrowser();
       if (result?.success && result?.account && isAccountValid(result.account)) {
         setLoadingStep("Sessão autenticada! Sincronizando biblioteca...");
         setTimeout(() => connectAccount(result.account), 400);
         return;
       }
-      if (!result?.cancelled && result?.error) setLoginError(result.error);
-      else if (result?.success) setLoginError("O Google confirmou o login, mas o perfil recebido é inválido. Tente de novo.");
+      if (!result?.cancelled && result?.error) {
+        setLoginError(result.error);
+        // Sem navegador compatível ou falha ao abrir: mostra a importação de cookies como saída
+        if (result?.reason === "no-browser" || result?.reason === "launch-failed") setShowAdvancedMode(true);
+      } else if (result?.success) {
+        setLoginError("O Google confirmou o login, mas o perfil recebido é inválido. Tente de novo.");
+      }
     } catch (err) {
       setLoginError(err?.message || "Não foi possível comunicar com o serviço de autenticação.");
     } finally {
       setIsLoading(false);
       setLoadingStep("");
+      setBrowserLoginActive(false);
+    }
+  };
+
+  const handleCancelBrowserLogin = async () => {
+    if (isElectron && window.electronAPI?.cancelBrowserLogin) {
+      try {
+        await window.electronAPI.cancelBrowserLogin();
+      } catch {}
     }
   };
 
@@ -272,13 +292,25 @@ export const GoogleLoginScreen = () => {
           <button
             type="button"
             className="google-btn-official"
-            onClick={handleSandboxLogin}
+            onClick={handleBrowserLogin}
             disabled={isLoading}
             id="btn-google-login-native"
           >
             {isLoading ? <RefreshCw size={20} className="animate-spin" /> : <GoogleLogo />}
             <span>{isLoading ? (loadingStep || "Autenticando...") : "Entrar com o Google"}</span>
           </button>
+        )}
+
+        {browserLoginActive && (
+          <>
+            <p className="lg-security">
+              <Info size={16} aria-hidden="true" />
+              <span>Faça login na janela do navegador. O app continua sozinho quando detectar a sessão.</span>
+            </p>
+            <button type="button" className="lg-ghost-btn" onClick={handleCancelBrowserLogin} id="btn-cancel-browser-login">
+              Cancelar login no navegador
+            </button>
+          </>
         )}
 
         {!deviceAuthData && !isLoading && isElectron && (
@@ -289,10 +321,10 @@ export const GoogleLoginScreen = () => {
 
         <p className="lg-security">
           <Lock size={16} aria-hidden="true" />
-          <span>Sua senha nunca passa pelo app. Sessão criptografada neste computador.</span>
+          <span>O login acontece no seu navegador. Sessão criptografada neste computador.</span>
         </p>
 
-        {(!isElectron || hasDevCookieMethod) && !deviceAuthData && (
+        {(!isElectron || canImportCookie) && !deviceAuthData && (
           <div className="lg-advanced">
             <button
               type="button"
@@ -308,7 +340,7 @@ export const GoogleLoginScreen = () => {
             {showAdvancedMode && (
               <CookieImportForm
                 isElectron={isElectron}
-                hasDevCookieMethod={hasDevCookieMethod}
+                canImportCookie={canImportCookie}
                 isLoading={isLoading}
                 loadingStep={loadingStep}
                 setIsLoading={setIsLoading}

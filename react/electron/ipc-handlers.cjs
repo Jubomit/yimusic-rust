@@ -4,7 +4,6 @@ const { app, ipcMain, screen } = require("electron");
 const {
   saveSecureSession,
   loadSecureSession,
-  clearSecureSession,
   hasSecureSession,
   isEncryptionAvailable,
   looksLikeAuthenticatedSession,
@@ -27,6 +26,8 @@ const {
   redactSecrets,
   createRateLimiter,
   isCoverUrl,
+  parseCookieString,
+  parseCookieHeader,
   sanitizeDownloadTrack // [FEATURE:DOWNLOADS]
 } = require("./security-utils.cjs");
 const { IS_DEV, openExternalSafe } = require("./app-env.cjs");
@@ -152,7 +153,12 @@ function registerAuthHandlers({ secureHandle }) {
       return { isConnected: false, reason: "no-session" };
     }
 
-    const result = await auth.fetchAccountWithInnertube(savedCookie);
+    let result = await auth.fetchAccountWithInnertube(savedCookie);
+    if (result.status === "revoked") {
+      // 401 isolado pode ser transitório (rate limit/verificação): confirma de novo antes de apagar o cofre
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!staleVerdict(savedCookie)) result = await auth.fetchAccountWithInnertube(savedCookie);
+    }
     if (result.status === "ok") {
       return { isConnected: true, account: result.account };
     }
@@ -207,7 +213,7 @@ function registerAuthHandlers({ secureHandle }) {
       return { success: true, account: result.account };
     }
     if (result.status === "revoked") {
-      if (!staleVerdict(savedCookie)) await auth.purgeCredentials({ full: false });
+      // Não purga aqui: um 401 isolado pode ser transitório. O auth:get-account confirma e purga.
       return { success: false, revoked: true, error: auth.REVOKED_SESSION_MESSAGE };
     }
     if (result.status === "signed-out") {
@@ -229,32 +235,46 @@ function registerAuthHandlers({ secureHandle }) {
   // Redireciona auth:google-login para o Device Flow oficial
   secureHandle("auth:google-login", async () => auth.startGoogleDeviceLogin());
   secureHandle("auth:google-sandbox-login", async () => auth.startSecureGoogleLogin());
+  // Login automático pelo navegador padrão (Chromium) com captura via CDP
+  secureHandle("auth:browser-login", async () => auth.startBrowserLogin());
+  secureHandle("auth:cancel-browser-login", async () => {
+    auth.cancelBrowserLogin();
+    return { success: true };
+  });
 
-  // [SOMENTE DESENVOLVIMENTO] Importação manual de cookie — indisponível no app de produção
-  if (IS_DEV) {
-    secureHandle("auth:dev-login-with-cookie", async (_event, cookieString) => {
-      if (!cookieString || typeof cookieString !== "string" || cookieString.trim().length < 10) {
-        return { success: false, error: "O cookie fornecido está vazio ou é inválido." };
-      }
-      const trimmedCookie = cookieString.trim();
-      if (!looksLikeAuthenticatedSession(trimmedCookie)) {
-        return { success: false, error: "O cookie não contém tokens de autenticação (SAPISID/SID)." };
-      }
+  // Importação manual de cookie — fallback quando o Google recusa a janela sandbox.
+  // O cookie é validado antes de substituir o cofre: um cookie inválido não derruba a sessão atual.
+  const importCookie = async (_event, cookieString) => {
+    if (!cookieString || typeof cookieString !== "string") {
+      return { success: false, error: "O cookie fornecido está vazio ou é inválido." };
+    }
+    // Aceita o cabeçalho inteiro ("Cookie: ...") ou só a linha de cookies e normaliza os pares
+    const headerLine = parseCookieHeader(cookieString);
+    const trimmedCookie = parseCookieString(headerLine)
+      .map((p) => `${p.name}=${p.value}`)
+      .join("; ");
+    if (trimmedCookie.length < 10 || !looksLikeAuthenticatedSession(trimmedCookie)) {
+      return { success: false, error: "O cookie não contém tokens de autenticação (SAPISID/SID)." };
+    }
 
-      try {
-        saveSecureSession(trimmedCookie);
-      } catch (err) {
-        return { success: false, error: "Não foi possível selar a sessão no cofre DPAPI: " + err.message };
-      }
+    const result = await auth.fetchAccountWithInnertube(trimmedCookie, { strict: true });
+    if (result.status === "offline") {
+      return { success: false, error: "Sem conexão para validar o cookie. Verifique a internet e tente de novo." };
+    }
+    if (result.status !== "ok") {
+      return { success: false, error: "O Google não confirmou este cookie (sessão expirada ou inválida)." };
+    }
 
-      const result = await auth.fetchAccountWithInnertube(trimmedCookie);
-      if (result.status === "revoked") {
-        clearSecureSession();
-        return { success: false, error: "O Google recusou este cookie (sessão expirada ou inválida)." };
-      }
-      return { success: true, account: result.account || auth.buildFallbackProfile() };
-    });
-  }
+    try {
+      saveSecureSession(trimmedCookie);
+    } catch (err) {
+      return { success: false, error: "Não foi possível selar a sessão no cofre DPAPI: " + err.message };
+    }
+    return { success: true, account: result.account || auth.buildFallbackProfile() };
+  };
+  secureHandle("auth:import-cookie", importCookie);
+  // Compatibilidade com o canal antigo de desenvolvimento
+  if (IS_DEV) secureHandle("auth:dev-login-with-cookie", importCookie);
 }
 
 // ==========================================

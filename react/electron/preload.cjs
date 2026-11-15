@@ -10,6 +10,8 @@ const api = {
   // Autenticação Segura
   loginGoogle: () => ipcRenderer.invoke("auth:google-login"),
   loginGoogleSandbox: () => ipcRenderer.invoke("auth:google-sandbox-login"),
+  loginGoogleBrowser: () => ipcRenderer.invoke("auth:browser-login"),
+  cancelBrowserLogin: () => ipcRenderer.invoke("auth:cancel-browser-login"),
   startDeviceLogin: () => ipcRenderer.invoke("auth:start-device-login"),
   cancelDeviceLogin: () => ipcRenderer.invoke("auth:cancel-device-login"),
   onDeviceCode: (callback) => {
@@ -31,6 +33,8 @@ const api = {
   panicPurge: () => ipcRenderer.invoke("auth:panic-purge"),
   getAccount: () => ipcRenderer.invoke("auth:get-account"),
   syncLibrary: () => ipcRenderer.invoke("auth:sync-library"),
+  // Fallback quando o Google recusa a janela sandbox: importa o cabeçalho Cookie do navegador
+  importCookie: (cookie) => ipcRenderer.invoke("auth:import-cookie", cookie),
   getSecurityStatus: () => ipcRenderer.invoke("auth:security-status"),
   // YouTube Music (dados públicos já normalizados; sem tokens)
   ytm: {

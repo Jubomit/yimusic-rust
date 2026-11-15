@@ -42,19 +42,28 @@ test("abre na tela de login com a ponte segura", { timeout: 60_000 }, async () =
       noRequire: typeof window.require === "undefined",
       noProcess: typeof window.process === "undefined",
       devApi: typeof window.electronAPI.devLoginWithCookie,
+      importCookie: typeof window.electronAPI.importCookie,
+      browserLogin: typeof window.electronAPI.loginGoogleBrowser,
+      cancelBrowserLogin: typeof window.electronAPI.cancelBrowserLogin,
       desktop: typeof window.electronAPI.desktop?.onMediaAction
     }));
-    assert.deepEqual(bridge, { frozen: true, noRequire: true, noProcess: true, devApi: "undefined", desktop: "function" });
+    assert.deepEqual(bridge, { frozen: true, noRequire: true, noProcess: true, devApi: "undefined", importCookie: "function", browserLogin: "function", cancelBrowserLogin: "function", desktop: "function" });
 
     // Entrada inválida é recusada no main
     const bad = await page.evaluate(async () => ({
       playlist: await window.electronAPI.ytm.playlist("../../etc"),
       external: await window.electronAPI.openExternal("https://evil.example.com/"),
-      create: await window.electronAPI.ytm.createPlaylist("", "abc")
+      create: await window.electronAPI.ytm.createPlaylist("", "abc"),
+      cookieEmpty: await window.electronAPI.importCookie(""),
+      cookieType: await window.electronAPI.importCookie(123),
+      cookieNoToken: await window.electronAPI.importCookie("PREF=tz=America.Sao_Paulo")
     }));
     assert.equal(bad.playlist.success, false);
     assert.equal(bad.external.success, false);
     assert.equal(bad.create.success, false);
+    assert.equal(bad.cookieEmpty.success, false);
+    assert.equal(bad.cookieType.success, false);
+    assert.equal(bad.cookieNoToken.success, false);
 
     // Edição de playlist: ids malformados, playlists que não são do usuário (LM, RD, álbum) e setVideoId inválido
     // são recusados antes de qualquer pedido ao YouTube (sem conta, nada mais responderia sucesso)

@@ -5,7 +5,7 @@ import { isAccountValid } from "../utils/account";
 // Importação manual de sessão por cookies (modo avançado / desenvolvedor)
 export const CookieImportForm = ({
   isElectron,
-  hasDevCookieMethod,
+  canImportCookie,
   isLoading,
   loadingStep,
   setIsLoading,
@@ -60,9 +60,10 @@ export const CookieImportForm = ({
     setLoginError("");
     setLoadingStep("Validando credenciais com o cofre de segurança...");
 
-    if (isElectron && hasDevCookieMethod) {
+    if (isElectron && canImportCookie) {
       try {
-        const result = await window.electronAPI.devLoginWithCookie(trimmed);
+        const importCookie = window.electronAPI.importCookie || window.electronAPI.devLoginWithCookie;
+        const result = await importCookie(trimmed);
         if (result?.success && result?.account && isAccountValid(result.account)) {
           setLoadingStep("Autenticado! Sincronizando...");
           setTimeout(() => connectAccount(result.account), 500);
