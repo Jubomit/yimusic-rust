@@ -473,7 +473,7 @@ Write-Output "TIMEOUT"
  * 2. fecha, reabre o MESMO perfil com CDP e lê os cookies.
  * Retorna { promise, cancel }.
  */
-function captureCookies({ executable, loginUrl, timeoutMs = 10 * 60 * 1000 }) {
+function captureCookies({ executable, loginUrl, timeoutMs = 10 * 60 * 1000, onProgress = () => {} }) {
   let cancelled = false;
   let child = null;
   let profileDir = null;
@@ -519,6 +519,7 @@ function captureCookies({ executable, loginUrl, timeoutMs = 10 * 60 * 1000 }) {
       if (outcome === "timeout") return { error: "O login demorou demais e foi cancelado. Tente de novo.", reason: "timeout" };
       if (outcome === "error") return { error: "Não foi possível acompanhar a janela do navegador.", reason: "launch-failed" };
 
+      onProgress("Login detectado! Capturando a sessão...");
       // Fase 2: fecha o navegador (taskkill sem /F envia WM_CLOSE para gravar cookies) e reabre com CDP.
       closeBrowser(child);
       await waitForExit(child, 3000);

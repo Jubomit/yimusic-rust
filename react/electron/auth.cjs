@@ -747,7 +747,8 @@ function startBrowserLogin() {
     const capture = browserLogin.captureCookies({
       executable: browser.executable,
       loginUrl: AUTH_LOGIN_URL,
-      timeoutMs: AUTH_LOGIN_TIMEOUT_MS
+      timeoutMs: AUTH_LOGIN_TIMEOUT_MS,
+      onProgress: (step) => sendToMain("auth:browser-login-progress", step)
     });
     activeBrowserLogin = {
       cancel: () => {
@@ -762,6 +763,15 @@ function startBrowserLogin() {
       if (captured.error) {
         return { success: false, reason: captured.reason || "error", error: captured.error };
       }
+
+      // Usuário estava no navegador: traz o app de volta para a frente
+      const mainWindow = getMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      sendToMain("auth:browser-login-progress", "Validando a conta no YouTube Music...");
 
       let result = await fetchAccountWithInnertube(captured.cookieString, { strict: true });
       for (

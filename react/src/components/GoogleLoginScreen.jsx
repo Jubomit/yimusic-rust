@@ -143,6 +143,7 @@ export const GoogleLoginScreen = () => {
 
     setBrowserLoginActive(true);
     setLoadingStep("Aguardando login no navegador...");
+    const unProgress = window.electronAPI.onBrowserLoginProgress?.(setLoadingStep);
     try {
       const result = await window.electronAPI.loginGoogleBrowser();
       if (result?.success && result?.account && isAccountValid(result.account)) {
@@ -160,6 +161,7 @@ export const GoogleLoginScreen = () => {
     } catch (err) {
       setLoginError(err?.message || "Não foi possível comunicar com o serviço de autenticação.");
     } finally {
+      unProgress?.();
       setIsLoading(false);
       setLoadingStep("");
       setBrowserLoginActive(false);
