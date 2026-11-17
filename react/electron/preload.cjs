@@ -12,6 +12,11 @@ const api = {
   loginGoogleSandbox: () => ipcRenderer.invoke("auth:google-sandbox-login"),
   loginGoogleBrowser: () => ipcRenderer.invoke("auth:browser-login"),
   cancelBrowserLogin: () => ipcRenderer.invoke("auth:cancel-browser-login"),
+  onBrowserLoginProgress: (callback) => {
+    const handler = (_event, step) => callback(step);
+    ipcRenderer.on("auth:browser-login-progress", handler);
+    return () => ipcRenderer.removeListener("auth:browser-login-progress", handler);
+  },
   startDeviceLogin: () => ipcRenderer.invoke("auth:start-device-login"),
   cancelDeviceLogin: () => ipcRenderer.invoke("auth:cancel-device-login"),
   onDeviceCode: (callback) => {
