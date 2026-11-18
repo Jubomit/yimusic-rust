@@ -1,0 +1,301 @@
+use serde::Serialize;
+use tauri::{State, WebviewWindow};
+use yimusic_core::innertube::parse::{is_channel_id, is_video_id};
+use yimusic_core::innertube::playlist_utils::is_set_video_id;
+use yimusic_core::service::clean_text;
+use yimusic_types::{
+    AppError, ArtistData, HomeData, LibraryData, LyricsData, PlaylistData, RelatedData,
+};
+
+use crate::state::AppState;
+use crate::MAIN_WINDOW;
+
+type CmdResult<T> = Result<T, AppError>;
+
+fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
+    if window.label() != MAIN_WINDOW {
+        return Err(AppError::new("forbidden", "Janela não autorizada."));
+    }
+    crate::auth::ensure_unlocked(state)?;
+    if !state.rate.allow(command) {
+        return Err(AppError::new(
+            "rate_limited",
+            "Muitas solicitações seguidas. Aguarde um instante.",
+        ));
+    }
+    Ok(())
+}
+
+fn browse_id(id: &str) -> CmdResult<&str> {
+    let ok = (2..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then_some(id).ok_or_else(AppError::invalid)
+}
+
+fn video_id(id: &str) -> CmdResult<&str> {
+    is_video_id(id).then_some(id).ok_or_else(AppError::invalid)
+}
+
+#[tauri::command]
+pub async fn ytm_home(window: WebviewWindow, state: State<'_, AppState>) -> CmdResult<HomeData> {
+    guard(&window, &state, "ytm_home")?;
+    state.ytm.home().await
+}
+
+#[tauri::command]
+pub async fn ytm_library(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<LibraryData> {
+    guard(&window, &state, "ytm_library")?;
+    state.ytm.library().await
+}
+
+#[tauri::command]
+pub async fn ytm_liked(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<PlaylistData> {
+    guard(&window, &state, "ytm_liked")?;
+    state.ytm.liked().await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<PlaylistData> {
+    guard(&window, &state, "ytm_playlist")?;
+    state.ytm.playlist(browse_id(&id)?).await
+}
+
+#[tauri::command]
+pub async fn ytm_album(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<PlaylistData> {
+    guard(&window, &state, "ytm_album")?;
+    state.ytm.album(browse_id(&id)?).await
+}
+
+#[tauri::command]
+pub async fn ytm_artist(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<ArtistData> {
+    guard(&window, &state, "ytm_artist")?;
+    if !is_channel_id(&id) {
+        return Err(AppError::invalid());
+    }
+    state.ytm.artist(&id).await
+}
+
+#[tauri::command]
+pub async fn ytm_related(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<RelatedData> {
+    guard(&window, &state, "ytm_related")?;
+    state.ytm.related(video_id(&id)?).await
+}
+
+#[tauri::command]
+pub async fn ytm_like(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+    like: bool,
+) -> CmdResult<()> {
+    guard(&window, &state, "ytm_like")?;
+    state.ytm.like(video_id(&id)?, like).await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_add(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+    video_id: String,
+    force: Option<bool>,
+) -> CmdResult<()> {
+    guard(&window, &state, "ytm_playlist_add")?;
+    let vid = self::video_id(&video_id)?;
+    state
+        .ytm
+        .playlist_add(browse_id(&playlist_id)?, vid, force == Some(true))
+        .await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_remove(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+    video_id: String,
+    set_video_id: Option<String>,
+) -> CmdResult<String> {
+    guard(&window, &state, "ytm_playlist_remove")?;
+    if set_video_id.as_deref().is_some_and(|s| !is_set_video_id(s)) {
+        return Err(AppError::invalid());
+    }
+    let vid = self::video_id(&video_id)?;
+    state
+        .ytm
+        .playlist_remove(browse_id(&playlist_id)?, vid, set_video_id.as_deref())
+        .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceResult {
+    old_set_video_id: String,
+    new_set_video_id: String,
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_replace(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+    old_video_id: String,
+    old_set_video_id: Option<String>,
+    new_video_id: String,
+    force: Option<bool>,
+) -> CmdResult<ReplaceResult> {
+    guard(&window, &state, "ytm_playlist_replace")?;
+    if old_set_video_id
+        .as_deref()
+        .is_some_and(|s| !is_set_video_id(s))
+    {
+        return Err(AppError::invalid());
+    }
+    let (old_set, new_set) = state
+        .ytm
+        .playlist_replace(
+            browse_id(&playlist_id)?,
+            video_id(&old_video_id)?,
+            old_set_video_id.as_deref(),
+            video_id(&new_video_id)?,
+            force == Some(true),
+        )
+        .await?;
+    Ok(ReplaceResult {
+        old_set_video_id: old_set,
+        new_set_video_id: new_set,
+    })
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_dedupe(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> CmdResult<usize> {
+    guard(&window, &state, "ytm_playlist_dedupe")?;
+    state.ytm.playlist_dedupe(browse_id(&playlist_id)?).await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_update(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+    title: Option<String>,
+    description: Option<String>,
+) -> CmdResult<()> {
+    guard(&window, &state, "ytm_playlist_update")?;
+    if title.is_none() && description.is_none() {
+        return Err(AppError::invalid());
+    }
+    let description = description.map(|d| clean_text(&d, 1000));
+    state
+        .ytm
+        .playlist_update(
+            browse_id(&playlist_id)?,
+            title.as_deref(),
+            description.as_deref(),
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_delete(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> CmdResult<()> {
+    guard(&window, &state, "ytm_playlist_delete")?;
+    state.ytm.playlist_delete(browse_id(&playlist_id)?).await
+}
+
+#[tauri::command]
+pub async fn ytm_playlist_create(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    title: String,
+    video_ids: Vec<String>,
+) -> CmdResult<String> {
+    guard(&window, &state, "ytm_playlist_create")?;
+    if video_ids.is_empty() || video_ids.len() > 200 {
+        return Err(AppError::invalid());
+    }
+    state.ytm.playlist_create(&title, &video_ids).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ytm_lyrics(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    duration: Option<f64>,
+) -> CmdResult<LyricsData> {
+    guard(&window, &state, "ytm_lyrics")?;
+    let id = if is_video_id(&id) { id } else { String::new() };
+    let duration = duration
+        .filter(|d| d.is_finite())
+        .unwrap_or(0.0)
+        .clamp(0.0, 24.0 * 3600.0);
+    let external = state.lock().lyrics_external();
+    Ok(state
+        .ytm
+        .lyrics(
+            &id,
+            &clean_text(&title, 200),
+            &clean_text(&artist, 200),
+            &clean_text(album.as_deref().unwrap_or(""), 200),
+            duration,
+            external,
+        )
+        .await)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverColorResult {
+    color: String,
+    secondary_color: String,
+}
+
+#[tauri::command]
+pub async fn ytm_cover_color(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    url: String,
+) -> CmdResult<CoverColorResult> {
+    guard(&window, &state, "ytm_cover_color")?;
+    let (color, secondary_color) = state.ytm.cover_colors(&url).await?;
+    Ok(CoverColorResult {
+        color,
+        secondary_color,
+    })
+}

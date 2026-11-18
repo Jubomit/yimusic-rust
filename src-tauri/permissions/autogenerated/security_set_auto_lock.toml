@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-set-auto-lock"
+description = "Enables the security_set_auto_lock command without any pre-configured scope."
+commands.allow = ["security_set_auto_lock"]
+
+[[permission]]
+identifier = "deny-security-set-auto-lock"
+description = "Denies the security_set_auto_lock command without any pre-configured scope."
+commands.deny = ["security_set_auto_lock"]

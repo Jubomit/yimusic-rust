@@ -1,0 +1,249 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AppError {
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub offline: bool,
+    #[serde(default)]
+    pub revoked: bool,
+    #[serde(default)]
+    pub needs_cookie: bool,
+    #[serde(default)]
+    pub duplicate: bool,
+    #[serde(default)]
+    pub version: bool,
+    #[serde(default)]
+    pub existing_title: String,
+    #[serde(default)]
+    pub signed_out: bool,
+}
+
+impl AppError {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_owned(),
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn invalid() -> Self {
+        Self::new("invalid", "Parâmetro inválido.")
+    }
+}
+
+impl std::fmt::Display for AppError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for AppError {}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ArtistRef {
+    pub name: String,
+    #[serde(default)]
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Track {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artists: Vec<ArtistRef>,
+    pub kind: String,
+    pub album: String,
+    pub duration: f64,
+    pub cover: String,
+    pub color: String,
+    #[serde(alias = "secondaryColor")]
+    pub secondary_color: String,
+    pub genre: String,
+    pub plays: String,
+    pub copies: Option<u32>,
+    #[serde(alias = "setVideoIds")]
+    pub set_video_ids: Vec<String>,
+    #[serde(alias = "addedAt")]
+    pub added_at: Option<f64>,
+}
+
+impl Track {
+    pub fn empty() -> Self {
+        Self {
+            title: "Nada tocando".into(),
+            artist: "Escolha uma música".into(),
+            color: "#ff0033".into(),
+            secondary_color: "#7928ca".into(),
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistCard {
+    pub id: String,
+    pub kind: String,
+    #[serde(alias = "browseId")]
+    pub browse_id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub cover: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArtistCard {
+    pub name: String,
+    pub id: String,
+    pub cover: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchResult {
+    pub tracks: Vec<Track>,
+    pub playlists: Vec<PlaylistCard>,
+    pub videos: Vec<Track>,
+    pub artists: Vec<ArtistCard>,
+    pub corrected_query: String,
+    pub from_link: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Section {
+    pub title: String,
+    pub tracks: Vec<Track>,
+    pub playlists: Vec<PlaylistCard>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HomeData {
+    pub sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryData {
+    pub playlists: Vec<PlaylistCard>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistData {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub cover: String,
+    pub tracks: Vec<Track>,
+    pub duplicates: u32,
+    pub editable: bool,
+    pub complete: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArtistData {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub cover: String,
+    pub tracks: Vec<Track>,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RelatedData {
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LyricLine {
+    pub time: f64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LyricsData {
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub is_connected: bool,
+    pub name: String,
+    pub email: String,
+    pub avatar: String,
+    pub is_premium: Option<bool>,
+    pub channel_id: String,
+    pub synced_playlists: u32,
+    pub synced_likes: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountStatus {
+    pub is_connected: bool,
+    pub reason: String,
+    pub message: String,
+    pub account: Option<Account>,
+}
+
+pub const THEMES: [&str; 5] = ["dark", "light", "auto", "oled", "sunset"];
+pub const DEFAULT_THEME: &str = "auto";
+
+pub mod store_keys {
+    pub const PREFS: &str = "prefs";
+    pub const SESSION: &str = "session";
+    pub const LIKED: &str = "liked";
+    pub const HISTORY: &str = "history";
+    pub const ACCOUNT: &str = "account";
+    pub const THEME: &str = "theme";
+    pub const SEARCH_HISTORY: &str = "search_history";
+    pub const LYRICS_OFFSETS: &str = "lyrics_offsets";
+    pub const PRIVATE_PLAYLISTS: &str = "private_playlists";
+    pub const SAVED_PLAYLISTS: &str = "saved_playlists";
+    pub const DESKTOP_PREFS: &str = "desktop_prefs";
+    pub const DOWNLOADS_QUOTA_GB: &str = "downloads_quota_gb";
+    pub const AUTO_DOWNLOAD: &str = "auto_download";
+    pub const DEV_ERROR_SOUND: &str = "dev_error_sound";
+
+    pub const ALL: [&str; 14] = [
+        PREFS,
+        SESSION,
+        LIKED,
+        HISTORY,
+        ACCOUNT,
+        THEME,
+        SEARCH_HISTORY,
+        LYRICS_OFFSETS,
+        PRIVATE_PLAYLISTS,
+        SAVED_PLAYLISTS,
+        DESKTOP_PREFS,
+        DOWNLOADS_QUOTA_GB,
+        AUTO_DOWNLOAD,
+        DEV_ERROR_SOUND,
+    ];
+}
+
+pub mod events {
+    pub const WINDOW_MAXIMIZED: &str = "window:maximized";
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoreSetArgs<V> {
+    pub key: String,
+    pub value: V,
+}

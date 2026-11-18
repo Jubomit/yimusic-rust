@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-unlock"
+description = "Enables the security_unlock command without any pre-configured scope."
+commands.allow = ["security_unlock"]
+
+[[permission]]
+identifier = "deny-security-unlock"
+description = "Denies the security_unlock command without any pre-configured scope."
+commands.deny = ["security_unlock"]

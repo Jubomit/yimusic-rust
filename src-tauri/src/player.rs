@@ -1,0 +1,717 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use yimusic_core::paths;
+use yimusic_player::{
+    apply_rotated_cookies, command_js, is_player_url, is_rotating_cookie_name, is_video_id,
+    parse_cookie_string, PlayerState,
+};
+use yimusic_types::AppError;
+
+use crate::state::AppState;
+use crate::MAIN_WINDOW;
+
+type CmdResult<T> = Result<T, AppError>;
+
+const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
+pub(crate) const LABEL_PREFIX: &str = "player-";
+pub(crate) const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
+    --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+const ROTATION_EVERY: Duration = Duration::from_secs(30);
+
+fn is_offline_player_url(url: &Url) -> bool {
+    url.scheme() == "http"
+        && url.host_str() == Some("yimusic-media.localhost")
+        && url.path() == "/player"
+}
+
+pub(crate) fn test_muted() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_MUTE").is_some()
+}
+
+pub mod events {
+    pub const STATE: &str = "player:state";
+    pub const SPECTRUM: &str = "player:spectrum";
+    pub const MEDIA_ACTION: &str = "player:media-action";
+}
+
+#[derive(Clone, Serialize)]
+struct Settings {
+    eq: [f64; 5],
+    preamp: f64,
+    volume: f64,
+    normalize: bool,
+    rate: f64,
+    compressor: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Ready {
+    #[serde(flatten)]
+    settings: Settings,
+    autoplay: bool,
+    preloaded: bool,
+}
+
+struct Inner {
+    active: Option<String>,
+    warm: Option<(String, String)>,
+    next_label: u64,
+    settings: Settings,
+    autoplay: bool,
+    cookie_sig: Option<u64>,
+    load_gen: u64,
+    now_playing: String,
+}
+
+pub struct Player {
+    token: String,
+    script: String,
+    inner: Mutex<Inner>,
+    cookie_lock: tauri::async_runtime::Mutex<()>,
+}
+
+pub(crate) fn random_token() -> String {
+    use std::hash::BuildHasher;
+    let (a, b) = (
+        std::collections::hash_map::RandomState::new(),
+        std::collections::hash_map::RandomState::new(),
+    );
+    format!(
+        "{:016x}{:016x}",
+        a.hash_one(std::process::id()),
+        b.hash_one(std::time::SystemTime::now())
+    )
+}
+
+pub(crate) fn sig(cookie: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    cookie.hash(&mut h);
+    h.finish()
+}
+
+fn err(e: impl std::fmt::Display) -> AppError {
+    AppError::new("player", e.to_string())
+}
+
+pub(crate) fn chrome_user_agent() -> String {
+    let major = tauri::webview_version()
+        .ok()
+        .and_then(|v| v.split('.').next().map(str::to_owned))
+        .unwrap_or_else(|| "133".into());
+    format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
+}
+
+impl Player {
+    pub fn new() -> Self {
+        let token = random_token();
+        Self {
+            script: yimusic_player::script(&token),
+            token,
+            inner: Mutex::new(Inner {
+                active: None,
+                warm: None,
+                next_label: 0,
+                settings: Settings {
+                    eq: [0.0; 5],
+                    preamp: 0.0,
+                    volume: 0.8,
+                    normalize: true,
+                    rate: 1.0,
+                    compressor: false,
+                },
+                autoplay: true,
+                cookie_sig: None,
+                load_gen: 0,
+                now_playing: String::new(),
+            }),
+            cookie_lock: tauri::async_runtime::Mutex::new(()),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn window(app: &AppHandle, label: Option<String>) -> Option<WebviewWindow> {
+        label.and_then(|l| app.get_webview_window(&l))
+    }
+
+    fn active_window(&self, app: &AppHandle) -> Option<WebviewWindow> {
+        Self::window(app, self.lock().active.clone())
+    }
+
+    fn spawn_window(&self, app: &AppHandle) -> CmdResult<WebviewWindow> {
+        let label = {
+            let mut inner = self.lock();
+            inner.next_label += 1;
+            format!("{LABEL_PREFIX}{}", inner.next_label)
+        };
+        let show = cfg!(debug_assertions) && std::env::var_os("YIMUSIC_SHOW_PLAYER").is_some();
+        let blank = Url::parse("about:blank").map_err(err)?;
+        let saved_env = std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+        if let Some(port) = std::env::var("YIMUSIC_PLAYER_DEBUG_PORT")
+            .ok()
+            .filter(|_| cfg!(debug_assertions))
+        {
+            std::env::set_var(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                format!("{BROWSER_ARGS} --remote-debugging-port={port}"),
+            );
+        }
+        let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
+            .title("YiMusic — Player")
+            .inner_size(1100.0, 720.0)
+            .visible(show)
+            .skip_taskbar(!show)
+            .focused(false)
+            .data_directory(paths::local_dir().join("webview-player"))
+            .incognito(true)
+            .additional_browser_args(BROWSER_ARGS)
+            .user_agent(&chrome_user_agent())
+            .initialization_script(&self.script)
+            .on_navigation(|url| {
+                url.as_str() == "about:blank"
+                    || is_player_url(url.scheme(), url.host_str().unwrap_or(""))
+                    || is_offline_player_url(url)
+            })
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_download(|_, _| false)
+            .build()
+            .map_err(err);
+        if cfg!(debug_assertions) && std::env::var_os("YIMUSIC_PLAYER_DEBUG_PORT").is_some() {
+            match saved_env {
+                Some(v) => std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", v),
+                None => std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"),
+            }
+        }
+        if let Ok(w) = &built {
+            if test_muted() {
+                let _ = native::set_muted(w, true);
+            }
+        }
+        built
+    }
+
+    async fn sync_cookies(&self, app: &AppHandle, w: &WebviewWindow) -> CmdResult<()> {
+        let _guard = self.cookie_lock.lock().await;
+        let cookie = app
+            .state::<AppState>()
+            .ytm
+            .session_cookie()
+            .unwrap_or_default();
+        let want = sig(&cookie);
+        if self.lock().cookie_sig == Some(want) {
+            return Ok(());
+        }
+        self.lock().cookie_sig = None;
+        let w2 = w.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            native::replace_cookies(&w2, &parse_cookie_string(&cookie))
+        })
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+        self.lock().cookie_sig = Some(want);
+        Ok(())
+    }
+
+    fn eval(&self, w: &WebviewWindow, cmd: &Value) {
+        let _ = w.eval(command_js(&self.token, cmd));
+    }
+
+    fn destroy_warm(&self, app: &AppHandle) {
+        let warm = self.lock().warm.take();
+        if let Some(w) = Self::window(app, warm.map(|(l, _)| l)) {
+            let _ = w.destroy();
+        }
+    }
+
+    fn activate_payload(&self) -> Value {
+        let inner = self.lock();
+        let mut v = serde_json::to_value(&inner.settings).unwrap_or_default();
+        v["autoplay"] = json!(inner.autoplay);
+        v
+    }
+
+    pub async fn load(&self, app: &AppHandle, video_id: &str, autoplay: bool) -> CmdResult<()> {
+        let gen = {
+            let mut inner = self.lock();
+            inner.load_gen += 1;
+            inner.autoplay = autoplay;
+            inner.now_playing = video_id.to_owned();
+            inner.load_gen
+        };
+        if let Some(local) = app
+            .state::<crate::downloads::Downloads>()
+            .offline_url(video_id)
+        {
+            self.destroy_warm(app);
+            let w = match self.active_window(app) {
+                Some(w) => w,
+                None => {
+                    let w = self.spawn_window(app)?;
+                    self.lock().active = Some(w.label().to_owned());
+                    w
+                }
+            };
+            return w.navigate(local).map_err(err);
+        }
+        let warm = self.lock().warm.clone();
+        if let Some((label, _)) = warm.filter(|(_, id)| id == video_id) {
+            if let Some(promoted) = app.get_webview_window(&label) {
+                let old = {
+                    let mut inner = self.lock();
+                    inner.warm = None;
+                    inner.active.replace(label)
+                };
+                if let Some(o) = Self::window(app, old) {
+                    let _ = o.destroy();
+                }
+                let p2 = promoted.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    native::set_muted(&p2, test_muted())
+                })
+                .await;
+                let payload = json!({ "type": "activate", "value": self.activate_payload() });
+                self.eval(&promoted, &payload);
+                return Ok(());
+            }
+        }
+        self.destroy_warm(app);
+        let w = match self.active_window(app) {
+            Some(w) => w,
+            None => {
+                let w = self.spawn_window(app)?;
+                self.lock().active = Some(w.label().to_owned());
+                w
+            }
+        };
+        self.sync_cookies(app, &w).await?;
+        if self.lock().load_gen != gen {
+            return Ok(());
+        }
+        let url = Url::parse(&format!("{WATCH_URL}{video_id}")).map_err(err)?;
+        w.navigate(url).map_err(err)
+    }
+
+    pub async fn preload(&self, app: &AppHandle, video_id: &str) -> CmdResult<()> {
+        if !is_video_id(video_id)
+            || app
+                .state::<crate::downloads::Downloads>()
+                .offline_url(video_id)
+                .is_some()
+        {
+            self.destroy_warm(app);
+            return Ok(());
+        }
+        if self
+            .lock()
+            .warm
+            .as_ref()
+            .is_some_and(|(_, id)| id == video_id)
+        {
+            return Ok(());
+        }
+        self.destroy_warm(app);
+        let w = self.spawn_window(app)?;
+        self.lock().warm = Some((w.label().to_owned(), video_id.to_owned()));
+        let w2 = w.clone();
+        tauri::async_runtime::spawn_blocking(move || native::set_muted(&w2, true))
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+        self.sync_cookies(app, &w).await?;
+        if self.lock().warm.as_ref().map(|(l, _)| l.as_str()) != Some(w.label()) {
+            let _ = w.destroy();
+            return Ok(());
+        }
+        let url = Url::parse(&format!("{WATCH_URL}{video_id}")).map_err(err)?;
+        w.navigate(url).map_err(err)
+    }
+
+    pub fn command(&self, app: &AppHandle, kind: &str, value: &Value) -> CmdResult<()> {
+        let sent = {
+            let mut inner = self.lock();
+            let s = &mut inner.settings;
+            match kind {
+                "play" | "pause" | "seek" => None,
+                "volume" => {
+                    s.volume = value.as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
+                    Some(json!(s.volume))
+                }
+                "eq" => {
+                    let arr = value.as_array().ok_or_else(AppError::invalid)?;
+                    for (i, g) in s.eq.iter_mut().enumerate() {
+                        *g = arr
+                            .get(i)
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0)
+                            .clamp(-12.0, 12.0);
+                    }
+                    Some(json!(s.eq))
+                }
+                "preamp" => {
+                    s.preamp = value.as_f64().unwrap_or(0.0).clamp(-12.0, 12.0);
+                    Some(json!(s.preamp))
+                }
+                "normalize" => {
+                    s.normalize = value.as_bool() == Some(true);
+                    Some(json!(s.normalize))
+                }
+                "rate" => {
+                    s.rate = value
+                        .as_f64()
+                        .filter(|v| v.is_finite())
+                        .unwrap_or(1.0)
+                        .clamp(0.5, 2.0);
+                    Some(json!(s.rate))
+                }
+                "compressor" => {
+                    s.compressor = value.as_bool() == Some(true);
+                    Some(json!(s.compressor))
+                }
+                _ => return Err(AppError::invalid()),
+            }
+        };
+        let value = match kind {
+            "play" => {
+                self.lock().autoplay = true;
+                Value::Null
+            }
+            "pause" => {
+                self.lock().autoplay = false;
+                Value::Null
+            }
+            "seek" => json!(value
+                .as_f64()
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .ok_or_else(AppError::invalid)?),
+            _ => sent.unwrap_or(Value::Null),
+        };
+        if let Some(w) = self.active_window(app) {
+            self.eval(&w, &json!({ "type": kind, "value": value }));
+        }
+        Ok(())
+    }
+
+    pub fn destroy_all(app: &AppHandle) {
+        app.state::<Player>().destroy(app);
+    }
+
+    pub fn session_changed(app: &AppHandle) {
+        Self::destroy_all(app);
+    }
+
+    pub fn destroy(&self, app: &AppHandle) {
+        let (active, warm) = {
+            let mut inner = self.lock();
+            inner.load_gen += 1;
+            inner.cookie_sig = None;
+            inner.now_playing.clear();
+            (inner.active.take(), inner.warm.take())
+        };
+        for w in [
+            Self::window(app, active),
+            Self::window(app, warm.map(|(l, _)| l)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let _ = w.destroy();
+        }
+    }
+
+    fn persist_rotated(&self, app: &AppHandle) {
+        let Some(w) = self.active_window(app) else {
+            return;
+        };
+        let ytm = &app.state::<AppState>().ytm;
+        let Some(vault) = ytm.session_cookie() else {
+            return;
+        };
+        let Ok(url) = Url::parse("https://music.youtube.com") else {
+            return;
+        };
+        let Ok(live) = w.cookies_for_url(url) else {
+            return;
+        };
+        let rotated: Vec<(String, String)> = live
+            .iter()
+            .filter(|c| is_rotating_cookie_name(c.name()))
+            .filter(|c| {
+                c.domain()
+                    .is_some_and(|d| d.trim_start_matches('.').ends_with("youtube.com"))
+            })
+            .map(|c| (c.name().to_owned(), c.value().to_owned()))
+            .collect();
+        if let Some(merged) = apply_rotated_cookies(&vault, &rotated) {
+            let new_sig = sig(&merged);
+            if ytm.save_rotated_cookie(&vault, merged) {
+                self.lock().cookie_sig = Some(new_sig);
+            }
+        }
+    }
+
+    pub fn start_rotation(app: AppHandle) {
+        std::thread::spawn(move || loop {
+            std::thread::sleep(ROTATION_EVERY);
+            app.state::<Player>().persist_rotated(&app);
+        });
+    }
+
+    pub fn now_playing(&self) -> String {
+        self.lock().now_playing.clone()
+    }
+
+    fn role(&self, label: &str) -> Option<bool> {
+        let inner = self.lock();
+        if inner.active.as_deref() == Some(label) {
+            Some(false)
+        } else if inner.warm.as_ref().is_some_and(|(l, _)| l == label) {
+            Some(true)
+        } else {
+            None
+        }
+    }
+}
+
+fn main_only(window: &WebviewWindow) -> CmdResult<()> {
+    if window.label() == MAIN_WINDOW {
+        Ok(())
+    } else {
+        Err(AppError::new("forbidden", "Janela não autorizada."))
+    }
+}
+
+#[tauri::command]
+pub async fn player_load(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    player: State<'_, Player>,
+    video_id: String,
+    autoplay: Option<bool>,
+) -> CmdResult<()> {
+    main_only(&window)?;
+    crate::auth::ensure_unlocked(&state)?;
+    if !state.rate.allow("player_load") {
+        return Err(AppError::new(
+            "rate_limited",
+            "Muitas solicitações seguidas. Aguarde um instante.",
+        ));
+    }
+    if !is_video_id(&video_id) {
+        return Err(AppError::invalid());
+    }
+    player.load(&app, &video_id, autoplay != Some(false)).await
+}
+
+#[tauri::command]
+pub async fn player_preload(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    player: State<'_, Player>,
+    video_id: String,
+) -> CmdResult<()> {
+    main_only(&window)?;
+    crate::auth::ensure_unlocked(&state)?;
+    player.preload(&app, &video_id).await
+}
+
+#[tauri::command]
+pub fn player_cmd(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    player: State<'_, Player>,
+    kind: String,
+    value: Option<Value>,
+) -> CmdResult<()> {
+    main_only(&window)?;
+    if matches!(kind.as_str(), "play" | "seek") {
+        crate::auth::ensure_unlocked(&state)?;
+    }
+    player.command(&app, &kind, &value.unwrap_or(Value::Null))
+}
+
+fn from_player(window: &WebviewWindow, state: &AppState, command: &'static str) -> bool {
+    window.label().starts_with(LABEL_PREFIX) && state.rate.allow(command)
+}
+
+#[tauri::command]
+pub fn player_ready(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    player: State<'_, Player>,
+) -> Option<Value> {
+    if !from_player(&window, &state, "player_ready") {
+        return None;
+    }
+    let preloaded = player.role(window.label())?;
+    let inner = player.lock();
+    serde_json::to_value(Ready {
+        settings: inner.settings.clone(),
+        autoplay: !preloaded && inner.autoplay,
+        preloaded,
+    })
+    .ok()
+}
+
+#[tauri::command]
+pub fn player_state(
+    app: AppHandle,
+    window: WebviewWindow,
+    app_state: State<'_, AppState>,
+    player: State<'_, Player>,
+    state: PlayerState,
+) {
+    if from_player(&window, &app_state, "player_state")
+        && player.role(window.label()) == Some(false)
+    {
+        let _ = app.emit_to(MAIN_WINDOW, events::STATE, state.sanitize());
+    }
+}
+
+#[tauri::command]
+pub fn player_spectrum(
+    app: AppHandle,
+    window: WebviewWindow,
+    app_state: State<'_, AppState>,
+    player: State<'_, Player>,
+    data: Vec<u8>,
+) {
+    if data.len() <= 256
+        && from_player(&window, &app_state, "player_spectrum")
+        && player.role(window.label()) == Some(false)
+    {
+        let _ = app.emit_to(MAIN_WINDOW, events::SPECTRUM, data);
+    }
+}
+
+#[tauri::command]
+pub fn player_media_action(
+    app: AppHandle,
+    window: WebviewWindow,
+    app_state: State<'_, AppState>,
+    player: State<'_, Player>,
+    action: String,
+) {
+    let known = matches!(action.as_str(), "play" | "pause" | "next" | "previous");
+    if known
+        && from_player(&window, &app_state, "player_media_action")
+        && player.role(window.label()) == Some(false)
+    {
+        let _ = app.emit_to(MAIN_WINDOW, events::MEDIA_ACTION, action);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) mod native {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tauri::WebviewWindow;
+    use webview2_com::ExecuteScriptCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_2, ICoreWebView2_8, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+    };
+    use windows::core::{Interface, HSTRING};
+    use yimusic_player::is_http_only_cookie_name;
+
+    fn on_webview<T: Send + 'static>(
+        w: &WebviewWindow,
+        f: impl FnOnce(&tauri::webview::PlatformWebview) -> windows::core::Result<T> + Send + 'static,
+    ) -> Result<T, String> {
+        let (tx, rx) = mpsc::channel();
+        w.with_webview(move |pw| {
+            let _ = tx.send(f(&pw).map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(10))
+            .map_err(|e| e.to_string())?
+    }
+
+    pub fn replace_cookies(w: &WebviewWindow, pairs: &[(String, String)]) -> Result<(), String> {
+        let pairs = pairs.to_vec();
+        on_webview(w, move |pw| unsafe {
+            let core: ICoreWebView2_2 = pw.controller().CoreWebView2()?.cast()?;
+            let mgr = core.CookieManager()?;
+            mgr.DeleteAllCookies()?;
+            for (name, value) in &pairs {
+                let domain = if name.starts_with("__Host-") {
+                    "music.youtube.com"
+                } else {
+                    ".youtube.com"
+                };
+                let c = mgr.CreateCookie(
+                    &HSTRING::from(name),
+                    &HSTRING::from(value),
+                    &HSTRING::from(domain),
+                    &HSTRING::from("/"),
+                )?;
+                c.SetIsSecure(true)?;
+                c.SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE)?;
+                c.SetIsHttpOnly(is_http_only_cookie_name(name))?;
+                mgr.AddOrUpdateCookie(&c)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn execute_script(w: &WebviewWindow, js: &str) -> Result<String, String> {
+        let (tx, rx) = mpsc::channel();
+        let js = js.to_owned();
+        w.with_webview(move |pw| {
+            let run = || unsafe {
+                let core = pw.controller().CoreWebView2()?;
+                let tx2 = tx.clone();
+                let handler = ExecuteScriptCompletedHandler::create(Box::new(move |hr, json| {
+                    let _ = tx2.send(hr.map(|_| json).map_err(|e| e.to_string()));
+                    Ok(())
+                }));
+                core.ExecuteScript(&HSTRING::from(js), &handler)
+            };
+            if let Err(e) = run() {
+                let _ = tx.send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|e| e.to_string())?
+    }
+
+    pub fn set_muted(w: &WebviewWindow, muted: bool) -> Result<(), String> {
+        on_webview(w, move |pw| unsafe {
+            let core: ICoreWebView2_8 = pw.controller().CoreWebView2()?.cast()?;
+            core.SetIsMuted(muted)
+        })
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) mod native {
+    use tauri::WebviewWindow;
+
+    pub fn replace_cookies(_: &WebviewWindow, _: &[(String, String)]) -> Result<(), String> {
+        Err("player só no Windows".into())
+    }
+
+    pub fn set_muted(_: &WebviewWindow, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn execute_script(_: &WebviewWindow, _: &str) -> Result<String, String> {
+        Err("downloads só no Windows".into())
+    }
+}

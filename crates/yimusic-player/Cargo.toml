@@ -1,0 +1,12 @@
+[package]
+name = "yimusic-player"
+description = "Ponte do player oculto (WebView2 em music.youtube.com) e script embutido"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

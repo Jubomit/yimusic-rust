@@ -1,0 +1,38 @@
+[package]
+name = "yimusic"
+description = "YiMusic — player desktop para YouTube Music"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "yimusic"
+
+[lib]
+name = "yimusic_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.5", features = [] }
+
+[dependencies]
+yimusic-types.workspace = true
+yimusic-core.workspace = true
+yimusic-player.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tauri = { version = "=2.12.6", features = ["tray-icon"] }
+# M7: notificação de faixa (toast do Windows) e instância única
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+# Já no projeto pelo core: download em fatias e fila dos downloads
+reqwest = { version = "0.13", default-features = false }
+tokio = { version = "1", features = ["time", "sync"] }
+
+[target.'cfg(windows)'.dependencies]
+# Mesmas versões que o wry usa (nada novo baixado): cookies com domínio e mudo do WebView2
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+# Ociosidade e tela bloqueada (bloqueio automático); já no projeto pelo core
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_RemoteDesktop", "Win32_System_Registry"] }

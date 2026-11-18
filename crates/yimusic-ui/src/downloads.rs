@@ -1,0 +1,367 @@
+use std::collections::HashSet;
+
+use dioxus::core::spawn_forever;
+use dioxus::prelude::*;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use yimusic_types::{store_keys, Track};
+
+use crate::bridge;
+use crate::toast::{Kind, Toasts};
+
+pub const QUOTA_OPTIONS: [u64; 5] = [10, 20, 50, 100, 0];
+const DEFAULT_QUOTA_GB: u64 = 10;
+const AUTO_AFTER_MS: i32 = 20_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QueueItem {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub cover: String,
+    pub status: String,
+    pub progress: f64,
+    pub received_bytes: u64,
+    pub expected_bytes: u64,
+    pub error: String,
+    pub retrying: bool,
+    pub retry_attempt: u32,
+    pub retry_total: u32,
+    pub retry_in_seconds: u64,
+}
+
+impl QueueItem {
+    pub fn percent(&self) -> u32 {
+        (self.progress * 100.0).round().clamp(0.0, 100.0) as u32
+    }
+
+    pub fn active(&self) -> bool {
+        self.status == "downloading" || self.status == "preparing"
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DlState {
+    pub tracks: Vec<Track>,
+    pub queue: Vec<QueueItem>,
+    pub total_bytes: u64,
+}
+
+impl DlState {
+    fn structure(&self) -> String {
+        let tracks: Vec<&str> = self.tracks.iter().map(|t| t.id.as_str()).collect();
+        let queue: Vec<String> = self
+            .queue
+            .iter()
+            .map(|q| {
+                format!(
+                    "{}:{}:{}:{}:{}",
+                    q.id,
+                    q.status,
+                    !q.error.is_empty(),
+                    q.retrying,
+                    q.retry_attempt
+                )
+            })
+            .collect();
+        format!(
+            "{}|{}|{}",
+            self.total_bytes,
+            tracks.join(","),
+            queue.join(",")
+        )
+    }
+}
+
+#[derive(Deserialize)]
+struct AddResult {
+    added: usize,
+    state: DlState,
+}
+
+#[derive(Clone, Copy)]
+pub struct Downloads {
+    pub state: Signal<DlState>,
+    pub ids: Signal<HashSet<String>>,
+    pub queued: Signal<HashSet<String>>,
+    pub loading: Signal<bool>,
+    pub auto: Signal<bool>,
+    pub quota_gb: Signal<u64>,
+    pending: Signal<Option<DlState>>,
+    flush_scheduled: Signal<bool>,
+    toasts: Toasts,
+}
+
+fn persist(key: &'static str, value: Value) {
+    spawn_forever(async move {
+        let _ = bridge::invoke::<_, ()>("store_set", &json!({ "key": key, "value": value })).await;
+    });
+}
+
+pub fn format_bytes(n: u64) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    let f = n as f64;
+    if n == 0 {
+        "0 MB".into()
+    } else if f < MB {
+        format!("{} KB", (f / 1024.0).round().max(1.0))
+    } else if f < MB * 1024.0 {
+        format!("{:.1} MB", f / MB).replace('.', ",")
+    } else {
+        format!("{:.2} GB", f / (MB * 1024.0)).replace('.', ",")
+    }
+}
+
+impl Downloads {
+    pub fn new(toasts: Toasts) -> Self {
+        Self {
+            state: Signal::new(DlState::default()),
+            ids: Signal::new(HashSet::new()),
+            queued: Signal::new(HashSet::new()),
+            loading: Signal::new(true),
+            auto: Signal::new(false),
+            quota_gb: Signal::new(DEFAULT_QUOTA_GB),
+            pending: Signal::new(None),
+            flush_scheduled: Signal::new(false),
+            toasts,
+        }
+    }
+
+    pub fn load(mut self, state: &Map<String, Value>) {
+        self.auto
+            .set(state.get(store_keys::AUTO_DOWNLOAD) == Some(&Value::Bool(true)));
+        let quota = state
+            .get(store_keys::DOWNLOADS_QUOTA_GB)
+            .and_then(Value::as_u64)
+            .filter(|n| *n <= 1024)
+            .unwrap_or(DEFAULT_QUOTA_GB);
+        self.quota_gb.set(quota);
+    }
+
+    pub fn install(self) {
+        spawn_forever(async move {
+            let _ =
+                bridge::listen_forever("downloads:state", move |s: DlState| self.receive(s)).await;
+        });
+    }
+
+    pub fn refresh(mut self) {
+        let gb = *self.quota_gb.peek();
+        spawn_forever(async move {
+            let _ = bridge::invoke::<_, Value>("downloads_set_quota", &json!({ "gb": gb })).await;
+            if let Ok(s) = bridge::invoke0::<DlState>("downloads_list").await {
+                self.commit(s);
+            }
+            self.loading.set(false);
+        });
+    }
+
+    fn receive(mut self, next: DlState) {
+        if next.structure() != self.state.peek().structure() {
+            self.commit(next);
+            return;
+        }
+        self.pending.set(Some(next));
+        if !*self.flush_scheduled.peek() {
+            self.flush_scheduled.set(true);
+            spawn_forever(async move {
+                crate::dom::sleep_ms(500).await;
+                self.flush_scheduled.set(false);
+                let pending = self.pending.write().take();
+                if let Some(s) = pending {
+                    self.commit(s);
+                }
+            });
+        }
+    }
+
+    fn commit(mut self, s: DlState) {
+        self.pending.set(None);
+        let ids: HashSet<String> = s.tracks.iter().map(|t| t.id.clone()).collect();
+        let queued: HashSet<String> = s.queue.iter().map(|q| q.id.clone()).collect();
+        if *self.ids.peek() != ids {
+            self.ids.set(ids);
+        }
+        if *self.queued.peek() != queued {
+            self.queued.set(queued);
+        }
+        self.state.set(s);
+    }
+
+    pub fn is_downloaded(&self, id: &str) -> bool {
+        !id.is_empty() && self.ids.read().contains(id)
+    }
+
+    pub fn is_queued(&self, id: &str) -> bool {
+        !id.is_empty() && self.queued.read().contains(id)
+    }
+
+    pub fn job(&self, id: &str) -> Option<QueueItem> {
+        self.state.read().queue.iter().find(|q| q.id == id).cloned()
+    }
+
+    pub fn download(self, track: Track, silent: bool) {
+        if track.id.is_empty() {
+            return;
+        }
+        if self.ids.peek().contains(&track.id) {
+            if !silent {
+                self.toasts.show("Esta música já está baixada", Kind::Info);
+            }
+            return;
+        }
+        spawn_forever(async move {
+            match bridge::invoke::<_, AddResult>("downloads_add", &json!({ "tracks": track })).await
+            {
+                Ok(r) => {
+                    self.commit(r.state);
+                    if !silent {
+                        if r.added > 0 {
+                            self.toasts.show(
+                                format!("Baixando “{}” para ouvir offline", track.title),
+                                Kind::Info,
+                            );
+                        } else {
+                            self.toasts.show("Já está na fila de downloads", Kind::Info);
+                        }
+                    }
+                }
+                Err(e) if !silent => {
+                    let msg = if e.message.is_empty() {
+                        "Não foi possível iniciar o download".into()
+                    } else {
+                        e.message
+                    };
+                    self.toasts.show(msg, Kind::Error);
+                }
+                Err(_) => {}
+            }
+        });
+    }
+
+    pub fn download_many(self, tracks: Vec<Track>, label: String) {
+        if tracks.is_empty() {
+            return;
+        }
+        let list: Vec<Track> = tracks.into_iter().take(200).collect();
+        spawn_forever(async move {
+            match bridge::invoke::<_, AddResult>("downloads_add", &json!({ "tracks": list })).await
+            {
+                Ok(r) => {
+                    self.commit(r.state);
+                    if r.added > 0 {
+                        let s = if r.added > 1 { "s" } else { "" };
+                        self.toasts.show(
+                            format!(
+                                "{} música{s} de {label} adicionada{s} aos downloads",
+                                r.added
+                            ),
+                            Kind::Success,
+                        );
+                    } else {
+                        self.toasts
+                            .show("Todas as músicas já estão baixadas ou na fila", Kind::Info);
+                    }
+                }
+                Err(e) => {
+                    let msg = if e.message.is_empty() {
+                        "Não foi possível enfileirar os downloads".into()
+                    } else {
+                        e.message
+                    };
+                    self.toasts.show(msg, Kind::Error);
+                }
+            }
+        });
+    }
+
+    pub fn remove(self, id: String, title: String) {
+        spawn_forever(async move {
+            match bridge::invoke::<_, DlState>("downloads_remove", &json!({ "id": id })).await {
+                Ok(s) => {
+                    self.commit(s);
+                    let msg = if title.is_empty() {
+                        "Download removido".into()
+                    } else {
+                        format!("“{title}” removida dos downloads")
+                    };
+                    self.toasts.show(msg, Kind::Info);
+                }
+                Err(_) => self
+                    .toasts
+                    .show("Não foi possível remover o download", Kind::Error),
+            }
+        });
+    }
+
+    pub fn cancel(self, id: String) {
+        spawn_forever(async move {
+            if let Ok(s) =
+                bridge::invoke::<_, DlState>("downloads_cancel", &json!({ "id": id })).await
+            {
+                self.commit(s);
+                if id == "all" {
+                    self.toasts.show("Fila de downloads cancelada", Kind::Info);
+                }
+            }
+        });
+    }
+
+    pub async fn clear(self) {
+        match bridge::invoke0::<DlState>("downloads_clear").await {
+            Ok(s) => {
+                self.commit(s);
+                self.toasts
+                    .show("Todos os downloads offline foram removidos", Kind::Info);
+            }
+            Err(_) => self
+                .toasts
+                .show("Não foi possível limpar os downloads", Kind::Error),
+        }
+    }
+
+    pub fn set_auto(mut self, on: bool) {
+        self.auto.set(on);
+        persist(store_keys::AUTO_DOWNLOAD, Value::Bool(on));
+    }
+
+    pub fn set_quota(mut self, gb: u64) {
+        let gb = gb.min(1024);
+        self.quota_gb.set(gb);
+        persist(store_keys::DOWNLOADS_QUOTA_GB, json!(gb));
+        spawn_forever(async move {
+            let _ = bridge::invoke::<_, Value>("downloads_set_quota", &json!({ "gb": gb })).await;
+        });
+    }
+}
+
+#[component]
+pub fn DownloadsSync(locked: bool) -> Element {
+    let dl = use_context::<Downloads>();
+    let player = use_context::<crate::state::Player>();
+    use_effect(use_reactive!(|locked| {
+        if !locked {
+            dl.refresh();
+        }
+    }));
+    let auto = *dl.auto.read();
+    let id = player.current.read().id.clone();
+    let playing = *player.playing.read();
+    let ad = *player.is_ad.read();
+    let known = dl.is_downloaded(&id) || dl.is_queued(&id);
+    use_effect(use_reactive!(|(auto, id, playing, ad, known, locked)| {
+        if !auto || locked || !playing || ad || id.is_empty() || known {
+            return;
+        }
+        spawn(async move {
+            crate::dom::sleep_ms(AUTO_AFTER_MS).await;
+            let cur = player.current.peek().clone();
+            if cur.id == id && *player.playing.peek() && *dl.auto.peek() {
+                dl.download(cur, true);
+            }
+        });
+    }));
+    rsx! {}
+}

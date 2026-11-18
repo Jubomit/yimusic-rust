@@ -1,0 +1,193 @@
+use dioxus::prelude::*;
+use yimusic_types::{ArtistRef, PlaylistCard, Track};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Home,
+    Explore,
+    Library,
+    Liked,
+    Search,
+    History,
+    Downloads,
+    Settings,
+    PlaylistDetail,
+    ArtistDetail,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Repeat {
+    Off,
+    All,
+    One,
+}
+
+impl Repeat {
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+            Repeat::Off => Repeat::All,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Nav {
+    pub tab: Signal<Tab>,
+    pub mood: Signal<String>,
+    pub search: Signal<String>,
+    pub sidebar_collapsed: Signal<bool>,
+    pub show_shortcuts: Signal<bool>,
+    pub playlist: Signal<Option<PlaylistCard>>,
+    pub artist: Signal<Option<ArtistRef>>,
+    pub artist_return: Signal<Option<(Tab, Option<PlaylistCard>)>>,
+}
+
+impl Nav {
+    pub fn open_playlist(mut self, pl: PlaylistCard) {
+        self.playlist.set(Some(pl));
+        self.tab.set(Tab::PlaylistDetail);
+    }
+
+    pub fn open_artist(mut self, artist: &ArtistRef) {
+        if artist.id.is_empty() {
+            return;
+        }
+        let tab = *self.tab.peek();
+        if tab != Tab::ArtistDetail {
+            let pl = self.playlist.peek().clone();
+            self.artist_return.set(Some((tab, pl)));
+        }
+        self.artist.set(Some(artist.clone()));
+        self.tab.set(Tab::ArtistDetail);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Player {
+    pub current: Signal<Track>,
+    pub playing: Signal<bool>,
+    pub current_time: Signal<f64>,
+    pub duration: Signal<f64>,
+    pub volume: Signal<f64>,
+    pub muted: Signal<bool>,
+    pub repeat: Signal<Repeat>,
+    pub shuffle: Signal<bool>,
+    pub rate: Signal<f64>,
+    pub auto_radio: Signal<bool>,
+    pub normalize: Signal<bool>,
+    pub compressor: Signal<bool>,
+    pub history_enabled: Signal<bool>,
+    pub eq: Signal<crate::eq::EqState>,
+    pub sleep_timer: Signal<Option<crate::eq::SleepTimer>>,
+    pub lyrics: Signal<crate::lyrics::LyricsState>,
+    pub lyrics_font: Signal<f64>,
+    pub lyric_offsets: Signal<Vec<(String, f64)>>,
+    pub is_ad: Signal<bool>,
+    pub buffering: Signal<bool>,
+    pub queue: Signal<Vec<Track>>,
+    pub index: Signal<usize>,
+    pub spectrum: Signal<Vec<u8>>,
+    pub account_ok: Signal<bool>,
+    pub show_lyrics: Signal<bool>,
+    pub show_visualizer: Signal<bool>,
+    pub show_equalizer: Signal<bool>,
+    pub show_queue: Signal<bool>,
+    pub show_now_playing: Signal<bool>,
+    pub mini: Signal<bool>,
+    pub show_account_modal: Signal<bool>,
+    pub(crate) refs: Signal<crate::engine::Refs>,
+    pub(crate) data: crate::userdata::UserData,
+    pub(crate) toasts: crate::toast::Toasts,
+}
+
+impl Player {
+    pub fn new(data: crate::userdata::UserData, toasts: crate::toast::Toasts) -> Self {
+        Self {
+            current: Signal::new(Track::empty()),
+            playing: Signal::new(false),
+            current_time: Signal::new(0.0),
+            duration: Signal::new(0.0),
+            volume: Signal::new(0.8),
+            muted: Signal::new(false),
+            repeat: Signal::new(Repeat::All),
+            shuffle: Signal::new(false),
+            rate: Signal::new(1.0),
+            auto_radio: Signal::new(true),
+            normalize: Signal::new(true),
+            compressor: Signal::new(false),
+            history_enabled: Signal::new(true),
+            eq: Signal::new(crate::eq::EqState::default()),
+            sleep_timer: Signal::new(None),
+            lyrics: Signal::new(crate::lyrics::LyricsState::default()),
+            lyrics_font: Signal::new(32.0),
+            lyric_offsets: Signal::new(Vec::new()),
+            is_ad: Signal::new(false),
+            buffering: Signal::new(false),
+            queue: Signal::new(Vec::new()),
+            index: Signal::new(0),
+            spectrum: Signal::new(Vec::new()),
+            account_ok: Signal::new(false),
+            show_lyrics: Signal::new(false),
+            show_visualizer: Signal::new(false),
+            show_equalizer: Signal::new(false),
+            show_queue: Signal::new(false),
+            show_now_playing: Signal::new(false),
+            mini: Signal::new(false),
+            show_account_modal: Signal::new(false),
+            refs: Signal::new(crate::engine::Refs::default()),
+            data,
+            toasts,
+        }
+    }
+
+    pub fn shown_volume(&self) -> f64 {
+        if *self.muted.read() {
+            0.0
+        } else {
+            *self.volume.read()
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum QueueResult {
+    Ok,
+    Current,
+    Exists,
+}
+
+pub fn format_time(secs: f64) -> String {
+    if !secs.is_finite() || secs < 0.0 {
+        return "0:00".into();
+    }
+    let total = secs.floor() as u64;
+    let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_like_the_react_app() {
+        assert_eq!(format_time(f64::NAN), "0:00");
+        assert_eq!(format_time(-1.0), "0:00");
+        assert_eq!(format_time(5.9), "0:05");
+        assert_eq!(format_time(65.0), "1:05");
+        assert_eq!(format_time(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn repeat_cycles_all_one_off() {
+        assert_eq!(Repeat::All.next(), Repeat::One);
+        assert_eq!(Repeat::One.next(), Repeat::Off);
+        assert_eq!(Repeat::Off.next(), Repeat::All);
+    }
+}

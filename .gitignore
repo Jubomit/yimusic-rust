@@ -1,0 +1,11 @@
+target/
+dist/
+release/
+logs/
+*.enc
+*.tmp
+.env
+.env.*
+# Gerados pelo tauri build
+src-tauri/gen/
+sbom.json

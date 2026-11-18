@@ -1,0 +1,101 @@
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  overflow: hidden;
+  user-select: none;
+  min-height: 100vh;
+}
+
+
+.ambient-background {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ambient-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(140px);
+  opacity: 0.18;
+  transition: background 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s ease;
+}
+
+.ambient-glow.glow-1 {
+  width: 600px;
+  height: 600px;
+  top: -150px;
+  left: 20%;
+  background: var(--theme-ambient, #ff0033);
+}
+
+.ambient-glow.glow-2 {
+  width: 500px;
+  height: 500px;
+  bottom: 50px;
+  right: 15%;
+  background: var(--theme-secondary, #7928ca);
+}
+
+@keyframes ambient-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(70px, 40px) scale(1.08); }
+}
+
+@keyframes ambient-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-60px, -30px) scale(1.06); }
+}
+
+.ambient-glow.glow-1 { animation: ambient-drift-1 46s ease-in-out infinite; }
+.ambient-glow.glow-2 { animation: ambient-drift-2 58s ease-in-out infinite; }
+
+
+.app-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background-color: var(--bg-base);
+  position: relative;
+  overflow: hidden;
+}
+
+.app-workspace {
+  display: flex;
+  flex: 1;
+  height: calc(100vh - var(--titlebar-height) - var(--playerbar-height));
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+
+.main-scroll-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  position: relative;
+}
+
+.content-container {
+  padding: 24px 36px 60px;
+  max-width: 1600px;
+  margin: 0 auto;
+  width: 100%;
+}
+

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-retry-load"
+description = "Enables the security_retry_load command without any pre-configured scope."
+commands.allow = ["security_retry_load"]
+
+[[permission]]
+identifier = "deny-security-retry-load"
+description = "Denies the security_retry_load command without any pre-configured scope."
+commands.deny = ["security_retry_load"]

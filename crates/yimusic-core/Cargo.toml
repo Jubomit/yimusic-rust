@@ -1,0 +1,36 @@
+[package]
+name = "yimusic-core"
+description = "Lógica nativa do YiMusic (sem Tauri): armazenamento, cofre, Innertube, downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+yimusic-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+base64 = "0.22"
+aes-gcm = "0.10"
+# PIN do bloqueio (mesmos parâmetros do app atual) e sal aleatório
+scrypt = { version = "0.11", default-features = false }
+getrandom = "0.2"
+sha1 = "0.10"
+md-5 = "0.10"
+reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+unicode-normalization = "0.1"
+regex = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+# Migração do localStorage do app Electron (LevelDB do Chromium)
+rusty-leveldb = "4"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,1147 @@
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::http::{Request, Response, StatusCode};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use yimusic_core::downloads::{
+    candidate_from_url, choose_candidate, download_audio, offline_player_html, plan_media_slice,
+    read_slice, sanitize_track, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
+    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE, MEDIA_ORIGIN,
+};
+use yimusic_core::innertube::parse::is_video_id;
+use yimusic_core::lyrics::serialize_lrc;
+use yimusic_core::paths;
+use yimusic_core::util::write_atomic;
+use yimusic_player::is_player_url;
+use yimusic_types::{AppError, LyricsData};
+
+use crate::player::{self, Player};
+use crate::state::AppState;
+use crate::MAIN_WINDOW;
+
+type CmdResult<T> = Result<T, AppError>;
+
+pub const STATE_EVENT: &str = "downloads:state";
+const WORKER_LABEL: &str = "downloader";
+const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
+const WORKER_IDLE: Duration = Duration::from_secs(15);
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
+const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
+const EMIT_EVERY: Duration = Duration::from_millis(120);
+
+struct Job {
+    track: DownloadTrack,
+    status: &'static str,
+    progress: f64,
+    received: u64,
+    expected: u64,
+    error: String,
+    attempts: usize,
+    retry_at: Option<Instant>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct QueueItem {
+    id: String,
+    title: String,
+    artist: String,
+    cover: String,
+    status: &'static str,
+    progress: f64,
+    received_bytes: u64,
+    expected_bytes: u64,
+    error: String,
+    retrying: bool,
+    retry_attempt: usize,
+    retry_total: usize,
+    retry_in_seconds: u64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DlState {
+    tracks: Vec<PublicTrack>,
+    queue: Vec<QueueItem>,
+    total_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddResult {
+    added: usize,
+    skipped: usize,
+    state: DlState,
+}
+
+struct StreamInfo {
+    url: String,
+    clen: u64,
+    mime: String,
+    lkfs: Option<f64>,
+    precise_duration: f64,
+}
+
+pub struct Downloads {
+    lib: Mutex<Library>,
+    queue: Mutex<Vec<Job>>,
+    active: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    quota_gb: AtomicU64,
+    wake: tokio::sync::Notify,
+    http: reqwest::Client,
+    cover_http: reqwest::Client,
+    cookie_sig: Mutex<Option<u64>>,
+    epoch: AtomicU64,
+    token: String,
+    last_emit: Mutex<Option<Instant>>,
+    emit_pending: AtomicBool,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+fn failed(msg: impl Into<String>) -> DlError {
+    DlError::Failed(msg.into())
+}
+
+fn observer_script(token: &str) -> String {
+    format!(
+        r#"(() => {{
+  if (window.top !== window || location.hostname !== "music.youtube.com") return;
+  // Depois de tocar a página registra beforeunload: na janela oculta o diálogo invisível travava a próxima faixa
+  const origAdd = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, ...rest) {{
+    if (type === "beforeunload" && this === window) return;
+    return origAdd.call(this, type, ...rest);
+  }};
+  Object.defineProperty(window, "onbeforeunload", {{ get: () => null, set: () => {{}}, configurable: false }});
+  const urls = [];
+  Object.defineProperty(window, "__ymdl_{token}", {{ value: urls }});
+  try {{
+    new PerformanceObserver((list) => {{
+      for (const e of list.getEntries()) {{
+        if (urls.length < 300 && String(e.name).includes("googlevideo.com/videoplayback")) urls.push(e.name);
+      }}
+    }}).observe({{ type: "resource", buffered: true }});
+  }} catch {{}}
+}})();"#
+    )
+}
+
+fn poll_script(token: &str, id: &str) -> String {
+    format!(
+        r##"(() => {{
+  try {{
+    const urls = (window.__ymdl_{token} || []).slice();
+    const skip = document.querySelector(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button");
+    if (skip) skip.click();
+    const mp = document.querySelector("#movie_player");
+    if (!mp || typeof mp.getPlayerResponse !== "function") return {{ urls }};
+    const pr = mp.getPlayerResponse();
+    const vid = pr?.videoDetails?.videoId || mp.getVideoData?.()?.video_id || "";
+    if (vid !== "{id}") return {{ urls }};
+    const st = pr?.playabilityStatus?.status || "";
+    if (st === "ERROR" || st === "UNPLAYABLE" || st === "LOGIN_REQUIRED")
+      return {{ unplayable: String(pr?.playabilityStatus?.reason || "Faixa indisponível para download.") }};
+    const ad = document.querySelector("#movie_player.ad-showing") !== null;
+    const v = document.querySelector("video");
+    if (v && v.paused && !ad) v.play().catch(() => {{}});
+    const fmts = (pr?.streamingData?.adaptiveFormats || []).filter((f) => String(f.mimeType).startsWith("audio/"));
+    const clens = fmts.map((f) => Number(f.contentLength || 0)).filter((n) => n > 0);
+    const ms = fmts.map((f) => Number(f.approxDurationMs || 0)).filter((n) => n > 0);
+    const a = pr?.playerConfig?.audioConfig || {{}};
+    const lkfs = [a.trackAbsoluteLoudnessLkfs, a.perceptualLoudnessDb, Number.isFinite(a.loudnessDb) ? a.loudnessDb - 7 : NaN]
+      .map(Number).find((n) => Number.isFinite(n));
+    return {{ urls, meta: {{ clens, lengthSeconds: Number(pr?.videoDetails?.lengthSeconds || 0),
+      preciseDuration: ms.length ? Math.min(...ms) / 1000 : 0, lkfs: Number.isFinite(lkfs) ? lkfs : null }} }};
+  }} catch {{ return null; }}
+}})()"##
+    )
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Poll {
+    urls: Vec<String>,
+    meta: Option<StreamMeta>,
+    unplayable: Option<String>,
+}
+
+impl Downloads {
+    pub fn new() -> Self {
+        let ua = player::chrome_user_agent();
+        let build = |timeout: u64| {
+            reqwest::Client::builder()
+                .user_agent(ua.clone())
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(timeout))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("cliente HTTP")
+        };
+        Self {
+            lib: Mutex::new(Library::open(&paths::data_dir().join("downloads"))),
+            queue: Mutex::new(Vec::new()),
+            active: Mutex::new(None),
+            quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
+            wake: tokio::sync::Notify::new(),
+            http: build(60),
+            cover_http: build(8),
+            cookie_sig: Mutex::new(None),
+            epoch: AtomicU64::new(0),
+            token: player::random_token(),
+            last_emit: Mutex::new(None),
+            emit_pending: AtomicBool::new(false),
+        }
+    }
+
+    fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
+        self.lib.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn jobs(&self) -> std::sync::MutexGuard<'_, Vec<Job>> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn active_id(&self) -> Option<String> {
+        self.active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(id, _)| id.clone())
+    }
+
+    pub fn offline_url(&self, id: &str) -> Option<Url> {
+        self.lib().audio_file(id)?;
+        Url::parse(&format!("{MEDIA_ORIGIN}/player?v={id}")).ok()
+    }
+
+    pub fn state(&self) -> DlState {
+        let (tracks, total_bytes) = {
+            let lib = self.lib();
+            (lib.public_tracks(), lib.total_bytes())
+        };
+        let now = Instant::now();
+        let queue = self
+            .jobs()
+            .iter()
+            .map(|j| {
+                let retrying = j.retry_at.is_some();
+                QueueItem {
+                    id: j.track.id.clone(),
+                    title: j.track.title.clone(),
+                    artist: j.track.artist.clone(),
+                    cover: j.track.cover.clone(),
+                    status: j.status,
+                    progress: j.progress,
+                    received_bytes: j.received,
+                    expected_bytes: j.expected,
+                    error: j.error.clone(),
+                    retrying,
+                    retry_attempt: if retrying { j.attempts } else { 0 },
+                    retry_total: RETRY_DELAYS.len(),
+                    retry_in_seconds: j.retry_at.map_or(0, |t| {
+                        t.saturating_duration_since(now).as_secs_f64().ceil() as u64
+                    }),
+                }
+            })
+            .collect();
+        DlState {
+            tracks,
+            queue,
+            total_bytes,
+        }
+    }
+
+    fn emit(&self, app: &AppHandle, now: bool) {
+        if app.state::<AppState>().lock().is_locked() {
+            return;
+        }
+        let mut last = self.last_emit.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|t| t.elapsed() >= EMIT_EVERY);
+        if now || due {
+            *last = Some(Instant::now());
+            drop(last);
+            self.emit_pending.store(false, Ordering::Relaxed);
+            let _ = app.emit_to(MAIN_WINDOW, STATE_EVENT, self.state());
+        } else if !self.emit_pending.swap(true, Ordering::Relaxed) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(EMIT_EVERY).await;
+                let d = app.state::<Downloads>();
+                if d.emit_pending.load(Ordering::Relaxed) {
+                    d.emit(&app, true);
+                }
+            });
+        }
+    }
+
+    fn quota_bytes(&self) -> u64 {
+        self.quota_gb.load(Ordering::Relaxed) * GB_BYTES
+    }
+
+    fn apply_quota(&self, app: &AppHandle) {
+        let playing = app.state::<Player>().now_playing();
+        let active = self.active_id().unwrap_or_default();
+        let protected = [playing.as_str(), active.as_str()];
+        let protected: Vec<&str> = protected.into_iter().filter(|s| !s.is_empty()).collect();
+        let quota = self.quota_bytes();
+        self.lib().apply_quota(quota, &protected);
+    }
+
+    pub fn enqueue(&self, app: &AppHandle, raw: &[Value]) -> AddResult {
+        self.apply_quota(app);
+        let (mut added, mut skipped) = (0, 0);
+        for track in raw.iter().take(MAX_ENQUEUE).filter_map(sanitize_track) {
+            if self.lib().audio_file(&track.id).is_some() {
+                skipped += 1;
+                continue;
+            }
+            let mut jobs = self.jobs();
+            match jobs.iter_mut().find(|j| j.track.id == track.id) {
+                Some(j) if j.status == "error" => {
+                    j.status = "queued";
+                    j.error.clear();
+                    j.progress = 0.0;
+                    j.received = 0;
+                    j.attempts = 0;
+                    j.retry_at = None;
+                    added += 1;
+                }
+                Some(_) => skipped += 1,
+                None => {
+                    jobs.push(Job {
+                        track,
+                        status: "queued",
+                        progress: 0.0,
+                        received: 0,
+                        expected: 0,
+                        error: String::new(),
+                        attempts: 0,
+                        retry_at: None,
+                    });
+                    added += 1;
+                }
+            }
+        }
+        if added > 0 {
+            self.emit(app, true);
+            self.wake.notify_one();
+        }
+        AddResult {
+            added,
+            skipped,
+            state: self.state(),
+        }
+    }
+
+    pub fn cancel(&self, app: &AppHandle, id: &str) {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if id == "all" {
+            self.jobs()
+                .retain(|j| active.as_ref().is_some_and(|(a, _)| *a == j.track.id));
+            if let Some((_, flag)) = active {
+                flag.store(true, Ordering::Relaxed);
+            }
+        } else if let Some((_, flag)) = active.filter(|(a, _)| a == id) {
+            flag.store(true, Ordering::Relaxed);
+        } else {
+            self.jobs().retain(|j| j.track.id != id);
+        }
+        self.emit(app, true);
+    }
+
+    pub fn remove(&self, app: &AppHandle, id: &str) {
+        self.cancel_active_if(id);
+        self.jobs().retain(|j| j.track.id != id);
+        self.lib().remove(id);
+        self.emit(app, true);
+    }
+
+    pub fn clear(&self, app: &AppHandle) {
+        self.jobs().clear();
+        if let Some((_, flag)) = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.lib().clear();
+        self.emit(app, true);
+    }
+
+    fn cancel_active_if(&self, id: &str) {
+        if let Some((a, flag)) = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            if a == id {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    pub fn stop_worker(&self, app: &AppHandle) {
+        self.epoch.fetch_add(1, Ordering::Relaxed);
+        self.jobs().clear();
+        if let Some((_, flag)) = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+        if let Some(w) = app.get_webview_window(WORKER_LABEL) {
+            let _ = w.destroy();
+        }
+        *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    pub fn wipe_all(&self, app: &AppHandle) -> bool {
+        self.stop_worker(app);
+        remove_dir_soon(paths::local_dir().join("webview-downloader"));
+        self.lib().wipe()
+    }
+
+    pub fn lyrics(&self, id: &str) -> Option<LyricsData> {
+        self.lib().read_lyrics(id)
+    }
+
+    pub fn start(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            let d = app.state::<Downloads>();
+            let mut idle_since = Instant::now();
+            loop {
+                let next = {
+                    let now = Instant::now();
+                    let mut jobs = d.jobs();
+                    let pick = jobs
+                        .iter_mut()
+                        .find(|j| j.status == "queued" && j.retry_at.is_none_or(|t| t <= now));
+                    pick.map(|j| {
+                        j.status = "preparing";
+                        j.progress = 0.0;
+                        j.error.clear();
+                        j.retry_at = None;
+                        j.track.clone()
+                    })
+                };
+                if let Some(track) = next {
+                    d.run_job(&app, track).await;
+                    idle_since = Instant::now();
+                    continue;
+                }
+                let retry_wait = d
+                    .jobs()
+                    .iter()
+                    .filter_map(|j| j.retry_at)
+                    .min()
+                    .map(|t| t.saturating_duration_since(Instant::now()));
+                let worker = app.get_webview_window(WORKER_LABEL);
+                if worker.is_some() && idle_since.elapsed() >= WORKER_IDLE {
+                    if let Some(w) = worker {
+                        let _ = w.destroy();
+                    }
+                    continue;
+                }
+                let idle_wait = app
+                    .get_webview_window(WORKER_LABEL)
+                    .map(|_| WORKER_IDLE.saturating_sub(idle_since.elapsed()));
+                let wait = [retry_wait, idle_wait].into_iter().flatten().min();
+                match wait {
+                    Some(w) => {
+                        let _ =
+                            tokio::time::timeout(w + Duration::from_millis(20), d.wake.notified())
+                                .await;
+                    }
+                    None => d.wake.notified().await,
+                }
+                d.emit(&app, true);
+            }
+        });
+    }
+
+    async fn run_job(&self, app: &AppHandle, track: DownloadTrack) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.active.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((track.id.clone(), cancel.clone()));
+        let epoch = self.epoch.load(Ordering::Relaxed);
+        self.emit(app, true);
+
+        let main = async {
+            let info = self.capture(app, &track.id, &cancel).await?;
+            let bytes = self.download(app, &track, &info, &cancel).await?;
+            Ok::<_, DlError>((info, bytes))
+        };
+        let (res, (cover, has_lyrics)) = tokio::join!(main, async {
+            tokio::join!(self.cache_cover(&track), self.cache_lyrics(app, &track))
+        });
+
+        if self.epoch.load(Ordering::Relaxed) != epoch {
+            self.lib().remove(&track.id);
+        } else {
+            match res {
+                Ok((info, bytes)) => {
+                    let (has_cover, color, secondary_color) = cover;
+                    let ext = if info.mime.contains("mp4") {
+                        "m4a"
+                    } else {
+                        "webm"
+                    };
+                    self.lib().insert(Entry {
+                        id: track.id.clone(),
+                        title: track.title.clone(),
+                        artist: track.artist.clone(),
+                        artists: track.artists.clone(),
+                        album: track.album.clone(),
+                        duration: if track.duration > 0 {
+                            track.duration
+                        } else {
+                            info.precise_duration.round() as u64
+                        },
+                        precise_duration: if info.precise_duration > 0.0 {
+                            info.precise_duration
+                        } else {
+                            track.duration as f64
+                        },
+                        lkfs: info.lkfs,
+                        mime_type: info.mime.clone(),
+                        ext: ext.into(),
+                        bytes,
+                        has_cover,
+                        has_lyrics,
+                        color,
+                        secondary_color,
+                        remote_cover: track.cover.clone(),
+                        downloaded_at: now_ms(),
+                    });
+                    self.apply_quota(app);
+                    self.jobs().retain(|j| j.track.id != track.id);
+                }
+                Err(DlError::Cancelled) => {
+                    self.jobs().retain(|j| j.track.id != track.id);
+                    self.discard_extras(&track.id);
+                }
+                Err(DlError::Failed(msg)) => {
+                    self.mark_error(&track.id, &msg);
+                    self.discard_extras(&track.id);
+                }
+            }
+        }
+        *self.active.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.emit(app, true);
+    }
+
+    fn discard_extras(&self, id: &str) {
+        let lib = self.lib();
+        if lib.get(id).is_none() {
+            let _ = std::fs::remove_file(lib.cover_path(id));
+            let _ = std::fs::remove_file(lib.lyrics_path(id));
+        }
+    }
+
+    fn mark_error(&self, id: &str, msg: &str) {
+        let msg: String = msg.chars().take(160).collect();
+        let mut jobs = self.jobs();
+        let Some(j) = jobs.iter_mut().find(|j| j.track.id == id) else {
+            return;
+        };
+        j.attempts += 1;
+        j.error = msg.clone();
+        j.progress = 0.0;
+        match RETRY_DELAYS.get(j.attempts - 1) {
+            Some(delay) => {
+                j.status = "queued";
+                j.retry_at = Some(Instant::now() + *delay);
+            }
+            None => {
+                j.status = "error";
+                j.retry_at = None;
+                yimusic_core::logging::write(
+                    &paths::data_dir(),
+                    "backend",
+                    "Download",
+                    &format!("Download falhou ({id}): {msg}"),
+                    "",
+                );
+            }
+        }
+    }
+
+    async fn ensure_worker(&self, app: &AppHandle) -> Result<WebviewWindow, DlError> {
+        let w = match app.get_webview_window(WORKER_LABEL) {
+            Some(w) => w,
+            None => {
+                let show =
+                    cfg!(debug_assertions) && std::env::var_os("YIMUSIC_SHOW_PLAYER").is_some();
+                let blank = Url::parse("about:blank").map_err(|e| failed(e.to_string()))?;
+                let w = WebviewWindowBuilder::new(app, WORKER_LABEL, WebviewUrl::External(blank))
+                    .title("YiMusic — Downloader")
+                    .inner_size(900.0, 600.0)
+                    .visible(show)
+                    .skip_taskbar(!show)
+                    .focused(false)
+                    .data_directory(paths::local_dir().join("webview-downloader"))
+                    .incognito(true)
+                    .additional_browser_args(player::BROWSER_ARGS)
+                    .user_agent(&player::chrome_user_agent())
+                    .initialization_script(observer_script(&self.token))
+                    .on_navigation(|url| {
+                        url.as_str() == "about:blank"
+                            || is_player_url(url.scheme(), url.host_str().unwrap_or(""))
+                    })
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
+                    .on_download(|_, _| false)
+                    .build()
+                    .map_err(|e| failed(e.to_string()))?;
+                *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                let w2 = w.clone();
+                tauri::async_runtime::spawn_blocking(move || player::native::set_muted(&w2, true))
+                    .await
+                    .map_err(|e| failed(e.to_string()))?
+                    .map_err(failed)?;
+                w
+            }
+        };
+        let cookie = app
+            .state::<AppState>()
+            .ytm
+            .session_cookie()
+            .unwrap_or_default();
+        let want = player::sig(&cookie);
+        if *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) != Some(want) {
+            let w2 = w.clone();
+            let pairs = yimusic_player::parse_cookie_string(&cookie);
+            tauri::async_runtime::spawn_blocking(move || {
+                player::native::replace_cookies(&w2, &pairs)
+            })
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map_err(failed)?;
+            *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = Some(want);
+        }
+        Ok(w)
+    }
+
+    async fn capture(
+        &self,
+        app: &AppHandle,
+        id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<StreamInfo, DlError> {
+        let w = self.ensure_worker(app).await?;
+        let url = Url::parse(&format!("{WATCH_URL}{id}")).map_err(|e| failed(e.to_string()))?;
+        w.navigate(url)
+            .map_err(|_| failed("Falha de rede ao abrir a faixa para download."))?;
+        let result = self.poll_capture(&w, id, cancel).await;
+        if let Ok(blank) = Url::parse("about:blank") {
+            let _ = w.navigate(blank);
+        }
+        result
+    }
+
+    async fn poll_capture(
+        &self,
+        w: &WebviewWindow,
+        id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<StreamInfo, DlError> {
+        let started = Instant::now();
+        let js = poll_script(&self.token, id);
+        let mut last = String::from("sem resposta da página");
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DlError::Cancelled);
+            }
+            if started.elapsed() > CAPTURE_TIMEOUT {
+                let msg = "Tempo esgotado ao obter o stream de áudio no YouTube Music.";
+                return Err(failed(if cfg!(debug_assertions) {
+                    format!("{msg} [{last}]")
+                } else {
+                    msg.to_owned()
+                }));
+            }
+            let (w2, js2) = (w.clone(), js.clone());
+            let Ok(Ok(raw)) = tauri::async_runtime::spawn_blocking(move || {
+                player::native::execute_script(&w2, &js2)
+            })
+            .await
+            else {
+                continue;
+            };
+            let Ok(Some(poll)) = serde_json::from_str::<Option<Poll>>(&raw) else {
+                continue;
+            };
+            if let Some(reason) = poll.unplayable {
+                return Err(failed(reason.chars().take(160).collect::<String>()));
+            }
+            let candidates: Vec<_> = poll
+                .urls
+                .iter()
+                .filter_map(|u| candidate_from_url(u))
+                .collect();
+            if cfg!(debug_assertions) {
+                let seen: Vec<String> = poll
+                    .urls
+                    .iter()
+                    .filter_map(|u| reqwest::Url::parse(u).ok())
+                    .map(|u| {
+                        let q: std::collections::HashMap<_, _> = u.query_pairs().collect();
+                        let g = |k: &str| q.get(k).map(|v| v.to_string()).unwrap_or_default();
+                        format!("{}/{}/{}/{}", g("itag"), g("clen"), g("mime"), g("sabr"))
+                    })
+                    .collect();
+                last = format!(
+                    "urls {}: {} | candidatos {} | meta {:?}",
+                    poll.urls.len(),
+                    seen.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
+                    candidates.len(),
+                    poll.meta.as_ref().map(|m| (&m.clens, m.length_seconds))
+                );
+            }
+            let Some(meta) = poll.meta else {
+                continue;
+            };
+            if let Some(c) = choose_candidate(&candidates, &meta) {
+                return Ok(StreamInfo {
+                    url: c.url.clone(),
+                    clen: c.clen,
+                    mime: c.mime.clone(),
+                    lkfs: meta.lkfs.filter(|v| v.is_finite()),
+                    precise_duration: if meta.precise_duration > 0.0 {
+                        meta.precise_duration
+                    } else if c.dur > 0.0 {
+                        c.dur
+                    } else {
+                        meta.length_seconds
+                    },
+                });
+            }
+        }
+    }
+
+    async fn download(
+        &self,
+        app: &AppHandle,
+        track: &DownloadTrack,
+        info: &StreamInfo,
+        cancel: &AtomicBool,
+    ) -> Result<u64, DlError> {
+        let ext = if info.mime.contains("mp4") {
+            "m4a"
+        } else {
+            "webm"
+        };
+        let (part, dest) = {
+            let lib = self.lib();
+            (lib.part_path(&track.id), lib.audio_path(&track.id, ext))
+        };
+        self.update_job(&track.id, |j| {
+            j.status = "downloading";
+            j.expected = info.clen;
+            j.received = 0;
+            j.progress = 0.0;
+        });
+        self.emit(app, true);
+        let clen = info.clen;
+        download_audio(&self.http, &info.url, clen, &part, &dest, cancel, |got| {
+            self.update_job(&track.id, |j| {
+                j.received = got;
+                if clen > 0 {
+                    j.progress = (got as f64 / clen as f64).min(0.99);
+                }
+            });
+            self.emit(app, false);
+        })
+        .await
+    }
+
+    fn update_job(&self, id: &str, f: impl FnOnce(&mut Job)) {
+        if let Some(j) = self.jobs().iter_mut().find(|j| j.track.id == id) {
+            f(j);
+        }
+    }
+
+    async fn cache_cover(&self, track: &DownloadTrack) -> (bool, String, String) {
+        let keep = (false, track.color.clone(), track.secondary_color.clone());
+        let Ok(bytes) = yimusic_core::cover::fetch_cover(&self.cover_http, &track.cover).await
+        else {
+            return keep;
+        };
+        let Ok(Ok((jpeg, (c1, c2)))) = tauri::async_runtime::spawn_blocking(move || {
+            yimusic_core::cover::offline_cover_jpeg(&bytes)
+        })
+        .await
+        else {
+            return keep;
+        };
+        let path = self.lib().cover_path(&track.id);
+        if write_atomic(&path, &jpeg).is_err() {
+            return keep;
+        }
+        if track.color.is_empty() {
+            (true, c1, c2)
+        } else {
+            (true, track.color.clone(), track.secondary_color.clone())
+        }
+    }
+
+    async fn cache_lyrics(&self, app: &AppHandle, track: &DownloadTrack) -> bool {
+        let state = app.state::<AppState>();
+        let external = state.lock().lyrics_external();
+        let data = state
+            .ytm
+            .lyrics(
+                &track.id,
+                &track.title,
+                &track.artist,
+                &track.album,
+                track.duration as f64,
+                external,
+            )
+            .await;
+        self.lib().write_lyrics(&track.id, &data)
+    }
+}
+
+impl Default for Downloads {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub(crate) fn remove_dir_soon(dir: std::path::PathBuf) {
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        tracing::warn!("não foi possível apagar {}", dir.display());
+    });
+}
+
+fn respond(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", mime)
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(body)
+        .unwrap_or_default()
+}
+
+fn plain(status: StatusCode) -> Response<Vec<u8>> {
+    respond(
+        status,
+        "text/plain",
+        status.canonical_reason().unwrap_or("").as_bytes().to_vec(),
+    )
+}
+
+pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    if app.state::<AppState>().lock().is_locked() {
+        return plain(StatusCode::FORBIDDEN);
+    }
+    let is_player = label.starts_with(player::LABEL_PREFIX);
+    if !is_player && label != MAIN_WINDOW {
+        return plain(StatusCode::FORBIDDEN);
+    }
+    let uri = req.uri();
+    let path = uri.path();
+    let d = app.state::<Downloads>();
+
+    if let Some(id) = path.strip_prefix("/cover/") {
+        if !is_video_id(id) {
+            return plain(StatusCode::NOT_FOUND);
+        }
+        let file = d.lib().cover_path(id);
+        return match std::fs::read(&file) {
+            Ok(bytes) => Response::builder()
+                .status(StatusCode::OK)
+                .header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "private, max-age=3600")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(bytes)
+                .unwrap_or_default(),
+            Err(_) => plain(StatusCode::NOT_FOUND),
+        };
+    }
+    if !is_player {
+        return plain(StatusCode::FORBIDDEN);
+    }
+    if path == "/player" {
+        let id = uri
+            .query()
+            .and_then(|q| q.strip_prefix("v="))
+            .filter(|id| is_video_id(id))
+            .unwrap_or("");
+        let lib = d.lib();
+        return match lib.audio_file(id) {
+            Some((_, e)) => respond(
+                StatusCode::OK,
+                "text/html; charset=utf-8",
+                offline_player_html(e).into_bytes(),
+            ),
+            None => plain(StatusCode::NOT_FOUND),
+        };
+    }
+    let Some(id) = path.strip_prefix("/audio/").filter(|id| is_video_id(id)) else {
+        return plain(StatusCode::NOT_FOUND);
+    };
+    let Some((file, mime)) = d.lib().audio_file(id).map(|(p, e)| (p, e.mime())) else {
+        return plain(StatusCode::NOT_FOUND);
+    };
+    let total = std::fs::metadata(&file).map_or(0, |m| m.len());
+    if total == 0 {
+        return plain(StatusCode::NOT_FOUND);
+    }
+    let range = req.headers().get("range").and_then(|v| v.to_str().ok());
+    let slice = plan_media_slice(range, total);
+    if slice.status == 416 {
+        return Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header("Content-Range", format!("bytes */{total}"))
+            .body(Vec::new())
+            .unwrap_or_default();
+    }
+    let Ok(buf) = read_slice(&file, slice.start, slice.end) else {
+        return plain(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let mut res = Response::builder()
+        .status(if slice.status == 200 {
+            StatusCode::OK
+        } else {
+            StatusCode::PARTIAL_CONTENT
+        })
+        .header("Content-Type", mime)
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Length", buf.len().to_string())
+        .header("Cache-Control", "no-store");
+    if slice.status == 206 {
+        let end = slice.start + buf.len() as u64 - 1;
+        res = res.header(
+            "Content-Range",
+            format!("bytes {}-{end}/{total}", slice.start),
+        );
+    }
+    res.body(buf).unwrap_or_default()
+}
+
+fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
+    if window.label() != MAIN_WINDOW {
+        return Err(AppError::new("forbidden", "Janela não autorizada."));
+    }
+    crate::auth::ensure_unlocked(state)?;
+    if !state.rate.allow(command) {
+        return Err(AppError::new(
+            "rate_limited",
+            "Muitas solicitações seguidas. Aguarde um instante.",
+        ));
+    }
+    Ok(())
+}
+
+fn video_id(id: &str) -> CmdResult<()> {
+    if is_video_id(id) {
+        Ok(())
+    } else {
+        Err(AppError::invalid())
+    }
+}
+
+#[tauri::command]
+pub fn downloads_list(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+) -> CmdResult<DlState> {
+    guard(&window, &state, "downloads_list")?;
+    Ok(d.state())
+}
+
+#[tauri::command]
+pub fn downloads_add(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+    tracks: Value,
+) -> CmdResult<AddResult> {
+    guard(&window, &state, "downloads_add")?;
+    let list = match tracks {
+        Value::Array(list) => list,
+        one @ Value::Object(_) => vec![one],
+        _ => return Err(AppError::invalid()),
+    };
+    Ok(d.enqueue(&app, &list))
+}
+
+#[tauri::command]
+pub fn downloads_remove(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+    id: String,
+) -> CmdResult<DlState> {
+    guard(&window, &state, "downloads_remove")?;
+    video_id(&id)?;
+    d.remove(&app, &id);
+    Ok(d.state())
+}
+
+#[tauri::command]
+pub fn downloads_cancel(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+    id: String,
+) -> CmdResult<DlState> {
+    guard(&window, &state, "downloads_cancel")?;
+    if id != "all" {
+        video_id(&id)?;
+    }
+    d.cancel(&app, &id);
+    Ok(d.state())
+}
+
+#[tauri::command]
+pub fn downloads_clear(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+) -> CmdResult<DlState> {
+    guard(&window, &state, "downloads_clear")?;
+    d.clear(&app);
+    Ok(d.state())
+}
+
+#[tauri::command]
+pub fn downloads_lyrics(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+    id: String,
+) -> CmdResult<Option<LyricsData>> {
+    guard(&window, &state, "downloads_lyrics")?;
+    video_id(&id)?;
+    Ok(d.lyrics(&id))
+}
+
+#[tauri::command]
+pub fn downloads_set_quota(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    d: State<'_, Downloads>,
+    gb: f64,
+) -> CmdResult<Value> {
+    guard(&window, &state, "downloads_set_quota")?;
+    if !gb.is_finite() || gb < 0.0 {
+        return Err(AppError::invalid());
+    }
+    d.quota_gb
+        .store((gb.floor() as u64).min(1024), Ordering::Relaxed);
+    d.apply_quota(&app);
+    d.emit(&app, true);
+    Ok(json!({ "applied": true }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedLyrics {
+    format: &'static str,
+    file_name: String,
+    content: String,
+}
+
+#[tauri::command]
+pub async fn downloads_export_lyrics(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    video_id: String,
+    title: String,
+    artist: String,
+    offset: Option<f64>,
+) -> CmdResult<Option<ExportedLyrics>> {
+    guard(&window, &state, "downloads_export_lyrics")?;
+    self::video_id(&video_id)?;
+    let title = yimusic_core::service::clean_text(&title, 200);
+    let artist = yimusic_core::service::clean_text(&artist, 200);
+    let shift = offset
+        .filter(|o| o.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-10.0, 10.0);
+    let d = app.state::<Downloads>();
+    let data = match d.lyrics(&video_id) {
+        Some(data) => data,
+        None => {
+            let external = state.lock().lyrics_external();
+            let data = state
+                .ytm
+                .lyrics(&video_id, &title, &artist, "", 0.0, external)
+                .await;
+            let lib = d.lib();
+            if lib.write_lyrics(&video_id, &data) {
+                drop(lib);
+                d.lib().set_has_lyrics(&video_id);
+            }
+            data
+        }
+    };
+    if data.lines.is_empty() {
+        return Ok(None);
+    }
+    let safe: String = title
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(80)
+        .collect();
+    let safe = if safe.is_empty() {
+        video_id.clone()
+    } else {
+        safe
+    };
+    let (format, content) = if data.synced {
+        ("lrc", serialize_lrc(&data.lines, &title, &artist, shift))
+    } else {
+        let lines: Vec<String> = data
+            .lines
+            .iter()
+            .map(|l| l.text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        ("txt", lines.join("\r\n") + "\r\n")
+    };
+    Ok(Some(ExportedLyrics {
+        format,
+        file_name: format!("{safe}.{format}"),
+        content,
+    }))
+}

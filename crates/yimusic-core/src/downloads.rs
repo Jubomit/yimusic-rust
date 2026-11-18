@@ -1,0 +1,940 @@
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use yimusic_types::{ArtistRef, LyricsData};
+
+use crate::cover::is_cover_url;
+use crate::innertube::parse::{is_channel_id, is_video_id};
+use crate::service::clean_text;
+use crate::util::write_atomic;
+
+pub const DL_CHUNK_BYTES: u64 = 1024 * 1024;
+pub const MEDIA_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_AUDIO_BYTES: u64 = 250 * 1024 * 1024;
+pub const DEFAULT_QUOTA_GB: u64 = 10;
+pub const GB_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_ENQUEUE: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadTrack {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artists: Vec<ArtistRef>,
+    pub album: String,
+    pub duration: u64,
+    pub cover: String,
+    pub color: String,
+    pub secondary_color: String,
+}
+
+fn hex_color(v: &Value) -> String {
+    v.as_str()
+        .filter(|s| {
+            s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default()
+}
+
+pub fn sanitize_track(raw: &Value) -> Option<DownloadTrack> {
+    let id = raw.get("id")?.as_str().filter(|id| is_video_id(id))?;
+    let text = |k: &str, max| clean_text(raw.get(k).and_then(Value::as_str).unwrap_or(""), max);
+    let title = Some(text("title", 200))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Sem título".into());
+    let artist = Some(text("artist", 200))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Artista desconhecido".into());
+    let duration = raw
+        .get("duration")
+        .and_then(Value::as_f64)
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map_or(0, |d| (d.round() as u64).min(24 * 3600));
+    let cover = raw
+        .get("cover")
+        .and_then(Value::as_str)
+        .filter(|c| is_cover_url(c))
+        .unwrap_or("")
+        .to_owned();
+    let artists = raw
+        .get("artists")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .take(10)
+                .filter_map(|a| {
+                    let name = clean_text(a.get("name")?.as_str()?, 120);
+                    let id = a
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|i| is_channel_id(i))
+                        .unwrap_or("");
+                    (!name.is_empty()).then(|| ArtistRef {
+                        name,
+                        id: id.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(DownloadTrack {
+        id: id.to_owned(),
+        title,
+        artist,
+        artists,
+        album: text("album", 200),
+        duration,
+        cover,
+        color: hex_color(raw.get("color").unwrap_or(&Value::Null)),
+        secondary_color: hex_color(raw.get("secondaryColor").unwrap_or(&Value::Null)),
+    })
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artists: Vec<ArtistRef>,
+    pub album: String,
+    pub duration: u64,
+    pub precise_duration: f64,
+    pub lkfs: Option<f64>,
+    pub mime_type: String,
+    pub ext: String,
+    pub bytes: u64,
+    pub has_cover: bool,
+    pub has_lyrics: bool,
+    pub color: String,
+    pub secondary_color: String,
+    pub remote_cover: String,
+    pub downloaded_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct IndexFile {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    tracks: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicTrack {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artists: Vec<ArtistRef>,
+    pub album: String,
+    pub duration: u64,
+    pub cover: String,
+    pub color: String,
+    pub secondary_color: String,
+    pub bytes: u64,
+    pub has_lyrics: bool,
+    pub downloaded_at: u64,
+    pub offline_ready: bool,
+}
+
+pub const MEDIA_ORIGIN: &str = "http://yimusic-media.localhost";
+
+impl Entry {
+    pub fn public(&self) -> PublicTrack {
+        PublicTrack {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            artists: self.artists.clone(),
+            album: self.album.clone(),
+            duration: if self.duration > 0 {
+                self.duration
+            } else {
+                self.precise_duration.round() as u64
+            },
+            cover: if self.has_cover {
+                format!("{MEDIA_ORIGIN}/cover/{}", self.id)
+            } else {
+                self.remote_cover.clone()
+            },
+            color: self.color.clone(),
+            secondary_color: self.secondary_color.clone(),
+            bytes: self.bytes,
+            has_lyrics: self.has_lyrics,
+            downloaded_at: self.downloaded_at,
+            offline_ready: true,
+        }
+    }
+
+    pub fn mime(&self) -> &'static str {
+        if self.ext == "m4a" {
+            "audio/mp4"
+        } else {
+            "audio/webm"
+        }
+    }
+}
+
+pub struct Library {
+    dir: PathBuf,
+    entries: HashMap<String, Entry>,
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_junk(name: &str) -> bool {
+    name.ends_with(".part") || name.ends_with(".tmp")
+}
+
+fn track_file_id<'a>(name: &'a str, exts: &[&str]) -> Option<&'a str> {
+    let (id, ext) = name.split_once('.')?;
+    (is_video_id(id) && exts.contains(&ext)).then_some(id)
+}
+
+impl Library {
+    pub fn open(dir: &Path) -> Self {
+        let mut lib = Self {
+            dir: dir.to_path_buf(),
+            entries: HashMap::new(),
+        };
+        let dirs = [
+            lib.dir.clone(),
+            lib.audio_dir(),
+            lib.covers_dir(),
+            lib.lyrics_dir(),
+        ];
+        let listed: Vec<Vec<String>> = dirs.iter().map(|d| names(d)).collect();
+        for (d, list) in dirs.iter().zip(&listed) {
+            for n in list.iter().filter(|n| is_junk(n)) {
+                let _ = fs::remove_file(d.join(n));
+            }
+        }
+        let parsed = fs::read(lib.index_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice::<IndexFile>(&b).ok());
+        let index_ok = parsed.is_some();
+        let mut dirty = false;
+        for raw in parsed.map(|p| p.tracks).unwrap_or_default() {
+            let Ok(mut e) = serde_json::from_value::<Entry>(raw) else {
+                dirty = true;
+                continue;
+            };
+            if !is_video_id(&e.id) {
+                dirty = true;
+                continue;
+            }
+            e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
+            if !listed[1].contains(&format!("{}.{}", e.id, e.ext)) {
+                dirty = true;
+                continue;
+            }
+            e.has_cover = listed[2].contains(&format!("{}.jpg", e.id));
+            e.has_lyrics = listed[3].contains(&format!("{}.json", e.id));
+            lib.entries.insert(e.id.clone(), e);
+        }
+        if index_ok {
+            let sweeps: [(usize, &[&str]); 3] =
+                [(1, &["webm", "m4a"]), (2, &["jpg"]), (3, &["json"])];
+            for (i, exts) in sweeps {
+                for n in &listed[i] {
+                    if track_file_id(n, exts).is_some_and(|id| !lib.entries.contains_key(id)) {
+                        let _ = fs::remove_file(dirs[i].join(n));
+                    }
+                }
+            }
+        }
+        if dirty {
+            let _ = lib.save();
+        }
+        lib
+    }
+
+    pub fn audio_dir(&self) -> PathBuf {
+        self.dir.join("audio")
+    }
+    pub fn covers_dir(&self) -> PathBuf {
+        self.dir.join("covers")
+    }
+    pub fn lyrics_dir(&self) -> PathBuf {
+        self.dir.join("lyrics")
+    }
+    fn index_path(&self) -> PathBuf {
+        self.dir.join("index.json")
+    }
+    pub fn cover_path(&self, id: &str) -> PathBuf {
+        self.covers_dir().join(format!("{id}.jpg"))
+    }
+    pub fn lyrics_path(&self, id: &str) -> PathBuf {
+        self.lyrics_dir().join(format!("{id}.json"))
+    }
+    pub fn part_path(&self, id: &str) -> PathBuf {
+        self.audio_dir().join(format!("{id}.part"))
+    }
+    pub fn audio_path(&self, id: &str, ext: &str) -> PathBuf {
+        self.audio_dir().join(format!("{id}.{ext}"))
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let mut tracks: Vec<&Entry> = self.entries.values().collect();
+        tracks.sort_by(|a, b| a.downloaded_at.cmp(&b.downloaded_at).then(a.id.cmp(&b.id)));
+        let body = serde_json::json!({ "version": 1, "tracks": tracks });
+        write_atomic(&self.index_path(), body.to_string().as_bytes())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.entries.get(id)
+    }
+
+    pub fn audio_file(&self, id: &str) -> Option<(PathBuf, &Entry)> {
+        let e = self.entries.get(id)?;
+        let p = self.audio_path(id, &e.ext);
+        p.is_file().then_some((p, e))
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        self.entries.values().map(|e| e.bytes).sum()
+    }
+
+    pub fn public_tracks(&self) -> Vec<PublicTrack> {
+        let mut list: Vec<&Entry> = self.entries.values().collect();
+        list.sort_by(|a, b| b.downloaded_at.cmp(&a.downloaded_at).then(a.id.cmp(&b.id)));
+        list.into_iter().map(Entry::public).collect()
+    }
+
+    pub fn insert(&mut self, e: Entry) {
+        self.entries.insert(e.id.clone(), e);
+        let _ = self.save();
+    }
+
+    fn remove_files(&self, id: &str) {
+        for ext in ["webm", "m4a", "part"] {
+            let _ = fs::remove_file(self.audio_path(id, ext));
+        }
+        let _ = fs::remove_file(self.cover_path(id));
+        let _ = fs::remove_file(self.lyrics_path(id));
+    }
+
+    pub fn remove(&mut self, id: &str) {
+        self.entries.remove(id);
+        self.remove_files(id);
+        let _ = self.save();
+    }
+
+    pub fn clear(&mut self) {
+        for id in self.entries.keys() {
+            self.remove_files(id);
+        }
+        self.entries.clear();
+        let _ = self.save();
+    }
+
+    pub fn wipe(&mut self) -> bool {
+        self.entries.clear();
+        !self.dir.exists() || fs::remove_dir_all(&self.dir).is_ok()
+    }
+
+    pub fn apply_quota(&mut self, quota_bytes: u64, protected: &[&str]) -> Vec<String> {
+        let list: Vec<&Entry> = self.entries.values().collect();
+        let ids = plan_quota_eviction(&list, quota_bytes, protected);
+        for id in &ids {
+            self.entries.remove(id);
+            self.remove_files(id);
+        }
+        if !ids.is_empty() {
+            let _ = self.save();
+        }
+        ids
+    }
+
+    pub fn read_lyrics(&self, id: &str) -> Option<LyricsData> {
+        if !is_video_id(id) {
+            return None;
+        }
+        let data: LyricsData =
+            serde_json::from_slice(&fs::read(self.lyrics_path(id)).ok()?).ok()?;
+        (!data.lines.is_empty()).then_some(data)
+    }
+
+    pub fn write_lyrics(&self, id: &str, data: &LyricsData) -> bool {
+        !data.lines.is_empty()
+            && serde_json::to_vec(data)
+                .ok()
+                .is_some_and(|b| write_atomic(&self.lyrics_path(id), &b).is_ok())
+    }
+
+    pub fn set_has_lyrics(&mut self, id: &str) {
+        if let Some(e) = self.entries.get_mut(id) {
+            if !e.has_lyrics {
+                e.has_lyrics = true;
+                let _ = self.save();
+            }
+        }
+    }
+}
+
+pub fn plan_quota_eviction(tracks: &[&Entry], quota_bytes: u64, protected: &[&str]) -> Vec<String> {
+    if quota_bytes == 0 {
+        return Vec::new();
+    }
+    let mut used: u64 = tracks.iter().map(|t| t.bytes).sum();
+    if used <= quota_bytes {
+        return Vec::new();
+    }
+    let mut removable: Vec<&&Entry> = tracks
+        .iter()
+        .filter(|t| !protected.contains(&t.id.as_str()))
+        .collect();
+    removable.sort_by(|a, b| a.downloaded_at.cmp(&b.downloaded_at).then(a.id.cmp(&b.id)));
+    let mut out = Vec::new();
+    for t in removable {
+        if used <= quota_bytes {
+            break;
+        }
+        out.push(t.id.clone());
+        used = used.saturating_sub(t.bytes);
+    }
+    out
+}
+
+pub fn is_valid_audio_header(buf: &[u8]) -> bool {
+    buf.len() >= 12 && (buf[..4] == [0x1a, 0x45, 0xdf, 0xa3] || &buf[4..8] == b"ftyp")
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub url: String,
+    pub itag: u32,
+    pub clen: u64,
+    pub dur: f64,
+    pub mime: String,
+}
+
+fn googlevideo(url: &str) -> Option<reqwest::Url> {
+    let u = reqwest::Url::parse(url).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    let ok = u.scheme() == "https"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.port().is_none()
+        && host.ends_with(".googlevideo.com")
+        && u.path() == "/videoplayback";
+    ok.then_some(u)
+}
+
+pub fn candidate_from_url(url: &str) -> Option<Candidate> {
+    if url.len() > 8192 {
+        return None;
+    }
+    let u = googlevideo(url)?;
+    let q: HashMap<String, String> = u.query_pairs().into_owned().collect();
+    let mime = q.get("mime")?.clone();
+    let auth = ["pot", "sig", "lsig", "n"]
+        .iter()
+        .any(|k| q.contains_key(*k));
+    if !mime.starts_with("audio/") || !auth {
+        return None;
+    }
+    let num = |k: &str| {
+        q.get(k)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+    };
+    Some(Candidate {
+        url: url.to_owned(),
+        itag: num("itag").unwrap_or(0.0) as u32,
+        clen: num("clen").unwrap_or(0.0) as u64,
+        dur: num("dur").unwrap_or(0.0),
+        mime,
+    })
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StreamMeta {
+    pub clens: Vec<u64>,
+    pub length_seconds: f64,
+    pub precise_duration: f64,
+    pub lkfs: Option<f64>,
+}
+
+pub fn choose_candidate<'a>(list: &'a [Candidate], meta: &StreamMeta) -> Option<&'a Candidate> {
+    let valid = |c: &&Candidate| {
+        if !meta.clens.is_empty() && c.clen > 0 {
+            return meta.clens.contains(&c.clen);
+        }
+        if meta.length_seconds > 0.0 && c.dur > 0.0 {
+            if meta.length_seconds > 15.0 && c.dur <= 15.0 {
+                return false;
+            }
+            return (c.dur - meta.length_seconds).abs() <= 2.5;
+        }
+        false
+    };
+    let score = |c: &Candidate| {
+        let base = match c.itag {
+            251 => 300.0,
+            140 => 200.0,
+            _ => 100.0,
+        };
+        base + c.clen as f64 / 1e8
+    };
+    list.iter()
+        .filter(valid)
+        .max_by(|a, b| score(a).total_cmp(&score(b)))
+}
+
+pub fn clean_stream_url(url: &str) -> Option<String> {
+    let mut u = googlevideo(url)?;
+    let kept: Vec<(String, String)> = u
+        .query_pairs()
+        .into_owned()
+        .filter(|(k, _)| !["ump", "sabr", "rn", "rbuf", "range"].contains(&k.as_str()))
+        .collect();
+    u.query_pairs_mut().clear().extend_pairs(kept);
+    Some(u.into())
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum DlError {
+    #[error("Cancelado")]
+    Cancelled,
+    #[error("{0}")]
+    Failed(String),
+}
+
+fn fail(msg: &str) -> DlError {
+    DlError::Failed(msg.into())
+}
+
+pub async fn download_audio(
+    http: &reqwest::Client,
+    url: &str,
+    clen: u64,
+    part: &Path,
+    dest: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64),
+) -> Result<u64, DlError> {
+    if clen > MAX_AUDIO_BYTES {
+        return Err(fail(
+            "Arquivo de áudio excede o limite de segurança (250 MB).",
+        ));
+    }
+    let clean = clean_stream_url(url).ok_or_else(|| fail("Stream de áudio inválido."))?;
+    if let Some(d) = part.parent() {
+        fs::create_dir_all(d).map_err(|e| DlError::Failed(e.to_string()))?;
+    }
+    let result = async {
+        let mut file = fs::File::create(part).map_err(|e| DlError::Failed(e.to_string()))?;
+        let mut offset: u64 = 0;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DlError::Cancelled);
+            }
+            if clen > 0 && offset >= clen {
+                break;
+            }
+            let end = if clen > 0 {
+                (offset + DL_CHUNK_BYTES - 1).min(clen - 1)
+            } else {
+                offset + DL_CHUNK_BYTES - 1
+            };
+            let mut res = None;
+            let mut last = String::from("Falha ao baixar segmento de áudio.");
+            for attempt in 0..3u64 {
+                match http
+                    .get(&clean)
+                    .header("Range", format!("bytes={offset}-{end}"))
+                    .send()
+                    .await
+                {
+                    Ok(r) if r.status().is_success() => {
+                        res = Some(r);
+                        break;
+                    }
+                    Ok(r) => {
+                        last = format!("Servidor de mídia respondeu HTTP {}", r.status().as_u16())
+                    }
+                    Err(e) => last = e.to_string(),
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(DlError::Cancelled);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400 * (attempt + 1))).await;
+            }
+            let mut res = res.ok_or(DlError::Failed(last))?;
+            let mut got: u64 = 0;
+            while let Some(chunk) = res
+                .chunk()
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?
+            {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(DlError::Cancelled);
+                }
+                if offset == 0 && got == 0 && !is_valid_audio_header(&chunk) {
+                    return Err(fail("Formato de mídia inválido recebido."));
+                }
+                if offset + chunk.len() as u64 > MAX_AUDIO_BYTES {
+                    return Err(fail("Download excedeu o tamanho máximo permitido."));
+                }
+                file.write_all(&chunk)
+                    .map_err(|e| DlError::Failed(e.to_string()))?;
+                offset += chunk.len() as u64;
+                got += chunk.len() as u64;
+                progress(offset);
+            }
+            if got == 0 || (clen == 0 && got < DL_CHUNK_BYTES) {
+                break;
+            }
+        }
+        if offset < 8192 || (clen > 0 && offset != clen) {
+            return Err(fail("Download de áudio incompleto."));
+        }
+        file.sync_all()
+            .map_err(|e| DlError::Failed(e.to_string()))?;
+        Ok(offset)
+    }
+    .await;
+    match result {
+        Ok(bytes) => {
+            for ext in ["webm", "m4a"] {
+                let other = dest.with_extension(ext);
+                if other != dest {
+                    let _ = fs::remove_file(other);
+                }
+            }
+            fs::rename(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
+            Ok(bytes)
+        }
+        Err(e) => {
+            let _ = fs::remove_file(part);
+            Err(e)
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct MediaSlice {
+    pub status: u16,
+    pub start: u64,
+    pub end: u64,
+    pub total: u64,
+}
+
+pub fn plan_media_slice(range: Option<&str>, total: u64) -> MediaSlice {
+    let bad = MediaSlice {
+        status: 416,
+        start: 0,
+        end: 0,
+        total,
+    };
+    let Some(range) = range else {
+        let end = (total - 1).min(MEDIA_CHUNK_BYTES * 4 - 1);
+        let status = if end + 1 == total { 200 } else { 206 };
+        return MediaSlice {
+            status,
+            start: 0,
+            end,
+            total,
+        };
+    };
+    let Some((a, b)) = range
+        .trim()
+        .strip_prefix("bytes=")
+        .and_then(|r| r.split_once('-'))
+    else {
+        return bad;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    if !digits(a) || !(b.is_empty() || digits(b)) {
+        return bad;
+    }
+    let Ok(start) = a.parse::<u64>() else {
+        return bad;
+    };
+    if start >= total {
+        return bad;
+    }
+    let wanted = if b.is_empty() {
+        total - 1
+    } else {
+        b.parse::<u64>().unwrap_or(u64::MAX).min(total - 1)
+    };
+    if wanted < start {
+        return bad;
+    }
+    let end = wanted.min(start + MEDIA_CHUNK_BYTES - 1);
+    MediaSlice {
+        status: 206,
+        start,
+        end,
+        total,
+    }
+}
+
+pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
+    let mut f = fs::File::open(path)?;
+    f.seek(SeekFrom::Start(start))?;
+    let mut buf = Vec::with_capacity((end - start + 1) as usize);
+    f.take(end - start + 1).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+pub fn offline_player_html(e: &Entry) -> String {
+    let lkfs = e
+        .lkfs
+        .filter(|v| v.is_finite())
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let dur = Some(e.precise_duration)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
+         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
+         data-duration=\"{dur}\" preload=\"auto\"></video></body></html>",
+        id = e.id
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn entry(id: &str, bytes: u64, at: u64) -> Entry {
+        Entry {
+            id: id.into(),
+            bytes,
+            downloaded_at: at,
+            ext: "webm".into(),
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn sanitizes_track() {
+        let t = sanitize_track(&json!({
+            "id": "BSTsnWoslP4", "title": " Get\u{0007} Lucky ", "duration": 248.6,
+            "cover": "https://evil.com/x.jpg", "color": "#ABCDEF", "secondaryColor": "red",
+            "artists": [{"name": "Artista", "id": "UC_bad"}, {"name": ""}]
+        }))
+        .unwrap();
+        assert_eq!(t.title, "Get Lucky");
+        assert_eq!(t.artist, "Artista desconhecido");
+        assert_eq!(t.duration, 249);
+        assert_eq!(t.cover, "");
+        assert_eq!(t.color, "#abcdef");
+        assert_eq!(t.secondary_color, "");
+        assert_eq!(t.artists.len(), 1);
+        assert_eq!(t.artists[0].id, "");
+        assert!(sanitize_track(&json!({"id": "../../etc"})).is_none());
+    }
+
+    #[test]
+    fn quota_removes_oldest_but_never_protected() {
+        let (a, b, c) = (
+            entry("aaaaaaaaaaa", 5, 1),
+            entry("bbbbbbbbbbb", 5, 2),
+            entry("ccccccccccc", 5, 3),
+        );
+        let list = [&c, &a, &b];
+        assert_eq!(plan_quota_eviction(&list, 10, &[]), ["aaaaaaaaaaa"]);
+        assert_eq!(
+            plan_quota_eviction(&list, 10, &["aaaaaaaaaaa"]),
+            ["bbbbbbbbbbb"]
+        );
+        assert_eq!(plan_quota_eviction(&list, 0, &[]), Vec::<String>::new());
+        assert_eq!(plan_quota_eviction(&list, 15, &[]), Vec::<String>::new());
+        assert_eq!(
+            plan_quota_eviction(&list, 1, &["ccccccccccc"]),
+            ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+        );
+    }
+
+    #[test]
+    fn audio_magic() {
+        assert!(is_valid_audio_header(&[
+            0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0
+        ]));
+        assert!(is_valid_audio_header(b"\0\0\0\x20ftypdash"));
+        assert!(!is_valid_audio_header(b"<html><body>"));
+        assert!(!is_valid_audio_header(b"short"));
+    }
+
+    #[test]
+    fn candidates_and_choice() {
+        let base = "https://rr1---sn-x.googlevideo.com/videoplayback?pot=1&sabr=1&rn=2&ump=1";
+        let c = |q: &str| candidate_from_url(&format!("{base}&{q}"));
+        assert!(c("mime=video%2Fmp4&itag=137").is_none());
+        assert!(
+            candidate_from_url("https://evil.com/videoplayback?mime=audio%2Fwebm&pot=1").is_none()
+        );
+        assert!(
+            candidate_from_url("https://x.googlevideo.com/videoplayback?mime=audio%2Fwebm")
+                .is_none()
+        );
+        let opus = c("mime=audio%2Fwebm&itag=251&clen=4000000&dur=248.5").unwrap();
+        let aac = c("mime=audio%2Fmp4&itag=140&clen=3900000&dur=248.5").unwrap();
+        let ad = c("mime=audio%2Fwebm&itag=251&clen=200000&dur=12.0").unwrap();
+        let list = vec![ad.clone(), aac.clone(), opus.clone()];
+        let meta = StreamMeta {
+            clens: vec![4_000_000, 3_900_000],
+            ..StreamMeta::default()
+        };
+        assert_eq!(choose_candidate(&list, &meta), Some(&opus));
+        let by_dur = StreamMeta {
+            length_seconds: 249.0,
+            ..StreamMeta::default()
+        };
+        assert_eq!(
+            choose_candidate(&[ad.clone(), aac.clone()], &by_dur),
+            Some(&aac)
+        );
+        assert_eq!(choose_candidate(&[ad], &by_dur), None);
+        assert_eq!(choose_candidate(&list, &StreamMeta::default()), None);
+        let clean = clean_stream_url(&opus.url).unwrap();
+        assert!(!clean.contains("sabr") && !clean.contains("ump") && !clean.contains("rn="));
+        assert!(clean.contains("pot=1") && clean.contains("itag=251"));
+    }
+
+    #[test]
+    fn media_ranges() {
+        let mb = 1024 * 1024;
+        assert_eq!(
+            plan_media_slice(Some("bytes=0-"), 10 * mb),
+            MediaSlice {
+                status: 206,
+                start: 0,
+                end: 2 * mb - 1,
+                total: 10 * mb
+            }
+        );
+        assert_eq!(plan_media_slice(Some("bytes=100-199"), 1000).end, 199);
+        assert_eq!(plan_media_slice(Some("bytes=999-"), 1000).end, 999);
+        assert_eq!(plan_media_slice(Some("bytes=1000-"), 1000).status, 416);
+        assert_eq!(plan_media_slice(Some("bytes=-500"), 1000).status, 416);
+        assert_eq!(plan_media_slice(Some("bytes=5-2"), 1000).status, 416);
+        assert_eq!(plan_media_slice(Some("items=0-1"), 1000).status, 416);
+        assert_eq!(
+            plan_media_slice(None, 1000),
+            MediaSlice {
+                status: 200,
+                start: 0,
+                end: 999,
+                total: 1000
+            }
+        );
+        assert_eq!(plan_media_slice(None, 20 * mb).status, 206);
+    }
+
+    #[test]
+    fn library_roundtrip_sweeps_orphans_and_junk() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        {
+            let mut lib = Library::open(&root);
+            fs::create_dir_all(lib.audio_dir()).unwrap();
+            fs::write(lib.audio_path("aaaaaaaaaaa", "webm"), b"x").unwrap();
+            let mut e = entry("aaaaaaaaaaa", 1, 5);
+            e.lkfs = Some(-9.5);
+            lib.insert(e);
+            assert!(lib.write_lyrics(
+                "aaaaaaaaaaa",
+                &LyricsData {
+                    synced: true,
+                    lines: vec![yimusic_types::LyricLine {
+                        time: 1.0,
+                        text: "oi".into()
+                    }]
+                }
+            ));
+            fs::write(lib.audio_path("ooooooooooo", "m4a"), b"orphan").unwrap();
+            fs::write(lib.part_path("bbbbbbbbbbb"), b"junk").unwrap();
+            lib.insert(entry("zzzzzzzzzzz", 1, 6));
+        }
+        let lib = Library::open(&root);
+        assert!(lib
+            .get("aaaaaaaaaaa")
+            .is_some_and(|e| e.has_lyrics && e.lkfs == Some(-9.5)));
+        assert!(lib.get("zzzzzzzzzzz").is_none());
+        assert!(!lib.audio_path("ooooooooooo", "m4a").exists());
+        assert!(!lib.part_path("bbbbbbbbbbb").exists());
+        assert_eq!(lib.read_lyrics("aaaaaaaaaaa").unwrap().lines[0].text, "oi");
+        assert_eq!(lib.public_tracks()[0].cover, "");
+        fs::write(root.join("index.json"), b"{corrompido").unwrap();
+        let lib2 = Library::open(&root);
+        assert!(lib2.get("aaaaaaaaaaa").is_none());
+        assert!(lib2.audio_path("aaaaaaaaaaa", "webm").exists());
+    }
+
+    #[test]
+    fn reads_electron_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("audio")).unwrap();
+        fs::create_dir_all(root.join("covers")).unwrap();
+        fs::write(root.join("audio/BSTsnWoslP4.m4a"), b"x").unwrap();
+        fs::write(root.join("covers/BSTsnWoslP4.jpg"), b"x").unwrap();
+        fs::write(
+            root.join("index.json"),
+            r#"{"version":1,"tracks":[{"id":"BSTsnWoslP4","title":"T","artist":"A","artists":[],"album":"","duration":0,
+            "preciseDuration":164.956,"lkfs":null,"mimeType":"audio/mp4","ext":"m4a","bytes":3,"hasCover":false,
+            "hasLyrics":true,"color":"","secondaryColor":"","remoteCover":"","downloadedAt":1700000000000}]}"#,
+        )
+        .unwrap();
+        let lib = Library::open(root);
+        let t = &lib.public_tracks()[0];
+        assert_eq!(t.duration, 165);
+        assert_eq!(t.cover, "http://yimusic-media.localhost/cover/BSTsnWoslP4");
+        assert!(!t.has_lyrics);
+        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap());
+        assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
+    }
+
+    #[test]
+    fn slices_are_read_and_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.webm");
+        fs::write(&p, b"0123456789").unwrap();
+        assert_eq!(read_slice(&p, 2, 5).unwrap(), b"2345");
+        fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn library_quota_deletes_files_and_keeps_protected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path());
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        for (id, at) in [("aaaaaaaaaaa", 1), ("bbbbbbbbbbb", 2), ("ccccccccccc", 3)] {
+            fs::write(lib.audio_path(id, "webm"), b"x").unwrap();
+            lib.insert(entry(id, 10, at));
+        }
+        assert_eq!(lib.apply_quota(20, &["aaaaaaaaaaa"]), ["bbbbbbbbbbb"]);
+        assert!(!lib.audio_path("bbbbbbbbbbb", "webm").exists());
+        assert!(lib.audio_file("aaaaaaaaaaa").is_some());
+        assert_eq!(lib.total_bytes(), 20);
+        lib.clear();
+        assert_eq!(lib.public_tracks().len(), 0);
+        assert!(!lib.audio_path("aaaaaaaaaaa", "webm").exists());
+        assert!(lib.wipe() && !dir.path().join("index.json").exists());
+    }
+}

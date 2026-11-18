@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-playback"
+description = "Enables the desktop_playback command without any pre-configured scope."
+commands.allow = ["desktop_playback"]
+
+[[permission]]
+identifier = "deny-desktop-playback"
+description = "Denies the desktop_playback command without any pre-configured scope."
+commands.deny = ["desktop_playback"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-notify-track"
+description = "Enables the desktop_notify_track command without any pre-configured scope."
+commands.allow = ["desktop_notify_track"]
+
+[[permission]]
+identifier = "deny-desktop-notify-track"
+description = "Denies the desktop_notify_track command without any pre-configured scope."
+commands.deny = ["desktop_notify_track"]
