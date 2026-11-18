@@ -15,8 +15,8 @@ test("parseBrowserCommand extrai o .exe com ou sem aspas", () => {
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
   );
   assert.equal(
-    parseBrowserCommand('"C:\\Users\\junio\\AppData\\Local\\Programs\\Opera GX\\opera.exe" -noautoupdate -- "%1"'),
-    "C:\\Users\\junio\\AppData\\Local\\Programs\\Opera GX\\opera.exe"
+    parseBrowserCommand('"C:\\Users\\me\\AppData\\Local\\Programs\\Opera GX\\opera.exe" -noautoupdate -- "%1"'),
+    "C:\\Users\\me\\AppData\\Local\\Programs\\Opera GX\\opera.exe"
   );
   assert.equal(parseBrowserCommand("C:\\Program Files\\Opera GX\\opera.exe -- \"%1\""), "C:\\Program Files\\Opera GX\\opera.exe");
   assert.equal(parseBrowserCommand(""), "");
@@ -27,11 +27,11 @@ test("browserNameFor e isChromiumExecutable reconhecem os navegadores comuns", (
   assert.equal(browserNameFor("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"), "Google Chrome");
   assert.equal(browserNameFor("C:\\Program Files\\Chromium\\Application\\chrome.exe"), "Chromium");
   assert.equal(browserNameFor("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"), "Microsoft Edge");
-  assert.equal(browserNameFor("C:\\Users\\junio\\AppData\\Local\\Programs\\Opera GX\\opera.exe"), "Opera GX");
+  assert.equal(browserNameFor("C:\\Users\\me\\AppData\\Local\\Programs\\Opera GX\\opera.exe"), "Opera GX");
   assert.equal(browserNameFor("C:\\Program Files\\Opera\\opera.exe"), "Opera");
   assert.equal(browserNameFor("C:\\Program Files\\Mozilla Firefox\\firefox.exe"), "Firefox");
   assert.equal(isChromiumExecutable("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"), true);
-  assert.equal(isChromiumExecutable("C:\\Users\\junio\\AppData\\Local\\Programs\\Opera GX\\opera.exe"), true);
+  assert.equal(isChromiumExecutable("C:\\Users\\me\\AppData\\Local\\Programs\\Opera GX\\opera.exe"), true);
   assert.equal(isChromiumExecutable("C:\\Program Files\\Mozilla Firefox\\firefox.exe"), false);
   assert.equal(isChromiumExecutable("C:\\Windows\\System32\\iexplore.exe"), false);
 });

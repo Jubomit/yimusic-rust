@@ -35,7 +35,7 @@ O YiMusic é um aplicativo desktop para Windows que entrega o catálogo do YouTu
 - **Renderer sem segredos:** a interface React nunca recebe cookies, tokens ou chaves. Só o perfil público da conta.
 - **Sem telemetria:** nenhum analytics e nenhum auto-update remoto.
 
-> **Aviso:** projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus respectivos proprietários.
+> **Aviso:** projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus respectivos proprietários. O uso está sujeito aos Termos de Serviço do Google/YouTube e é de responsabilidade do usuário.
 
 ## Recursos
 
@@ -214,4 +214,4 @@ O branch `main` é estável: mudanças entram por branch e pull request. Antes d
 
 Desenvolvido por **Junior** ([@Jubomit](https://github.com/Jubomit)).
 
-O repositório ainda não define uma licença; sem ela, todos os direitos permanecem reservados ao autor.
+Distribuído sob a [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only): você pode usar, estudar, modificar e redistribuir, desde que o código derivado permaneça aberto sob a mesma licença.
