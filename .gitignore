@@ -36,3 +36,9 @@ release
 vault.enc
 security.enc
 *.enc
+
+# Notas internas de dev/IA (não versionar)
+CLAUDE.md
+AGENTS.md
+react/.jules/
+PLANO_PERFORMANCE.md

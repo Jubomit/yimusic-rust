@@ -1,6 +1,7 @@
 {
   "name": "yimusic-root",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Atalhos na raiz: repassam os comandos para ./react",
   "scripts": {
     "dev": "npm --prefix react run dev",
