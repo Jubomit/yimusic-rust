@@ -512,6 +512,7 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     if full {
         report.app_session = state.store.wipe();
         report.lock_settings = state.lock().wipe();
+        let _ = state.sync.wipe();
         yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
         crate::downloads::remove_dir_soon(yimusic_core::paths::local_dir().join("webview-player"));
         notify_lock(app, false);

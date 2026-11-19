@@ -2,11 +2,12 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{store_keys, Account, AccountStatus, StoreSetArgs};
+use yimusic_types::{store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus};
 
 use crate::bridge;
 use crate::cache;
 use crate::state::{Nav, Player, Tab};
+use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::userdata::UserData;
 
@@ -74,10 +75,12 @@ pub struct Session {
     pub ready: Signal<bool>,
     pub lock: Signal<LockState>,
     pub last_sync: Signal<String>,
+    pub cloud_sync: Signal<SyncStatus>,
     epoch: Signal<u32>,
     player: Player,
     data: UserData,
     nav: Nav,
+    theme: ThemeCtx,
     toasts: Toasts,
 }
 
@@ -103,7 +106,7 @@ fn persist_account(a: &Account) {
 }
 
 impl Session {
-    pub fn new(player: Player, data: UserData, nav: Nav, toasts: Toasts) -> Self {
+    pub fn new(player: Player, data: UserData, nav: Nav, theme: ThemeCtx, toasts: Toasts) -> Self {
         Self {
             account: Signal::new(None),
             notice: Signal::new(String::new()),
@@ -111,10 +114,12 @@ impl Session {
             ready: Signal::new(false),
             lock: Signal::new(LockState::default()),
             last_sync: Signal::new("Agora mesmo".into()),
+            cloud_sync: Signal::new(SyncStatus::default()),
             epoch: Signal::new(0),
             player,
             data,
             nav,
+            theme,
             toasts,
         }
     }
@@ -267,12 +272,16 @@ impl Session {
                     s.on_locked();
                 } else {
                     cache::invalidate("");
-                    spawn_forever(async move { s.verify().await });
+                    spawn_forever(async move {
+                        s.verify().await;
+                        s.sync_cloud_silent().await;
+                    });
                 }
             })
             .await;
             if !this.lock.peek().locked {
                 this.verify().await;
+                this.sync_cloud_silent().await;
             }
         });
         spawn_forever(async move {
@@ -360,6 +369,42 @@ impl Session {
             }
             s.syncing.set(false);
         });
+    }
+
+    pub async fn refresh_cloud_sync(mut self) {
+        if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_get_status").await {
+            self.cloud_sync.set(st);
+        }
+    }
+
+    async fn apply_cloud_outcome(mut self, out: SyncOutcome) {
+        self.cloud_sync.set(out.status);
+        if !out.changed_keys.is_empty() {
+            if let Ok(Value::Object(state)) = bridge::invoke0::<Value>("store_get_all").await {
+                theme::load_from_store(self.theme, &state);
+                self.data.load(&state);
+                self.player.load(&state);
+                self.player.load_lyrics_prefs(&state);
+            }
+        }
+    }
+
+    pub async fn sync_cloud_silent(self) {
+        self.refresh_cloud_sync().await;
+        if !self.cloud_sync.peek().connected {
+            return;
+        }
+        if let Ok(out) = bridge::invoke0::<SyncOutcome>("sync_now").await {
+            self.apply_cloud_outcome(out).await;
+        }
+    }
+
+    pub async fn sync_cloud_now(self) -> Result<(), String> {
+        let out = bridge::invoke0::<SyncOutcome>("sync_now")
+            .await
+            .map_err(|e| e.message)?;
+        self.apply_cloud_outcome(out).await;
+        Ok(())
     }
 }
 

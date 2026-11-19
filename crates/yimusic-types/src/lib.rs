@@ -247,3 +247,41 @@ pub struct StoreSetArgs<V> {
     pub key: String,
     pub value: V,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SyncUser {
+    pub id: i64,
+    pub google_sub: String,
+    pub email: String,
+    pub name: String,
+    pub avatar: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub connected: bool,
+    pub server_url: String,
+    pub user: Option<SyncUser>,
+    pub last_sync_at: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SyncOutcome {
+    pub synced: bool,
+    pub changed_keys: Vec<String>,
+    pub status: SyncStatus,
+}
+
+pub const SYNC_STATE_KEYS: [&str; 8] = [
+    store_keys::LIKED,
+    store_keys::PRIVATE_PLAYLISTS,
+    store_keys::SAVED_PLAYLISTS,
+    store_keys::HISTORY,
+    store_keys::SEARCH_HISTORY,
+    store_keys::PREFS,
+    store_keys::LYRICS_OFFSETS,
+    store_keys::THEME,
+];

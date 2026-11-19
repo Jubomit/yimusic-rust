@@ -50,7 +50,9 @@ pub async fn ytm_library(
     state: State<'_, AppState>,
 ) -> CmdResult<LibraryData> {
     guard(&window, &state, "ytm_library")?;
-    state.ytm.library().await
+    let data = state.ytm.library().await?;
+    state.sync.record_library_snapshot(&data.playlists);
+    Ok(data)
 }
 
 #[tauri::command]
@@ -59,7 +61,9 @@ pub async fn ytm_liked(
     state: State<'_, AppState>,
 ) -> CmdResult<PlaylistData> {
     guard(&window, &state, "ytm_liked")?;
-    state.ytm.liked().await
+    let data = state.ytm.liked().await?;
+    state.sync.record_liked_snapshot(&data.tracks);
+    Ok(data)
 }
 
 #[tauri::command]
@@ -69,7 +73,9 @@ pub async fn ytm_playlist(
     id: String,
 ) -> CmdResult<PlaylistData> {
     guard(&window, &state, "ytm_playlist")?;
-    state.ytm.playlist(browse_id(&id)?).await
+    let data = state.ytm.playlist(browse_id(&id)?).await?;
+    state.sync.record_playlist_snapshot(&data, "playlist");
+    Ok(data)
 }
 
 #[tauri::command]
@@ -79,7 +85,9 @@ pub async fn ytm_album(
     id: String,
 ) -> CmdResult<PlaylistData> {
     guard(&window, &state, "ytm_album")?;
-    state.ytm.album(browse_id(&id)?).await
+    let data = state.ytm.album(browse_id(&id)?).await?;
+    state.sync.record_playlist_snapshot(&data, "album");
+    Ok(data)
 }
 
 #[tauri::command]
@@ -113,7 +121,10 @@ pub async fn ytm_like(
     like: bool,
 ) -> CmdResult<()> {
     guard(&window, &state, "ytm_like")?;
-    state.ytm.like(video_id(&id)?, like).await
+    let vid = video_id(&id)?;
+    state.ytm.like(vid, like).await?;
+    state.sync.record_like_toggle(vid, like);
+    Ok(())
 }
 
 #[tauri::command]
@@ -231,7 +242,10 @@ pub async fn ytm_playlist_delete(
     playlist_id: String,
 ) -> CmdResult<()> {
     guard(&window, &state, "ytm_playlist_delete")?;
-    state.ytm.playlist_delete(browse_id(&playlist_id)?).await
+    let pid = browse_id(&playlist_id)?;
+    state.ytm.playlist_delete(pid).await?;
+    state.sync.record_playlist_deleted(pid);
+    Ok(())
 }
 
 #[tauri::command]

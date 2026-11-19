@@ -69,6 +69,12 @@
     "allow-desktop-prefs",
     "allow-desktop-notify-track",
     "allow-desktop-get-login-item",
-    "allow-desktop-set-login-item"
+    "allow-desktop-set-login-item",
+    "allow-sync-get-status",
+    "allow-sync-set-url",
+    "allow-sync-login-google",
+    "allow-sync-cancel-login",
+    "allow-sync-logout",
+    "allow-sync-now"
   ]
 }

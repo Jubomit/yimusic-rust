@@ -65,6 +65,12 @@ const COMMANDS: &[&str] = &[
     "desktop_notify_track",
     "desktop_get_login_item",
     "desktop_set_login_item",
+    "sync_get_status",
+    "sync_set_url",
+    "sync_login_google",
+    "sync_cancel_login",
+    "sync_logout",
+    "sync_now",
 ];
 
 fn main() {

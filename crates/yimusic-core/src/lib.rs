@@ -11,5 +11,6 @@ pub mod security;
 pub mod service;
 pub mod service_data;
 pub mod storage;
+pub mod sync;
 pub mod util;
 pub mod vault;
