@@ -1,31 +1,67 @@
 name: ci
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows:
+  check:
+    name: check
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Toolchain (rust-toolchain.toml)
         run: rustup show
-      - name: Ferramentas
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          cache-on-failure: true
+
+      - name: Cache dos CLIs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/dx.exe
+            ~/.cargo/bin/cargo-tauri.exe
+          key: clis-${{ runner.os }}-dx-0.7.10-tauri-2.12
+
+      - name: Instalar CLIs (só quando faltam)
+        shell: pwsh
         run: |
-          cargo install dioxus-cli --version 0.7.10 --locked
-          cargo install tauri-cli --version "~2.12" --locked
+          $bin = "$env:USERPROFILE\.cargo\bin"
+          if (-not (Test-Path "$bin\dx.exe")) {
+            cargo install dioxus-cli --version 0.7.10 --locked
+          }
+          if (-not (Test-Path "$bin\cargo-tauri.exe")) {
+            cargo install tauri-cli --version "~2.12" --locked
+          }
+
       - name: fmt
         run: cargo fmt --all --check
-      # O build do src-tauri exige a UI já gerada (frontendDist)
+
+      # O src-tauri usa frontendDist apontando para a UI gerada
       - name: UI (WASM)
         run: dx build --platform web --package yimusic-ui --release
+
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: testes
         run: cargo test --workspace
-      - name: instalador
-        run: cargo tauri build
+
+      - name: security-check
+        shell: pwsh
+        run: ./scripts/security-check.ps1 -Strict
