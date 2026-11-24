@@ -183,14 +183,17 @@ pub fn LyricsModal() -> Element {
 #[component]
 fn LyricsLines(lines: Rc<Vec<LyricLine>>, synced: bool, offset: f64, track_id: String) -> Element {
     let mut player = use_context::<Player>();
-    let active = active_index(&lines, synced, *player.current_time.read() + offset);
-    let playing = *player.playing.read();
-
-    use_effect(use_reactive!(|active| {
-        if active.is_some() {
+    let active = use_memo(use_reactive!(|lines, synced, offset| {
+        active_index(&lines, synced, *player.current_time.read() + offset)
+    }));
+    use_effect(move || {
+        if active().is_some() {
             dom::scroll_center(BODY_ID, ".active-line");
         }
-    }));
+    });
+    let active = active();
+    let playing = *player.playing.read();
+
     use_effect(use_reactive!(|track_id| {
         let _ = track_id;
         if let Some(el) = dom::element_by_id(BODY_ID) {

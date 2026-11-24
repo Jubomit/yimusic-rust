@@ -97,11 +97,6 @@ pub fn DownloadsView() -> Element {
     let q_text = query();
     let size = format_bytes(state.total_bytes);
     let clear_state = clear();
-    let saved = if total == 1 {
-        "música salva"
-    } else {
-        "músicas salvas"
-    };
 
     rsx! {
         div { class: "downloads-view animate-fade-in",
@@ -135,7 +130,7 @@ pub fn DownloadsView() -> Element {
                     p { class: "detail-desc",
                         "Músicas salvas no seu computador para ouvir sem internet, com equalizador, normalização e letras em cache."
                     }
-                    div { class: "detail-stats", span { "{total} {saved} • {size} ocupados" } }
+                    DownloadsSummary {}
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
                             button { r#type: "button", class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
@@ -242,6 +237,21 @@ pub fn DownloadsView() -> Element {
                 }
             }
         }
+    }
+}
+
+#[component]
+fn DownloadsSummary() -> Element {
+    let dl = use_context::<Downloads>();
+    let count = *dl.downloaded_count.read();
+    let bytes = *dl.total_bytes.read();
+    let saved = if count == 1 {
+        "música salva"
+    } else {
+        "músicas salvas"
+    };
+    rsx! {
+        div { class: "detail-stats", span { "{count} {saved} • {format_bytes(bytes)} ocupados" } }
     }
 }
 

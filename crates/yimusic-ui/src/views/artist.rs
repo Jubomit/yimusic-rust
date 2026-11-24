@@ -53,7 +53,10 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
         &sort(),
     ));
     let cover = ad.as_ref().map(|d| d.cover.clone()).unwrap_or_default();
-    let accent = use_hero_accent(cover.clone());
+    let accent = use_hero_accent(
+        cover.clone(),
+        tracks.first().map(|t| t.color.clone()).unwrap_or_default(),
+    );
     let name = ad
         .as_ref()
         .map(|d| d.name.clone())

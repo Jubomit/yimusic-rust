@@ -55,6 +55,7 @@ struct Settings {
     normalize: bool,
     rate: f64,
     compressor: bool,
+    visualizer: bool,
 }
 
 #[derive(Serialize)]
@@ -143,6 +144,7 @@ impl Player {
                     normalize: true,
                     rate: 1.0,
                     compressor: false,
+                    visualizer: false,
                 },
                 autoplay: true,
                 cookie_sig: None,
@@ -430,6 +432,10 @@ impl Player {
                 "compressor" => {
                     s.compressor = value.as_bool() == Some(true);
                     Some(json!(s.compressor))
+                }
+                "visualizer" => {
+                    s.visualizer = value.as_bool() == Some(true);
+                    Some(json!(s.visualizer))
                 }
                 _ => return Err(AppError::invalid()),
             }

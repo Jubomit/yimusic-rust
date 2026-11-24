@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use yimusic_types::{store_keys, LyricLine, LyricsData, StoreSetArgs};
 
 use crate::bridge;
-use crate::state::Player;
+use crate::state::{is_hex_color, Player};
 
 pub const OFFSET_STEP: f64 = 0.25;
 const OFFSET_LIMIT: f64 = 10.0;
@@ -163,6 +163,9 @@ impl Player {
                 });
             }
         });
+        if is_hex_color(&track.color) {
+            return;
+        }
         if track.cover.is_empty() {
             return;
         }

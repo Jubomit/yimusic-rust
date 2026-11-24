@@ -33,7 +33,7 @@
   const NORM_TARGET_LKFS = -14;
   const NORM_TAU_S = 0.08;
 
-  let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false, autoplay: true };
+  let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false, autoplay: true, visualizer: false };
   let preloaded = false;
   let mediaSessionInstalled = false;
   let ctx = null;
@@ -432,9 +432,10 @@
   }
 
   setInterval(() => {
-    if (!analyser || !video || video.paused || preloaded) return;
+    if (!settings.visualizer || !analyser || !video || video.paused || preloaded) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(data);
+    // Uint8Array vira corpo IPC binário (Raw), sem array JSON.
     if (data.length <= 256) invoke("player_spectrum", data).catch(() => {});
   }, 33);
 
@@ -485,6 +486,9 @@
       case "compressor":
         settings.compressor = cmd.value === true;
         applyCompressor();
+        break;
+      case "visualizer":
+        settings.visualizer = cmd.value === true;
         break;
       case "activate": {
         const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};

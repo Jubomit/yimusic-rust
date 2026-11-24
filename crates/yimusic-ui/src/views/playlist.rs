@@ -264,7 +264,10 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
     } else {
         0
     };
-    let accent = use_hero_accent(cover.clone());
+    let accent = use_hero_accent(
+        cover.clone(),
+        tracks.first().map(|t| t.color.clone()).unwrap_or_default(),
+    );
     let album_artists: Vec<ArtistRef> = if is_album {
         tracks
             .iter()

@@ -8,7 +8,7 @@ use yimusic_types::{AppError, PlaylistCard, Track};
 use crate::bridge;
 use crate::dom::{self, sleep_ms, Listener};
 use crate::icons::{self, Icon};
-use crate::state::{Nav, Player};
+use crate::state::{is_hex_color, Nav, Player};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
@@ -1019,11 +1019,21 @@ struct CoverColor {
     color: String,
 }
 
-pub fn use_hero_accent(cover: String) -> String {
-    let mut accent = use_signal(String::new);
+pub fn use_hero_accent(cover: String, color: String) -> String {
+    let mut accent = use_signal(|| {
+        if is_hex_color(&color) {
+            color.clone()
+        } else {
+            String::new()
+        }
+    });
     let mut asked = use_signal(String::new);
-    use_effect(use_reactive!(|cover| {
+    use_effect(use_reactive!(|(cover, color)| {
         asked.set(cover.clone());
+        if is_hex_color(&color) {
+            accent.set(color.clone());
+            return;
+        }
         if cover.is_empty() {
             return;
         }

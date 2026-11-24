@@ -216,13 +216,16 @@ fn NpLyrics(
     has_track: bool,
 ) -> Element {
     let mut player = use_context::<Player>();
-    let active = active_index(&lines, synced, *player.current_time.read() + offset);
-
-    use_effect(use_reactive!(|active| {
-        if active.is_some() {
+    let active = use_memo(use_reactive!(|lines, synced, offset| {
+        active_index(&lines, synced, *player.current_time.read() + offset)
+    }));
+    use_effect(move || {
+        if active().is_some() {
             dom::scroll_center(LYRICS_ID, ".np-line.active");
         }
-    }));
+    });
+    let active = active();
+
     use_effect(use_reactive!(|track_id| {
         let _ = track_id;
         if let Some(el) = dom::element_by_id(LYRICS_ID) {
