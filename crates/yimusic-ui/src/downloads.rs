@@ -43,10 +43,21 @@ impl QueueItem {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+pub struct Migration {
+    pub running: bool,
+    pub done: bool,
+    pub borrowed: bool,
+    pub copied: u64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct DlState {
     pub tracks: Vec<Track>,
     pub queue: Vec<QueueItem>,
     pub total_bytes: u64,
+    pub migration: Migration,
 }
 
 impl DlState {
@@ -67,10 +78,14 @@ impl DlState {
             })
             .collect();
         format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}:{}:{}:{}",
             self.total_bytes,
             tracks.join(","),
-            queue.join(",")
+            queue.join(","),
+            self.migration.running,
+            self.migration.done,
+            self.migration.borrowed,
+            self.migration.error
         )
     }
 }
@@ -382,6 +397,18 @@ pub fn DownloadsSync(locked: bool) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_state_is_deserialized_and_affects_structure() {
+        let state: DlState = serde_json::from_str(
+            r#"{"tracks":[],"queue":[],"totalBytes":0,
+                "migration":{"running":true,"done":false,"borrowed":true,"copied":0,"error":"x"}}"#,
+        )
+        .unwrap();
+        assert!(state.migration.running && state.migration.borrowed);
+        assert_eq!(state.migration.error, "x");
+        assert!(state.structure().contains("true:false:true:x"));
+    }
 
     #[test]
     fn empty_state_is_not_shown_after_load_failure() {

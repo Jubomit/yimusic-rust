@@ -888,15 +888,38 @@ pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
             }
         })
     }
-    target.join("index.json").is_file()
+    // Índice é obrigatório no destino apenas quando o legado tinha um; sem
+    // índice a própria `Library::open` reconstrói a partir de `audio/`.
+    let index_ok = !legacy.join("index.json").is_file() || target.join("index.json").is_file();
+    index_ok
         && ["audio", "covers", "lyrics"]
             .iter()
             .all(|d| all_present(&legacy.join(d), &target.join(d)))
 }
 
-/// Copia (ou renomeia) a biblioteca antiga para a pasta local. O destino pode
-/// já existir parcialmente: nesse caso só completa arquivos faltantes e nunca
-/// apaga o legado antes de `migration_complete` confirmar a cópia.
+/// Copia a biblioteca antiga para o destino e valida sem apagar o legado.
+/// O chamador deve trocar a `Library` aberta para o destino antes de remover
+/// a pasta antiga; uma falha aqui deixa o legado intacto.
+pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool> {
+    if !legacy.exists() {
+        return Ok(false);
+    }
+    if target.exists() && migration_complete(legacy, target) {
+        return Ok(true);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    copy_missing_dir(legacy, target)?;
+    if !migration_complete(legacy, target) {
+        return Err(std::io::Error::other("migração de downloads incompleta"));
+    }
+    Ok(true)
+}
+
+/// Migração síncrona completa (rename/cópia + validação + remoção). Usada por
+/// testes e chamadores sem worker concorrente; o app usa
+/// `stage_library_copy` e só remove o legado depois do swap da `Library`.
 pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool> {
     if !legacy.exists() {
         return Ok(false);
@@ -909,12 +932,10 @@ pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool
     }
     // Rename falhou (volume diferente/bloqueio) ou o destino já é parcial:
     // copia o que falta e valida antes de apagar qualquer coisa do legado.
-    copy_missing_dir(legacy, target)?;
-    if !migration_complete(legacy, target) {
-        return Err(std::io::Error::other("migração de downloads incompleta"));
+    if !stage_library_copy(legacy, target)? {
+        return Ok(false);
     }
-    let _ = fs::remove_dir_all(legacy);
-    Ok(true)
+    Ok(fs::remove_dir_all(legacy).is_ok())
 }
 
 fn copy_missing_dir(from: &Path, to: &Path) -> std::io::Result<()> {

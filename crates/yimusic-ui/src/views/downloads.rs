@@ -112,6 +112,20 @@ pub fn DownloadsView() -> Element {
                     span { "Sem conexão — tocando suas faixas baixadas" }
                 }
             }
+            if state.migration.running {
+                div { class: "downloads-offline-banner", role: "status",
+                    Icon { svg: icons::DOWNLOAD_CLOUD, size: 15 }
+                    span { "Migrando a biblioteca de downloads para o perfil local…" }
+                }
+            } else if !state.migration.error.is_empty() {
+                div { class: "downloads-offline-banner downloads-error-banner", role: "alert",
+                    span { "Migração de downloads: {state.migration.error}" }
+                }
+            } else if state.migration.borrowed {
+                div { class: "downloads-offline-banner", role: "status",
+                    span { "Usando a biblioteca antiga até a migração terminar." }
+                }
+            }
             div { class: "playlist-detail-hero",
                 div { class: "detail-cover-box downloads-box",
                     Icon { svg: icons::DOWNLOAD_CLOUD, size: 80, stroke_width: 1.8 }

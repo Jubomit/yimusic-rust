@@ -33,6 +33,9 @@ zeroize = { version = "1", features = ["std"] }
 # Token de mídia por janela (protocolo yimusic-media)
 getrandom = "0.2"
 
+[dev-dependencies]
+tempfile = "3"
+
 [target.'cfg(windows)'.dependencies]
 # Mesmas versões que o wry usa (nada novo baixado): cookies com domínio e mudo do WebView2
 webview2-com = "0.39"

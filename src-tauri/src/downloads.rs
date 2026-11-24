@@ -11,10 +11,10 @@ use tauri::{
     AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use yimusic_core::downloads::{
-    candidate_from_url, choose_candidate, content_range_header, download_audio,
-    migrate_library_dir, migration_complete, offline_player_html, plan_media_slice, read_slice,
-    safe_file_stem, sanitize_track, DlError, DownloadTrack, Entry, Library, PublicTrack,
-    StreamMeta, DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
+    candidate_from_url, choose_candidate, content_range_header, download_audio, migration_complete,
+    offline_player_html, plan_media_slice, read_slice, safe_file_stem, sanitize_track,
+    stage_library_copy, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
+    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
@@ -38,86 +38,71 @@ const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(30), Duration::from_sec
 const EMIT_EVERY: Duration = Duration::from_millis(120);
 const MIGRATED_MARKER: &str = "downloads-migrated-v1";
 
-/// DAT-04: áudio, capas e letras ficam no perfil local (não roaming). A
-/// biblioteca antiga é migrada uma única vez; se a migração falhar, continua
-/// usando a pasta antiga para não sumir com a biblioteca do usuário.
-fn library_dir() -> PathBuf {
-    let local = paths::local_dir();
+#[derive(Clone)]
+struct MigrationJob {
+    legacy: PathBuf,
+    target: PathBuf,
+    marker: PathBuf,
+}
+
+struct LibraryPlan {
+    dir: PathBuf,
+    migration: Option<MigrationJob>,
+}
+
+/// DAT-04: decide onde abrir a biblioteca sem copiar no startup.
+///
+/// O marcador só vale se o destino continuar válido; se o destino sumiu ou
+/// ficou incompleto e o legado existe, o marcador é apagado e a migração é
+/// retomada. A cópia em si roda depois, em background.
+fn plan_library(local: &std::path::Path, data: &std::path::Path) -> LibraryPlan {
     let target = local.join("downloads");
-    let legacy = paths::data_dir().join("downloads");
+    let legacy = data.join("downloads");
     let marker = local.join(MIGRATED_MARKER);
-    if marker.exists() {
-        return target;
-    }
-    if let Err(e) = std::fs::create_dir_all(&local) {
+    if let Err(e) = std::fs::create_dir_all(local) {
         tracing::warn!("downloads: falha ao criar {}: {e}", local.display());
+    }
+    if marker.exists() {
+        if !legacy.exists() {
+            // Biblioteca local legitimamente vazia/apagada depois da migração.
+            return LibraryPlan {
+                dir: target,
+                migration: None,
+            };
+        }
+        if target.exists() && migration_complete(&legacy, &target) {
+            return LibraryPlan {
+                dir: target,
+                migration: None,
+            };
+        }
+        // Marcador mentiu: destino ausente/incompleto. Remover e remigrar.
+        if let Err(e) = std::fs::remove_file(&marker) {
+            tracing::warn!("downloads: falha ao invalidar marcador: {e}");
+        }
     }
     if !legacy.exists() {
         let _ = std::fs::write(&marker, b"1");
-        return target;
+        return LibraryPlan {
+            dir: target,
+            migration: None,
+        };
     }
-    // Destino existente sem marcador pode ser cópia interrompida/pasta vazia:
-    // só use/marque se a validação confirmar índice + áudio do legado.
     if target.exists() && migration_complete(&legacy, &target) {
         let _ = std::fs::write(&marker, b"1");
-        return target;
+        return LibraryPlan {
+            dir: target,
+            migration: None,
+        };
     }
-    if !target.exists() {
-        // Caminho rápido da primeira execução: só rename no mesmo volume.
-        // Nunca copia 10 GB no startup; se não for possível, cai no
-        // background abaixo.
-        match std::fs::rename(&legacy, &target) {
-            Ok(()) => {
-                let _ = std::fs::write(&marker, b"1");
-                return target;
-            }
-            Err(e) => {
-                tracing::warn!(
-                    "downloads: rename de {} -> {} falhou ({e}); retomando em background",
-                    legacy.display(),
-                    target.display()
-                );
-            }
-        }
+    LibraryPlan {
+        dir: legacy.clone(),
+        migration: Some(MigrationJob {
+            legacy,
+            target,
+            marker,
+        }),
     }
-    // Destino parcial: `migrate_library_dir` só completa lacunas e valida o
-    // índice/áudio antes de remover o legado.
-    // Destino parcial ou rename impossível: a cópia fica fora do caminho
-    // crítico e o estado de progresso é reportado na fila de downloads.
-    let status = MIGRATION_STATUS.get_or_init(|| Mutex::new(MigrationProgress::default()));
-    {
-        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
-        st.running = true;
-        st.error.clear();
-        st.borrowed = true;
-    }
-    let legacy_bg = legacy.clone();
-    let target_bg = target.clone();
-    let marker_bg = marker.clone();
-    std::thread::spawn(move || {
-        let outcome = migrate_library_dir(&legacy_bg, &target_bg);
-        let mut st = MIGRATION_STATUS
-            .get_or_init(|| Mutex::new(MigrationProgress::default()))
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        st.running = false;
-        if outcome.is_ok() && migration_complete(&legacy_bg, &target_bg) {
-            let _ = std::fs::write(&marker_bg, b"1");
-            st.done = true;
-            st.copied = 1;
-            st.borrowed = false;
-        } else {
-            st.error = outcome
-                .err()
-                .map(|e| e.to_string())
-                .unwrap_or_else(|| "cópia incompleta".into());
-            // Mantém `borrowed` para a UI saber que ainda lê a pasta antiga.
-        }
-    });
-    // Enquanto copia, a biblioteca antiga continua disponível. O `Library`
-    // aberto nela é remapeado para a pasta local quando a migração terminar
-    // (a próxima abertura usa o destino).
-    legacy
 }
 
 #[derive(Default, Clone, Serialize)]
@@ -138,6 +123,74 @@ fn migration_progress() -> MigrationProgress {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
+}
+
+fn ensure_not_migrating(migrating: bool) -> CmdResult<()> {
+    if migrating {
+        Err(AppError::new(
+            "migration",
+            "A biblioteca de downloads está migrando. Aguarde a conclusão.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn set_migration_status(f: impl FnOnce(&mut MigrationProgress)) {
+    let mut st = MIGRATION_STATUS
+        .get_or_init(|| Mutex::new(MigrationProgress::default()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    f(&mut st);
+}
+
+fn run_migration(app: &AppHandle, job: MigrationJob) {
+    let d = app.state::<Downloads>();
+    let staged = stage_library_copy(&job.legacy, &job.target);
+    let valid = staged.is_ok() && migration_complete(&job.legacy, &job.target);
+    if valid {
+        // Ordem obrigatória: swap da Library para o destino ANTES de apagar o
+        // legado. O gate de escrita impede comandos de gravar durante o swap.
+        let mut error = String::new();
+        {
+            let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+            *d.lib() = Library::open(&job.target);
+            if let Err(e) = std::fs::remove_dir_all(&job.legacy) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    error = format!("biblioteca migrada, mas o legado não foi removido: {e}");
+                }
+            }
+            if let Err(e) = std::fs::write(&job.marker, b"1") {
+                error = format!("biblioteca migrada, mas o marcador não foi gravado: {e}");
+            }
+            set_migration_status(|st| {
+                st.running = false;
+                st.done = true;
+                st.borrowed = false;
+                st.copied = 1;
+                st.error = error;
+            });
+            d.migrating.store(false, Ordering::Release);
+        }
+    } else {
+        let error = staged
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "cópia incompleta".into());
+        {
+            let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+            // Nada é removido: a Library continua apontando para o legado.
+            set_migration_status(|st| {
+                st.running = false;
+                st.done = false;
+                st.borrowed = true;
+                st.error = error;
+            });
+            d.migrating.store(false, Ordering::Release);
+        }
+    }
+    d.emit(app, true);
+    d.wake.notify_waiters();
 }
 
 struct Job {
@@ -196,6 +249,10 @@ struct StreamInfo {
 
 pub struct Downloads {
     lib: Mutex<Library>,
+    /// Fecha a janela entre "checou migrating" e "escreveu na biblioteca".
+    library_gate: std::sync::RwLock<()>,
+    migrating: AtomicBool,
+    pending_migration: Mutex<Option<MigrationJob>>,
     queue: Mutex<Vec<Job>>,
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     quota_gb: AtomicU64,
@@ -294,8 +351,20 @@ impl Downloads {
                 .build()
                 .map_err(|e| AppError::new("network", format!("cliente HTTP: {e}")))
         };
+        let plan = plan_library(&paths::local_dir(), &paths::data_dir());
+        if plan.migration.is_some() {
+            let mut st = MIGRATION_STATUS
+                .get_or_init(|| Mutex::new(MigrationProgress::default()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            st.running = true;
+            st.borrowed = true;
+        }
         Ok(Self {
-            lib: Mutex::new(Library::open(&library_dir())),
+            lib: Mutex::new(Library::open(&plan.dir)),
+            library_gate: std::sync::RwLock::new(()),
+            migrating: AtomicBool::new(plan.migration.is_some()),
+            pending_migration: Mutex::new(plan.migration),
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
@@ -311,15 +380,15 @@ impl Downloads {
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
-        let mut guard = self.lib.lock().unwrap_or_else(|e| e.into_inner());
-        let progress = migration_progress();
-        if progress.done && !progress.borrowed {
-            let target = paths::local_dir().join("downloads");
-            if guard.dir() != target {
-                *guard = Library::open(&target);
-            }
-        }
-        guard
+        self.lib.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Escritas na biblioteca só começam se a migração não estiver ativa. O
+    /// guard mantém a janela fechada durante o swap de `lib`.
+    fn begin_write(&self) -> CmdResult<std::sync::RwLockReadGuard<'_, ()>> {
+        let guard = self.library_gate.read().unwrap_or_else(|e| e.into_inner());
+        ensure_not_migrating(self.migrating.load(Ordering::Acquire))?;
+        Ok(guard)
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, Vec<Job>> {
@@ -530,6 +599,10 @@ impl Downloads {
     }
 
     pub fn wipe_all(&self, app: &AppHandle) -> bool {
+        if self.migrating.load(Ordering::Acquire) {
+            tracing::warn!("downloads: purga recusada durante a migração da biblioteca");
+            return false;
+        }
         self.stop_worker(app);
         remove_dir_soon(paths::local_dir().join("webview-downloader"));
         self.lib().wipe()
@@ -540,10 +613,26 @@ impl Downloads {
     }
 
     pub fn start(app: AppHandle) {
+        {
+            let d = app.state::<Downloads>();
+            let pending = d
+                .pending_migration
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(job) = pending {
+                let app = app.clone();
+                std::thread::spawn(move || run_migration(&app, job));
+            }
+        }
         tauri::async_runtime::spawn(async move {
             let d = app.state::<Downloads>();
             let mut idle_since = Instant::now();
             loop {
+                if d.migrating.load(Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                }
                 let next = {
                     let now = Instant::now();
                     let mut jobs = d.jobs();
@@ -1270,6 +1359,7 @@ pub fn downloads_add(
     tracks: Value,
 ) -> CmdResult<AddResult> {
     guard(&window, &state, "downloads_add")?;
+    let _write = d.begin_write()?;
     let list = track_list(tracks)?;
     Ok(d.enqueue(&app, &list))
 }
@@ -1284,6 +1374,7 @@ pub fn downloads_remove(
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_remove")?;
     video_id(&id)?;
+    let _write = d.begin_write()?;
     d.remove(&app, &id);
     Ok(d.state())
 }
@@ -1312,6 +1403,7 @@ pub fn downloads_clear(
     d: State<'_, Downloads>,
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_clear")?;
+    let _write = d.begin_write()?;
     d.clear(&app);
     Ok(d.state())
 }
@@ -1337,6 +1429,7 @@ pub fn downloads_set_quota(
     gb: f64,
 ) -> CmdResult<Value> {
     guard(&window, &state, "downloads_set_quota")?;
+    let _write = d.begin_write()?;
     let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
     d.quota_gb.store(gb, Ordering::Relaxed);
     d.apply_quota(&app);
@@ -1363,6 +1456,7 @@ pub async fn downloads_export_lyrics(
     offset: Option<f64>,
 ) -> CmdResult<Option<ExportedLyrics>> {
     guard(&window, &state, "downloads_export_lyrics")?;
+    drop(app.state::<Downloads>().begin_write()?);
     self::video_id(&video_id)?;
     let title = yimusic_core::service::clean_text(&title, 200);
     let artist = yimusic_core::service::clean_text(&artist, 200);
@@ -1379,6 +1473,7 @@ pub async fn downloads_export_lyrics(
                 .ytm
                 .lyrics(&video_id, &title, &artist, "", 0.0, external)
                 .await;
+            let _write = d.begin_write()?;
             let lib = d.lib();
             if lib.write_lyrics(&video_id, &data) {
                 drop(lib);
@@ -1464,6 +1559,85 @@ mod tests {
         assert!(is_media_origin(&empty));
         assert!(origin_allowed(&empty));
         assert!(!origin_allowed(&remote));
+    }
+
+    fn write_library(root: &std::path::Path, ids: &[&str]) {
+        std::fs::create_dir_all(root.join("audio")).unwrap();
+        std::fs::create_dir_all(root.join("covers")).unwrap();
+        std::fs::create_dir_all(root.join("lyrics")).unwrap();
+        std::fs::write(root.join("index.json"), b"{}").unwrap();
+        for id in ids {
+            std::fs::write(root.join("audio").join(format!("{id}.webm")), b"audio").unwrap();
+            std::fs::write(root.join("covers").join(format!("{id}.jpg")), b"img").unwrap();
+            std::fs::write(root.join("lyrics").join(format!("{id}.json")), b"{}").unwrap();
+        }
+    }
+
+    #[test]
+    fn stale_marker_is_revalidated_and_migration_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local");
+        let data = dir.path().join("roaming");
+        write_library(&data.join("downloads"), &["aaaaaaaaaaa"]);
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join(MIGRATED_MARKER), b"1").unwrap();
+        // Destino ausente + marcador + legado válido: marcador deve cair.
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+
+        // Destino incompleto (só parte dos áudios): também remigra.
+        let partial = local.join("downloads");
+        std::fs::create_dir_all(partial.join("audio")).unwrap();
+        std::fs::write(partial.join("index.json"), b"{}").unwrap();
+        std::fs::write(local.join(MIGRATED_MARKER), b"1").unwrap();
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+    }
+
+    #[test]
+    fn marker_is_written_only_with_valid_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local");
+        let data = dir.path().join("roaming");
+        write_library(&data.join("downloads"), &["aaaaaaaaaaa"]);
+        // Sem marcador e sem destino: abre legado e agenda migração; não marca.
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+
+        // Destino completo sem marcador: valida, aceita e grava o marcador.
+        write_library(&local.join("downloads"), &["aaaaaaaaaaa"]);
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, local.join("downloads"));
+        assert!(plan.migration.is_none());
+        assert!(local.join(MIGRATED_MARKER).exists());
+    }
+
+    #[test]
+    fn migration_copy_keeps_legacy_until_swap() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        write_library(&legacy, &["aaaaaaaaaaa"]);
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        assert!(migration_complete(&legacy, &target));
+        // A cópia sozinha não remove o legado; o swap deve ocorrer antes.
+        assert!(legacy.exists());
+        std::fs::remove_dir_all(&legacy).unwrap();
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn writes_are_rejected_while_migrating() {
+        assert!(ensure_not_migrating(false).is_ok());
+        let err = ensure_not_migrating(true).unwrap_err();
+        assert_eq!(err.code, "migration");
+        assert!(err.message.contains("migrando"));
     }
 
     #[test]
