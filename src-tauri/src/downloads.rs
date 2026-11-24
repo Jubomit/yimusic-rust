@@ -48,6 +48,14 @@ struct MigrationJob {
 struct LibraryPlan {
     dir: PathBuf,
     migration: Option<MigrationJob>,
+    cleanup_legacy: Option<PathBuf>,
+}
+
+fn write_marker(marker: &std::path::Path) -> bool {
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(marker, b"1").is_ok()
 }
 
 /// DAT-04: decide onde abrir a biblioteca sem copiar no startup.
@@ -68,12 +76,15 @@ fn plan_library(local: &std::path::Path, data: &std::path::Path) -> LibraryPlan 
             return LibraryPlan {
                 dir: target,
                 migration: None,
+                cleanup_legacy: None,
             };
         }
         if target.exists() && migration_complete(&legacy, &target) {
             return LibraryPlan {
                 dir: target,
                 migration: None,
+                // Crash após copiar/validar e antes de remover: limpa no boot.
+                cleanup_legacy: Some(legacy),
             };
         }
         // Marcador mentiu: destino ausente/incompleto. Remover e remigrar.
@@ -82,17 +93,19 @@ fn plan_library(local: &std::path::Path, data: &std::path::Path) -> LibraryPlan 
         }
     }
     if !legacy.exists() {
-        let _ = std::fs::write(&marker, b"1");
+        write_marker(&marker);
         return LibraryPlan {
             dir: target,
             migration: None,
+            cleanup_legacy: None,
         };
     }
     if target.exists() && migration_complete(&legacy, &target) {
-        let _ = std::fs::write(&marker, b"1");
+        write_marker(&marker);
         return LibraryPlan {
             dir: target,
             migration: None,
+            cleanup_legacy: Some(legacy),
         };
     }
     LibraryPlan {
@@ -102,6 +115,7 @@ fn plan_library(local: &std::path::Path, data: &std::path::Path) -> LibraryPlan 
             target,
             marker,
         }),
+        cleanup_legacy: None,
     }
 }
 
@@ -160,8 +174,8 @@ fn run_migration(app: &AppHandle, job: MigrationJob) {
                     error = format!("biblioteca migrada, mas o legado não foi removido: {e}");
                 }
             }
-            if let Err(e) = std::fs::write(&job.marker, b"1") {
-                error = format!("biblioteca migrada, mas o marcador não foi gravado: {e}");
+            if !write_marker(&job.marker) {
+                error = "biblioteca migrada, mas o marcador não foi gravado".into();
             }
             set_migration_status(|st| {
                 st.running = false;
@@ -253,6 +267,7 @@ pub struct Downloads {
     library_gate: std::sync::RwLock<()>,
     migrating: AtomicBool,
     pending_migration: Mutex<Option<MigrationJob>>,
+    pending_cleanup: Mutex<Option<PathBuf>>,
     queue: Mutex<Vec<Job>>,
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     quota_gb: AtomicU64,
@@ -365,6 +380,7 @@ impl Downloads {
             library_gate: std::sync::RwLock::new(()),
             migrating: AtomicBool::new(plan.migration.is_some()),
             pending_migration: Mutex::new(plan.migration),
+            pending_cleanup: Mutex::new(plan.cleanup_legacy),
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
@@ -623,6 +639,26 @@ impl Downloads {
             if let Some(job) = pending {
                 let app = app.clone();
                 std::thread::spawn(move || run_migration(&app, job));
+            }
+            let cleanup = d
+                .pending_cleanup
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(legacy) = cleanup {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let d = app.state::<Downloads>();
+                    let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+                    if let Err(e) = std::fs::remove_dir_all(&legacy) {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            tracing::warn!(
+                                "downloads: legado {} já migrado, mas não removido: {e}",
+                                legacy.display()
+                            );
+                        }
+                    }
+                });
             }
         }
         tauri::async_runtime::spawn(async move {
@@ -1565,7 +1601,23 @@ mod tests {
         std::fs::create_dir_all(root.join("audio")).unwrap();
         std::fs::create_dir_all(root.join("covers")).unwrap();
         std::fs::create_dir_all(root.join("lyrics")).unwrap();
-        std::fs::write(root.join("index.json"), b"{}").unwrap();
+        let tracks: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "title": id,
+                    "ext": "webm",
+                    "bytes": 5,
+                    "downloadedAt": 1
+                })
+            })
+            .collect();
+        std::fs::write(
+            root.join("index.json"),
+            serde_json::json!({"version": 1, "tracks": tracks}).to_string(),
+        )
+        .unwrap();
         for id in ids {
             std::fs::write(root.join("audio").join(format!("{id}.webm")), b"audio").unwrap();
             std::fs::write(root.join("covers").join(format!("{id}.jpg")), b"img").unwrap();
@@ -1585,6 +1637,7 @@ mod tests {
         let plan = plan_library(&local, &data);
         assert_eq!(plan.dir, data.join("downloads"));
         assert!(plan.migration.is_some());
+        assert!(plan.cleanup_legacy.is_none());
         assert!(!local.join(MIGRATED_MARKER).exists());
 
         // Destino incompleto (só parte dos áudios): também remigra.
@@ -1615,6 +1668,7 @@ mod tests {
         let plan = plan_library(&local, &data);
         assert_eq!(plan.dir, local.join("downloads"));
         assert!(plan.migration.is_none());
+        assert_eq!(plan.cleanup_legacy, Some(data.join("downloads")));
         assert!(local.join(MIGRATED_MARKER).exists());
     }
 

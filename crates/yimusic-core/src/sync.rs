@@ -985,7 +985,7 @@ impl SyncClient {
                         format!("Falha ao consultar servidor de sincronização: {e}"),
                     )
                 })?;
-            let cfg: Value = cfg_res.json().await.unwrap_or(Value::Null);
+            let cfg = limited_json(cfg_res).await.unwrap_or(Value::Null);
             client_id = cfg
                 .get("googleClientId")
                 .and_then(Value::as_str)
@@ -1050,7 +1050,7 @@ impl SyncClient {
             .map_err(|e| AppError::new("network", format!("Erro ao autenticar no sync: {e}")))?;
 
         let status_code = res.status();
-        let body: Value = res.json().await.unwrap_or(Value::Null);
+        let body = limited_json(res).await.unwrap_or(Value::Null);
         if !status_code.is_success() {
             let msg = body
                 .get("error")
@@ -1135,7 +1135,7 @@ impl SyncClient {
         res: reqwest::Response,
     ) -> Result<SyncStatus, AppError> {
         let status_code = res.status();
-        let body: Value = res.json().await.unwrap_or(Value::Null);
+        let body = limited_json(res).await.unwrap_or(Value::Null);
         if !status_code.is_success() {
             let msg = body
                 .get("error")
@@ -1484,6 +1484,30 @@ mod tests {
         let within = |n: usize| n <= MAX_SYNC_BODY_BYTES;
         assert!(within(1024));
         assert!(!within(MAX_SYNC_BODY_BYTES + 1));
+    }
+
+    #[tokio::test]
+    async fn limited_json_rejects_oversized_server_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = stream.read(&mut req);
+            let body = "x".repeat(MAX_SYNC_BODY_BYTES + 1);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+            let _ = stream.flush();
+            std::thread::sleep(Duration::from_millis(100));
+        });
+        let res = reqwest::get(format!("http://{addr}/sync")).await.unwrap();
+        let err = limited_json(res).await.unwrap_err();
+        assert_eq!(err.code, "sync");
+        assert!(err.message.contains("grande demais"));
     }
 
     #[test]

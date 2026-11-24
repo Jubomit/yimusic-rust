@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -861,9 +861,149 @@ pub fn offline_player_html(e: &Entry, token: &str) -> String {
     )
 }
 
-/// Marca a migração concluída somente depois de o destino ter o índice e todos
-/// os áudios, capas e letras do legado. Sem essa validação uma cópia
-/// interrompida seria aceita como definitiva e o legado ficaria ignorado.
+fn read_index(dir: &Path) -> Option<IndexFile> {
+    let bytes = fs::read(dir.join("index.json")).ok()?;
+    let index = serde_json::from_slice::<IndexFile>(&bytes).ok()?;
+    (index.version == INDEX_VERSION).then_some(index)
+}
+
+fn track_id(track: &Value) -> Option<&str> {
+    track.get("id")?.as_str().filter(|id| is_video_id(id))
+}
+
+fn audio_names(dir: &Path) -> Vec<String> {
+    names(&dir.join("audio"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| track_file_id(n, &["webm", "m4a"]).is_some() && !is_junk(n))
+        .collect()
+}
+
+fn audio_ext(name: &str) -> &str {
+    name.rsplit_once('.').map_or("webm", |(_, ext)| ext)
+}
+
+/// Garante que o índice cobre todos os áudios existentes (inclusive os que o
+/// legado não listava), com `ext`/`bytes` iguais ao arquivo real. Sem isso a
+/// `Library::open(target)` descartaria entradas e apagaria os órfãos.
+fn ensure_index_coverage(mut index: IndexFile, dirs: &[&Path]) -> IndexFile {
+    index.version = INDEX_VERSION;
+    let mut by_id: HashMap<String, Value> = index
+        .tracks
+        .drain(..)
+        .filter_map(|t| {
+            let id = track_id(&t)?.to_owned();
+            Some((id, t))
+        })
+        .collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    for dir in dirs {
+        for name in audio_names(dir) {
+            let Some(id) = track_file_id(&name, &["webm", "m4a"]) else {
+                continue;
+            };
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+            let path = dir.join("audio").join(&name);
+            let bytes = fs::metadata(&path).map_or(0, |m| m.len());
+            let downloaded_at = fs::metadata(&path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            let ext = audio_ext(&name);
+            let entry = by_id.entry(id.to_owned()).or_insert_with(|| {
+                serde_json::json!({
+                    "id": id,
+                    "title": id,
+                    "artist": "",
+                    "ext": ext,
+                    "bytes": bytes,
+                    "downloadedAt": downloaded_at
+                })
+            });
+            entry["ext"] = Value::String(ext.to_owned());
+            entry["bytes"] = Value::Number(bytes.into());
+            entry["mimeType"] = Value::String(if ext == "m4a" {
+                "audio/mp4".into()
+            } else {
+                "audio/webm".into()
+            });
+        }
+    }
+    let mut tracks: Vec<Value> = by_id.into_values().collect();
+    tracks.sort_by_key(|t| track_id(t).unwrap_or("").to_owned());
+    index.tracks = tracks;
+    index
+}
+
+fn merge_indexes(target: Option<IndexFile>, legacy: Option<IndexFile>) -> IndexFile {
+    let mut seen = HashSet::new();
+    let mut tracks = Vec::new();
+    for index in [target, legacy].into_iter().flatten() {
+        for track in index.tracks {
+            if let Some(id) = track_id(&track) {
+                if seen.insert(id.to_owned()) {
+                    tracks.push(track);
+                }
+            }
+        }
+    }
+    IndexFile {
+        version: INDEX_VERSION,
+        tracks,
+    }
+}
+
+fn files_equal(a: &Path, b: &Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else {
+        return false;
+    };
+    let (Ok(ma), Ok(mb)) = (fa.metadata(), fb.metadata()) else {
+        return false;
+    };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let mut ba = [0u8; 64 * 1024];
+    let mut bb = [0u8; 64 * 1024];
+    loop {
+        let na = match fa.read(&mut ba) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        let nb = match fb.read(&mut bb) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+/// Índice do destino precisa listar cada áudio (com a mesma extensão) tanto do
+/// legado quanto do próprio destino.
+fn index_covers_audio(index: &IndexFile, dir: &Path) -> bool {
+    let entries: HashSet<(&str, &str)> = index
+        .tracks
+        .iter()
+        .filter_map(|t| Some((track_id(t)?, t.get("ext")?.as_str()?)))
+        .collect();
+    audio_names(dir).iter().all(|name| {
+        track_file_id(name, &["webm", "m4a"])
+            .is_some_and(|id| entries.contains(&(id, audio_ext(name))))
+    })
+}
+
+/// Marca a migração concluída somente depois de o destino ter o índice
+/// cobrindo todos os áudios do legado/destino e todos os arquivos copiados com
+/// conteúdo idêntico. Sem essa validação uma cópia interrompida seria aceita
+/// como definitiva e o legado ficaria ignorado.
 pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
     fn all_present(from: &Path, to: &Path) -> bool {
         if !from.exists() {
@@ -879,27 +1019,27 @@ pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
             .filter(|n| !is_junk(n))
             .collect();
         names.sort();
-        names.iter().all(|n| {
-            let src = from.join(n);
-            let dst = to.join(n);
-            match (fs::metadata(&src), fs::metadata(&dst)) {
-                (Ok(a), Ok(b)) => a.len() == b.len(),
-                _ => false,
-            }
-        })
+        names
+            .iter()
+            .all(|n| files_equal(&from.join(n), &to.join(n)))
     }
-    // Índice é obrigatório no destino apenas quando o legado tinha um; sem
-    // índice a própria `Library::open` reconstrói a partir de `audio/`.
-    let index_ok = !legacy.join("index.json").is_file() || target.join("index.json").is_file();
-    index_ok
+    let has_audio = !audio_names(legacy).is_empty() || !audio_names(target).is_empty();
+    let Some(index) = read_index(target) else {
+        return !has_audio
+            && ["audio", "covers", "lyrics"]
+                .iter()
+                .all(|d| all_present(&legacy.join(d), &target.join(d)));
+    };
+    index_covers_audio(&index, legacy)
+        && index_covers_audio(&index, target)
         && ["audio", "covers", "lyrics"]
             .iter()
             .all(|d| all_present(&legacy.join(d), &target.join(d)))
 }
 
-/// Copia a biblioteca antiga para o destino e valida sem apagar o legado.
-/// O chamador deve trocar a `Library` aberta para o destino antes de remover
-/// a pasta antiga; uma falha aqui deixa o legado intacto.
+/// Copia a biblioteca antiga para o destino, mescla os índices por id e valida
+/// sem apagar o legado. O chamador deve trocar a `Library` aberta para o
+/// destino antes de remover a pasta antiga; uma falha deixa o legado intacto.
 pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool> {
     if !legacy.exists() {
         return Ok(false);
@@ -910,7 +1050,15 @@ pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool>
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    copy_missing_dir(legacy, target)?;
+    let target_index = read_index(target);
+    let legacy_index = read_index(legacy);
+    // Sempre copia do legado (não confia em tamanho igual); o index.json é
+    // mesclado separadamente para não apagar faixas que só existem no destino.
+    copy_library_files(legacy, target)?;
+    let merged =
+        ensure_index_coverage(merge_indexes(target_index, legacy_index), &[target, legacy]);
+    let body = serde_json::to_vec(&merged).map_err(std::io::Error::other)?;
+    write_atomic(&target.join("index.json"), &body)?;
     if !migration_complete(legacy, target) {
         return Err(std::io::Error::other("migração de downloads incompleta"));
     }
@@ -938,22 +1086,17 @@ pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool
     Ok(fs::remove_dir_all(legacy).is_ok())
 }
 
-fn copy_missing_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+fn copy_library_files(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            copy_missing_dir(&src, &dst)?;
-        } else {
-            let same = match (fs::metadata(&src), fs::metadata(&dst)) {
-                (Ok(a), Ok(b)) => a.len() == b.len(),
-                _ => false,
-            };
-            if !same {
-                fs::copy(&src, &dst)?;
-            }
+            copy_library_files(&src, &dst)?;
+        } else if entry.file_name() != "index.json" {
+            // Copia sempre do legado: igualdade de tamanho não prova conteúdo.
+            fs::copy(&src, &dst)?;
         }
     }
     Ok(())
@@ -1177,6 +1320,52 @@ mod tests {
         assert_eq!(content_range_header(10, 0, 100), None);
         assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
         assert_eq!(content_range_header(100, 1, 100), None);
+    }
+
+    #[test]
+    fn stage_merges_target_and_legacy_indexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"aaaa").unwrap();
+        let mut old = Library::open(&legacy);
+        old.insert(entry("aaaaaaaaaaa", 4, 1)).unwrap();
+        fs::create_dir_all(target.join("audio")).unwrap();
+        fs::write(target.join("audio/bbbbbbbbbbb.webm"), b"bbbb").unwrap();
+        let mut new = Library::open(&target);
+        new.insert(entry("bbbbbbbbbbb", 4, 2)).unwrap();
+        drop(old);
+        drop(new);
+
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        let merged = Library::open(&target);
+        assert!(merged.get("aaaaaaaaaaa").is_some());
+        assert!(merged.get("bbbbbbbbbbb").is_some());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(target.join("audio/bbbbbbbbbbb.webm").exists());
+    }
+
+    #[test]
+    fn migration_rejects_same_size_different_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        for (root, bytes, at) in [
+            (&legacy, b"aaaa".as_slice(), 1),
+            (&target, b"bbbb".as_slice(), 2),
+        ] {
+            fs::create_dir_all(root.join("audio")).unwrap();
+            fs::write(root.join("audio/aaaaaaaaaaa.webm"), bytes).unwrap();
+            let mut lib = Library::open(root);
+            lib.insert(entry("aaaaaaaaaaa", 4, at)).unwrap();
+        }
+        assert!(!migration_complete(&legacy, &target));
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        assert_eq!(
+            fs::read(target.join("audio/aaaaaaaaaaa.webm")).unwrap(),
+            b"aaaa"
+        );
     }
 
     #[test]
