@@ -424,8 +424,10 @@ impl SyncClient {
             .enumerate()
             .filter(|(_, t)| !t.id.is_empty())
             .map(|(idx, t)| {
-                let (prev_added, prev_updated) =
-                    previous_tracks.get(&t.id).copied().unwrap_or((0.0, 0));
+                let (prev_added, prev_updated) = previous_tracks
+                    .get(&t.id)
+                    .copied()
+                    .unwrap_or((0.0, updated_at));
                 json!({
                     "id": t.id,
                     "position": idx,
@@ -448,8 +450,6 @@ impl SyncClient {
                 "tracks": tracks
             }),
         );
-        drop(p);
-        self.mark_mutated();
     }
 
     /// Marca uma playlist como alterada localmente, atualizando os timestamps
@@ -1419,6 +1419,7 @@ mod tests {
         let first = client.pending.lock().unwrap().playlists["PL123"].clone();
         assert_eq!(first["updatedAt"], 0);
         assert_eq!(first["tracks"][0]["updatedAt"], 0);
+        assert!(!client.is_dirty());
 
         client.record_playlist_snapshot(&playlist, "saved");
         let second = client.pending.lock().unwrap().playlists["PL123"].clone();
@@ -1427,11 +1428,34 @@ mod tests {
             second["tracks"][0]["updatedAt"],
             first["tracks"][0]["updatedAt"]
         );
+        assert!(!client.is_dirty());
 
         client.record_playlist_mutation("PL123");
         let mutated = client.pending.lock().unwrap().playlists["PL123"].clone();
         assert!(mutated["updatedAt"].as_i64().unwrap() > 0);
         assert!(mutated["tracks"][0]["updatedAt"].as_i64().unwrap() > 0);
+        assert!(client.is_dirty());
+    }
+
+    #[test]
+    fn playlist_snapshot_mutation_sets_pending_timestamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        let playlist = PlaylistData {
+            id: "PL123".into(),
+            name: "Nova".into(),
+            tracks: vec![Track {
+                id: "dQw4w9WgXcQ".into(),
+                ..Track::default()
+            }],
+            complete: true,
+            ..PlaylistData::default()
+        };
+        client.record_playlist_snapshot_mutated(&playlist, "playlist");
+        let pending = client.pending.lock().unwrap().playlists["PL123"].clone();
+        assert!(pending["updatedAt"].as_i64().unwrap() > 0);
+        assert!(pending["tracks"][0]["updatedAt"].as_i64().unwrap() > 0);
+        assert!(client.is_dirty());
     }
 
     #[cfg(windows)]

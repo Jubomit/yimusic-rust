@@ -137,10 +137,13 @@ pub async fn ytm_playlist_add(
 ) -> CmdResult<()> {
     guard(&window, &state, "ytm_playlist_add")?;
     let vid = self::video_id(&video_id)?;
+    let pid = browse_id(&playlist_id)?;
     state
         .ytm
-        .playlist_add(browse_id(&playlist_id)?, vid, force == Some(true))
-        .await
+        .playlist_add(pid, vid, force == Some(true))
+        .await?;
+    state.sync.record_playlist_mutation(pid);
+    Ok(())
 }
 
 #[tauri::command]
@@ -156,10 +159,13 @@ pub async fn ytm_playlist_remove(
         return Err(AppError::invalid());
     }
     let vid = self::video_id(&video_id)?;
-    state
+    let pid = browse_id(&playlist_id)?;
+    let set = state
         .ytm
-        .playlist_remove(browse_id(&playlist_id)?, vid, set_video_id.as_deref())
-        .await
+        .playlist_remove(pid, vid, set_video_id.as_deref())
+        .await?;
+    state.sync.record_playlist_mutation(pid);
+    Ok(set)
 }
 
 #[derive(Serialize)]
@@ -186,16 +192,18 @@ pub async fn ytm_playlist_replace(
     {
         return Err(AppError::invalid());
     }
+    let pid = browse_id(&playlist_id)?;
     let (old_set, new_set) = state
         .ytm
         .playlist_replace(
-            browse_id(&playlist_id)?,
+            pid,
             video_id(&old_video_id)?,
             old_set_video_id.as_deref(),
             video_id(&new_video_id)?,
             force == Some(true),
         )
         .await?;
+    state.sync.record_playlist_mutation(pid);
     Ok(ReplaceResult {
         old_set_video_id: old_set,
         new_set_video_id: new_set,
@@ -209,7 +217,10 @@ pub async fn ytm_playlist_dedupe(
     playlist_id: String,
 ) -> CmdResult<usize> {
     guard(&window, &state, "ytm_playlist_dedupe")?;
-    state.ytm.playlist_dedupe(browse_id(&playlist_id)?).await
+    let pid = browse_id(&playlist_id)?;
+    let removed = state.ytm.playlist_dedupe(pid).await?;
+    state.sync.record_playlist_mutation(pid);
+    Ok(removed)
 }
 
 #[tauri::command]
@@ -225,14 +236,13 @@ pub async fn ytm_playlist_update(
         return Err(AppError::invalid());
     }
     let description = description.map(|d| clean_text(&d, 1000));
+    let pid = browse_id(&playlist_id)?;
     state
         .ytm
-        .playlist_update(
-            browse_id(&playlist_id)?,
-            title.as_deref(),
-            description.as_deref(),
-        )
-        .await
+        .playlist_update(pid, title.as_deref(), description.as_deref())
+        .await?;
+    state.sync.record_playlist_mutation(pid);
+    Ok(())
 }
 
 #[tauri::command]
@@ -259,7 +269,15 @@ pub async fn ytm_playlist_create(
     if video_ids.is_empty() || video_ids.len() > 200 {
         return Err(AppError::invalid());
     }
-    state.ytm.playlist_create(&title, &video_ids).await
+    let id = state.ytm.playlist_create(&title, &video_ids).await?;
+    // A playlist nova ainda não tem snapshot em `pending`; relê para gravar
+    // com timestamp de mutação (senão o merge LWW a trataria como leitura).
+    if let Ok(data) = state.ytm.playlist(&id).await {
+        state
+            .sync
+            .record_playlist_snapshot_mutated(&data, "playlist");
+    }
+    Ok(id)
 }
 
 #[tauri::command]

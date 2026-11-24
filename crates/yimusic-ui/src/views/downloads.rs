@@ -203,6 +203,15 @@ pub fn DownloadsView() -> Element {
                     }
                 }
             }
+            if total > 0 {
+                if let Some(err) = error.as_ref() {
+                    div { class: "downloads-offline-banner downloads-error-banner", role: "alert",
+                        Icon { svg: icons::ALERT_CIRCLE, size: 15 }
+                        span { "{err.message}" }
+                        button { r#type: "button", class: "storage-btn", onclick: move |_| dl.refresh(), "Tentar novamente" }
+                    }
+                }
+            }
             div { class: "tracks-table-container",
                 AsyncState {
                     loading: loading && total == 0 && !failed,
