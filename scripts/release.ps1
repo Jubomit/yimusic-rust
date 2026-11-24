@@ -15,19 +15,34 @@ Invoke-Step "fmt" { cargo fmt --all --check }
 Invoke-Step "clippy" { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
 Invoke-Step "testes" { cargo test --workspace --locked }
-Invoke-Step "cargo audit" { cargo audit --file Cargo.lock }
+# Avisos conhecidos, todos fora do grafo x86_64-pc-windows-msvc:
+# chrono/RUSTSEC-2026-0543 e proc-macro-error/RUSTSEC-2024-0370 (unmaintained),
+# zbus_names/RUSTSEC-2026-0371, zvariant/RUSTSEC-2026-0370,
+# zvariant_derive/RUSTSEC-2026-0372 e glib/RUSTSEC-2024-0429 (unsound).
+# --deny warnings falha em qualquer aviso novo; vulnerabilidade real sempre falha.
+Invoke-Step "cargo audit" {
+    cargo audit --file Cargo.lock --deny warnings `
+        --ignore RUSTSEC-2026-0543 `
+        --ignore RUSTSEC-2024-0370 `
+        --ignore RUSTSEC-2026-0371 `
+        --ignore RUSTSEC-2026-0370 `
+        --ignore RUSTSEC-2026-0372 `
+        --ignore RUSTSEC-2024-0429
+}
 Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }
 Invoke-Step "security-check" { powershell -NoProfile -File scripts\security-check.ps1 -Strict }
-# Escaneia a UI não comprimida (JS/WASM/HTML) antes do NSIS; o payload do
-# instalador é comprimido e não é extraído por security-check.ps1.
-Invoke-Step "UI (WASM)" { dx build --platform web --package yimusic-ui --release }
-Invoke-Step "segredos na UI" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Payload "target\dx\yimusic-ui\release\web\public" }
 
 $lockHash = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash
 Invoke-Step "instalador" { cargo tauri build }
 if ((Get-FileHash Cargo.lock -Algorithm SHA256).Hash -ne $lockHash) {
     throw "Cargo.lock mudou durante o cargo tauri build; refaça o release com --locked"
 }
+# O beforeBuildCommand do tauri.conf.json gerou o frontendDist dentro do
+# cargo tauri build. Escaneia essa saída (a mesma que o NSIS empacotou) antes
+# de copiar ou publicar qualquer artefato; não roda dx build duas vezes.
+$frontendDist = (Get-Content "src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).build.frontendDist
+$frontendDist = [System.IO.Path]::GetFullPath((Join-Path "src-tauri" $frontendDist))
+Invoke-Step "segredos na UI" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Payload $frontendDist }
 
 $out = "release"
 New-Item -ItemType Directory -Force $out | Out-Null

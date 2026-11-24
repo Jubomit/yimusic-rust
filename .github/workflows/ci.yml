@@ -13,6 +13,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# ENG-05: o smoke E2E de UI (WebView2/CDP) ainda e manual. A pendencia esta
+# registrada em docs/TESTING.md; nao ha job de interface neste workflow.
 jobs:
   check:
     name: check
@@ -34,10 +36,13 @@ jobs:
         with:
           workspaces: .
           cache-on-failure: true
+          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
+          # precisa compilar o binario, nao reutilizar um cache sem hash.
+          cache-bin: false
 
       # CLI sem cache de executavel: versao exata e compilada a cada job.
       - name: Instalar dx (versao exata)
-        run: cargo install dioxus-cli --version =0.7.10 --locked
+        run: cargo install --force dioxus-cli --version =0.7.10 --locked
 
       - name: fmt
         run: cargo fmt --all --check
@@ -79,15 +84,31 @@ jobs:
         with:
           workspaces: .
           cache-on-failure: true
+          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
+          # precisa compilar o binario, nao reutilizar um cache sem hash.
+          cache-bin: false
 
       # Sem cache de binarios: cargo install com versao exata e --locked.
       - name: Instalar ferramentas de auditoria (versoes exatas)
         run: |
-          cargo install cargo-audit --version =0.23.0 --locked
-          cargo install cargo-deny --version =0.22.1 --locked
+          cargo install --force cargo-audit --version =0.23.0 --locked
+          cargo install --force cargo-deny --version =0.22.1 --locked
 
+      # Avisos conhecidos, todos fora do grafo x86_64-pc-windows-msvc:
+      # chrono/RUSTSEC-2026-0543 e proc-macro-error/RUSTSEC-2024-0370
+      # (unmaintained), zbus_names/RUSTSEC-2026-0371,
+      # zvariant/RUSTSEC-2026-0370, zvariant_derive/RUSTSEC-2026-0372 e
+      # glib/RUSTSEC-2024-0429 (unsound). --deny warnings falha em qualquer
+      # aviso novo; vulnerabilidade real sempre falha.
       - name: cargo audit
-        run: cargo audit --file Cargo.lock
+        run: >
+          cargo audit --file Cargo.lock --deny warnings
+          --ignore RUSTSEC-2026-0543
+          --ignore RUSTSEC-2024-0370
+          --ignore RUSTSEC-2026-0371
+          --ignore RUSTSEC-2026-0370
+          --ignore RUSTSEC-2026-0372
+          --ignore RUSTSEC-2024-0429
 
       - name: cargo deny
         run: cargo deny check advisories licenses bans sources
@@ -112,6 +133,9 @@ jobs:
         with:
           workspaces: .
           cache-on-failure: true
+          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
+          # precisa compilar o binario, nao reutilizar um cache sem hash.
+          cache-bin: false
 
       - name: check 1.90 (--locked)
         run: cargo +1.90.0 check --locked --workspace --all-targets

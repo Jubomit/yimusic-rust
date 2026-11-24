@@ -44,16 +44,19 @@ jobs:
         with:
           workspaces: .
           cache-on-failure: true
+          # Release executa com token de escrita: nunca restaurar binarios
+          # de ~/.cargo/bin sem verificacao de hash.
+          cache-bin: false
 
       # Nenhum cache de executavel: binario envenenado rodaria com o token
       # do release. Versoes exatas e --locked em todos os CLIs.
       - name: Instalar CLIs (versoes exatas)
         run: |
-          cargo install dioxus-cli --version =0.7.10 --locked
-          cargo install tauri-cli --version =2.12.6 --locked
-          cargo install cargo-audit --version =0.23.0 --locked
-          cargo install cargo-deny --version =0.22.1 --locked
-          cargo install cargo-cyclonedx --version =0.5.10 --locked
+          cargo install --force dioxus-cli --version =0.7.10 --locked
+          cargo install --force tauri-cli --version =2.12.6 --locked
+          cargo install --force cargo-audit --version =0.23.0 --locked
+          cargo install --force cargo-deny --version =0.22.1 --locked
+          cargo install --force cargo-cyclonedx --version =0.5.10 --locked
 
       - name: Release (gate + instalador + SBOM + hashes)
         shell: pwsh
