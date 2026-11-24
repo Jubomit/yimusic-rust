@@ -215,12 +215,21 @@ impl Vault {
     }
 
     pub fn clear(&self) -> Result<(), VaultError> {
+        if let Some(dir) = self.path.parent() {
+            crate::migration::mark_done(dir);
+            // O cofre legado (app Electron) pode estar na mesma pasta no release.
+            let _ = shred_file(&dir.join(ELECTRON_VAULT_FILE));
+        }
         shred_file(&self.path)?;
         Ok(())
     }
 
     pub fn migrate_from_electron(&self, legacy_dir: &Path) -> Option<Session> {
         if self.exists() {
+            return None;
+        }
+        if self.path.parent().is_some_and(crate::migration::done) {
+            tracing::info!("migração já concluída; cofre do app Electron ignorado");
             return None;
         }
         let session = read_electron_vault(legacy_dir)?;
@@ -313,6 +322,67 @@ mod tests {
         v.clear().unwrap();
         assert!(!v.exists());
         v.clear().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clear_shreds_legacy_vault_and_marks_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join(ELECTRON_VAULT_FILE);
+        fs::write(&legacy, b"cofre antigo").unwrap();
+        let v = Vault::new(dir.path());
+        v.clear().unwrap();
+        assert!(!legacy.exists());
+        assert!(crate::migration::done(dir.path()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn migration_marker_blocks_legacy_import() {
+        let data = tempfile::tempdir().unwrap();
+        crate::migration::mark_done(data.path());
+        let legacy = tempfile::tempdir().unwrap();
+        fs::write(legacy.path().join(ELECTRON_VAULT_FILE), b"x").unwrap();
+        assert!(Vault::new(data.path())
+            .migrate_from_electron(legacy.path())
+            .is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn legacy_migration_does_not_resurrect_after_clear() {
+        let data = tempfile::tempdir().unwrap();
+        let legacy = tempfile::tempdir().unwrap();
+        let key = [7u8; 32];
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let nonce = [3u8; 12];
+        let ct = cipher
+            .encrypt(Nonce::from_slice(&nonce), b"SAPISID=abc; SID=1".as_ref())
+            .unwrap();
+        let mut blob = b"v10".to_vec();
+        blob.extend_from_slice(&nonce);
+        blob.extend_from_slice(&ct);
+        fs::write(legacy.path().join(ELECTRON_VAULT_FILE), blob).unwrap();
+        let mut wrapped = b"DPAPI".to_vec();
+        wrapped.extend(dpapi::protect(&key).unwrap());
+        let local_state = serde_json::json!({
+            "os_crypt": { "encrypted_key": base64::engine::general_purpose::STANDARD.encode(wrapped) }
+        });
+        fs::write(
+            legacy.path().join(ELECTRON_LOCAL_STATE),
+            local_state.to_string(),
+        )
+        .unwrap();
+
+        let vault = Vault::new(data.path());
+        assert_eq!(
+            vault.migrate_from_electron(legacy.path()),
+            Some(Session::Cookie("SAPISID=abc; SID=1".into()))
+        );
+        assert!(vault.exists());
+        vault.clear().unwrap();
+        assert!(!vault.exists());
+        assert!(vault.migrate_from_electron(legacy.path()).is_none());
     }
 
     #[cfg(windows)]

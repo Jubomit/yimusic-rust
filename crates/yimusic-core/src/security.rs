@@ -262,7 +262,7 @@ impl Lock {
             unreadable: false,
         };
         lock.load();
-        if !lock.unreadable && !lock.path.exists() {
+        if !lock.unreadable && !lock.path.exists() && !crate::migration::done(data_dir) {
             if let Some(text) =
                 legacy_dir.and_then(|d| read_electron_encrypted(d, ELECTRON_SECURITY_FILE))
             {
@@ -577,6 +577,10 @@ impl Lock {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
+        crate::migration::mark_done(&dir);
+        if let Err(e) = shred_file(&dir.join(ELECTRON_SECURITY_FILE)) {
+            tracing::warn!("segurança: falha ao apagar credencial legada: {e}");
+        }
         let names: Vec<PathBuf> = fs::read_dir(&dir)
             .into_iter()
             .flatten()
@@ -708,6 +712,17 @@ mod tests {
         assert_eq!(l.state().auto_lock_minutes, 0);
         assert!(l.wipe());
         assert!(!dir.path().join(SECURITY_FILE).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wipe_shreds_legacy_pin_and_marks_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(ELECTRON_SECURITY_FILE), b"pin antigo").unwrap();
+        let mut lock = Lock::open(dir.path(), None);
+        assert!(lock.wipe());
+        assert!(!dir.path().join(ELECTRON_SECURITY_FILE).exists());
+        assert!(crate::migration::done(dir.path()));
     }
 
     #[cfg(windows)]

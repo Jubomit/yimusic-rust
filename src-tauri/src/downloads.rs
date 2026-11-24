@@ -506,7 +506,7 @@ impl Downloads {
                     } else {
                         "webm"
                     };
-                    self.lib().insert(Entry {
+                    let inserted = self.lib().insert(Entry {
                         id: track.id.clone(),
                         title: track.title.clone(),
                         artist: track.artist.clone(),
@@ -533,8 +533,17 @@ impl Downloads {
                         remote_cover: track.cover.clone(),
                         downloaded_at: now_ms(),
                     });
-                    self.apply_quota(app);
-                    self.jobs().retain(|j| j.track.id != track.id);
+                    if let Err(e) = inserted {
+                        tracing::warn!("downloads: falha ao gravar index.json: {e}");
+                        self.lib().remove(&track.id);
+                        self.mark_error(
+                            &track.id,
+                            "Não foi possível gravar a biblioteca de downloads.",
+                        );
+                    } else {
+                        self.apply_quota(app);
+                        self.jobs().retain(|j| j.track.id != track.id);
+                    }
                 }
                 Err(DlError::Cancelled) => {
                     self.jobs().retain(|j| j.track.id != track.id);
@@ -826,6 +835,14 @@ impl Downloads {
 impl Default for Downloads {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+pub(crate) fn remove_dir_now(dir: &std::path::Path) -> bool {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
     }
 }
 

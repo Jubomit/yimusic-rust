@@ -476,6 +476,9 @@ pub struct PurgeReport {
     player_partition: bool,
     app_session: bool,
     lock_settings: bool,
+    downloads: bool,
+    sync_data: bool,
+    logs: bool,
     remote_revoked: bool,
 }
 
@@ -499,34 +502,57 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     let vault = state.ytm.logout().is_ok();
     crate::player::Player::destroy_all(app);
     let downloads = app.state::<crate::downloads::Downloads>();
-    if full {
-        downloads.wipe_all(app);
-    } else {
-        downloads.stop_worker(app);
-    }
     let mut report = PurgeReport {
         vault,
-        player_partition: true,
         ..PurgeReport::default()
     };
     if full {
+        report.downloads = downloads.wipe_all(app);
         report.app_session = state.store.wipe();
         report.lock_settings = state.lock().wipe();
-        let _ = state.sync.wipe();
-        yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
-        crate::downloads::remove_dir_soon(yimusic_core::paths::local_dir().join("webview-player"));
+        report.sync_data = state.sync.wipe();
+        report.logs = yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
+        let player_dir = yimusic_core::paths::local_dir().join("webview-player");
+        report.player_partition = crate::downloads::remove_dir_now(&player_dir);
+        if !report.player_partition {
+            crate::downloads::remove_dir_soon(player_dir);
+        }
+        crate::downloads::remove_dir_soon(
+            yimusic_core::paths::local_dir().join("webview-downloader"),
+        );
         notify_lock(app, false);
     } else {
+        downloads.stop_worker(app);
         let keep: Vec<&str> = store_keys::ALL
             .iter()
             .copied()
             .filter(|k| !USER_KEYS.contains(k))
             .collect();
         state.store.remove_all_except(&keep);
-        let _ = state.store.flush();
-        report.app_session = true;
+        report.app_session = state.store.flush().is_ok();
+        report.downloads = true;
+        report.logs = true;
+        report.player_partition = true;
+        report.sync_data = true;
     }
-    report.success = state.ytm.session().is_none();
+    let data_dir = yimusic_core::paths::data_dir();
+    if let Some(legacy) = crate::legacy_dir(&data_dir).filter(|dir| dir == &data_dir) {
+        yimusic_core::migration::shred_legacy_credentials(&legacy);
+    }
+    if full {
+        yimusic_core::migration::remove_legacy_storage(&data_dir);
+    }
+    yimusic_core::migration::mark_done(&data_dir);
+    report.success = if full {
+        report.vault
+            && report.app_session
+            && report.lock_settings
+            && report.downloads
+            && report.sync_data
+            && report.logs
+    } else {
+        report.vault && report.app_session
+    };
     if let Some(s) = to_revoke {
         report.remote_revoked = Ytm::revoke_remote(&s).await;
     }

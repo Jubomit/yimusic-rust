@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use tauri::ipc::InvokeBody;
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -568,14 +569,69 @@ pub fn player_ready(
     .ok()
 }
 
+const MAX_STATE_BODY: usize = 4096;
+const MAX_SPECTRUM_BODY: usize = 256;
+const MAX_ACTION_BODY: usize = 32;
+
+fn state_from_body(body: &InvokeBody) -> Option<PlayerState> {
+    match body {
+        InvokeBody::Raw(bytes) if bytes.len() <= MAX_STATE_BODY => {
+            serde_json::from_slice(bytes).ok()
+        }
+        InvokeBody::Json(value) => {
+            let state = value.get("state").unwrap_or(value);
+            if state.to_string().len() > MAX_STATE_BODY {
+                return None;
+            }
+            serde_json::from_value(state.clone()).ok()
+        }
+        _ => None,
+    }
+}
+
+fn spectrum_from_body(body: &InvokeBody) -> Option<Vec<u8>> {
+    match body {
+        InvokeBody::Raw(bytes) if bytes.len() <= MAX_SPECTRUM_BODY => Some(bytes.clone()),
+        InvokeBody::Json(value) => {
+            let list = value
+                .as_array()
+                .or_else(|| value.get("data").and_then(Value::as_array))?;
+            if list.len() > MAX_SPECTRUM_BODY {
+                return None;
+            }
+            list.iter()
+                .map(|v| v.as_u64().filter(|n| *n <= 255).map(|n| n as u8))
+                .collect()
+        }
+        _ => None,
+    }
+}
+
+fn action_from_body(body: &InvokeBody) -> Option<String> {
+    match body {
+        InvokeBody::Raw(bytes) if bytes.len() <= MAX_ACTION_BODY => {
+            std::str::from_utf8(bytes).ok().map(str::to_owned)
+        }
+        InvokeBody::Json(value) => value
+            .as_str()
+            .or_else(|| value.get("action").and_then(Value::as_str))
+            .filter(|s| s.len() <= MAX_ACTION_BODY)
+            .map(str::to_owned),
+        _ => None,
+    }
+}
+
 #[tauri::command]
 pub fn player_state(
     app: AppHandle,
     window: WebviewWindow,
     app_state: State<'_, AppState>,
     player: State<'_, Player>,
-    state: PlayerState,
+    request: tauri::ipc::Request<'_>,
 ) {
+    let Some(state) = state_from_body(request.body()) else {
+        return;
+    };
     if from_player(&window, &app_state, "player_state")
         && player.role(window.label()) == Some(false)
     {
@@ -589,10 +645,12 @@ pub fn player_spectrum(
     window: WebviewWindow,
     app_state: State<'_, AppState>,
     player: State<'_, Player>,
-    data: Vec<u8>,
+    request: tauri::ipc::Request<'_>,
 ) {
-    if data.len() <= 256
-        && from_player(&window, &app_state, "player_spectrum")
+    let Some(data) = spectrum_from_body(request.body()) else {
+        return;
+    };
+    if from_player(&window, &app_state, "player_spectrum")
         && player.role(window.label()) == Some(false)
     {
         let _ = app.emit_to(MAIN_WINDOW, events::SPECTRUM, data);
@@ -605,8 +663,11 @@ pub fn player_media_action(
     window: WebviewWindow,
     app_state: State<'_, AppState>,
     player: State<'_, Player>,
-    action: String,
+    request: tauri::ipc::Request<'_>,
 ) {
+    let Some(action) = action_from_body(request.body()) else {
+        return;
+    };
     let known = matches!(action.as_str(), "play" | "pause" | "next" | "previous");
     if known
         && from_player(&window, &app_state, "player_media_action")
@@ -713,5 +774,71 @@ pub(crate) mod native {
 
     pub fn execute_script(_: &WebviewWindow, _: &str) -> Result<String, String> {
         Err("downloads só no Windows".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state_body() -> Vec<u8> {
+        serde_json::to_vec(&PlayerState {
+            video_id: "dQw4w9WgXcQ".into(),
+            playing: true,
+            ..PlayerState::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn raw_bodies_are_size_checked() {
+        let body = InvokeBody::Raw(state_body());
+        assert_eq!(
+            state_from_body(&body).map(|s| s.video_id),
+            Some("dQw4w9WgXcQ".into())
+        );
+        let huge = InvokeBody::Raw(vec![b' '; MAX_STATE_BODY + 1]);
+        assert!(state_from_body(&huge).is_none());
+
+        let spectrum = InvokeBody::Raw(vec![1u8; MAX_SPECTRUM_BODY]);
+        assert_eq!(
+            spectrum_from_body(&spectrum).map(|b| b.len()),
+            Some(MAX_SPECTRUM_BODY)
+        );
+        assert!(spectrum_from_body(&InvokeBody::Raw(vec![0u8; MAX_SPECTRUM_BODY + 1])).is_none());
+
+        assert_eq!(
+            action_from_body(&InvokeBody::Raw(b"next".to_vec())).as_deref(),
+            Some("next")
+        );
+        assert!(action_from_body(&InvokeBody::Raw(vec![b'x'; MAX_ACTION_BODY + 1])).is_none());
+    }
+
+    #[test]
+    fn legacy_json_bodies_stay_compatible() {
+        let state = json!({ "state": { "videoId": "dQw4w9WgXcQ", "playing": false } });
+        assert_eq!(
+            state_from_body(&InvokeBody::Json(state)).map(|s| s.video_id),
+            Some("dQw4w9WgXcQ".into())
+        );
+        let spectrum = json!({ "data": [1, 2, 255] });
+        assert_eq!(
+            spectrum_from_body(&InvokeBody::Json(spectrum)),
+            Some(vec![1, 2, 255])
+        );
+        assert_eq!(
+            spectrum_from_body(&InvokeBody::Json(json!([3, 4]))),
+            Some(vec![3, 4])
+        );
+        let action = json!({ "action": "pause" });
+        assert_eq!(
+            action_from_body(&InvokeBody::Json(action)).as_deref(),
+            Some("pause")
+        );
+        assert_eq!(
+            action_from_body(&InvokeBody::Json(json!("next"))).as_deref(),
+            Some("next")
+        );
+        assert!(action_from_body(&InvokeBody::Json(json!({ "action": "x".repeat(33) }))).is_none());
     }
 }

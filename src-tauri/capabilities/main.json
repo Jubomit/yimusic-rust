@@ -73,6 +73,9 @@
     "allow-sync-get-status",
     "allow-sync-set-url",
     "allow-sync-login-google",
+    "allow-sync-login-password",
+    "allow-sync-register",
+    "allow-sync-logout-all",
     "allow-sync-cancel-login",
     "allow-sync-logout",
     "allow-sync-now"

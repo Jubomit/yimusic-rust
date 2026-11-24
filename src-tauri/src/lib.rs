@@ -2,6 +2,7 @@ mod auth;
 mod commands;
 mod desktop;
 mod downloads;
+pub mod manifest;
 mod player;
 mod state;
 mod sync_commands;
@@ -48,7 +49,7 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         .build()
 }
 
-fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+pub(crate) fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
     if cfg!(debug_assertions) {
         std::env::var_os("YIMUSIC_LEGACY_DIR").map(Into::into)
     } else {
@@ -56,12 +57,12 @@ fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
     }
 }
 
-fn migrate_local_storage(data_dir: &std::path::Path) {
+fn migrate_local_storage(data_dir: &std::path::Path, legacy: Option<&std::path::Path>) {
     let state = data_dir.join(yimusic_core::storage::STATE_FILE);
-    let Some(legacy) = legacy_dir(data_dir).filter(|_| !state.exists()) else {
+    let Some(legacy) = legacy.filter(|_| !state.exists()) else {
         return;
     };
-    let map = yimusic_core::migration::read_local_storage(&legacy);
+    let map = yimusic_core::migration::read_local_storage(legacy);
     if !map.is_empty() {
         let body = serde_json::Value::Object(map).to_string();
         let _ = yimusic_core::util::write_atomic(&state, body.as_bytes());
@@ -70,14 +71,20 @@ fn migrate_local_storage(data_dir: &std::path::Path) {
 
 pub fn run() {
     let data_dir = paths::data_dir();
-    migrate_local_storage(&data_dir);
+    // Um perfil do WebView já existente indica que o app novo já rodou; não
+    // reimportar credenciais antigas nem depois de uma purga pré-marcador.
+    let fresh_install = !paths::local_dir().join("webview-main").exists()
+        && yimusic_core::migration::should_migrate(&data_dir);
+    let legacy = legacy_dir(&data_dir).filter(|_| fresh_install);
+    migrate_local_storage(&data_dir, legacy.as_deref());
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
-    let ytm = Arc::new(Ytm::open(&data_dir, legacy_dir(&data_dir).as_deref()));
+    let ytm = Arc::new(Ytm::open(&data_dir, legacy.as_deref()));
     let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
     let bg_sync = Arc::clone(&sync);
     let bg_sync_store = Arc::clone(&store);
-    let security = yimusic_core::security::Lock::open(&data_dir, legacy_dir(&data_dir).as_deref());
+    let security = yimusic_core::security::Lock::open(&data_dir, legacy.as_deref());
+    yimusic_core::migration::mark_done(&data_dir);
 
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) || std::env::var_os("YIMUSIC_SINGLE_INSTANCE").is_some() {

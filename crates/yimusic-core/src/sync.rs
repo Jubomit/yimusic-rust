@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -45,7 +45,7 @@ impl std::fmt::Debug for StoredSyncSecret {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct PendingSnapshots {
     liked_tracks: HashMap<String, Value>,
     playlists: HashMap<String, Value>,
@@ -58,7 +58,9 @@ pub struct SyncClient {
     secret: Mutex<StoredSyncSecret>,
     meta: Mutex<HashMap<String, i64>>,
     pending: Mutex<PendingSnapshots>,
-    dirty: AtomicBool,
+    mutations: AtomicU64,
+    synced: AtomicU64,
+    sync_gate: tokio::sync::Mutex<()>,
     oauth_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
@@ -244,7 +246,9 @@ impl SyncClient {
             secret: Mutex::new(secret),
             meta: Mutex::new(meta),
             pending: Mutex::new(PendingSnapshots::default()),
-            dirty: AtomicBool::new(false),
+            mutations: AtomicU64::new(0),
+            synced: AtomicU64::new(0),
+            sync_gate: tokio::sync::Mutex::new(()),
             oauth_cancel: Mutex::new(None),
         }
     }
@@ -277,7 +281,29 @@ impl SyncClient {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty.load(Ordering::Relaxed)
+        self.mutations.load(Ordering::Relaxed) != self.synced.load(Ordering::Relaxed)
+    }
+
+    fn generation(&self) -> u64 {
+        self.mutations.load(Ordering::Relaxed)
+    }
+
+    fn mark_mutated(&self) {
+        self.mutations.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn mark_synced(&self, generation: u64) {
+        self.synced.store(generation, Ordering::Relaxed);
+    }
+
+    fn reset_dirty(&self) {
+        self.mutations.store(0, Ordering::Relaxed);
+        self.synced.store(0, Ordering::Relaxed);
+    }
+
+    fn has_pending(&self) -> bool {
+        let p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        !p.liked_tracks.is_empty() || !p.playlists.is_empty()
     }
 
     pub fn set_server_url(&self, raw: &str) -> Result<SyncStatus, AppError> {
@@ -304,7 +330,7 @@ impl SyncClient {
             save_meta(&self.meta_path, &meta);
         }
         if self.is_connected() {
-            self.dirty.store(true, Ordering::Relaxed);
+            self.mark_mutated();
         }
     }
 
@@ -329,7 +355,7 @@ impl SyncClient {
                 }),
             );
         }
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
     }
 
     pub fn record_like_toggle(&self, id: &str, like: bool) {
@@ -346,7 +372,7 @@ impl SyncClient {
                 "updatedAt": now
             }),
         );
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
     }
 
     pub fn record_library_snapshot(&self, _playlists: &[PlaylistCard]) {
@@ -356,6 +382,10 @@ impl SyncClient {
 
     pub fn record_playlist_snapshot(&self, pl: &PlaylistData, kind: &str) {
         if !self.is_connected() || pl.id.is_empty() {
+            return;
+        }
+        if !pl.complete {
+            tracing::warn!("sync: playlist {} incompleta; snapshot não enviado", pl.id);
             return;
         }
         let now = now_ms();
@@ -389,7 +419,7 @@ impl SyncClient {
                 "tracks": tracks
             }),
         );
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
     }
 
     pub fn record_playlist_deleted(&self, playlist_id: &str) {
@@ -406,10 +436,14 @@ impl SyncClient {
                 "updatedAt": now
             }),
         );
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
     }
 
-    pub fn build_push_payload(&self, store: &Store, include_snapshots: bool) -> Value {
+    fn build_push_payload(
+        &self,
+        store: &Store,
+        include_snapshots: bool,
+    ) -> (Value, PendingSnapshots) {
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let now = now_ms();
         let theme = store
@@ -483,75 +517,91 @@ impl SyncClient {
             payload.insert("history".into(), Value::Array(history));
         }
 
-        if include_snapshots {
-            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-            if !p.liked_tracks.is_empty() {
-                let mut list: Vec<Value> = liked_by_id.values().cloned().collect();
-                for (id, item) in p.liked_tracks.drain() {
-                    let entry = json!({
-                        "id": id,
-                        "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
-                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                        "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
-                    });
-                    list.retain(|x| {
-                        x.get("id").and_then(Value::as_str)
-                            != Some(entry["id"].as_str().unwrap_or(""))
-                    });
-                    list.push(entry);
-                }
-                if !list.is_empty() {
-                    list.truncate(10_000);
-                    payload.insert("liked".into(), Value::Array(list));
-                }
+        let sent = if include_snapshots {
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        } else {
+            PendingSnapshots::default()
+        };
+        if !sent.liked_tracks.is_empty() {
+            let mut list: Vec<Value> = liked_by_id.values().cloned().collect();
+            for (id, item) in &sent.liked_tracks {
+                let entry = json!({
+                    "id": id,
+                    "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
+                    "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                    "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
+                });
+                list.retain(|x| {
+                    x.get("id").and_then(Value::as_str) != Some(entry["id"].as_str().unwrap_or(""))
+                });
+                list.push(entry);
             }
-            if !p.playlists.is_empty() {
-                let mut list = Vec::new();
-                for (id, item) in p.playlists.drain() {
-                    if item
-                        .get("deleted")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        list.push(json!({
-                            "id": id,
-                            "deleted": true,
-                            "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
-                        }));
-                        continue;
-                    }
-                    let track_ids: Vec<String> = item
-                        .get("tracks")
-                        .and_then(Value::as_array)
-                        .map(|tracks| {
-                            tracks
-                                .iter()
-                                .filter_map(|t| {
-                                    t.get("id").and_then(Value::as_str).map(str::to_owned)
-                                })
-                                .take(2000)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    if track_ids.is_empty() {
-                        continue;
-                    }
-                    list.push(json!({
-                        "id": id,
-                        "kind": item.get("kind").and_then(Value::as_str).unwrap_or("saved"),
-                        "private": false,
-                        "trackIds": track_ids,
-                        "sourceUpdatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
-                    }));
-                }
-                if !list.is_empty() {
-                    list.truncate(200);
-                    payload.insert("playlists".into(), Value::Array(list));
-                }
+            if !list.is_empty() {
+                list.truncate(10_000);
+                payload.insert("liked".into(), Value::Array(list));
             }
         }
-        Value::Object(payload)
+        if !sent.playlists.is_empty() {
+            let mut list = Vec::new();
+            for (id, item) in &sent.playlists {
+                if item
+                    .get("deleted")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    list.push(json!({
+                        "id": id,
+                        "deleted": true,
+                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
+                    }));
+                    continue;
+                }
+                let track_ids: Vec<String> = item
+                    .get("tracks")
+                    .and_then(Value::as_array)
+                    .map(|tracks| {
+                        tracks
+                            .iter()
+                            .filter_map(|t| t.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .take(2000)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if track_ids.is_empty() {
+                    continue;
+                }
+                list.push(json!({
+                    "id": id,
+                    "kind": item.get("kind").and_then(Value::as_str).unwrap_or("saved"),
+                    "private": false,
+                    "trackIds": track_ids,
+                    "sourceUpdatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                    "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
+                }));
+            }
+            if !list.is_empty() {
+                list.truncate(200);
+                payload.insert("playlists".into(), Value::Array(list));
+            }
+        }
+        (Value::Object(payload), sent)
+    }
+
+    fn ack_pending(&self, sent: &PendingSnapshots) {
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for (id, item) in &sent.liked_tracks {
+            if p.liked_tracks.get(id) == Some(item) {
+                p.liked_tracks.remove(id);
+            }
+        }
+        for (id, item) in &sent.playlists {
+            if p.playlists.get(id) == Some(item) {
+                p.playlists.remove(id);
+            }
+        }
     }
 
     pub fn apply_bundle_to_store(&self, store: &Store, bundle: &Value) -> Vec<String> {
@@ -823,7 +873,7 @@ impl SyncClient {
         guard.user = user;
         save_secret(&self.vault_path, &guard)?;
         drop(guard);
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
         Ok(self.status())
     }
 
@@ -908,7 +958,7 @@ impl SyncClient {
         guard.last_sync_at = None;
         save_secret(&self.vault_path, &guard)?;
         drop(guard);
-        self.dirty.store(true, Ordering::Relaxed);
+        self.mark_mutated();
         Ok(self.status())
     }
 
@@ -951,6 +1001,8 @@ impl SyncClient {
                 status: self.status(),
             });
         }
+        let _gate = self.sync_gate.lock().await;
+        let generation = self.generation();
 
         if first {
             let res = self
@@ -979,7 +1031,9 @@ impl SyncClient {
                 .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
             if bundle_has_data(&bundle) {
                 let changed_keys = self.apply_bundle_to_store(store, &bundle);
-                self.dirty.store(false, Ordering::Relaxed);
+                if !self.has_pending() {
+                    self.mark_synced(generation);
+                }
                 self.save_last_sync();
                 return Ok(SyncOutcome {
                     synced: true,
@@ -989,7 +1043,7 @@ impl SyncClient {
             }
         }
 
-        let payload = self.build_push_payload(store, true);
+        let (payload, sent) = self.build_push_payload(store, true);
         let res = self
             .http
             .post(format!("{server_url}/v2/sync"))
@@ -1018,7 +1072,8 @@ impl SyncClient {
             .await
             .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
-        self.dirty.store(false, Ordering::Relaxed);
+        self.ack_pending(&sent);
+        self.mark_synced(generation);
         self.save_last_sync();
 
         Ok(SyncOutcome {
@@ -1053,7 +1108,7 @@ impl SyncClient {
             save_secret(&self.vault_path, &guard)?;
         }
         drop(guard);
-        self.dirty.store(false, Ordering::Relaxed);
+        self.reset_dirty();
         Ok(self.status())
     }
 
@@ -1061,7 +1116,7 @@ impl SyncClient {
         self.cancel_login();
         *self.secret.lock().unwrap_or_else(|e| e.into_inner()) = StoredSyncSecret::default();
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.dirty.store(false, Ordering::Relaxed);
+        self.reset_dirty();
         shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
 }
@@ -1207,7 +1262,7 @@ mod tests {
         client.mark_local_key_updated(store_keys::LIKED, 2000);
         client.mark_local_key_updated(store_keys::HISTORY, 3000);
 
-        let payload = client.build_push_payload(&store, true);
+        let (payload, _sent) = client.build_push_payload(&store, true);
         assert_eq!(payload["theme"]["value"], "dark");
         assert_eq!(payload["liked"][0]["id"], "dQw4w9WgXcQ");
         assert!(payload["liked"][0].get("track").is_none());
@@ -1216,6 +1271,71 @@ mod tests {
         assert!(payload["history"][0].get("track").is_none());
         assert!(payload.get("state").is_none());
         assert!(payload.get("likedTracks").is_none());
+    }
+
+    fn connected_client(dir: &Path) -> SyncClient {
+        let client = SyncClient::open(dir);
+        {
+            let mut secret = client.secret.lock().unwrap();
+            secret.server_url = "https://sync.example.com".into();
+            secret.token = "token".into();
+        }
+        client
+    }
+
+    #[test]
+    fn dirty_generation_keeps_mutations_made_during_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        assert!(!client.is_dirty());
+        let generation = client.generation();
+        client.mark_mutated();
+        client.mark_synced(generation);
+        assert!(client.is_dirty());
+        let generation = client.generation();
+        client.mark_synced(generation);
+        assert!(!client.is_dirty());
+    }
+
+    #[test]
+    fn pending_snapshot_is_only_acked_after_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let client = connected_client(dir.path());
+        client.record_like_toggle("dQw4w9WgXcQ", true);
+        let (payload, sent) = client.build_push_payload(&store, true);
+        assert_eq!(payload["liked"][0]["id"], "dQw4w9WgXcQ");
+        // Mutação durante o voo não pode ser apagada pelo ack.
+        client.record_like_toggle("9bZkp7q19f0", true);
+        client.ack_pending(&sent);
+        let pending = client.pending.lock().unwrap();
+        assert!(!pending.liked_tracks.contains_key("dQw4w9WgXcQ"));
+        assert!(pending.liked_tracks.contains_key("9bZkp7q19f0"));
+    }
+
+    #[test]
+    fn incomplete_playlist_is_not_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        let mut playlist = PlaylistData {
+            id: "PL123".into(),
+            name: "Teste".into(),
+            tracks: vec![Track {
+                id: "dQw4w9WgXcQ".into(),
+                ..Track::default()
+            }],
+            ..PlaylistData::default()
+        };
+        client.record_playlist_snapshot(&playlist, "saved");
+        assert!(client.pending.lock().unwrap().playlists.is_empty());
+        playlist.complete = true;
+        client.record_playlist_snapshot(&playlist, "saved");
+        assert!(client
+            .pending
+            .lock()
+            .unwrap()
+            .playlists
+            .contains_key("PL123"));
     }
 
     #[cfg(windows)]
