@@ -90,7 +90,11 @@ pub struct SyncClient {
     meta_path: PathBuf,
     http: reqwest::Client,
     secret: Mutex<StoredSyncSecret>,
-    meta: Mutex<HashMap<String, i64>>,
+    meta: Arc<Mutex<HashMap<String, i64>>>,
+    /// PFN-03: `store_set`/volume só marca o meta como sujo; um worker grava
+    /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
+    meta_dirty: Arc<AtomicBool>,
+    meta_schedule: Arc<Mutex<bool>>,
     pending: Mutex<PendingSnapshots>,
     needs_snapshot: Mutex<HashSet<String>>,
     playlist_epochs: Mutex<HashMap<String, u64>>,
@@ -284,7 +288,9 @@ impl SyncClient {
             meta_path,
             http,
             secret: Mutex::new(secret),
-            meta: Mutex::new(meta),
+            meta: Arc::new(Mutex::new(meta)),
+            meta_dirty: Arc::new(AtomicBool::new(false)),
+            meta_schedule: Arc::new(Mutex::new(false)),
             pending: Mutex::new(PendingSnapshots::default()),
             needs_snapshot: Mutex::new(HashSet::new()),
             playlist_epochs: Mutex::new(HashMap::new()),
@@ -362,6 +368,46 @@ impl SyncClient {
         Ok(self.status())
     }
 
+    fn schedule_meta_save(&self) {
+        self.meta_dirty.store(true, Ordering::Release);
+        {
+            let mut scheduled = self.meta_schedule.lock().unwrap_or_else(|e| e.into_inner());
+            if *scheduled {
+                return;
+            }
+            *scheduled = true;
+        }
+        let meta = Arc::clone(&self.meta);
+        let dirty = Arc::clone(&self.meta_dirty);
+        let schedule = Arc::clone(&self.meta_schedule);
+        let path = self.meta_path.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let snapshot = {
+                let mut scheduled = schedule.lock().unwrap_or_else(|e| e.into_inner());
+                *scheduled = false;
+                if !dirty.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            };
+            save_meta(&path, &snapshot);
+        });
+    }
+
+    /// Grava imediatamente o meta pendente (fechamento/testes).
+    pub fn flush_meta(&self) {
+        let snapshot = {
+            let mut scheduled = self.meta_schedule.lock().unwrap_or_else(|e| e.into_inner());
+            *scheduled = false;
+            if !self.meta_dirty.swap(false, Ordering::AcqRel) {
+                return;
+            }
+            self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        };
+        save_meta(&self.meta_path, &snapshot);
+    }
+
     pub fn mark_local_key_updated(&self, key: &str, ts_ms: i64) {
         if !SYNC_STATE_KEYS.contains(&key) {
             return;
@@ -369,13 +415,12 @@ impl SyncClient {
         {
             let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
             meta.insert(key.to_owned(), ts_ms);
-            save_meta(&self.meta_path, &meta);
         }
+        self.schedule_meta_save();
         if self.is_connected() {
             self.mark_mutated();
         }
     }
-
     pub fn record_liked_snapshot(&self, tracks: &[Track]) {
         if !self.is_connected() {
             return;
@@ -390,7 +435,6 @@ impl SyncClient {
                 t.id.clone(),
                 json!({
                     "id": t.id,
-                    "track": t,
                     "likedAt": now,
                     "updatedAt": now,
                     "deleted": false
@@ -521,7 +565,6 @@ impl SyncClient {
                 json!({
                     "id": t.id,
                     "position": idx,
-                    "track": t,
                     "addedAt": t.added_at.unwrap_or(prev_added),
                     "updatedAt": track_updated,
                     "deleted": false
@@ -722,20 +765,22 @@ impl SyncClient {
             PendingSnapshots::default()
         };
         if !sent.liked_tracks.is_empty() {
-            let mut list: Vec<Value> = liked_by_id.values().cloned().collect();
+            // SYN-14: merge por HashMap (O(k+n)) em vez de `retain` por item.
+            let mut merged = liked_by_id;
             for (id, item) in &sent.liked_tracks {
-                let entry = json!({
-                    "id": id,
-                    "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
-                    "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                    "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
-                });
-                list.retain(|x| {
-                    x.get("id").and_then(Value::as_str) != Some(entry["id"].as_str().unwrap_or(""))
-                });
-                list.push(entry);
+                merged.insert(
+                    id.clone(),
+                    json!({
+                        "id": id,
+                        "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
+                    }),
+                );
             }
-            if !list.is_empty() {
+            if !merged.is_empty() {
+                let mut list: Vec<Value> = merged.into_values().collect();
+                list.sort_by_key(|x| x.get("id").and_then(Value::as_str).unwrap_or("").to_owned());
                 list.truncate(10_000);
                 payload.insert("liked".into(), Value::Array(list));
             }
@@ -1376,6 +1421,12 @@ fn wait_oauth_code(
     }
 }
 
+impl Drop for SyncClient {
+    fn drop(&mut self) {
+        self.flush_meta();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1466,6 +1517,42 @@ mod tests {
         assert!(payload["history"][0].get("track").is_none());
         assert!(payload.get("state").is_none());
         assert!(payload.get("likedTracks").is_none());
+    }
+
+    #[test]
+    fn pending_like_merge_replaces_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ", "9bZkp7q19f0"]))
+            .unwrap();
+        let client = connected_client(dir.path());
+        client.record_like_toggle("dQw4w9WgXcQ", false);
+        let (payload, sent) = client.build_push_payload(&store, true);
+        let liked = payload["liked"].as_array().unwrap();
+        assert_eq!(liked.len(), 2);
+        let first = liked
+            .iter()
+            .find(|x| x["id"] == "dQw4w9WgXcQ")
+            .expect("curtida enviada");
+        assert_eq!(first["deleted"], true);
+        assert_eq!(sent.liked_tracks.len(), 1);
+        assert!(sent.liked_tracks["dQw4w9WgXcQ"].get("track").is_none());
+    }
+
+    #[test]
+    fn meta_updates_are_batched_and_flushed() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        for i in 0..50 {
+            client.mark_local_key_updated(store_keys::THEME, i);
+        }
+        // O worker dorme 250 ms; o flush explícito grava o último valor.
+        client.flush_meta();
+        let meta: HashMap<String, i64> =
+            serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(meta.get(store_keys::THEME), Some(&49));
     }
 
     fn connected_client(dir: &Path) -> SyncClient {

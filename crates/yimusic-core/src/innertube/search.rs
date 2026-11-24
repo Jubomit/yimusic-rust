@@ -6,7 +6,7 @@ use yimusic_types::{SearchResult, Track};
 
 use super::parse::{
     self, artist_card, dedupe_cards, dedupe_tracks, is_channel_id, parse_clock, playlist_card,
-    responsive_track, runs, text,
+    responsive_track, runs, text, two_row_track, Fallback,
 };
 use super::{Client, InnertubeError};
 
@@ -297,6 +297,75 @@ pub fn build_result(
     }
 }
 
+fn tracks_of(res: Option<&Value>, hint: Option<&str>) -> Vec<Track> {
+    res.map(|r| {
+        shelf_items(r)
+            .into_iter()
+            .filter_map(|i| responsive_track_fb_hint(i, hint))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn responsive_track_fb_hint(i: &Value, hint: Option<&str>) -> Option<Track> {
+    responsive_track(i, hint)
+}
+
+/// Resultado a partir de uma única resposta sem filtro (`search`): top card,
+/// shelf de faixas e carrosséis de playlists/artistas. SYn-09 evita os cinco
+/// POSTs paralelos; filtros só são pedidos para categorias vazias.
+pub fn result_from_all(query: &str, res: &Value) -> SearchResult {
+    let top = card_track(res);
+    let mut tracks = tracks_of(Some(res), None);
+    let mut playlists = Vec::new();
+    let mut artists = Vec::new();
+    let fb = Fallback::default();
+    for section in sections(res) {
+        let Some(carousel) = section
+            .get("musicCarouselShelfRenderer")
+            .or_else(|| section.get("musicImmersiveCarouselShelfRenderer"))
+        else {
+            continue;
+        };
+        let items = carousel
+            .get("contents")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for item in items {
+            let node = item
+                .get("musicTwoRowItemRenderer")
+                .or_else(|| item.get("musicResponsiveListItemRenderer"));
+            let Some(node) = node else { continue };
+            if let Some(track) = two_row_track(node, &fb).or_else(|| responsive_track(node, None)) {
+                tracks.push(track);
+            } else if let Some(card) = playlist_card(node) {
+                playlists.push(card);
+            } else if let Some(artist) = artist_card(node) {
+                artists.push(artist);
+            }
+        }
+    }
+    let corrected = corrected_query(res);
+    let mut seen_artists = HashSet::new();
+    SearchResult {
+        tracks: rank_search_tracks(query, &tracks, &[], top.as_ref(), &corrected),
+        playlists: dedupe_cards(playlists),
+        videos: Vec::new(),
+        artists: artists
+            .into_iter()
+            .filter(|a| seen_artists.insert(a.name.clone()))
+            .take(12)
+            .collect(),
+        corrected_query: corrected,
+        from_link: false,
+    }
+}
+
+fn tracks_from_filter(res: &Value, hint: &str) -> Vec<Track> {
+    tracks_of(Some(res), Some(hint))
+}
+
 pub async fn search(client: &Client, query: &str) -> Result<SearchResult, InnertubeError> {
     let q: String = query.trim().chars().take(200).collect();
     if q.is_empty() {
@@ -313,43 +382,69 @@ pub async fn search(client: &Client, query: &str) -> Result<SearchResult, Innert
             ..SearchResult::default()
         });
     }
-    let req = |params: Option<&str>| {
-        let mut body = json!({ "query": q });
-        if let Some(p) = params {
-            body["params"] = json!(p);
+    let mut result = result_from_all(&q, &client.post("search", json!({ "query": q })).await?);
+    let mut song_tracks = Vec::new();
+    if result.tracks.is_empty() {
+        if let Ok(res) = client
+            .post("search", json!({ "query": q, "params": FILTER_SONG }))
+            .await
+        {
+            song_tracks = tracks_from_filter(&res, "song");
         }
-        client.post("search", body)
-    };
-    let (songs, videos, playlists, artists, all) = tokio::join!(
-        req(Some(FILTER_SONG)),
-        req(Some(FILTER_VIDEO)),
-        req(Some(FILTER_PLAYLIST)),
-        req(Some(FILTER_ARTIST)),
-        req(None)
-    );
-    let results = [songs, videos, playlists, artists, all];
-    if let Some(Err(e)) = results
-        .iter()
-        .find(|r| matches!(r, Err(e) if e.kind() == "revoked"))
+    }
+    if result.videos.is_empty() {
+        if let Ok(res) = client
+            .post("search", json!({ "query": q, "params": FILTER_VIDEO }))
+            .await
+        {
+            result.videos = dedupe_tracks(tracks_from_filter(&res, "video"));
+        }
+    }
+    if result.playlists.is_empty() {
+        if let Ok(res) = client
+            .post("search", json!({ "query": q, "params": FILTER_PLAYLIST }))
+            .await
+        {
+            result.playlists = dedupe_cards(
+                shelf_items(&res)
+                    .into_iter()
+                    .filter_map(playlist_card)
+                    .collect(),
+            );
+        }
+    }
+    if result.artists.is_empty() {
+        if let Ok(res) = client
+            .post("search", json!({ "query": q, "params": FILTER_ARTIST }))
+            .await
+        {
+            result.artists = shelf_items(&res)
+                .into_iter()
+                .filter_map(artist_card)
+                .take(12)
+                .collect();
+        }
+    }
+    if result.tracks.is_empty() && !song_tracks.is_empty() {
+        result.tracks = rank_search_tracks(&q, &song_tracks, &result.videos, None, "");
+    } else if result.tracks.is_empty() {
+        let songs = if song_tracks.is_empty() {
+            result.videos.clone()
+        } else {
+            song_tracks
+        };
+        if !songs.is_empty() {
+            result.tracks = rank_search_tracks(&q, &songs, &result.videos, None, "");
+        }
+    }
+    if result.tracks.is_empty()
+        && result.videos.is_empty()
+        && result.playlists.is_empty()
+        && result.artists.is_empty()
     {
-        return Err(InnertubeError::Status(match e {
-            InnertubeError::Status(s) => *s,
-            _ => 401,
-        }));
+        return Err(InnertubeError::Parse);
     }
-    if results.iter().all(Result::is_err) {
-        let [first, ..] = results;
-        return Err(first.err().unwrap_or(InnertubeError::Parse));
-    }
-    let [s, v, p, a, all] = results.map(Result::ok);
-    Ok(build_result(
-        &q,
-        s.as_ref(),
-        v.as_ref(),
-        p.as_ref(),
-        a.as_ref(),
-        all.as_ref(),
-    ))
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -418,6 +513,24 @@ mod tests {
             "arima kousei minha última carta",
         );
         assert_eq!(r[0].id, "s2");
+    }
+
+    #[test]
+    fn single_request_result_extracts_top_card() {
+        let res = json!({
+            "contents": { "tabbedSearchResultsRenderer": { "tabs": [{ "tabRenderer": {
+                "content": { "sectionListRenderer": { "contents": [
+                    { "musicCardShelfRenderer": {
+                        "onTap": { "watchEndpoint": { "videoId": "dQw4w9WgXcQ" } },
+                        "title": { "runs": [{ "text": "Never Gonna Give You Up" }] },
+                        "subtitle": { "runs": [{ "text": "Rick Astley" }] }
+                    } }
+                ] } }
+            } }] } }
+        });
+        let r = result_from_all("never gonna", &res);
+        assert_eq!(r.tracks[0].id, "dQw4w9WgXcQ");
+        assert!(!r.from_link);
     }
 
     #[test]

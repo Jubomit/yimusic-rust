@@ -21,7 +21,7 @@ yimusic-types = { path = "crates/yimusic-types" }
 yimusic-core = { path = "crates/yimusic-core" }
 yimusic-player = { path = "crates/yimusic-player" }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 thiserror = "2.0"
 anyhow = "1.0"
 tracing = "0.1"

@@ -42,6 +42,18 @@ fn msg(code: &str, message: &str) -> AppError {
     AppError::new(code, message)
 }
 
+/// SYN-13: deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
+/// um segundo `browse` só para remover duplicatas.
+fn added_map(tracks: &[Track]) -> HashMap<String, f64> {
+    tracks
+        .iter()
+        .flat_map(|t| {
+            let at = t.added_at.unwrap_or(0.0) / 1000.0;
+            t.set_video_ids.iter().map(move |s| (s.clone(), at))
+        })
+        .collect()
+}
+
 fn duplicate_error(dup: &Duplicate) -> AppError {
     let (track, version) = match dup {
         Duplicate::Exact(t) => (t, false),
@@ -110,6 +122,16 @@ impl Ytm {
 
     fn forget_members(&self, pid: &str) {
         self.lock().members.retain(|(p, _, _)| p != pid);
+        self.invalidate_playlist_page(pid);
+    }
+
+    fn cached_members(&self, pid: &str) -> Option<Vec<Track>> {
+        let inner = self.lock();
+        inner
+            .members
+            .iter()
+            .find(|(p, at, _)| p == pid && at.elapsed() < MEMBERS_TTL)
+            .map(|(_, _, tracks)| tracks.clone())
     }
 
     fn remember_members(&self, pid: &str, tracks: &[Track]) {
@@ -124,6 +146,7 @@ impl Ytm {
     }
 
     fn remember_added(&self, pid: &str, video_id: &str) {
+        self.invalidate_playlist_page(pid);
         let mut inner = self.lock();
         if let Some((_, _, tracks)) = inner.members.iter_mut().find(|(p, _, _)| p == pid) {
             if !tracks.iter().any(|t| t.id == video_id) {
@@ -152,7 +175,7 @@ impl Ytm {
         client: &Client,
         pid: &str,
     ) -> Result<PlaylistData, InnertubeError> {
-        let data = pages::playlist(client, pid, &self.hidden(pid)).await?;
+        let data = self.cached_playlist(client, pid, &self.hidden(pid)).await?;
         if pid.starts_with("PL") {
             self.remember_members(pid, &data.tracks);
         }
@@ -198,17 +221,26 @@ impl Ytm {
     }
 
     pub async fn home(&self) -> Result<HomeData, AppError> {
-        let c = self.client().map_err(AppError::from)?;
-        match pages::home(&c).await {
+        match self.cached_home().await {
             Ok(h) => Ok(h),
             Err(e) => Err(self.to_app_error(e).await),
         }
     }
 
     pub async fn library(&self) -> Result<LibraryData, AppError> {
-        let c = self.personal_client().map_err(AppError::from)?;
-        match pages::library(&c).await {
-            Ok(l) => Ok(l),
+        if !self.has_cookie() {
+            return Err(AppError::from(InnertubeError::NeedsCookie));
+        }
+        match self.cached_library().await {
+            Ok(l) => {
+                self.record_playlist_count(
+                    l.playlists
+                        .iter()
+                        .filter(|p| p.id != "LM" && p.id != "SE")
+                        .count() as u32,
+                );
+                Ok(l)
+            }
             Err(e) => Err(self.to_app_error(e).await),
         }
     }
@@ -216,7 +248,10 @@ impl Ytm {
     pub async fn liked(&self) -> Result<PlaylistData, AppError> {
         let c = self.personal_client().map_err(AppError::from)?;
         match self.read_playlist(&c, "LM").await {
-            Ok(p) => Ok(p),
+            Ok(p) => {
+                self.record_likes_count(p.tracks.len() as u32);
+                Ok(p)
+            }
             Err(e) => Err(self.to_app_error(e).await),
         }
     }
@@ -258,7 +293,9 @@ impl Ytm {
         let c = self.personal_client().map_err(AppError::from)?;
         edit::set_like(&c, video_id, like)
             .await
-            .map_err(AppError::from)
+            .map_err(AppError::from)?;
+        self.invalidate_playlist_page("LM");
+        Ok(())
     }
 
     pub async fn playlist_add(
@@ -301,24 +338,25 @@ impl Ytm {
         let pid = user_playlist_id(playlist_id).ok_or_else(AppError::invalid)?;
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
-        let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
-        if !pl.editable {
-            return Err(msg(
-                "error",
-                "Só dá para remover faixas das suas playlists.",
-            ));
-        }
-        let copies = pl
-            .tracks
-            .iter()
-            .find(|t| t.id == video_id)
-            .map(|t| t.set_video_ids.clone())
-            .unwrap_or_default();
+        // SYN-13: a UI envia o setVideoId da faixa; só lê a playlist quando
+        // ele não veio (ou quando é preciso validar `editable`).
         let target = match set_video_id {
-            Some(s) => copies.iter().find(|x| *x == s).cloned(),
-            None => copies.last().cloned(),
-        }
-        .ok_or_else(|| msg("error", "A faixa já não está nesta playlist."))?;
+            Some(set) => set.to_owned(),
+            None => {
+                let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
+                if !pl.editable {
+                    return Err(msg(
+                        "error",
+                        "Só dá para remover faixas das suas playlists.",
+                    ));
+                }
+                pl.tracks
+                    .iter()
+                    .find(|t| t.id == video_id)
+                    .and_then(|t| t.set_video_ids.last().cloned())
+                    .ok_or_else(|| msg("error", "A faixa já não está nesta playlist."))?
+            }
+        };
         self.forget_members(&pid);
         let (result, _) = edit::edit_playlist(&c, &pid, vec![build_remove(&target, video_id)])
             .await
@@ -344,37 +382,45 @@ impl Ytm {
         }
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
-        let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
-        if !pl.editable {
-            return Err(msg(
-                "error",
-                "Só dá para substituir faixas das suas playlists.",
-            ));
-        }
-        let old_copies = pl
-            .tracks
-            .iter()
-            .find(|t| t.id == old_video_id)
-            .map(|t| t.set_video_ids.clone())
-            .unwrap_or_default();
+        let cached = self.cached_members(&pid);
+        // SYN-13: com `oldSetVideoId` da UI não é preciso reler a playlist
+        // inteira; o cache de membros (se fresco) serve para checar duplicata.
+        let pl = if old_set_video_id.is_none() {
+            let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
+            if !pl.editable {
+                return Err(msg(
+                    "error",
+                    "Só dá para substituir faixas das suas playlists.",
+                ));
+            }
+            Some(pl)
+        } else {
+            None
+        };
+        let known: Option<&[Track]> = pl
+            .as_ref()
+            .map(|p| p.tracks.as_slice())
+            .or(cached.as_deref());
         let old_set = match old_set_video_id {
-            Some(s) => old_copies.iter().find(|x| *x == s).cloned(),
-            None => old_copies.last().cloned(),
-        }
-        .ok_or_else(|| msg("error", "A faixa já não está nesta playlist."))?;
+            Some(set) => set.to_owned(),
+            None => known
+                .and_then(|tracks| tracks.iter().find(|t| t.id == old_video_id))
+                .and_then(|t| t.set_video_ids.last().cloned())
+                .ok_or_else(|| msg("error", "A faixa já não está nesta playlist."))?,
+        };
         if !force {
-            if let Some(d) = find_duplicate(&pl.tracks, new_video_id, &[]) {
+            if let Some(d) = known.and_then(|tracks| find_duplicate(tracks, new_video_id, &[])) {
                 return Err(duplicate_error(&d));
             }
             let versions = next::version_ids_of(&c, new_video_id).await;
-            if let Some(d) = find_duplicate(&pl.tracks, new_video_id, &versions) {
+            if let Some(d) =
+                known.and_then(|tracks| find_duplicate(tracks, new_video_id, &versions))
+            {
                 return Err(duplicate_error(&d));
             }
         }
-        let before: HashSet<String> = pl
-            .tracks
-            .iter()
-            .find(|t| t.id == new_video_id)
+        let before: HashSet<String> = known
+            .and_then(|tracks| tracks.iter().find(|t| t.id == new_video_id))
             .map(|t| t.set_video_ids.iter().cloned().collect())
             .unwrap_or_default();
         self.forget_members(&pid);
@@ -383,6 +429,11 @@ impl Ytm {
             .await
             .map_err(AppError::from)?;
         if result != EditResult::Ok {
+            if !force {
+                if let Some(dup) = self.existing_copy(&c, &pid, new_video_id, true).await {
+                    return Err(dup);
+                }
+            }
             return Err(msg(
                 "error",
                 "Não foi possível adicionar a nova música à playlist.",
@@ -444,9 +495,7 @@ impl Ytm {
         if !pl.editable {
             return Err(msg("error", "Só dá para editar as suas playlists."));
         }
-        let added: HashMap<String, f64> = pages::playlist_entries_added(&c, &pid)
-            .await
-            .unwrap_or_default();
+        let added: HashMap<String, f64> = added_map(&pl.tracks);
         let actions: Vec<serde_json::Value> = pl
             .tracks
             .iter()
@@ -507,6 +556,7 @@ impl Ytm {
         if result != EditResult::Ok {
             return Err(msg("error", "Não foi possível atualizar a playlist."));
         }
+        self.invalidate_playlist_page(&pid);
         Ok(())
     }
 
@@ -516,6 +566,7 @@ impl Ytm {
         let _guard = self.lock_playlist(&pid).await;
         let r = edit::delete_playlist(&c, &pid).await;
         self.forget_members(&pid);
+        self.invalidate_library_page();
         r.map_err(|_| msg("error", "Não foi possível apagar a playlist."))
     }
 
@@ -541,9 +592,11 @@ impl Ytm {
             return Err(AppError::invalid());
         }
         let c = self.personal_client().map_err(AppError::from)?;
-        edit::create_playlist(&c, &name, &ids)
+        let created = edit::create_playlist(&c, &name, &ids)
             .await
-            .map_err(|_| msg("error", "Não foi possível criar a playlist."))
+            .map_err(|_| msg("error", "Não foi possível criar a playlist."))?;
+        self.invalidate_library_page();
+        Ok(created)
     }
 
     pub async fn lyrics(
@@ -614,6 +667,20 @@ impl Ytm {
     }
 
     pub async fn cover_colors(&self, url: &str) -> Result<(String, String), AppError> {
+        self.cover_colors_or(url, None, None).await
+    }
+
+    pub async fn cover_colors_or(
+        &self,
+        url: &str,
+        color: Option<&str>,
+        secondary_color: Option<&str>,
+    ) -> Result<(String, String), AppError> {
+        if let (Some(color), Some(secondary)) = (color, secondary_color) {
+            if let Some(colors) = self.covers.known(url, color, secondary) {
+                return Ok(colors);
+            }
+        }
         self.covers.colors(url).await.map_err(|e| match e {
             crate::cover::CoverError::InvalidUrl => AppError::invalid(),
             other => msg("error", &other.to_string()),
@@ -642,6 +709,19 @@ mod tests {
             add_action("x", false)["dedupeOption"],
             "DEDUPE_OPTION_CHECK"
         );
+    }
+
+    #[test]
+    fn added_map_reuses_playlist_read() {
+        let tracks = vec![Track {
+            id: "dQw4w9WgXcQ".into(),
+            set_video_ids: vec!["a".into(), "b".into()],
+            added_at: Some(1_700_000.0),
+            ..Track::default()
+        }];
+        let map = added_map(&tracks);
+        assert_eq!(map.get("a"), Some(&1700.0));
+        assert_eq!(map.get("b"), Some(&1700.0));
     }
 
     #[test]

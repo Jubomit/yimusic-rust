@@ -1,17 +1,21 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use yimusic_types::{Account, AccountStatus, AppError, SearchResult};
+use yimusic_types::{
+    Account, AccountStatus, AppError, HomeData, LibraryData, PlaylistData, SearchResult,
+};
 use zeroize::Zeroizing;
 
-use crate::innertube::{account, search, Client, InnertubeError};
+use crate::innertube::{account, pages, search, Client, InnertubeError};
 use crate::vault::{looks_authenticated, Session, Vault, VaultError, VaultKind};
 
 const SEARCH_CACHE_MAX: usize = 50;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(3 * 60);
+const PAGE_TTL: Duration = Duration::from_secs(30);
+const PAGE_LOCKS_MAX: usize = 64;
 const MAX_COOKIE_LEN: usize = 16 * 1024;
 
 pub const REVOKED_MESSAGE: &str = "O Google recusou a sessão salva (HTTP 401) duas vezes. As credenciais locais foram mantidas. Desconecte e entre de novo para confirmar a revogação.";
@@ -54,6 +58,128 @@ pub fn normalize_cookie_header(raw: &str) -> Option<String> {
     (!pairs.is_empty()).then(|| pairs.join("; "))
 }
 
+struct PageSlot<T> {
+    at: Instant,
+    value: T,
+}
+
+/// SYN-11: cache curto por página com single-flight e stale-while-revalidate.
+/// Chaves incluem o id; o cache é limpo quando a sessão/geração muda.
+#[derive(Clone, Default)]
+pub(crate) struct PageCache {
+    home: Arc<Mutex<Option<PageSlot<HomeData>>>>,
+    library: Arc<Mutex<Option<PageSlot<LibraryData>>>>,
+    playlists: Arc<Mutex<HashMap<String, PageSlot<PlaylistData>>>>,
+    locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    epoch: Arc<AtomicU64>,
+}
+
+impl PageCache {
+    fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    fn lock_for(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
+        if locks.len() > PAGE_LOCKS_MAX {
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+        Arc::clone(locks.entry(key.to_owned()).or_default())
+    }
+
+    fn clear(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.library.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.playlists
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
+    fn invalidate_playlist(&self, pid: &str) {
+        let prefix = format!("{pid}|");
+        self.playlists
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|key, _| !key.starts_with(&prefix));
+    }
+
+    fn invalidate_library(&self) {
+        *self.library.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn home(&self) -> Option<PageSlot<HomeData>> {
+        self.home
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|slot| PageSlot {
+                at: slot.at,
+                value: slot.value.clone(),
+            })
+    }
+
+    fn set_home(&self, epoch: u64, value: HomeData) {
+        if epoch != self.epoch() {
+            return;
+        }
+        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = Some(PageSlot {
+            at: Instant::now(),
+            value,
+        });
+    }
+
+    fn library(&self) -> Option<PageSlot<LibraryData>> {
+        self.library
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|slot| PageSlot {
+                at: slot.at,
+                value: slot.value.clone(),
+            })
+    }
+
+    fn set_library(&self, epoch: u64, value: LibraryData) {
+        if epoch != self.epoch() {
+            return;
+        }
+        *self.library.lock().unwrap_or_else(|e| e.into_inner()) = Some(PageSlot {
+            at: Instant::now(),
+            value,
+        });
+    }
+
+    fn playlist(&self, key: &str) -> Option<PageSlot<PlaylistData>> {
+        self.playlists
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .map(|slot| PageSlot {
+                at: slot.at,
+                value: slot.value.clone(),
+            })
+    }
+
+    fn set_playlist(&self, epoch: u64, key: String, value: PlaylistData) {
+        if epoch != self.epoch() {
+            return;
+        }
+        let mut cache = self.playlists.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() > PAGE_LOCKS_MAX {
+            cache.retain(|_, slot| slot.at.elapsed() < PAGE_TTL * 10);
+        }
+        cache.insert(
+            key,
+            PageSlot {
+                at: Instant::now(),
+                value,
+            },
+        );
+    }
+}
+
 pub(crate) struct Inner {
     pub(crate) session: Option<Session>,
     pub(crate) client: Option<Arc<Client>>,
@@ -63,6 +189,10 @@ pub(crate) struct Inner {
     pub(crate) members: VecDeque<(String, Instant, Vec<yimusic_types::Track>)>,
     pub(crate) removed: HashMap<String, HashMap<String, Instant>>,
     pub(crate) lyrics_cache: VecDeque<(String, yimusic_types::LyricsData)>,
+    /// SYN-12: contagens alimentadas pelas páginas já carregadas; o status não
+    /// dispara 27 requests só para contá-las.
+    pub(crate) synced_playlists: Option<u32>,
+    pub(crate) synced_likes: Option<u32>,
 }
 
 pub struct Ytm {
@@ -74,6 +204,8 @@ pub struct Ytm {
     vault_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     pub(crate) inner: Mutex<Inner>,
     pub(crate) playlist_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    pub(crate) search_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    pub(crate) pages: PageCache,
     pub(crate) lrclib: crate::lyrics::Lrclib,
     pub(crate) covers: crate::cover::CoverColors,
 }
@@ -135,8 +267,12 @@ impl Ytm {
                 members: VecDeque::new(),
                 removed: HashMap::new(),
                 lyrics_cache: VecDeque::new(),
+                synced_playlists: None,
+                synced_likes: None,
             }),
             playlist_locks: Mutex::new(HashMap::new()),
+            search_locks: Mutex::new(HashMap::new()),
+            pages: PageCache::default(),
             lrclib,
             covers,
         })
@@ -150,7 +286,7 @@ impl Ytm {
         self.key_slot().as_ref().map(|k| Zeroizing::new(**k))
     }
 
-    fn bump_session_locked(inner: &mut Inner) {
+    fn bump_session_locked(&self, inner: &mut Inner) {
         inner.client = None;
         inner.generation = inner.generation.wrapping_add(1);
         inner.revoked = false;
@@ -158,16 +294,19 @@ impl Ytm {
         inner.members.clear();
         inner.removed.clear();
         inner.lyrics_cache.clear();
+        inner.synced_playlists = None;
+        inner.synced_likes = None;
+        self.pages.clear();
     }
 
-    fn clear_session_locked(inner: &mut Inner) {
+    fn clear_session_locked(&self, inner: &mut Inner) {
         inner.session = None;
-        Self::bump_session_locked(inner);
+        self.bump_session_locked(inner);
     }
 
-    fn install_session_locked(inner: &mut Inner, session: Option<Session>) {
+    fn install_session_locked(&self, inner: &mut Inner, session: Option<Session>) {
         inner.session = session;
-        Self::bump_session_locked(inner);
+        self.bump_session_locked(inner);
     }
 
     pub fn is_vault_locked(&self) -> bool {
@@ -193,7 +332,7 @@ impl Ytm {
                         *self.key_slot() = Some(Zeroizing::new(*key));
                         self.vault_locked.store(false, Ordering::Relaxed);
                         self.vault.mark_migration_done();
-                        Self::install_session_locked(&mut inner, Some(imported));
+                        self.install_session_locked(&mut inner, Some(imported));
                         return Ok(());
                     }
                 }
@@ -210,7 +349,7 @@ impl Ytm {
         *self.key_slot() = Some(Zeroizing::new(*key));
         self.vault_locked.store(false, Ordering::Relaxed);
         self.vault.mark_migration_done();
-        Self::install_session_locked(&mut inner, session);
+        self.install_session_locked(&mut inner, session);
         Ok(())
     }
 
@@ -248,7 +387,7 @@ impl Ytm {
     /// Bloqueia o cofre: descarta sessão, cliente e chave da memória.
     pub fn lock_vault(&self) {
         let mut inner = self.lock();
-        Self::clear_session_locked(&mut inner);
+        self.clear_session_locked(&mut inner);
         *self.key_slot() = None;
         self.pin_removal.store(false, Ordering::Relaxed);
         self.vault_locked.store(true, Ordering::Relaxed);
@@ -259,7 +398,7 @@ impl Ytm {
     /// trava de cofre — o próximo login precisa funcionar sem reiniciar.
     pub fn reset_vault_state(&self) {
         let mut inner = self.lock();
-        Self::clear_session_locked(&mut inner);
+        self.clear_session_locked(&mut inner);
         *self.key_slot() = None;
         self.pin_removal.store(false, Ordering::Relaxed);
         self.vault_locked.store(false, Ordering::Relaxed);
@@ -326,7 +465,7 @@ impl Ytm {
     #[cfg(test)]
     fn set_session(&self, session: Option<Session>) {
         let mut inner = self.lock();
-        Self::install_session_locked(&mut inner, session);
+        self.install_session_locked(&mut inner, session);
     }
 
     fn mark_revoked(&self, generation: u64) -> bool {
@@ -374,7 +513,7 @@ impl Ytm {
         match result {
             Ok(Some(mut acc)) => {
                 self.lock().revoked = false;
-                self.fill_counts(&mut acc).await;
+                self.fill_counts(&mut acc);
                 AccountStatus {
                     is_connected: true,
                     account: Some(acc),
@@ -411,17 +550,165 @@ impl Ytm {
         self.account_status_with(true).await
     }
 
-    async fn fill_counts(&self, acc: &mut Account) {
-        if let Ok(lib) = self.library().await {
-            acc.synced_playlists = lib
-                .playlists
-                .iter()
-                .filter(|p| p.id != "LM" && p.id != "SE")
-                .count() as u32;
+    /// SYN-12: sem rede. Usa as contagens que já vieram de `library()`/`liked()`
+    /// e deixa o status responder sem varrer a biblioteca inteira.
+    fn fill_counts(&self, acc: &mut Account) {
+        let inner = self.lock();
+        acc.synced_playlists = inner.synced_playlists.unwrap_or(0);
+        acc.synced_likes = inner.synced_likes.unwrap_or(0);
+    }
+
+    pub(crate) fn record_playlist_count(&self, count: u32) {
+        self.lock().synced_playlists = Some(count);
+    }
+
+    pub(crate) fn record_likes_count(&self, count: u32) {
+        self.lock().synced_likes = Some(count);
+    }
+
+    pub(crate) async fn cached_home(&self) -> Result<HomeData, InnertubeError> {
+        if let Some(slot) = self.pages.home() {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
+            if slot.at.elapsed() < PAGE_TTL * 10 {
+                if let Ok(client) = self.client() {
+                    let cache = self.pages.clone();
+                    let epoch = cache.epoch();
+                    tokio::spawn(async move {
+                        let lock = cache.lock_for("home");
+                        let _guard = lock.lock().await;
+                        if cache
+                            .home()
+                            .is_some_and(|slot| slot.at.elapsed() < PAGE_TTL)
+                        {
+                            return;
+                        }
+                        if let Ok(data) = pages::home(&client).await {
+                            cache.set_home(epoch, data);
+                        }
+                    });
+                }
+                return Ok(slot.value);
+            }
         }
-        if let Ok(liked) = self.liked().await {
-            acc.synced_likes = liked.tracks.len() as u32;
+        let lock = self.pages.lock_for("home");
+        let _guard = lock.lock().await;
+        if let Some(slot) = self.pages.home() {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
         }
+        let epoch = self.pages.epoch();
+        let client = self.client()?;
+        let data = pages::home(&client).await?;
+        self.pages.set_home(epoch, data.clone());
+        Ok(data)
+    }
+
+    pub(crate) async fn cached_library(&self) -> Result<LibraryData, InnertubeError> {
+        if let Some(slot) = self.pages.library() {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
+            if slot.at.elapsed() < PAGE_TTL * 10 {
+                if let Ok(client) = self.client() {
+                    let cache = self.pages.clone();
+                    let epoch = cache.epoch();
+                    tokio::spawn(async move {
+                        let lock = cache.lock_for("library");
+                        let _guard = lock.lock().await;
+                        if cache
+                            .library()
+                            .is_some_and(|slot| slot.at.elapsed() < PAGE_TTL)
+                        {
+                            return;
+                        }
+                        if let Ok(data) = pages::library(&client).await {
+                            cache.set_library(epoch, data);
+                        }
+                    });
+                }
+                return Ok(slot.value);
+            }
+        }
+        let lock = self.pages.lock_for("library");
+        let _guard = lock.lock().await;
+        if let Some(slot) = self.pages.library() {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
+        }
+        let epoch = self.pages.epoch();
+        let client = self.client()?;
+        let data = pages::library(&client).await?;
+        self.pages.set_library(epoch, data.clone());
+        Ok(data)
+    }
+
+    pub(crate) fn invalidate_playlist_page(&self, pid: &str) {
+        self.pages.invalidate_playlist(pid);
+    }
+
+    pub(crate) fn invalidate_library_page(&self) {
+        self.pages.invalidate_library();
+    }
+
+    pub(crate) async fn cached_playlist(
+        &self,
+        client: &Client,
+        pid: &str,
+        hidden: &std::collections::HashSet<String>,
+    ) -> Result<PlaylistData, InnertubeError> {
+        let mut ids: Vec<&str> = hidden.iter().map(String::as_str).collect();
+        ids.sort_unstable();
+        let key = format!("{pid}|{}", ids.join(","));
+        if let Some(slot) = self.pages.playlist(&key) {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
+            if slot.at.elapsed() < PAGE_TTL * 10 {
+                let cache = self.pages.clone();
+                let epoch = cache.epoch();
+                let client = Arc::new(Client::new(self.session_cookie(), None)?);
+                let hidden = hidden.clone();
+                let task_key = key.clone();
+                let task_pid = pid.to_owned();
+                tokio::spawn(async move {
+                    let lock = cache.lock_for(&task_key);
+                    let _guard = lock.lock().await;
+                    if cache
+                        .playlist(&task_key)
+                        .is_some_and(|slot| slot.at.elapsed() < PAGE_TTL)
+                    {
+                        return;
+                    }
+                    if let Ok(data) = pages::playlist(&client, &task_pid, &hidden).await {
+                        cache.set_playlist(epoch, task_key, data);
+                    }
+                });
+                return Ok(slot.value);
+            }
+        }
+        let lock = self.pages.lock_for(&key);
+        let _guard = lock.lock().await;
+        if let Some(slot) = self.pages.playlist(&key) {
+            if slot.at.elapsed() < PAGE_TTL {
+                return Ok(slot.value);
+            }
+        }
+        let epoch = self.pages.epoch();
+        let data = pages::playlist(client, pid, hidden).await?;
+        self.pages.set_playlist(epoch, key, data.clone());
+        Ok(data)
+    }
+
+    fn search_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.search_locks.lock().unwrap_or_else(|e| e.into_inner());
+        if locks.len() > PAGE_LOCKS_MAX {
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+        Arc::clone(locks.entry(key.to_owned()).or_default())
     }
 
     pub fn session(&self) -> Option<Session> {
@@ -472,7 +759,7 @@ impl Ytm {
                 format!("Não foi possível selar a sessão no cofre: {e}"),
             )
         })?;
-        Self::install_session_locked(&mut inner, Some(session));
+        self.install_session_locked(&mut inner, Some(session));
         Ok(())
     }
 
@@ -562,7 +849,7 @@ impl Ytm {
         let mut inner = self.lock();
         // A sessão some antes do arquivo. A geração muda sob o mesmo lock,
         // então rotações antigas não conseguem recriar o cofre.
-        Self::clear_session_locked(&mut inner);
+        self.clear_session_locked(&mut inner);
         self.pin_removal.store(false, Ordering::Relaxed);
         let result = self
             .vault
@@ -581,18 +868,15 @@ impl Ytm {
             let inner = self.lock();
             format!("{}|{}", inner.generation, search::normalize_query(&q))
         };
-        {
-            let mut inner = self.lock();
-            if let Some(pos) = inner
-                .search_cache
-                .iter()
-                .position(|(k, at, _)| *k == key && at.elapsed() < SEARCH_CACHE_TTL)
-            {
-                let hit = inner.search_cache.remove(pos).expect("posição válida");
-                let result = hit.2.clone();
-                inner.search_cache.push_back(hit);
-                return Ok(result);
-            }
+        if let Some(hit) = self.search_cache_hit(&key) {
+            return Ok(hit);
+        }
+        // SYN-09: uma busca idêntica em voo é compartilhada; a segunda chamada
+        // espera o resultado da primeira em vez de repetir os POSTs.
+        let lock = self.search_lock(&key);
+        let _guard = lock.lock().await;
+        if let Some(hit) = self.search_cache_hit(&key) {
+            return Ok(hit);
         }
         let client = self.client()?;
         let result = search::search(&client, &q).await?;
@@ -607,6 +891,18 @@ impl Ytm {
             }
         }
         Ok(result)
+    }
+
+    fn search_cache_hit(&self, key: &str) -> Option<SearchResult> {
+        let mut inner = self.lock();
+        let pos = inner
+            .search_cache
+            .iter()
+            .position(|(k, at, _)| k == key && at.elapsed() < SEARCH_CACHE_TTL)?;
+        let hit = inner.search_cache.remove(pos)?;
+        let result = hit.2.clone();
+        inner.search_cache.push_back(hit);
+        Some(result)
     }
 }
 
@@ -634,6 +930,33 @@ mod tests {
         assert_eq!(clean_text("  daft\u{0}\n punk  ", 200), "daft punk");
         assert_eq!(clean_text(&"x".repeat(500), 200).len(), 200);
         assert_eq!(clean_text("\u{7}", 10), "");
+    }
+
+    #[test]
+    fn counts_use_cached_pages_without_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        {
+            let mut inner = ytm.lock();
+            inner.synced_playlists = Some(7);
+            inner.synced_likes = Some(42);
+        }
+        let mut acc = Account::default();
+        ytm.fill_counts(&mut acc);
+        assert_eq!(acc.synced_playlists, 7);
+        assert_eq!(acc.synced_likes, 42);
+    }
+
+    #[test]
+    fn page_cache_discards_writes_from_old_generation() {
+        let cache = PageCache::default();
+        let epoch = cache.epoch();
+        cache.set_home(epoch, HomeData::default());
+        assert!(cache.home().is_some());
+        cache.clear();
+        assert!(cache.home().is_none());
+        cache.set_home(epoch, HomeData::default());
+        assert!(cache.home().is_none());
     }
 
     #[test]
