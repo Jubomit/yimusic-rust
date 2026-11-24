@@ -46,6 +46,38 @@ pub async fn sync_login_google(
 }
 
 #[tauri::command]
+pub async fn sync_login_password(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+) -> CmdResult<SyncStatus> {
+    guard(&window, &state, "sync_login_password")?;
+    state.sync.login_password(&email, &password).await
+}
+
+#[tauri::command]
+pub async fn sync_register(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+    name: String,
+) -> CmdResult<SyncStatus> {
+    guard(&window, &state, "sync_register")?;
+    state.sync.register(&email, &password, &name).await
+}
+
+#[tauri::command]
+pub async fn sync_logout_all(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<SyncStatus> {
+    guard(&window, &state, "sync_logout_all")?;
+    state.sync.logout_all().await
+}
+
+#[tauri::command]
 pub fn sync_cancel_login(window: WebviewWindow, state: State<'_, AppState>) -> CmdResult<()> {
     guard(&window, &state, "sync_cancel_login")?;
     state.sync.cancel_login();

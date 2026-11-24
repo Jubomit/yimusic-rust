@@ -106,6 +106,9 @@ pub fn SettingsView() -> Element {
     let mut version = use_signal(String::new);
     let mut sync_url = use_signal(String::new);
     let mut sync_busy = use_signal(|| false);
+    let mut sync_email = use_signal(String::new);
+    let mut sync_password = use_signal(String::new);
+    let mut sync_name = use_signal(String::new);
     use_hook(move || {
         desktop.refresh_login_item();
         spawn(async move {
@@ -131,7 +134,7 @@ pub fn SettingsView() -> Element {
                 }
             })
             .filter(|s| !s.is_empty())
-            .unwrap_or("Google");
+            .unwrap_or("conta YiMusic");
         format!("Conectado como {who}")
     } else {
         "Conta Google (OAuth)".to_owned()
@@ -280,9 +283,9 @@ pub fn SettingsView() -> Element {
                         strong { "{sync_who}" }
                         span {
                             if sync_st.connected {
-                                "Sincronização automática ativa (curtidas, playlists, histórico e preferências)."
+                                "Sincronização automática ativa (tema, curtidas, playlists e histórico)."
                             } else {
-                                "Vincule sua conta Google para sincronizar entre o app Rust e o app Electron."
+                                "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
                             }
                         }
                     }
@@ -312,6 +315,23 @@ pub fn SettingsView() -> Element {
                                 onclick: move |_| {
                                     sync_busy.set(true);
                                     spawn(async move {
+                                        if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_logout_all").await {
+                                            session.cloud_sync.set(st);
+                                            toasts.show("Sessão encerrada em todos os aparelhos.", Kind::Success);
+                                        }
+                                        sync_busy.set(false);
+                                    });
+                                },
+                                Icon { svg: icons::LOG_OUT, size: 14 }
+                                span { "Sair de todos" }
+                            }
+                            button {
+                                r#type: "button",
+                                class: "am-btn",
+                                disabled: sync_busy(),
+                                onclick: move |_| {
+                                    sync_busy.set(true);
+                                    spawn(async move {
                                         if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_logout").await {
                                             session.cloud_sync.set(st);
                                             toasts.show("Sincronização em nuvem desconectada.", Kind::Info);
@@ -323,25 +343,100 @@ pub fn SettingsView() -> Element {
                                 span { "Desconectar" }
                             }
                         } else {
-                            button {
-                                r#type: "button",
-                                class: "am-btn",
-                                disabled: sync_busy() || sync_st.server_url.is_empty(),
-                                onclick: move |_| {
-                                    sync_busy.set(true);
-                                    spawn(async move {
-                                        match bridge::invoke0::<SyncStatus>("sync_login_google").await {
-                                            Ok(st) => {
-                                                session.cloud_sync.set(st);
-                                                let _ = session.sync_cloud_now().await;
-                                                toasts.show("Conta Google vinculada ao PostgreSQL!", Kind::Success);
-                                            }
-                                            Err(err) => toasts.show(&err.message, Kind::Error),
-                                        }
-                                        sync_busy.set(false);
-                                    });
-                                },
-                                span { "Conectar com Google" }
+                            div { style: "display:grid;gap:8px;min-width:260px;",
+                                input {
+                                    r#type: "email",
+                                    value: "{sync_email}",
+                                    placeholder: "E-mail",
+                                    disabled: sync_busy(),
+                                    "aria-label": "E-mail da conta",
+                                    oninput: move |e| sync_email.set(e.value()),
+                                }
+                                input {
+                                    r#type: "password",
+                                    value: "{sync_password}",
+                                    placeholder: "Senha",
+                                    disabled: sync_busy(),
+                                    "aria-label": "Senha da conta",
+                                    oninput: move |e| sync_password.set(e.value()),
+                                }
+                                input {
+                                    r#type: "text",
+                                    value: "{sync_name}",
+                                    placeholder: "Nome (só ao criar conta)",
+                                    disabled: sync_busy(),
+                                    "aria-label": "Nome da conta",
+                                    oninput: move |e| sync_name.set(e.value()),
+                                }
+                                div { style: "display:flex;gap:8px;flex-wrap:wrap;",
+                                    button {
+                                        r#type: "button",
+                                        class: "am-btn",
+                                        disabled: sync_busy(),
+                                        onclick: move |_| {
+                                            let email = sync_email();
+                                            let password = sync_password();
+                                            sync_busy.set(true);
+                                            spawn(async move {
+                                                match bridge::invoke::<_, SyncStatus>("sync_login_password", &json!({ "email": email, "password": password })).await {
+                                                    Ok(st) => {
+                                                        session.cloud_sync.set(st);
+                                                        sync_password.set(String::new());
+                                                        let _ = session.sync_cloud_now().await;
+                                                        toasts.show("Conta conectada e sincronizada.", Kind::Success);
+                                                    }
+                                                    Err(err) => toasts.show(&err.message, Kind::Error),
+                                                }
+                                                sync_busy.set(false);
+                                            });
+                                        },
+                                        span { "Entrar" }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "am-btn",
+                                        disabled: sync_busy(),
+                                        onclick: move |_| {
+                                            let email = sync_email();
+                                            let password = sync_password();
+                                            let name = sync_name();
+                                            sync_busy.set(true);
+                                            spawn(async move {
+                                                match bridge::invoke::<_, SyncStatus>("sync_register", &json!({ "email": email, "password": password, "name": name })).await {
+                                                    Ok(st) => {
+                                                        session.cloud_sync.set(st);
+                                                        sync_password.set(String::new());
+                                                        let _ = session.sync_cloud_now().await;
+                                                        toasts.show("Conta criada e sincronizada.", Kind::Success);
+                                                    }
+                                                    Err(err) => toasts.show(&err.message, Kind::Error),
+                                                }
+                                                sync_busy.set(false);
+                                            });
+                                        },
+                                        span { "Criar conta" }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "am-btn",
+                                        disabled: sync_busy() || sync_st.server_url.is_empty(),
+                                        onclick: move |_| {
+                                            sync_busy.set(true);
+                                            spawn(async move {
+                                                match bridge::invoke0::<SyncStatus>("sync_login_google").await {
+                                                    Ok(st) => {
+                                                        session.cloud_sync.set(st);
+                                                        let _ = session.sync_cloud_now().await;
+                                                        toasts.show("Conta Google vinculada ao PostgreSQL!", Kind::Success);
+                                                    }
+                                                    Err(err) => toasts.show(&err.message, Kind::Error),
+                                                }
+                                                sync_busy.set(false);
+                                            });
+                                        },
+                                        span { "Conectar com Google" }
+                                    }
+                                }
                             }
                         }
                     }

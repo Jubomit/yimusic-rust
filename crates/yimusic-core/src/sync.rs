@@ -69,6 +69,32 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn bundle_has_data(bundle: &Value) -> bool {
+    if bundle
+        .get("theme")
+        .and_then(Value::as_str)
+        .map(|t| t != "auto")
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if bundle
+        .get("themeUpdatedAt")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        > 0
+    {
+        return true;
+    }
+    ["liked", "history", "playlists"].iter().any(|key| {
+        bundle
+            .get(*key)
+            .and_then(Value::as_array)
+            .map(|list| !list.is_empty())
+            .unwrap_or(false)
+    })
+}
+
 pub fn normalize_sync_url(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -323,29 +349,9 @@ impl SyncClient {
         self.dirty.store(true, Ordering::Relaxed);
     }
 
-    pub fn record_library_snapshot(&self, playlists: &[PlaylistCard]) {
-        if !self.is_connected() {
-            return;
-        }
-        let now = now_ms();
-        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        for pl in playlists.iter().take(500) {
-            if pl.id.is_empty() {
-                continue;
-            }
-            p.playlists.entry(pl.id.clone()).or_insert_with(|| {
-                json!({
-                    "id": pl.id,
-                    "title": pl.title,
-                    "subtitle": pl.subtitle,
-                    "cover": pl.cover,
-                    "kind": if pl.kind.is_empty() { "playlist" } else { &pl.kind },
-                    "browseId": pl.browse_id,
-                    "updatedAt": now
-                })
-            });
-        }
-        self.dirty.store(true, Ordering::Relaxed);
+    pub fn record_library_snapshot(&self, _playlists: &[PlaylistCard]) {
+        // A v2 sincroniza apenas playlists abertas/criadas/salvas com ordem de IDs.
+        // A biblioteca inteira do YouTube fica fora do banco.
     }
 
     pub fn record_playlist_snapshot(&self, pl: &PlaylistData, kind: &str) {
@@ -405,28 +411,38 @@ impl SyncClient {
 
     pub fn build_push_payload(&self, store: &Store, include_snapshots: bool) -> Value {
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut state_map = serde_json::Map::new();
-        for key in SYNC_STATE_KEYS {
-            let updated_at = meta.get(key).copied().unwrap_or(1);
-            if let Some(val) = store.get(key) {
-                state_map.insert(
-                    key.to_owned(),
-                    json!({ "value": val, "updatedAt": updated_at }),
-                );
-            } else if meta.contains_key(key) && key != store_keys::THEME {
-                let empty = if key == store_keys::LYRICS_OFFSETS || key == store_keys::PREFS {
-                    json!({})
-                } else {
-                    json!([])
-                };
-                state_map.insert(
-                    key.to_owned(),
-                    json!({ "value": empty, "updatedAt": updated_at }),
+        let now = now_ms();
+        let theme = store
+            .get(store_keys::THEME)
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "auto".to_owned());
+        let theme_ts = meta.get(store_keys::THEME).copied().unwrap_or(1);
+        let liked_ts = meta.get(store_keys::LIKED).copied().unwrap_or(1);
+        let history_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(1);
+
+        let mut liked_by_id: HashMap<String, Value> = HashMap::new();
+        if let Some(list) = store
+            .get(store_keys::LIKED)
+            .and_then(|v| v.as_array().cloned())
+        {
+            for id in list.into_iter().take(10_000) {
+                let Some(id) = id.as_str() else { continue };
+                if id.is_empty() {
+                    continue;
+                }
+                liked_by_id.insert(
+                    id.to_owned(),
+                    json!({
+                        "id": id,
+                        "likedAt": liked_ts,
+                        "updatedAt": liked_ts,
+                        "deleted": false
+                    }),
                 );
             }
         }
 
-        let play_history: Vec<Value> = store
+        let history: Vec<Value> = store
             .get(store_keys::HISTORY)
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
@@ -441,32 +457,98 @@ impl SyncClient {
                     .get("playedAt")
                     .or_else(|| item.get("played_at"))
                     .and_then(Value::as_f64)
-                    .unwrap_or_else(|| now_ms() as f64);
+                    .unwrap_or(now as f64);
                 let position = item.get("position").and_then(Value::as_f64).unwrap_or(0.0);
                 Some(json!({
                     "id": id,
-                    "track": item,
                     "playedAt": played_at,
-                    "position": position
+                    "position": position,
+                    "updatedAt": history_ts
                 }))
             })
             .collect();
 
         let mut payload = serde_json::Map::new();
-        payload.insert("state".into(), Value::Object(state_map));
-        if !play_history.is_empty() {
-            payload.insert("playHistory".into(), Value::Array(play_history));
+        payload.insert(
+            "theme".into(),
+            json!({ "value": theme, "updatedAt": theme_ts }),
+        );
+        if !liked_by_id.is_empty() {
+            payload.insert(
+                "liked".into(),
+                Value::Array(liked_by_id.values().cloned().collect()),
+            );
+        }
+        if !history.is_empty() {
+            payload.insert("history".into(), Value::Array(history));
         }
 
         if include_snapshots {
             let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             if !p.liked_tracks.is_empty() {
-                let list: Vec<Value> = p.liked_tracks.drain().map(|(_, v)| v).collect();
-                payload.insert("likedTracks".into(), Value::Array(list));
+                let mut list: Vec<Value> = liked_by_id.values().cloned().collect();
+                for (id, item) in p.liked_tracks.drain() {
+                    let entry = json!({
+                        "id": id,
+                        "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
+                    });
+                    list.retain(|x| {
+                        x.get("id").and_then(Value::as_str)
+                            != Some(entry["id"].as_str().unwrap_or(""))
+                    });
+                    list.push(entry);
+                }
+                if !list.is_empty() {
+                    list.truncate(10_000);
+                    payload.insert("liked".into(), Value::Array(list));
+                }
             }
             if !p.playlists.is_empty() {
-                let list: Vec<Value> = p.playlists.drain().map(|(_, v)| v).collect();
-                payload.insert("playlists".into(), Value::Array(list));
+                let mut list = Vec::new();
+                for (id, item) in p.playlists.drain() {
+                    if item
+                        .get("deleted")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
+                        list.push(json!({
+                            "id": id,
+                            "deleted": true,
+                            "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
+                        }));
+                        continue;
+                    }
+                    let track_ids: Vec<String> = item
+                        .get("tracks")
+                        .and_then(Value::as_array)
+                        .map(|tracks| {
+                            tracks
+                                .iter()
+                                .filter_map(|t| {
+                                    t.get("id").and_then(Value::as_str).map(str::to_owned)
+                                })
+                                .take(2000)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if track_ids.is_empty() {
+                        continue;
+                    }
+                    list.push(json!({
+                        "id": id,
+                        "kind": item.get("kind").and_then(Value::as_str).unwrap_or("saved"),
+                        "private": false,
+                        "trackIds": track_ids,
+                        "sourceUpdatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
+                    }));
+                }
+                if !list.is_empty() {
+                    list.truncate(200);
+                    payload.insert("playlists".into(), Value::Array(list));
+                }
             }
         }
         Value::Object(payload)
@@ -476,43 +558,40 @@ impl SyncClient {
         let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed = Vec::new();
 
-        if let Some(state_obj) = bundle.get("state").and_then(Value::as_object) {
-            for key in SYNC_STATE_KEYS {
-                let Some(entry) = state_obj.get(key) else {
-                    continue;
-                };
-                let remote_ts = entry.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
-                let local_ts = meta.get(key).copied().unwrap_or(0);
-                if remote_ts <= local_ts {
-                    continue;
-                }
-                if let Some(val) = entry.get("value") {
-                    if store.set(key, val.clone()).is_ok() {
-                        meta.insert(key.to_owned(), remote_ts);
-                        changed.push(key.to_owned());
-                    }
-                }
+        if let Some(theme) = bundle.get("theme").and_then(Value::as_str) {
+            let remote_ts = bundle
+                .get("themeUpdatedAt")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let local_ts = meta.get(store_keys::THEME).copied().unwrap_or(0);
+            if remote_ts > local_ts && store.set(store_keys::THEME, json!(theme)).is_ok() {
+                meta.insert(store_keys::THEME.to_owned(), remote_ts);
+                changed.push(store_keys::THEME.to_owned());
             }
         }
 
-        if let Some(liked_arr) = bundle.get("likedTracks").and_then(Value::as_array) {
-            let local_ts = meta.get(store_keys::LIKED).copied().unwrap_or(0);
-            let mut max_ts = local_ts;
+        if let Some(liked_arr) = bundle.get("liked").and_then(Value::as_array) {
             let mut ids: Vec<String> = store
                 .get(store_keys::LIKED)
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
             let mut set: HashSet<String> = ids.iter().cloned().collect();
+            let mut max_ts = meta.get(store_keys::LIKED).copied().unwrap_or(0);
             let mut liked_changed = false;
 
             for item in liked_arr {
                 let Some(id) = item.get("id").and_then(Value::as_str) else {
                     continue;
                 };
-                let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
-                if ts <= local_ts {
+                if id.is_empty() {
                     continue;
                 }
+                let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
+                let item_key = format!("liked:{id}");
+                if ts <= meta.get(&item_key).copied().unwrap_or(0) {
+                    continue;
+                }
+                meta.insert(item_key, ts);
                 max_ts = max_ts.max(ts);
                 let deleted = item
                     .get("deleted")
@@ -530,8 +609,82 @@ impl SyncClient {
             }
             if liked_changed && store.set(store_keys::LIKED, json!(ids)).is_ok() {
                 meta.insert(store_keys::LIKED.to_owned(), max_ts);
-                if !changed.iter().any(|k| k == store_keys::LIKED) {
-                    changed.push(store_keys::LIKED.to_owned());
+                changed.push(store_keys::LIKED.to_owned());
+            }
+        }
+
+        if let Some(history_arr) = bundle.get("history").and_then(Value::as_array) {
+            let mut list: Vec<Value> = store
+                .get(store_keys::HISTORY)
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            let mut history_changed = false;
+            let mut max_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(0);
+
+            for item in history_arr {
+                let Some(id) = item.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if id.is_empty() {
+                    continue;
+                }
+                let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
+                let item_key = format!("history:{id}");
+                if ts <= meta.get(&item_key).copied().unwrap_or(0) {
+                    continue;
+                }
+                meta.insert(item_key, ts);
+                max_ts = max_ts.max(ts);
+                let deleted = item
+                    .get("deleted")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if deleted {
+                    let before = list.len();
+                    list.retain(|x| x.get("id").and_then(Value::as_str) != Some(id));
+                    history_changed = history_changed || list.len() != before;
+                    continue;
+                }
+                let mut track = list
+                    .iter()
+                    .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        json!({
+                            "id": id,
+                            "title": "Sem título",
+                            "artist": "",
+                            "album": "",
+                            "duration": 0,
+                            "cover": "",
+                            "color": "#ff0033",
+                            "secondaryColor": "#7928ca",
+                            "genre": "",
+                            "plays": "",
+                            "lyrics": []
+                        })
+                    });
+                if let Some(played_at) = item.get("playedAt").and_then(Value::as_f64) {
+                    track["playedAt"] = json!(played_at);
+                }
+                if let Some(position) = item.get("position").and_then(Value::as_f64) {
+                    track["position"] = json!(position);
+                }
+                list.retain(|x| x.get("id").and_then(Value::as_str) != Some(id));
+                list.push(track);
+                history_changed = true;
+            }
+
+            if history_changed {
+                list.sort_by(|a, b| {
+                    let pa = a.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                    let pb = b.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                    pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                list.truncate(100);
+                if store.set(store_keys::HISTORY, json!(list)).is_ok() {
+                    meta.insert(store_keys::HISTORY.to_owned(), max_ts);
+                    changed.push(store_keys::HISTORY.to_owned());
                 }
             }
         }
@@ -674,10 +827,122 @@ impl SyncClient {
         Ok(self.status())
     }
 
-    pub async fn sync_now(&self, store: &Store) -> Result<SyncOutcome, AppError> {
+    pub async fn login_password(
+        &self,
+        email: &str,
+        password: &str,
+    ) -> Result<SyncStatus, AppError> {
+        let server_url = {
+            let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+            self.effective_url(&guard)
+        };
+        if server_url.is_empty() {
+            return Err(AppError::new(
+                "sync_auth",
+                "Configure a URL do servidor antes de entrar.",
+            ));
+        }
+        let res = self
+            .http
+            .post(format!("{server_url}/v1/auth/login"))
+            .json(&json!({ "email": email, "password": password }))
+            .send()
+            .await
+            .map_err(|e| AppError::new("network", format!("Erro ao entrar: {e}")))?;
+        self.save_app_login(server_url, res).await
+    }
+
+    pub async fn register(
+        &self,
+        email: &str,
+        password: &str,
+        name: &str,
+    ) -> Result<SyncStatus, AppError> {
+        let server_url = {
+            let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+            self.effective_url(&guard)
+        };
+        if server_url.is_empty() {
+            return Err(AppError::new(
+                "sync_auth",
+                "Configure a URL do servidor antes de criar a conta.",
+            ));
+        }
+        let res = self
+            .http
+            .post(format!("{server_url}/v1/auth/register"))
+            .json(&json!({ "email": email, "password": password, "name": name }))
+            .send()
+            .await
+            .map_err(|e| AppError::new("network", format!("Erro ao criar a conta: {e}")))?;
+        self.save_app_login(server_url, res).await
+    }
+
+    async fn save_app_login(
+        &self,
+        server_url: String,
+        res: reqwest::Response,
+    ) -> Result<SyncStatus, AppError> {
+        let status_code = res.status();
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        if !status_code.is_success() {
+            let msg = body
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Falha ao entrar na conta.");
+            return Err(AppError::new("sync_auth", msg));
+        }
+        let token = body
+            .get("token")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| AppError::new("sync_auth", "Servidor não retornou token de sessão."))?
+            .to_owned();
+        let user: Option<SyncUser> = body
+            .get("user")
+            .and_then(|u| serde_json::from_value(u.clone()).ok());
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        guard.server_url = server_url;
+        guard.token = token;
+        guard.user = user;
+        guard.last_sync_at = None;
+        save_secret(&self.vault_path, &guard)?;
+        drop(guard);
+        self.dirty.store(true, Ordering::Relaxed);
+        Ok(self.status())
+    }
+
+    pub async fn logout_all(&self) -> Result<SyncStatus, AppError> {
         let (server_url, token) = {
             let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
             (self.effective_url(&guard), guard.token.clone())
+        };
+        if !server_url.is_empty() && !token.is_empty() {
+            let res = self
+                .http
+                .post(format!("{server_url}/v1/auth/logout-all"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| AppError::new("network", format!("Erro ao sair: {e}")))?;
+            if !res.status().is_success() && res.status() != reqwest::StatusCode::UNAUTHORIZED {
+                return Err(AppError::new(
+                    "sync",
+                    format!("Servidor respondeu HTTP {}.", res.status()),
+                ));
+            }
+        }
+        self.logout()
+    }
+
+    pub async fn sync_now(&self, store: &Store) -> Result<SyncOutcome, AppError> {
+        let (server_url, token, first) = {
+            let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+            (
+                self.effective_url(&guard),
+                guard.token.clone(),
+                guard.last_sync_at.is_none(),
+            )
         };
         if server_url.is_empty() || token.is_empty() {
             return Ok(SyncOutcome {
@@ -686,10 +951,48 @@ impl SyncClient {
                 status: self.status(),
             });
         }
+
+        if first {
+            let res = self
+                .http
+                .get(format!("{server_url}/v2/sync"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
+            if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.clear_token();
+                return Err(AppError::new(
+                    "sync_auth",
+                    "Sessão de sincronização expirada. Conecte novamente.",
+                ));
+            }
+            if !res.status().is_success() {
+                return Err(AppError::new(
+                    "sync",
+                    format!("Servidor de sincronização respondeu HTTP {}.", res.status()),
+                ));
+            }
+            let bundle: Value = res
+                .json()
+                .await
+                .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
+            if bundle_has_data(&bundle) {
+                let changed_keys = self.apply_bundle_to_store(store, &bundle);
+                self.dirty.store(false, Ordering::Relaxed);
+                self.save_last_sync();
+                return Ok(SyncOutcome {
+                    synced: true,
+                    changed_keys,
+                    status: self.status(),
+                });
+            }
+        }
+
         let payload = self.build_push_payload(store, true);
         let res = self
             .http
-            .post(format!("{server_url}/v1/sync"))
+            .post(format!("{server_url}/v2/sync"))
             .bearer_auth(&token)
             .json(&payload)
             .send()
@@ -697,10 +1000,7 @@ impl SyncClient {
             .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
 
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-            let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-            guard.token.clear();
-            guard.user = None;
-            let _ = save_secret(&self.vault_path, &guard);
+            self.clear_token();
             return Err(AppError::new(
                 "sync_auth",
                 "Sessão de sincronização expirada. Conecte novamente.",
@@ -719,18 +1019,26 @@ impl SyncClient {
             .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.dirty.store(false, Ordering::Relaxed);
-
-        {
-            let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-            guard.last_sync_at = Some(now_ms() as f64);
-            let _ = save_secret(&self.vault_path, &guard);
-        }
+        self.save_last_sync();
 
         Ok(SyncOutcome {
             synced: true,
             changed_keys,
             status: self.status(),
         })
+    }
+
+    fn save_last_sync(&self) {
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        guard.last_sync_at = Some(now_ms() as f64);
+        let _ = save_secret(&self.vault_path, &guard);
+    }
+
+    fn clear_token(&self) {
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        guard.token.clear();
+        guard.user = None;
+        let _ = save_secret(&self.vault_path, &guard);
     }
 
     pub fn logout(&self) -> Result<SyncStatus, AppError> {
@@ -857,6 +1165,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path());
         store.set(store_keys::THEME, json!("dark")).unwrap();
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ"]))
+            .unwrap();
 
         let client = SyncClient::open(dir.path());
         client.mark_local_key_updated(store_keys::THEME, 5000);
@@ -864,11 +1175,9 @@ mod tests {
         let changed = client.apply_bundle_to_store(
             &store,
             &json!({
-                "state": {
-                    "theme": { "value": "light", "updatedAt": 1000 },
-                    "liked": { "value": ["dQw4w9WgXcQ"], "updatedAt": 2000 }
-                },
-                "likedTracks": [
+                "theme": "light",
+                "themeUpdatedAt": 1000,
+                "liked": [
                     { "id": "dQw4w9WgXcQ", "deleted": true, "updatedAt": 3000 }
                 ]
             }),
@@ -877,6 +1186,36 @@ mod tests {
         assert_eq!(store.get(store_keys::THEME), Some(json!("dark")));
         assert_eq!(store.get(store_keys::LIKED), Some(json!([])));
         assert_eq!(changed, vec![store_keys::LIKED.to_owned()]);
+    }
+
+    #[test]
+    fn build_payload_sends_only_ids_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store.set(store_keys::THEME, json!("dark")).unwrap();
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ"]))
+            .unwrap();
+        store
+            .set(
+                store_keys::HISTORY,
+                json!([{ "id": "9bZkp7q19f0", "title": "Teste", "playedAt": 1234.0, "position": 7.0 }]),
+            )
+            .unwrap();
+
+        let client = SyncClient::open(dir.path());
+        client.mark_local_key_updated(store_keys::LIKED, 2000);
+        client.mark_local_key_updated(store_keys::HISTORY, 3000);
+
+        let payload = client.build_push_payload(&store, true);
+        assert_eq!(payload["theme"]["value"], "dark");
+        assert_eq!(payload["liked"][0]["id"], "dQw4w9WgXcQ");
+        assert!(payload["liked"][0].get("track").is_none());
+        assert_eq!(payload["history"][0]["id"], "9bZkp7q19f0");
+        assert_eq!(payload["history"][0]["position"], 7.0);
+        assert!(payload["history"][0].get("track").is_none());
+        assert!(payload.get("state").is_none());
+        assert!(payload.get("likedTracks").is_none());
     }
 
     #[cfg(windows)]

@@ -21,7 +21,12 @@ pub fn limit_for(command: &str) -> (usize, Duration) {
         "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library" => {
             (6, s(60))
         }
-        "sync_set_url" | "sync_login_google" | "sync_logout" => (6, s(60)),
+        "sync_set_url"
+        | "sync_login_google"
+        | "sync_login_password"
+        | "sync_register"
+        | "sync_logout"
+        | "sync_logout_all" => (6, s(60)),
         "sync_get_status" | "sync_cancel_login" => (20, s(10)),
         "sync_now" => (15, s(10)),
         "player_state" | "player_ready" => (20, s(1)),
