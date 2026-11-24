@@ -437,7 +437,7 @@ impl Player {
             return;
         };
         let ytm = &app.state::<AppState>().ytm;
-        let Some(vault) = ytm.session_cookie() else {
+        let Some((vault, generation)) = ytm.session_cookie_with_generation() else {
             return;
         };
         let Ok(url) = Url::parse("https://music.youtube.com") else {
@@ -457,7 +457,7 @@ impl Player {
             .collect();
         if let Some(merged) = apply_rotated_cookies(&vault, &rotated) {
             let new_sig = sig(&merged);
-            if ytm.save_rotated_cookie(&vault, merged) {
+            if ytm.save_rotated_cookie(&vault, generation, merged) {
                 self.lock().cookie_sig = Some(new_sig);
             }
         }

@@ -1,10 +1,16 @@
+#[cfg(windows)]
+use std::fs::File;
+use std::io;
+#[cfg(windows)]
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use zeroize::{Zeroize, Zeroizing};
 
 const PROFILE_PREFIX: &str = "yimusic-browser-profile-";
 const CDP_START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -128,28 +134,41 @@ fn is_usable(c: &CdpCookie, now_s: f64) -> bool {
     !(c.expires > 0.0 && c.expires <= now_s)
 }
 
-pub fn build_cookie_string(cookies: &[CdpCookie], now_s: f64) -> String {
+pub fn build_cookie_string(cookies: &[CdpCookie], now_s: f64) -> Zeroizing<String> {
     let mut usable: Vec<&CdpCookie> = cookies
         .iter()
         .filter(|c| is_usable(c, now_s))
-        .filter(|c| {
-            yimusic_player_free::parse_cookie_string(&format!("{}={}", c.name, c.value))
-                == [(c.name.clone(), c.value.clone())]
-        })
+        .filter(|c| yimusic_player_free::is_safe_pair(&c.name, &c.value))
         .collect();
     usable.sort_by_key(|c| std::cmp::Reverse(c.domain.len()));
     let mut seen = std::collections::HashSet::new();
-    let line = usable
-        .into_iter()
-        .filter(|c| seen.insert(c.name.clone()))
-        .map(|c| format!("{}={}", c.name, c.value))
-        .collect::<Vec<_>>()
-        .join("; ");
-    yimusic_player_free::parse_cookie_string(&line)
-        .into_iter()
-        .map(|(n, v)| format!("{n}={v}"))
-        .collect::<Vec<_>>()
-        .join("; ")
+    let mut line = Zeroizing::new(String::new());
+    for c in usable {
+        if !seen.insert(c.name.as_str()) {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push_str("; ");
+        }
+        line.push_str(&c.name);
+        line.push('=');
+        line.push_str(&c.value);
+    }
+    let mut parsed = yimusic_player_free::parse_cookie_string(&line);
+    let mut out = Zeroizing::new(String::new());
+    for (name, value) in &parsed {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        out.push_str(name);
+        out.push('=');
+        out.push_str(value);
+    }
+    for (name, value) in &mut parsed {
+        name.zeroize();
+        value.zeroize();
+    }
+    out
 }
 
 pub fn has_strong_cookies(cookies: &[CdpCookie], now_s: f64) -> bool {
@@ -170,6 +189,9 @@ mod yimusic_player_free {
             && value
                 .bytes()
                 .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
+    }
+    pub fn is_safe_pair(name: &str, value: &str) -> bool {
+        is_cookie_name(name) && is_cookie_value(value)
     }
     pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
         let mut out = Vec::new();
@@ -369,10 +391,10 @@ pub fn find_chromium_browser() -> Option<Browser> {
         .or_else(|| detect_installed_browsers().into_iter().next())
 }
 
-pub fn cleanup_stale_profiles() {
-    let tmp = std::env::temp_dir();
+fn remove_profile_dirs(base: &Path, max_age: Option<Duration>) -> bool {
     let now = SystemTime::now();
-    for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
+    let mut ok = true;
+    for entry in std::fs::read_dir(base).into_iter().flatten().flatten() {
         if !entry
             .file_name()
             .to_string_lossy()
@@ -380,38 +402,223 @@ pub fn cleanup_stale_profiles() {
         {
             continue;
         }
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| now.duration_since(t).ok())
-            .is_some_and(|age| age > STALE_PROFILE_AGE);
-        if old {
-            let _ = std::fs::remove_dir_all(entry.path());
+        let old = match max_age {
+            None => true,
+            Some(max_age) => entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age > max_age),
+        };
+        if !old {
+            continue;
+        }
+        let path = entry.path();
+        if let Err(e) = std::fs::remove_dir_all(&path) {
+            if path.exists() {
+                tracing::warn!("login: perfil temporário não removido: {e}");
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
+/// Remove perfis de login abandonados no início do app. Nenhum login pode
+/// estar em andamento nesse ponto; sobras de crash/panic são apagadas.
+pub fn cleanup_abandoned_profiles() -> bool {
+    remove_profile_dirs(&std::env::temp_dir(), None)
+}
+
+/// Limpeza periódica: só remove perfis com mais de uma hora.
+pub fn cleanup_stale_profiles() -> bool {
+    remove_profile_dirs(&std::env::temp_dir(), Some(STALE_PROFILE_AGE))
+}
+
+/// Purga: remove todos os perfis de login, inclusive os recentes.
+pub fn purge_profiles() -> bool {
+    remove_profile_dirs(&std::env::temp_dir(), None)
+}
+
+struct ProfileGuard {
+    path: PathBuf,
+    removed: bool,
+}
+
+impl ProfileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            removed: false,
+        }
+    }
+
+    /// Tenta remover o perfil com tolerância a arquivos ainda abertos.
+    fn cleanup(&mut self) -> bool {
+        for _ in 0..5 {
+            if !self.path.exists() || std::fs::remove_dir_all(&self.path).is_ok() {
+                self.removed = true;
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        self.removed = !self.path.exists();
+        self.removed
+    }
+}
+
+impl Drop for ProfileGuard {
+    fn drop(&mut self) {
+        if !self.removed {
+            let _ = std::fs::remove_dir_all(&self.path);
         }
     }
 }
 
-fn launch(executable: &Path, profile: &Path, url: &str, debugging: bool) -> std::io::Result<Child> {
+#[cfg(windows)]
+fn restrict_profile_acl(path: &Path) -> bool {
+    let Some(user) = std::env::var("USERNAME").ok().filter(|u| !u.is_empty()) else {
+        return false;
+    };
+    let Some(icacls) = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .map(|root| root.join("System32").join("icacls.exe"))
+        .filter(|p| p.is_file())
+    else {
+        tracing::warn!("login: icacls.exe não encontrado; ambiente gerenciado?");
+        return false;
+    };
+    let principal = match std::env::var("USERDOMAIN") {
+        Ok(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
+        _ => user.clone(),
+    };
+    let grant = |who: &str| {
+        let status = Command::new(&icacls)
+            .arg(path)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{who}:(OI)(CI)F"))
+            .args(["/T", "/Q"])
+            .status();
+        matches!(status, Ok(s) if s.success())
+    };
+    grant(&principal) || (principal != user && grant(&user))
+}
+
+#[cfg(not(windows))]
+fn restrict_profile_acl(_: &Path) -> bool {
+    true
+}
+
+fn launch_args(profile: &Path, url: &str) -> Vec<String> {
+    vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-sync".into(),
+        "--disable-extensions".into(),
+        "--disable-component-update".into(),
+        "--disable-session-crashed-bubble".into(),
+        url.into(),
+    ]
+}
+
+/// SEC-03: nenhuma porta TCP. O Chromium fala CDP pelo pipe herdado.
+/// No Windows o Chromium adota os handles via `--remote-debugging-io-pipes`;
+/// no POSIX seriam os fds 3/4. Não existe listener local para outro processo
+/// descobrir a porta e ler cookies. O pipe anônimo só é alcançável por quem
+/// herda o handle; um processo do mesmo usuário com `PROCESS_DUP_HANDLE`
+/// ainda poderia duplicá-lo, mas esse é o limite da API do Chromium.
+fn pipe_debug_args(input_handle: u32, output_handle: u32) -> Vec<String> {
+    vec![
+        "--headless=new".into(),
+        "--remote-debugging-pipe".into(),
+        format!("--remote-debugging-io-pipes={input_handle},{output_handle}"),
+        "--disable-background-networking".into(),
+    ]
+}
+
+fn launch(executable: &Path, profile: &Path, url: &str) -> io::Result<Child> {
     let mut cmd = Command::new(executable);
-    cmd.arg(format!("--user-data-dir={}", profile.display()))
-        .args([
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-sync",
-            "--disable-extensions",
-            "--disable-component-update",
-            "--disable-session-crashed-bubble",
-        ]);
-    if debugging {
-        cmd.args([
-            "--headless=new",
-            "--remote-debugging-port=0",
-            "--remote-debugging-address=127.0.0.1",
-            "--disable-background-networking",
-        ]);
+    cmd.args(launch_args(profile, url))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.spawn()
+}
+
+#[cfg(windows)]
+fn launch_pipe(executable: &Path, profile: &Path) -> io::Result<(Child, CdpPipe)> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Pipes::CreatePipe;
+
+    fn pair() -> io::Result<(OwnedHandle, OwnedHandle)> {
+        let mut read: HANDLE = std::ptr::null_mut();
+        let mut write: HANDLE = std::ptr::null_mut();
+        // SAFETY: ponteiros válidos; atributos nulos deixam os handles não herdáveis
+        let ok = unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: handles recém-criados e válidos
+        Ok(unsafe {
+            (
+                OwnedHandle::from_raw_handle(read),
+                OwnedHandle::from_raw_handle(write),
+            )
+        })
     }
-    cmd.arg(url).spawn()
+
+    let (parent_read, child_write) = pair()?;
+    let (child_read, parent_write) = pair()?;
+    // SAFETY: handles válidos; marca só os extremos usados pelo Chromium como herdáveis
+    unsafe {
+        if SetHandleInformation(
+            child_read.as_raw_handle() as HANDLE,
+            HANDLE_FLAG_INHERIT,
+            HANDLE_FLAG_INHERIT,
+        ) == 0
+            || SetHandleInformation(
+                child_write.as_raw_handle() as HANDLE,
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let input = child_read.as_raw_handle() as usize as u32;
+    let output = child_write.as_raw_handle() as usize as u32;
+    let mut cmd = Command::new(executable);
+    cmd.args(launch_args(profile, "about:blank"))
+        .args(pipe_debug_args(input, output))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let child = cmd.spawn()?;
+    drop(child_read);
+    drop(child_write);
+    let reader = File::from(parent_read);
+    let writer = File::from(parent_write);
+    Ok((
+        child,
+        CdpPipe {
+            reader,
+            writer,
+            pending: Vec::new(),
+            next: 1,
+        },
+    ))
+}
+
+#[cfg(not(windows))]
+fn launch_pipe(_: &Path, _: &Path) -> io::Result<(Child, CdpPipe)> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "depuração por pipe indisponível nesta plataforma",
+    ))
 }
 
 fn kill_tree(child: &mut Child) {
@@ -517,100 +724,133 @@ fn watch_login_window(child: &mut Child, timeout: Duration, cancel: &AtomicBool)
     WatchOutcome::Timeout
 }
 
-fn wait_port(profile: &Path, cancel: &AtomicBool) -> Option<u16> {
-    let file = profile.join("DevToolsActivePort");
-    let end = Instant::now() + CDP_START_TIMEOUT;
-    while Instant::now() < end && !cancel.load(Ordering::Relaxed) {
-        if let Ok(text) = std::fs::read_to_string(&file) {
-            if let Some(port) = text
-                .trim_start_matches('\u{feff}')
-                .lines()
-                .next()
-                .and_then(|l| l.trim().parse::<u16>().ok())
-                .filter(|p| *p > 0)
-            {
-                return Some(port);
-            }
+fn take_message(pending: &mut Vec<u8>) -> Option<Value> {
+    loop {
+        let end = pending.iter().position(|b| *b == 0)?;
+        let mut bytes: Vec<u8> = pending[..=end].to_vec();
+        // O buffer acumulado contém cookies; limpe o prefixo consumido antes
+        // de deslocar o resto.
+        pending[..=end].zeroize();
+        let rest = pending.len() - end - 1;
+        pending.copy_within(end + 1.., 0);
+        pending.truncate(rest);
+        let parsed = serde_json::from_slice::<Value>(&bytes[..bytes.len() - 1]).ok();
+        bytes.zeroize();
+        if let Some(value) = parsed {
+            return Some(value);
         }
-        std::thread::sleep(Duration::from_millis(200));
     }
-    None
 }
 
-fn http_json(url: &str) -> Option<Value> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .ok()?;
-    rt.block_on(async {
-        let r = reqwest::Client::builder()
-            .timeout(Duration::from_secs(2))
-            .no_proxy()
-            .build()
-            .ok()?
-            .get(url)
-            .send()
-            .await
-            .ok()?;
-        r.status().is_success().then_some(())?;
-        r.json::<Value>().await.ok()
-    })
-}
-
-fn wait_json(url: &str, cancel: &AtomicBool) -> Option<Value> {
-    let end = Instant::now() + CDP_START_TIMEOUT;
-    while Instant::now() < end && !cancel.load(Ordering::Relaxed) {
-        if let Some(v) = http_json(url) {
-            return Some(v);
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    None
-}
-
-struct Cdp {
-    ws: tungstenite::WebSocket<std::net::TcpStream>,
+#[cfg(windows)]
+struct CdpPipe {
+    reader: File,
+    writer: File,
+    pending: Vec<u8>,
     next: u64,
 }
 
-impl Cdp {
-    fn connect(ws_url: &str) -> Option<Self> {
-        let url = reqwest::Url::parse(ws_url).ok()?;
-        if url.scheme() != "ws" || url.host_str() != Some("127.0.0.1") {
-            return None;
+#[cfg(windows)]
+impl CdpPipe {
+    fn next_message(&mut self, deadline: Instant) -> Option<Value> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+
+        loop {
+            if let Some(value) = take_message(&mut self.pending) {
+                return Some(value);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let mut available = 0u32;
+            // SAFETY: handle e ponteiros válidos durante a chamada
+            let ok = unsafe {
+                PeekNamedPipe(
+                    self.reader.as_raw_handle() as HANDLE,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut available,
+                    std::ptr::null_mut(),
+                )
+            };
+            if ok == 0 {
+                return None;
+            }
+            if available == 0 {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            let mut buf = [0u8; 8192];
+            let n = self.reader.read(&mut buf).ok()?;
+            if n == 0 {
+                return None;
+            }
+            self.pending.extend_from_slice(&buf[..n]);
         }
-        let stream = std::net::TcpStream::connect(("127.0.0.1", url.port()?)).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-        let (ws, _) = tungstenite::client(ws_url, stream).ok()?;
-        Some(Self { ws, next: 1 })
     }
 
     fn send(&mut self, method: &str) -> Option<Value> {
         let id = self.next;
         self.next += 1;
-        self.ws
-            .send(tungstenite::Message::text(
-                json!({ "id": id, "method": method }).to_string(),
-            ))
-            .ok()?;
+        let mut message = json!({ "id": id, "method": method })
+            .to_string()
+            .into_bytes();
+        message.push(0);
+        self.writer.write_all(&message).ok()?;
+        self.writer.flush().ok()?;
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let msg = self.ws.read().ok()?;
-            let Ok(text) = msg.to_text() else { continue };
-            let Ok(v) = serde_json::from_str::<Value>(text) else {
-                continue;
-            };
-            if v.get("id").and_then(Value::as_u64) == Some(id) {
-                return v.get("result").cloned();
+            let mut value = self.next_message(deadline)?;
+            if value.get("id").and_then(Value::as_u64) == Some(id) {
+                return value.get_mut("result").map(Value::take);
             }
         }
     }
 
-    fn cookies(&mut self) -> Vec<CdpCookie> {
-        let r = self
+    fn send_nowait(&mut self, method: &str) -> bool {
+        let id = self.next;
+        self.next += 1;
+        let mut message = json!({ "id": id, "method": method })
+            .to_string()
+            .into_bytes();
+        message.push(0);
+        self.writer.write_all(&message).is_ok() && self.writer.flush().is_ok()
+    }
+
+    fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
+        let mut result = self
             .send("Network.getAllCookies")
-            .or_else(|| self.send("Storage.getCookies"));
-        r.and_then(|v| serde_json::from_value(v.get("cookies")?.clone()).ok())
-            .unwrap_or_default()
+            .or_else(|| self.send("Storage.getCookies"))?;
+        let cookies = result.get_mut("cookies")?.take();
+        serde_json::from_value(cookies).ok()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CdpPipe {
+    fn drop(&mut self) {
+        self.pending.zeroize();
+    }
+}
+
+#[cfg(not(windows))]
+struct CdpPipe;
+
+#[cfg(not(windows))]
+impl CdpPipe {
+    fn send(&mut self, _: &str) -> Option<Value> {
+        None
+    }
+
+    fn send_nowait(&mut self, _: &str) -> bool {
+        false
+    }
+
+    fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
+        None
     }
 }
 
@@ -626,7 +866,7 @@ pub fn capture_cookies(
     timeout: Duration,
     cancel: &AtomicBool,
     progress: impl Fn(&str),
-) -> Result<String, LoginError> {
+) -> Result<Zeroizing<String>, LoginError> {
     cleanup_stale_profiles();
     let profile = std::env::temp_dir().join(format!(
         "{PROFILE_PREFIX}{:x}{:x}",
@@ -634,14 +874,24 @@ pub fn capture_cookies(
         now_s().to_bits()
     ));
     std::fs::create_dir_all(&profile).map_err(|e| fail("launch-failed", e.to_string()))?;
-    let result = run_capture(browser, &profile, login_url, timeout, cancel, &progress);
-    for _ in 0..5 {
-        if std::fs::remove_dir_all(&profile).is_ok() || !profile.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(200));
+    if !restrict_profile_acl(&profile) {
+        let _ = std::fs::remove_dir_all(&profile);
+        return Err(fail(
+            "acl-failed",
+            "Não foi possível restringir o acesso ao perfil temporário do navegador (icacls indisponível ou bloqueado por política).",
+        ));
     }
-    result
+    let mut guard = ProfileGuard::new(profile.clone());
+    let result = run_capture(browser, &profile, login_url, timeout, cancel, &progress);
+    let cleaned = guard.cleanup();
+    match (result, cleaned) {
+        (Err(e), _) => Err(e),
+        (Ok(_), false) => Err(fail(
+            "cleanup-failed",
+            "Não foi possível apagar o perfil temporário do navegador. Feche o navegador e tente de novo.",
+        )),
+        (Ok(cookie), true) => Ok(cookie),
+    }
 }
 
 fn run_capture(
@@ -651,8 +901,8 @@ fn run_capture(
     timeout: Duration,
     cancel: &AtomicBool,
     progress: &dyn Fn(&str),
-) -> Result<String, LoginError> {
-    let mut child = launch(&browser.executable, profile, login_url, false)
+) -> Result<Zeroizing<String>, LoginError> {
+    let mut child = launch(&browser.executable, profile, login_url)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let outcome = watch_login_window(&mut child, timeout, cancel);
     match outcome {
@@ -678,84 +928,53 @@ fn run_capture(
     if cancel.load(Ordering::Relaxed) {
         return Err(LoginError::Cancelled);
     }
-    let _ = std::fs::remove_file(profile.join("DevToolsActivePort"));
-    let mut child = launch(&browser.executable, profile, "about:blank", true)
+    let (mut child, mut cdp) = launch_pipe(&browser.executable, profile)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
-    let out = read_cookies(profile, cancel);
-    if let Some(mut cdp) = out.1 {
-        let _ = cdp.send("Browser.close");
-    }
+    let out = read_cookies(&mut cdp, cancel);
+    // Sem esperar resposta: um `Browser.close` pode travar até 10 s.
+    cdp.send_nowait("Browser.close");
+    drop(cdp);
     if !wait_exit(&mut child, Duration::from_secs(3)) {
         kill_tree(&mut child);
         wait_exit(&mut child, Duration::from_secs(3));
     }
-    out.0
+    out
 }
 
-fn read_cookies(profile: &Path, cancel: &AtomicBool) -> (Result<String, LoginError>, Option<Cdp>) {
-    let Some(port) = wait_port(profile, cancel) else {
-        if cancel.load(Ordering::Relaxed) {
-            return (Err(LoginError::Cancelled), None);
-        }
-        return (
-            Err(fail(
-                "launch-failed",
-                "O navegador não abriu a porta de depuração.",
-            )),
-            None,
-        );
-    };
-    let targets = wait_json(&format!("http://127.0.0.1:{port}/json"), cancel);
-    let ws_url = targets
-        .as_ref()
-        .and_then(Value::as_array)
-        .and_then(|a| {
-            a.iter()
-                .find(|t| t.get("type").and_then(Value::as_str) == Some("page"))
-                .or_else(|| a.first())
-        })
-        .and_then(|t| t.get("webSocketDebuggerUrl").and_then(Value::as_str))
-        .map(str::to_owned);
-    let Some(ws_url) = ws_url else {
-        return (
-            Err(fail(
-                "launch-failed",
-                "Nenhuma aba do navegador encontrada.",
-            )),
-            None,
-        );
-    };
-    let Some(mut cdp) = Cdp::connect(&ws_url) else {
-        return (
-            Err(fail(
-                "launch-failed",
-                "Falha ao conectar na depuração do navegador.",
-            )),
-            None,
-        );
-    };
-    let end = Instant::now() + Duration::from_secs(15);
+fn read_cookies(cdp: &mut CdpPipe, cancel: &AtomicBool) -> Result<Zeroizing<String>, LoginError> {
+    let end = Instant::now() + CDP_START_TIMEOUT;
+    let mut connected = false;
     while Instant::now() < end {
         if cancel.load(Ordering::Relaxed) {
-            return (Err(LoginError::Cancelled), Some(cdp));
+            return Err(LoginError::Cancelled);
         }
-        let cookies = cdp.cookies();
-        let now = now_s();
-        if has_strong_cookies(&cookies, now) {
-            let line = build_cookie_string(&cookies, now);
-            if line.contains("SAPISID=") || line.contains("__Secure-3PAPISID=") {
-                return (Ok(line), Some(cdp));
+        if let Some(mut cookies) = cdp.cookies() {
+            connected = true;
+            let now = now_s();
+            let line =
+                has_strong_cookies(&cookies, now).then(|| build_cookie_string(&cookies, now));
+            for cookie in &mut cookies {
+                cookie.value.zeroize();
+            }
+            if let Some(line) = line {
+                if line.contains("SAPISID=") || line.contains("__Secure-3PAPISID=") {
+                    return Ok(line);
+                }
             }
         }
         std::thread::sleep(Duration::from_secs(1));
     }
-    (
-        Err(fail(
+    Err(if connected {
+        fail(
             "no-cookies",
             "Não encontrei a sessão do YouTube no navegador. Faça login e tente de novo.",
-        )),
-        Some(cdp),
-    )
+        )
+    } else {
+        fail(
+            "launch-failed",
+            "O navegador não aceitou a depuração por pipe (--remote-debugging-io-pipes). Atualize o Chromium/Edge ou use \"Colar cookies\". Nenhuma porta TCP foi aberta.",
+        )
+    })
 }
 
 #[cfg(test)]
@@ -808,10 +1027,75 @@ mod tests {
             c("RUIM", "a;b", ".youtube.com", "/", -1.0),
         ];
         assert_eq!(
-            build_cookie_string(&cookies, 1000.0),
+            &*build_cookie_string(&cookies, 1000.0),
             "SID=especifico; SAPISID=s"
         );
         assert!(has_strong_cookies(&cookies, 1000.0));
         assert!(!has_strong_cookies(&cookies[..2], 1000.0));
+    }
+
+    #[test]
+    fn pipe_args_never_expose_tcp() {
+        let args = pipe_debug_args(123, 456);
+        assert!(args.iter().any(|a| a == "--remote-debugging-pipe"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--remote-debugging-io-pipes=123,456"));
+        assert!(
+            !args.iter().any(|a| a.starts_with("--remote-debugging-port")
+                || a.starts_with("--remote-debugging-address"))
+        );
+        let normal = launch_args(Path::new(r"C:\tmp\profile"), "about:blank");
+        assert!(!normal
+            .iter()
+            .any(|a| a.starts_with("--remote-debugging-port")));
+    }
+
+    #[test]
+    fn nul_framed_messages_are_split() {
+        let mut pending = b"{\"id\":1,\"result\":{}}\0{\"id\":2}".to_vec();
+        let first = take_message(&mut pending).unwrap();
+        assert_eq!(first["id"], 1);
+        assert!(take_message(&mut pending).is_none());
+        pending.push(0);
+        assert_eq!(take_message(&mut pending).unwrap()["id"], 2);
+    }
+
+    #[test]
+    fn profile_guard_removes_on_drop() {
+        let base = tempfile::tempdir().unwrap();
+        let path = base.path().join(format!("{PROFILE_PREFIX}test"));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("cookie"), b"x").unwrap();
+        {
+            let _guard = ProfileGuard::new(path.clone());
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn profile_cleanup_removes_only_prefixed_dirs() {
+        let base = tempfile::tempdir().unwrap();
+        let stale = base.path().join(format!("{PROFILE_PREFIX}stale"));
+        let other = base.path().join("outro");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        assert!(remove_profile_dirs(base.path(), None));
+        assert!(!stale.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn profile_cleanup_respects_age() {
+        let base = tempfile::tempdir().unwrap();
+        let fresh = base.path().join(format!("{PROFILE_PREFIX}fresh"));
+        std::fs::create_dir_all(&fresh).unwrap();
+        assert!(remove_profile_dirs(
+            base.path(),
+            Some(Duration::from_secs(60 * 60))
+        ));
+        assert!(fresh.exists(), "perfil recente não é removido");
+        assert!(remove_profile_dirs(base.path(), None));
+        assert!(!fresh.exists());
     }
 }

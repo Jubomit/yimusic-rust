@@ -1,12 +1,14 @@
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use yimusic_types::{Account, AccountStatus, AppError, SearchResult};
+use zeroize::Zeroizing;
 
 use crate::innertube::{account, search, Client, InnertubeError};
-use crate::vault::{looks_authenticated, Session, Vault, VaultError};
+use crate::vault::{looks_authenticated, Session, Vault, VaultError, VaultKind};
 
 const SEARCH_CACHE_MAX: usize = 50;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(3 * 60);
@@ -64,7 +66,11 @@ pub(crate) struct Inner {
 
 pub struct Ytm {
     vault: Vault,
-    vault_unreadable: bool,
+    legacy_dir: Option<PathBuf>,
+    vault_unreadable: AtomicBool,
+    vault_locked: AtomicBool,
+    pin_removal: AtomicBool,
+    vault_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     pub(crate) inner: Mutex<Inner>,
     pub(crate) playlist_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub(crate) lrclib: crate::lyrics::Lrclib,
@@ -72,23 +78,45 @@ pub struct Ytm {
 }
 
 impl Ytm {
-    pub fn open(data_dir: &Path, legacy_dir: Option<&Path>) -> Self {
+    /// `pin_active` vem do arquivo de segurança. Com PIN, a sessão só é
+    /// carregada depois do unlock (`unlock_vault`), nunca no boot.
+    pub fn open(data_dir: &Path, legacy_dir: Option<&Path>, pin_active: bool) -> Self {
         let vault = Vault::new(data_dir);
-        let (session, vault_unreadable) = match vault.load() {
-            Ok(Some(s)) => (Some(s), false),
-            Ok(None) => (
-                legacy_dir.and_then(|d| vault.migrate_from_electron(d)),
-                false,
-            ),
-            Err(VaultError::Unreadable) => (None, true),
-            Err(e) => {
-                tracing::warn!("cofre: {e}");
-                (None, true)
+        let mut vault_unreadable = false;
+        let mut vault_locked = pin_active;
+        let session = if pin_active {
+            None
+        } else {
+            match vault.kind() {
+                Ok(VaultKind::PinProtected) => {
+                    vault_unreadable = true;
+                    vault_locked = true;
+                    tracing::warn!("cofre: protegido por PIN, mas nenhum PIN está configurado");
+                    None
+                }
+                Err(e) => {
+                    vault_unreadable = true;
+                    tracing::warn!("cofre: {e}");
+                    None
+                }
+                Ok(VaultKind::Legacy) => match vault.load() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        vault_unreadable = true;
+                        tracing::warn!("cofre: {e}");
+                        None
+                    }
+                },
+                Ok(VaultKind::Missing) => legacy_dir.and_then(|d| vault.migrate_from_electron(d)),
             }
         };
         Self {
             vault,
-            vault_unreadable,
+            legacy_dir: legacy_dir.map(Path::to_path_buf),
+            vault_unreadable: AtomicBool::new(vault_unreadable),
+            vault_locked: AtomicBool::new(vault_locked),
+            pin_removal: AtomicBool::new(false),
+            vault_key: Mutex::new(None),
             inner: Mutex::new(Inner {
                 session,
                 client: None,
@@ -101,6 +129,159 @@ impl Ytm {
             playlist_locks: Mutex::new(HashMap::new()),
             lrclib: crate::lyrics::Lrclib::new(),
             covers: crate::cover::CoverColors::new(),
+        }
+    }
+
+    fn key_slot(&self) -> std::sync::MutexGuard<'_, Option<Zeroizing<[u8; 32]>>> {
+        self.vault_key.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn take_key_snapshot(&self) -> Option<Zeroizing<[u8; 32]>> {
+        self.key_slot().as_ref().map(|k| Zeroizing::new(**k))
+    }
+
+    fn bump_session_locked(inner: &mut Inner) {
+        inner.client = None;
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.search_cache.clear();
+        inner.members.clear();
+        inner.removed.clear();
+        inner.lyrics_cache.clear();
+    }
+
+    fn clear_session_locked(inner: &mut Inner) {
+        inner.session = None;
+        Self::bump_session_locked(inner);
+    }
+
+    fn install_session_locked(inner: &mut Inner, session: Option<Session>) {
+        inner.session = session;
+        Self::bump_session_locked(inner);
+    }
+
+    pub fn is_vault_locked(&self) -> bool {
+        self.vault_locked.load(Ordering::Relaxed)
+    }
+
+    pub fn vault_present(&self) -> bool {
+        self.vault.exists()
+    }
+
+    /// Abre o cofre com a chave derivada do PIN. Migra explicitamente o
+    /// formato legado (DPAPI puro) para o envelope AES-256-GCM.
+    pub fn unlock_vault(&self, key: &[u8; 32]) -> Result<(), VaultError> {
+        let mut inner = self.lock();
+        let session = match self.vault.kind()? {
+            VaultKind::PinProtected => self.vault.load_with_key(key)?,
+            VaultKind::Legacy => {
+                let session = self.vault.load()?;
+                if let Some(session) = &session {
+                    self.vault.save_with_key(session, key)?;
+                } else if let Some(dir) = &self.legacy_dir {
+                    if let Some(imported) = self.vault.migrate_from_electron_with_key(dir, key)? {
+                        *self.key_slot() = Some(Zeroizing::new(*key));
+                        self.vault_locked.store(false, Ordering::Relaxed);
+                        self.vault.mark_migration_done();
+                        Self::install_session_locked(&mut inner, Some(imported));
+                        return Ok(());
+                    }
+                }
+                session
+            }
+            VaultKind::Missing => {
+                if let Some(dir) = &self.legacy_dir {
+                    self.vault.migrate_from_electron_with_key(dir, key)?
+                } else {
+                    None
+                }
+            }
+        };
+        *self.key_slot() = Some(Zeroizing::new(*key));
+        self.vault_locked.store(false, Ordering::Relaxed);
+        self.vault.mark_migration_done();
+        Self::install_session_locked(&mut inner, session);
+        Ok(())
+    }
+
+    /// Chamado depois de configurar ou trocar o PIN. Se o cofre ainda está no
+    /// formato legado, grava o envelope com a chave atual.
+    pub fn adopt_vault_key(&self, key: &[u8; 32]) -> Result<(), VaultError> {
+        let _inner = self.lock();
+        *self.key_slot() = Some(Zeroizing::new(*key));
+        match self.vault.kind()? {
+            VaultKind::Legacy => {
+                if let Some(session) = self.vault.load()? {
+                    self.vault.save_with_key(&session, key)?;
+                }
+            }
+            VaultKind::PinProtected => {}
+            VaultKind::Missing => {}
+        }
+        Ok(())
+    }
+
+    /// Reverte o cofre para DPAPI puro antes de remover o PIN.
+    pub fn downgrade_vault_to_legacy(&self, key: &[u8; 32]) -> Result<(), VaultError> {
+        let _inner = self.lock();
+        if self.vault.kind()? == VaultKind::PinProtected {
+            self.vault.downgrade_to_legacy(key)?;
+        }
+        Ok(())
+    }
+
+    pub fn clear_vault_key(&self) {
+        let _inner = self.lock();
+        *self.key_slot() = None;
+    }
+
+    /// Bloqueia o cofre: descarta sessão, cliente e chave da memória.
+    pub fn lock_vault(&self) {
+        let mut inner = self.lock();
+        Self::clear_session_locked(&mut inner);
+        *self.key_slot() = None;
+        self.pin_removal.store(false, Ordering::Relaxed);
+        self.vault_locked.store(true, Ordering::Relaxed);
+        drop(inner);
+    }
+
+    /// Estado após purga completa: sem PIN, sem sessão, sem chave e sem a
+    /// trava de cofre — o próximo login precisa funcionar sem reiniciar.
+    pub fn reset_vault_state(&self) {
+        let mut inner = self.lock();
+        Self::clear_session_locked(&mut inner);
+        *self.key_slot() = None;
+        self.pin_removal.store(false, Ordering::Relaxed);
+        self.vault_locked.store(false, Ordering::Relaxed);
+        self.vault_unreadable.store(false, Ordering::Relaxed);
+        drop(inner);
+    }
+
+    /// Marca uma remoção de PIN em andamento. Enquanto ativo, rotações e
+    /// logins não podem gravar o cofre.
+    pub fn begin_pin_removal(&self) -> bool {
+        let _inner = self.lock();
+        self.pin_removal
+            .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    pub fn end_pin_removal(&self, clear_key: bool) {
+        let _inner = self.lock();
+        if clear_key {
+            *self.key_slot() = None;
+        }
+        self.pin_removal.store(false, Ordering::Relaxed);
+    }
+
+    fn save_session(&self, session: &Session) -> Result<(), VaultError> {
+        if self.pin_removal.load(Ordering::Relaxed) {
+            return Err(VaultError::Locked);
+        }
+        let key = self.take_key_snapshot();
+        match key.as_deref() {
+            Some(key) => self.vault.save_with_key(session, key),
+            None if self.vault_locked.load(Ordering::Relaxed) => Err(VaultError::Locked),
+            None => self.vault.save(session),
         }
     }
 
@@ -121,28 +302,23 @@ impl Ytm {
             .session
             .as_ref()
             .and_then(Session::cookie)
-            .map(str::to_owned);
-        let client = Arc::new(Client::new(cookie, None)?);
+            .map(|c| Zeroizing::new(c.to_owned()));
+        let client = Arc::new(Client::new(cookie.as_ref().map(|c| c.to_string()), None)?);
         inner.client = Some(Arc::clone(&client));
         Ok(client)
     }
 
-    fn set_session(&self, session: Option<Session>) {
-        let mut inner = self.lock();
-        inner.session = session;
-        inner.client = None;
-        inner.generation += 1;
-        inner.search_cache.clear();
-        inner.members.clear();
-        inner.removed.clear();
-        inner.lyrics_cache.clear();
+    pub fn session_generation(&self) -> u64 {
+        self.lock().generation
     }
 
     pub async fn account_status_with(&self, purge: bool) -> AccountStatus {
         let has_session = self.lock().session.is_some();
         if !has_session {
-            let reason = if self.vault_unreadable {
+            let reason = if self.vault_unreadable.load(Ordering::Relaxed) {
                 "vault-unreadable"
+            } else if self.is_vault_locked() {
+                "vault-locked"
             } else {
                 "no-session"
             };
@@ -228,7 +404,7 @@ impl Ytm {
         match session {
             Session::Cookie(c) => http
                 .get("https://accounts.google.com/Logout")
-                .header("Cookie", c)
+                .header("Cookie", c.as_str())
                 .header("User-Agent", crate::innertube::client::FALLBACK_USER_AGENT)
                 .send()
                 .await
@@ -236,15 +412,32 @@ impl Ytm {
         }
     }
 
-    pub fn save_cookie(&self, cookie: String) -> Result<(), AppError> {
-        let session = Session::Cookie(cookie);
-        self.vault.save(&session).map_err(|e| {
+    pub fn save_cookie(
+        &self,
+        cookie: Zeroizing<String>,
+        expected_generation: u64,
+    ) -> Result<(), AppError> {
+        self.store_session(Session::Cookie(cookie), expected_generation)
+    }
+
+    fn store_session(&self, session: Session, expected_generation: u64) -> Result<(), AppError> {
+        let mut inner = self.lock();
+        if inner.generation != expected_generation {
+            return Err(AppError::new(
+                "stale",
+                "A sessão mudou durante o login. Tente de novo.",
+            ));
+        }
+        if self.vault_locked.load(Ordering::Relaxed) {
+            return Err(AppError::new("locked", "O app está bloqueado."));
+        }
+        self.save_session(&session).map_err(|e| {
             AppError::new(
                 "vault",
-                format!("Não foi possível selar a sessão no cofre DPAPI: {e}"),
+                format!("Não foi possível selar a sessão no cofre: {e}"),
             )
         })?;
-        self.set_session(Some(session));
+        Self::install_session_locked(&mut inner, Some(session));
         Ok(())
     }
 
@@ -253,16 +446,22 @@ impl Ytm {
         account::fetch(&probe).await
     }
 
-    pub async fn import_cookie(&self, raw: &str) -> Result<Account, AppError> {
-        let cookie = normalize_cookie_header(raw)
-            .filter(|c| c.len() >= 10 && looks_authenticated(c))
-            .ok_or_else(|| {
-                AppError::new(
-                    "invalid",
-                    "O cookie não contém tokens de autenticação (SAPISID/SID).",
-                )
-            })?;
-        let probe = Client::new(Some(cookie.clone()), None).map_err(AppError::from)?;
+    pub async fn import_cookie(
+        &self,
+        raw: &str,
+        expected_generation: u64,
+    ) -> Result<Account, AppError> {
+        let cookie = Zeroizing::new(
+            normalize_cookie_header(raw)
+                .filter(|c| c.len() >= 10 && looks_authenticated(c))
+                .ok_or_else(|| {
+                    AppError::new(
+                        "invalid",
+                        "O cookie não contém tokens de autenticação (SAPISID/SID).",
+                    )
+                })?,
+        );
+        let probe = Client::new(Some(cookie.to_string()), None).map_err(AppError::from)?;
         let account = match account::fetch(&probe).await {
             Ok(Some(acc)) => acc,
             Ok(None) | Err(InnertubeError::Status(_)) | Err(InnertubeError::Parse) => {
@@ -280,32 +479,42 @@ impl Ytm {
             }
             Err(e) => return Err(e.into()),
         };
-        let session = Session::Cookie(cookie);
-        self.vault.save(&session).map_err(|e| {
-            AppError::new(
-                "vault",
-                format!("Não foi possível selar a sessão no cofre DPAPI: {e}"),
-            )
-        })?;
-        self.set_session(Some(session));
+        self.store_session(Session::Cookie(cookie), expected_generation)?;
         Ok(account)
     }
 
     pub fn session_cookie(&self) -> Option<String> {
-        self.lock()
+        self.session_cookie_with_generation()
+            .map(|(cookie, _)| cookie)
+    }
+
+    pub fn session_cookie_with_generation(&self) -> Option<(String, u64)> {
+        let inner = self.lock();
+        inner
             .session
             .as_ref()
             .and_then(Session::cookie)
-            .map(str::to_owned)
+            .map(|c| (c.to_owned(), inner.generation))
     }
 
-    pub fn save_rotated_cookie(&self, expected: &str, merged: String) -> bool {
+    pub fn save_rotated_cookie(
+        &self,
+        expected: &str,
+        expected_generation: u64,
+        merged: String,
+    ) -> bool {
         let mut inner = self.lock();
+        if inner.generation != expected_generation {
+            return false;
+        }
         if inner.session.as_ref().and_then(Session::cookie) != Some(expected) {
             return false;
         }
-        let session = Session::Cookie(merged);
-        if let Err(e) = self.vault.save(&session) {
+        if self.vault_locked.load(Ordering::Relaxed) {
+            return false;
+        }
+        let session = Session::Cookie(Zeroizing::new(merged));
+        if let Err(e) = self.save_session(&session) {
             tracing::warn!("cofre: rotação de cookies não gravada: {e}");
             return false;
         }
@@ -315,11 +524,17 @@ impl Ytm {
     }
 
     pub fn logout(&self) -> Result<(), AppError> {
-        self.vault
+        let mut inner = self.lock();
+        // A sessão some antes do arquivo. A geração muda sob o mesmo lock,
+        // então rotações antigas não conseguem recriar o cofre.
+        Self::clear_session_locked(&mut inner);
+        self.pin_removal.store(false, Ordering::Relaxed);
+        let result = self
+            .vault
             .clear()
-            .map_err(|e| AppError::new("vault", e.to_string()))?;
-        self.set_session(None);
-        Ok(())
+            .map_err(|e| AppError::new("vault", e.to_string()));
+        drop(inner);
+        result
     }
 
     pub async fn search(&self, query: &str) -> Result<SearchResult, InnertubeError> {
@@ -389,7 +604,7 @@ mod tests {
     #[test]
     fn no_session_reports_reason() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None);
+        let ytm = Ytm::open(dir.path(), None, false);
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -398,5 +613,200 @@ mod tests {
         assert!(!st.is_connected);
         assert_eq!(st.reason, "no-session");
         assert!(!ytm.has_cookie());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pin_vault_stays_locked_until_unlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [5u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        assert!(ytm.is_vault_locked());
+        assert!(!ytm.has_cookie());
+        let generation = ytm.session_generation();
+        assert!(ytm
+            .save_cookie(Zeroizing::new("SAPISID=novo".to_owned()), generation)
+            .is_err());
+        assert!(ytm.unlock_vault(&[9u8; 32]).is_err());
+        assert!(!ytm.has_cookie());
+        ytm.unlock_vault(&key).unwrap();
+        assert!(!ytm.is_vault_locked());
+        assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
+        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
+        ytm.lock_vault();
+        assert!(ytm.is_vault_locked());
+        assert!(!ytm.has_cookie());
+        ytm.unlock_vault(&key).unwrap();
+        assert!(ytm.has_cookie());
+        ytm.logout().unwrap();
+        assert!(!vault.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn logout_keeps_key_for_next_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [7u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        ytm.logout().unwrap();
+        assert!(!vault.exists());
+        assert!(!ytm.has_cookie());
+        let generation = ytm.session_generation();
+        ytm.save_cookie(Zeroizing::new("SAPISID=novo; SID=2".to_owned()), generation)
+            .unwrap();
+        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
+        assert!(ytm.has_cookie());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reset_after_full_purge_allows_new_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [3u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        ytm.logout().unwrap();
+        // Sequência da purga completa: Lock::wipe + reset do estado do Ytm.
+        ytm.reset_vault_state();
+        assert!(!ytm.is_vault_locked());
+        assert!(!ytm.has_cookie());
+        let generation = ytm.session_generation();
+        ytm.save_cookie(Zeroizing::new("SAPISID=novo; SID=2".to_owned()), generation)
+            .unwrap();
+        assert!(ytm.has_cookie());
+        assert!(vault.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pin_removal_blocks_vault_writes_until_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [4u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
+        let generation_now = ytm.session_generation();
+
+        assert!(ytm.begin_pin_removal());
+        assert!(!ytm.begin_pin_removal(), "remoção já em andamento");
+        assert!(!ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+        assert!(ytm
+            .save_cookie(
+                Zeroizing::new("SAPISID=novo; SID=2".to_owned()),
+                generation_now
+            )
+            .is_err());
+        assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
+
+        ytm.end_pin_removal(false);
+        assert!(ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stale_generation_cannot_recreate_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [8u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        let (old_cookie, old_generation) = ytm.session_cookie_with_generation().unwrap();
+        ytm.logout().unwrap();
+        assert!(!vault.exists());
+        assert!(!ytm.save_rotated_cookie(&old_cookie, old_generation, "SAPISID=rot; SID=2".into()));
+        assert!(ytm
+            .save_cookie(
+                Zeroizing::new("SAPISID=antigo; SID=1".to_owned()),
+                old_generation
+            )
+            .is_err());
+        assert!(!vault.exists());
+
+        let generation = ytm.session_generation();
+        assert!(ytm
+            .save_cookie(
+                Zeroizing::new("SAPISID=antigo; SID=1".to_owned()),
+                generation
+            )
+            .is_ok());
+        ytm.lock_vault();
+        assert!(ytm
+            .save_cookie(
+                Zeroizing::new("SAPISID=novo; SID=2".to_owned()),
+                ytm.session_generation()
+            )
+            .is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn logout_races_rotation_without_resurrecting_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [9u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Arc::new(Ytm::open(dir.path(), None, true));
+        ytm.unlock_vault(&key).unwrap();
+        let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+
+        let worker = {
+            let ytm = Arc::clone(&ytm);
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into())
+            })
+        };
+        barrier.wait();
+        ytm.logout().unwrap();
+        let _ = worker.join().unwrap();
+        assert!(!vault.exists(), "logout venceu a rotação");
+        assert!(!ytm.has_cookie());
+        assert!(!ytm.save_rotated_cookie(
+            "SAPISID=rot; SID=2",
+            generation,
+            "SAPISID=velho; SID=1".into()
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adopt_key_migrates_legacy_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [6u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save(&Session::from_cookie("SAPISID=abc; SID=1"))
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, false);
+        ytm.adopt_vault_key(&key).unwrap();
+        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
+        assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
+        ytm.downgrade_vault_to_legacy(&key).unwrap();
+        assert_eq!(vault.kind().unwrap(), VaultKind::Legacy);
     }
 }
