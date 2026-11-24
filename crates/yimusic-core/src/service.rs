@@ -153,6 +153,7 @@ impl Ytm {
     fn bump_session_locked(inner: &mut Inner) {
         inner.client = None;
         inner.generation = inner.generation.wrapping_add(1);
+        inner.revoked = false;
         inner.search_cache.clear();
         inner.members.clear();
         inner.removed.clear();
@@ -322,16 +323,10 @@ impl Ytm {
         self.lock().generation
     }
 
+    #[cfg(test)]
     fn set_session(&self, session: Option<Session>) {
         let mut inner = self.lock();
-        inner.session = session;
-        inner.client = None;
-        inner.generation += 1;
-        inner.revoked = false;
-        inner.search_cache.clear();
-        inner.members.clear();
-        inner.removed.clear();
-        inner.lyrics_cache.clear();
+        Self::install_session_locked(&mut inner, session);
     }
 
     fn mark_revoked(&self, generation: u64) -> bool {
@@ -854,7 +849,9 @@ mod tests {
     fn revoked_marks_session_without_erasing_it() {
         let dir = tempfile::tempdir().unwrap();
         let ytm = Ytm::open(dir.path(), None, false).unwrap();
-        ytm.set_session(Some(Session::Cookie("SAPISID=a; SID=b".into())));
+        ytm.set_session(Some(Session::Cookie(Zeroizing::new(
+            "SAPISID=a; SID=b".to_owned(),
+        ))));
         let generation = ytm.lock().generation;
         assert!(!ytm.is_revoked());
         assert!(ytm.mark_revoked(generation));
