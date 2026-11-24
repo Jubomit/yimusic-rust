@@ -34,6 +34,26 @@ fn browse_id(id: &str) -> CmdResult<&str> {
     ok.then_some(id).ok_or_else(AppError::invalid)
 }
 
+async fn refresh_playlist_snapshot(state: &AppState, playlist_id: &str) {
+    match state.ytm.playlist(playlist_id).await {
+        Ok(data) if data.complete => {
+            state
+                .sync
+                .record_playlist_snapshot_mutated(&data, "playlist");
+        }
+        Ok(_) => {
+            tracing::warn!(
+                "sync: playlist {playlist_id} incompleta após mutação; refresh pendente"
+            );
+            state.sync.record_playlist_mutation(playlist_id);
+        }
+        Err(e) => {
+            tracing::warn!("sync: releitura de {playlist_id} falhou: {e}; refresh pendente");
+            state.sync.record_playlist_mutation(playlist_id);
+        }
+    }
+}
+
 fn video_id(id: &str) -> CmdResult<&str> {
     is_video_id(id).then_some(id).ok_or_else(AppError::invalid)
 }
@@ -142,7 +162,7 @@ pub async fn ytm_playlist_add(
         .ytm
         .playlist_add(pid, vid, force == Some(true))
         .await?;
-    state.sync.record_playlist_mutation(pid);
+    refresh_playlist_snapshot(&state, pid).await;
     Ok(())
 }
 
@@ -164,7 +184,7 @@ pub async fn ytm_playlist_remove(
         .ytm
         .playlist_remove(pid, vid, set_video_id.as_deref())
         .await?;
-    state.sync.record_playlist_mutation(pid);
+    refresh_playlist_snapshot(&state, pid).await;
     Ok(set)
 }
 
@@ -203,7 +223,7 @@ pub async fn ytm_playlist_replace(
             force == Some(true),
         )
         .await?;
-    state.sync.record_playlist_mutation(pid);
+    refresh_playlist_snapshot(&state, pid).await;
     Ok(ReplaceResult {
         old_set_video_id: old_set,
         new_set_video_id: new_set,
@@ -219,7 +239,7 @@ pub async fn ytm_playlist_dedupe(
     guard(&window, &state, "ytm_playlist_dedupe")?;
     let pid = browse_id(&playlist_id)?;
     let removed = state.ytm.playlist_dedupe(pid).await?;
-    state.sync.record_playlist_mutation(pid);
+    refresh_playlist_snapshot(&state, pid).await;
     Ok(removed)
 }
 
@@ -241,7 +261,7 @@ pub async fn ytm_playlist_update(
         .ytm
         .playlist_update(pid, title.as_deref(), description.as_deref())
         .await?;
-    state.sync.record_playlist_mutation(pid);
+    refresh_playlist_snapshot(&state, pid).await;
     Ok(())
 }
 
@@ -271,12 +291,9 @@ pub async fn ytm_playlist_create(
     }
     let id = state.ytm.playlist_create(&title, &video_ids).await?;
     // A playlist nova ainda não tem snapshot em `pending`; relê para gravar
-    // com timestamp de mutação (senão o merge LWW a trataria como leitura).
-    if let Ok(data) = state.ytm.playlist(&id).await {
-        state
-            .sync
-            .record_playlist_snapshot_mutated(&data, "playlist");
-    }
+    // com timestamp de mutação. Falha/leitura incompleta fica pendente para a
+    // próxima leitura completa.
+    refresh_playlist_snapshot(&state, &id).await;
     Ok(id)
 }
 
