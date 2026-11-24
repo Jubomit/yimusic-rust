@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::components::shared::{ArtistLink, CoverImage};
 use crate::components::trackmenu::TrackMenuCtx;
+use crate::downloads::{Downloads, QueueItem};
 use crate::icons::{self, Icon};
 use crate::state::{format_time, Player, Repeat};
 use crate::timeline::use_timeline_drag;
@@ -12,8 +13,6 @@ pub fn PlayerBar() -> Element {
     let mut player = use_context::<Player>();
     let track = player.current.read().clone();
     let playing = *player.playing.read();
-    let duration = *player.duration.read();
-    let current_time = *player.current_time.read();
     let repeat = *player.repeat.read();
     let shuffle = *player.shuffle.read();
     let rate = *player.rate.read();
@@ -21,33 +20,8 @@ pub fn PlayerBar() -> Element {
     let menu = use_context::<TrackMenuCtx>();
     let liked = data.is_liked(&track.id);
     let (like_track, add_track) = (track.clone(), track.clone());
-    let dl = use_context::<crate::downloads::Downloads>();
-    let dl_track = track.clone();
-    let dl_job = dl.job(&track.id);
-    let dl_pct = dl_job.as_ref().filter(|j| j.active()).map(|j| j.percent());
-    let dl_done = dl.is_downloaded(&track.id);
-    let dl_failed = dl_job.as_ref().is_some_and(|j| j.status == "error");
-    let dl_title = match (dl_done, dl_pct) {
-        (true, _) => "Baixada para ouvir offline".to_owned(),
-        (_, Some(p)) => format!("Baixando {p}% — clique para cancelar"),
-        _ if dl_failed => "Falha no download — clique para tentar de novo".to_owned(),
-        _ => "Baixar para ouvir offline".to_owned(),
-    };
-    let dl_label = match (dl_done, dl_pct) {
-        (true, _) => "Baixada para ouvir offline".to_owned(),
-        (_, Some(p)) => format!("Baixando {p}%, clique para cancelar"),
-        _ => "Baixar para ouvir offline".to_owned(),
-    };
     let vol = player.shown_volume();
     let vol_pct = (vol * 100.0).round();
-    let drag = use_timeline_drag(true);
-    let shown_time = drag.shown(current_time);
-    let progress = if duration > 0.0 {
-        shown_time / duration * 100.0
-    } else {
-        0.0
-    };
-    let tooltip = drag.drag_time.read().filter(|_| duration > 0.0);
     let accent = if track.color.is_empty() {
         "#ff0033".to_owned()
     } else {
@@ -118,26 +92,7 @@ pub fn PlayerBar() -> Element {
                         onclick: move |_| data.toggle_like(&like_track),
                         Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
-                    button {
-                        class: if dl_done { "like-btn download-btn downloaded" } else { "like-btn download-btn" },
-                        title: "{dl_title}",
-                        "aria-label": "{dl_label}",
-                        disabled: !has_track || dl_done,
-                        onclick: move |_| {
-                            if dl_pct.is_some() {
-                                dl.cancel(dl_track.id.clone());
-                            } else {
-                                dl.download(dl_track.clone(), false);
-                            }
-                        },
-                        if let Some(p) = dl_pct {
-                            span { class: "download-pct", "{p}%" }
-                        } else if dl_done {
-                            Icon { svg: icons::CHECK, size: 18 }
-                        } else {
-                            Icon { svg: icons::DOWNLOAD, size: 18 }
-                        }
-                    }
+                    TrackDownloadButton { track: track.clone() }
                     button { class: "quick-pip-btn", title: "Adicionar à playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                     }
@@ -179,47 +134,7 @@ pub fn PlayerBar() -> Element {
                         Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 18 }
                     }
                 }
-                div { class: "player-timeline-row",
-                    span { class: "time-display", "{format_time(shown_time)}" }
-                    div {
-                        class: "timeline-track-wrapper",
-                        role: "slider",
-                        tabindex: "0",
-                        "aria-label": "Posição na faixa",
-                        "aria-valuemin": "0",
-                        "aria-valuemax": "{duration.round()}",
-                        "aria-valuenow": "{current_time.round()}",
-                        "aria-valuetext": "{format_time(current_time)} de {format_time(duration)}",
-                        onpointerdown: move |e| drag.down(&e, duration),
-                        onpointermove: move |e| drag.moved(&e, duration),
-                        onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
-                        onpointercancel: move |_| drag.cancel(),
-                        onpointerleave: move |_| drag.leave(),
-                        onkeydown: move |e| {
-                            if duration <= 0.0 { return; }
-                            let step = if e.modifiers().shift() { 15.0 } else { 5.0 };
-                            let t = match e.key() {
-                                Key::ArrowRight => current_time + step,
-                                Key::ArrowLeft => current_time - step,
-                                Key::Home => 0.0,
-                                Key::End => duration - 1.0,
-                                _ => return,
-                            };
-                            e.prevent_default();
-                            e.stop_propagation();
-                            player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
-                        },
-                        div { class: "timeline-track-bg",
-                            div { class: "timeline-progress-fill", style: "width: {progress}%;",
-                                div { class: "timeline-scrubber-handle" }
-                            }
-                            if let Some(t) = tooltip {
-                                div { class: "timeline-tooltip", style: "left: {t / duration * 100.0}%;", "{format_time(t)}" }
-                            }
-                        }
-                    }
-                    span { class: "time-display duration", "{format_time(duration)}" }
-                }
+                PlayerTimeline {}
             }
 
             div { class: "player-tools-group",
@@ -268,9 +183,10 @@ pub fn PlayerBar() -> Element {
                         style: "--volume-percent: {vol * 100.0}%;",
                         oninput: move |e| {
                             if let Ok(v) = e.value().parse::<f64>() {
-                                player.change_volume(v);
+                                player.preview_volume(v);
                             }
                         },
+                        onchange: move |_| player.commit_volume(),
                         onkeydown: move |e| {
                             if !e.modifiers().shift() { return; }
                             let delta = match e.key() {
@@ -285,6 +201,113 @@ pub fn PlayerBar() -> Element {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Só este botão assina o progresso dos downloads; a PlayerBar inteira não
+/// re-renderiza a cada atualização da fila.
+#[component]
+fn TrackDownloadButton(track: yimusic_types::Track) -> Element {
+    let dl = use_context::<Downloads>();
+    let id = track.id.clone();
+    let job = dl.job(&id);
+    let done = dl.is_downloaded(&id);
+    let pct = job.as_ref().filter(|j| j.active()).map(QueueItem::percent);
+    let failed = job.as_ref().is_some_and(|j| j.status == "error");
+    let title = match (done, pct) {
+        (true, _) => "Baixada para ouvir offline".to_owned(),
+        (_, Some(p)) => format!("Baixando {p}% — clique para cancelar"),
+        _ if failed => "Falha no download — clique para tentar de novo".to_owned(),
+        _ => "Baixar para ouvir offline".to_owned(),
+    };
+    let label = match (done, pct) {
+        (true, _) => "Baixada para ouvir offline".to_owned(),
+        (_, Some(p)) => format!("Baixando {p}%, clique para cancelar"),
+        _ => "Baixar para ouvir offline".to_owned(),
+    };
+    let click_track = track.clone();
+    rsx! {
+        button {
+            class: if done { "like-btn download-btn downloaded" } else { "like-btn download-btn" },
+            title: "{title}",
+            "aria-label": "{label}",
+            disabled: id.is_empty() || done,
+            onclick: move |_| {
+                if pct.is_some() {
+                    dl.cancel(click_track.id.clone());
+                } else {
+                    dl.download(click_track.clone(), false);
+                }
+            },
+            if let Some(p) = pct {
+                span { class: "download-pct", "{p}%" }
+            } else if done {
+                Icon { svg: icons::CHECK, size: 18 }
+            } else {
+                Icon { svg: icons::DOWNLOAD, size: 18 }
+            }
+        }
+    }
+}
+
+/// Isola o relógio de reprodução: `current_time` muda ~4×/s e antes forçava o
+/// diff da PlayerBar inteira.
+#[component]
+fn PlayerTimeline() -> Element {
+    let mut player = use_context::<Player>();
+    let duration = *player.duration.read();
+    let current_time = *player.current_time.read();
+    let drag = use_timeline_drag(true);
+    let shown_time = drag.shown(current_time);
+    let progress = if duration > 0.0 {
+        shown_time / duration * 100.0
+    } else {
+        0.0
+    };
+    let tooltip = drag.drag_time.read().filter(|_| duration > 0.0);
+    rsx! {
+        div { class: "player-timeline-row",
+            span { class: "time-display", "{format_time(shown_time)}" }
+            div {
+                class: "timeline-track-wrapper",
+                role: "slider",
+                tabindex: "0",
+                "aria-label": "Posição na faixa",
+                "aria-valuemin": "0",
+                "aria-valuemax": "{duration.round()}",
+                "aria-valuenow": "{current_time.round()}",
+                "aria-valuetext": "{format_time(current_time)} de {format_time(duration)}",
+                onpointerenter: move |e| drag.enter(&e),
+                onpointerdown: move |e| drag.down(&e, duration),
+                onpointermove: move |e| drag.moved(&e, duration),
+                onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
+                onpointercancel: move |_| drag.cancel(),
+                onpointerleave: move |_| drag.leave(),
+                onkeydown: move |e| {
+                    if duration <= 0.0 { return; }
+                    let step = if e.modifiers().shift() { 15.0 } else { 5.0 };
+                    let t = match e.key() {
+                        Key::ArrowRight => current_time + step,
+                        Key::ArrowLeft => current_time - step,
+                        Key::Home => 0.0,
+                        Key::End => duration - 1.0,
+                        _ => return,
+                    };
+                    e.prevent_default();
+                    e.stop_propagation();
+                    player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
+                },
+                div { class: "timeline-track-bg",
+                    div { class: "timeline-progress-fill", style: "width: {progress}%;",
+                        div { class: "timeline-scrubber-handle" }
+                    }
+                    if let Some(t) = tooltip {
+                        div { class: "timeline-tooltip", style: "left: {t / duration * 100.0}%;", "{format_time(t)}" }
+                    }
+                }
+            }
+            span { class: "time-display duration", "{format_time(duration)}" }
         }
     }
 }

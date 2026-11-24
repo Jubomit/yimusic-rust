@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -61,32 +62,29 @@ pub struct DlState {
 }
 
 impl DlState {
-    fn structure(&self) -> String {
-        let tracks: Vec<&str> = self.tracks.iter().map(|t| t.id.as_str()).collect();
-        let queue: Vec<String> = self
-            .queue
-            .iter()
-            .map(|q| {
-                format!(
-                    "{}:{}:{}:{}:{}",
-                    q.id,
-                    q.status,
-                    !q.error.is_empty(),
-                    q.retrying,
-                    q.retry_attempt
-                )
+    /// Mudanças que exigem novo diff da biblioteca/fila: ids, status e erros.
+    /// Progresso, contagem regressiva e bytes ficam no sinal leve de progresso.
+    fn same_structure(&self, other: &Self) -> bool {
+        self.total_bytes == other.total_bytes
+            && self.migration.running == other.migration.running
+            && self.migration.done == other.migration.done
+            && self.migration.borrowed == other.migration.borrowed
+            && self.migration.error == other.migration.error
+            && self.tracks.len() == other.tracks.len()
+            && self.tracks.iter().zip(&other.tracks).all(|(a, b)| {
+                a.id == b.id && a.title == b.title && a.cover == b.cover && a.artist == b.artist
             })
-            .collect();
-        format!(
-            "{}|{}|{}|{}:{}:{}:{}",
-            self.total_bytes,
-            tracks.join(","),
-            queue.join(","),
-            self.migration.running,
-            self.migration.done,
-            self.migration.borrowed,
-            self.migration.error
-        )
+            && self.queue.len() == other.queue.len()
+            && self.queue.iter().zip(&other.queue).all(|(a, b)| {
+                a.id == b.id
+                    && a.title == b.title
+                    && a.cover == b.cover
+                    && a.status == b.status
+                    && a.error == b.error
+                    && a.retrying == b.retrying
+                    && a.retry_attempt == b.retry_attempt
+                    && a.retry_total == b.retry_total
+            })
     }
 }
 
@@ -98,7 +96,8 @@ struct AddResult {
 
 #[derive(Clone, Copy)]
 pub struct Downloads {
-    pub state: Signal<DlState>,
+    pub state: Signal<Rc<DlState>>,
+    pub progress: Signal<Rc<Vec<QueueItem>>>,
     pub ids: Signal<HashSet<String>>,
     pub queued: Signal<HashSet<String>>,
     pub loading: Signal<bool>,
@@ -138,7 +137,8 @@ pub fn should_show_empty(loading: bool, failed: bool, total: usize, queue_empty:
 impl Downloads {
     pub fn new(toasts: Toasts) -> Self {
         Self {
-            state: Signal::new(DlState::default()),
+            state: Signal::new(Rc::new(DlState::default())),
+            progress: Signal::new(Rc::new(Vec::new())),
             ids: Signal::new(HashSet::new()),
             queued: Signal::new(HashSet::new()),
             loading: Signal::new(true),
@@ -186,7 +186,7 @@ impl Downloads {
     }
 
     fn receive(mut self, next: DlState) {
-        if next.structure() != self.state.peek().structure() {
+        if !self.state.peek().same_structure(&next) {
             self.commit(next);
             return;
         }
@@ -197,10 +197,16 @@ impl Downloads {
                 crate::dom::sleep_ms(500).await;
                 self.flush_scheduled.set(false);
                 let pending = self.pending.write().take();
-                if let Some(s) = pending {
-                    self.commit(s);
+                if let Some(pending) = pending {
+                    self.commit_progress(pending.queue);
                 }
             });
+        }
+    }
+    fn commit_progress(mut self, queue: Vec<QueueItem>) {
+        let queue = Rc::new(queue);
+        if **self.progress.peek() != *queue {
+            self.progress.set(queue);
         }
     }
 
@@ -215,7 +221,8 @@ impl Downloads {
         if *self.queued.peek() != queued {
             self.queued.set(queued);
         }
-        self.state.set(s);
+        self.commit_progress(s.queue.clone());
+        self.state.set(Rc::new(s));
     }
 
     pub fn is_downloaded(&self, id: &str) -> bool {
@@ -227,7 +234,7 @@ impl Downloads {
     }
 
     pub fn job(&self, id: &str) -> Option<QueueItem> {
-        self.state.read().queue.iter().find(|q| q.id == id).cloned()
+        self.progress.read().iter().find(|q| q.id == id).cloned()
     }
 
     pub fn download(self, track: Track, silent: bool) {
@@ -407,7 +414,36 @@ mod tests {
         .unwrap();
         assert!(state.migration.running && state.migration.borrowed);
         assert_eq!(state.migration.error, "x");
-        assert!(state.structure().contains("true:false:true:x"));
+        let mut other = state.clone();
+        assert!(state.same_structure(&other));
+        other.migration.copied = 99;
+        assert!(
+            state.same_structure(&other),
+            "contador de cópias é progresso, não estrutura"
+        );
+        other.migration.running = false;
+        assert!(!state.same_structure(&other));
+    }
+
+    #[test]
+    fn progress_only_does_not_change_structure() {
+        let mut a: DlState = serde_json::from_str(
+            r#"{"tracks":[],"queue":[{"id":"a","status":"downloading","progress":0.1,
+                "receivedBytes":10,"expectedBytes":100,"retryInSeconds":7}],"totalBytes":0}"#,
+        )
+        .unwrap();
+        let mut b = a.clone();
+        b.queue[0].progress = 0.5;
+        b.queue[0].received_bytes = 50;
+        b.queue[0].retry_in_seconds = 3;
+        assert!(
+            a.same_structure(&b),
+            "progresso puro não é mudança estrutural"
+        );
+        b.queue[0].status = "error".into();
+        assert!(!a.same_structure(&b));
+        a.queue[0].status = "done".into();
+        assert!(!a.same_structure(&b));
     }
 
     #[test]

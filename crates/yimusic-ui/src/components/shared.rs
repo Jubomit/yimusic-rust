@@ -305,6 +305,12 @@ pub struct RowCtx {
     pub playlist_id: String,
 }
 
+/// Faixas repetidas na mesma playlist precisam de chave única: o id do vídeo
+/// sozinho faz o diff keyed trocar/hover no item errado.
+fn track_row_key(track: &Track, index: usize) -> String {
+    format!("{}-{index}", track.id)
+}
+
 #[component]
 pub fn TrackRow(
     track: Track,
@@ -701,7 +707,12 @@ pub fn VirtualTrackList(
         return rsx! {
             div { class: "tracks-list", role: "list", "aria-label": "{label}",
                 for (i, t) in tracks.iter().enumerate() {
-                    TrackRow { key: "{t.id}", track: t.clone(), queue: queue.clone(), index: i, total, row_ctx: row_ctx.clone() }
+                    {
+                        let key = track_row_key(t, i);
+                        rsx! {
+                            TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: i, total, row_ctx: row_ctx.clone() }
+                        }
+                    }
                 }
             }
         };
@@ -722,7 +733,13 @@ pub fn VirtualTrackList(
                 wrap.set(Some(e.as_web_event()));
             },
             for (i, t) in tracks[start..end].iter().enumerate() {
-                TrackRow { key: "{t.id}", track: t.clone(), queue: queue.clone(), index: start + i, total, row_ctx: row_ctx.clone() }
+                {
+                    let at = start + i;
+                    let key = track_row_key(t, at);
+                    rsx! {
+                        TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: at, total, row_ctx: row_ctx.clone() }
+                    }
+                }
             }
         }
     }
@@ -1024,4 +1041,24 @@ pub fn use_hero_accent(cover: String) -> String {
         });
     }));
     accent()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_tracks_get_distinct_row_keys() {
+        let track = Track {
+            id: "abc".into(),
+            ..Track::empty()
+        };
+        assert_eq!(track_row_key(&track, 0), "abc-0");
+        assert_eq!(track_row_key(&track, 1), "abc-1");
+        assert_ne!(
+            track_row_key(&track, 0),
+            track_row_key(&track, 1),
+            "mesma faixa repetida não pode compartilhar a chave"
+        );
+    }
 }

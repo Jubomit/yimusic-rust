@@ -1,9 +1,10 @@
 
 .glass-panel {
   background: var(--ov-03);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(14px);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-lg);
+  contain: paint;
 }
 
 .content-section {

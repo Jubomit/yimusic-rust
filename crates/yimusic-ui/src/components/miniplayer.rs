@@ -23,30 +23,10 @@ pub fn MiniPlayer() -> Element {
     let mut player = use_context::<Player>();
     let data = use_context::<UserData>();
     let menu = use_context::<TrackMenuCtx>();
-    let drag = use_timeline_drag(false);
     let track = player.current.read().clone();
     let playing = *player.playing.read();
     let muted = *player.muted.read();
-    let duration = *player.duration.read();
-    let current = *player.current_time.read();
-    let shown = drag.shown(current);
-    let progress = if duration > 0.0 {
-        (shown / duration * 100.0).min(100.0)
-    } else {
-        0.0
-    };
     let liked = data.is_liked(&track.id);
-    let lyr = player.lyrics.read().clone();
-    let lyric = (lyr.id == track.id)
-        .then(|| {
-            active_index(
-                &lyr.lines,
-                lyr.synced,
-                current + player.lyric_offset(&track.id),
-            )
-        })
-        .flatten()
-        .map(|i| lyr.lines[i].text.clone());
     let accent = if track.color.is_empty() {
         "#ff0033".to_owned()
     } else {
@@ -64,9 +44,7 @@ pub fn MiniPlayer() -> Element {
                     div { class: "mini-logo", "data-tauri-drag-region": "true",
                         span { class: "mini-dot" }
                         span { "data-tauri-drag-region": "true", "YiMusic Mini" }
-                        if duration > 0.0 {
-                            span { class: "mini-time-readout", "{format_time(shown)} / {format_time(duration)}" }
-                        }
+                        MiniTimeReadout {}
                     }
                     div { class: "mini-top-actions", ondoubleclick: move |e| e.stop_propagation(),
                         button {
@@ -113,11 +91,7 @@ pub fn MiniPlayer() -> Element {
                     }
                     div { class: "mini-details",
                         h4 { class: "mini-title", title: "{track.title}", "{track.title}" }
-                        if let Some(line) = lyric {
-                            p { class: "mini-artist mini-lyric", title: "{line}", "{line}" }
-                        } else {
-                            p { class: "mini-artist", ArtistLink { track: track.clone() } }
-                        }
+                        MiniLyric { track: track.clone() }
                         div { class: "mini-controls-row",
                             button {
                                 r#type: "button",
@@ -168,23 +142,72 @@ pub fn MiniPlayer() -> Element {
                         }
                     }
                 }
-                div {
-                    class: "mini-progress-bar",
-                    role: "slider",
-                    tabindex: "0",
-                    "aria-label": "Posição na faixa",
-                    "aria-valuemin": "0",
-                    "aria-valuemax": "{duration.round()}",
-                    "aria-valuenow": "{current.round()}",
-                    "aria-valuetext": "{format_time(current)} de {format_time(duration)}",
-                    onpointerdown: move |e| drag.down(&e, duration),
-                    onpointermove: move |e| drag.moved(&e, duration),
-                    onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
-                    onpointercancel: move |_| drag.cancel(),
-                    onpointerleave: move |_| drag.leave(),
-                    div { class: "mini-progress-fill", style: "width: {progress}%;" }
-                }
+                MiniProgress {}
             }
+        }
+    }
+}
+
+#[component]
+fn MiniTimeReadout() -> Element {
+    let player = use_context::<Player>();
+    let duration = *player.duration.read();
+    if duration <= 0.0 {
+        return rsx! {};
+    }
+    let current = *player.current_time.read();
+    rsx! {
+        span { class: "mini-time-readout", "{format_time(current)} / {format_time(duration)}" }
+    }
+}
+
+#[component]
+fn MiniProgress() -> Element {
+    let mut player = use_context::<Player>();
+    let duration = *player.duration.read();
+    let current = *player.current_time.read();
+    let drag = use_timeline_drag(false);
+    let shown = drag.shown(current);
+    let progress = if duration > 0.0 {
+        (shown / duration * 100.0).min(100.0)
+    } else {
+        0.0
+    };
+    rsx! {
+        div {
+            class: "mini-progress-bar",
+            role: "slider",
+            tabindex: "0",
+            "aria-label": "Posição na faixa",
+            "aria-valuemin": "0",
+            "aria-valuemax": "{duration.round()}",
+            "aria-valuenow": "{current.round()}",
+            "aria-valuetext": "{format_time(current)} de {format_time(duration)}",
+            onpointerdown: move |e| drag.down(&e, duration),
+            onpointermove: move |e| drag.moved(&e, duration),
+            onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
+            onpointercancel: move |_| drag.cancel(),
+            onpointerleave: move |_| drag.leave(),
+            div { class: "mini-progress-fill", style: "width: {progress}%;" }
+        }
+    }
+}
+
+#[component]
+fn MiniLyric(track: yimusic_types::Track) -> Element {
+    let player = use_context::<Player>();
+    let lyr = player.lyrics.read().clone();
+    let line = if lyr.id == track.id {
+        let time = *player.current_time.read() + player.lyric_offset(&track.id);
+        active_index(&lyr.lines, lyr.synced, time).map(|i| lyr.lines[i].text.clone())
+    } else {
+        None
+    };
+    rsx! {
+        if let Some(line) = line {
+            p { class: "mini-artist mini-lyric", title: "{line}", "{line}" }
+        } else {
+            p { class: "mini-artist", ArtistLink { track: track.clone() } }
         }
     }
 }

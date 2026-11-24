@@ -115,6 +115,7 @@ pub fn EqualizerModal() -> Element {
                                 player.update_eq(|s| s.preamp = v.clamp(-12.0, 12.0));
                             }
                         },
+                        onchange: move |_| player.commit_eq(),
                         "aria-label": "Pré-amplificador",
                         "aria-valuetext": "{format_db(eq.preamp)}",
                         class: "eq-preamp-range",
@@ -124,7 +125,10 @@ pub fn EqualizerModal() -> Element {
                         class: "eq-preamp-zero",
                         disabled: eq.preamp == 0.0,
                         title: "Zerar pré-amp",
-                        onclick: move |_| player.update_eq(|s| s.preamp = 0.0),
+                        onclick: move |_| {
+                            player.update_eq(|s| s.preamp = 0.0);
+                            player.commit_eq();
+                        },
                         "0 dB"
                     }
                 }
@@ -144,6 +148,7 @@ pub fn EqualizerModal() -> Element {
                                             player.update_eq(|s| s.set_gain(i, v));
                                         }
                                     },
+                                    onchange: move |_| player.commit_eq(),
                                     "aria-label": "{label} ({sub})",
                                     "aria-valuetext": "{format_db(eq.gains[i])}",
                                     class: "eq-vertical-range",
@@ -177,6 +182,7 @@ pub fn EqualizerModal() -> Element {
                                 let mut saved = None;
                                 player.update_eq(|s| saved = s.save_custom(&raw, id));
                                 if let Some(n) = saved {
+                                    player.commit_eq();
                                     name.set(String::new());
                                     saving.set(false);
                                     toasts.show(format!("Preset “{n}” salvo"), Kind::Success);
@@ -209,9 +215,12 @@ pub fn EqualizerModal() -> Element {
                                 key: "{key}",
                                 r#type: "button",
                                 class: if eq.preset == key { "preset-btn active" } else { "preset-btn" },
-                                onclick: move |_| player.update_eq(|s| {
-                                    s.apply(key);
-                                }),
+                                onclick: move |_| {
+                                    player.update_eq(|s| {
+                                        s.apply(key);
+                                    });
+                                    player.commit_eq();
+                                },
                                 "{label}"
                             }
                         }
@@ -230,9 +239,12 @@ pub fn EqualizerModal() -> Element {
                                                 button {
                                                     r#type: "button",
                                                     class: "preset-custom-apply",
-                                                    onclick: move |_| player.update_eq(|s| {
-                                                        s.apply(&key);
-                                                    }),
+                                                    onclick: move |_| {
+                                                        player.update_eq(|s| {
+                                                            s.apply(&key);
+                                                        });
+                                                        player.commit_eq();
+                                                    },
                                                     "{cp.name}"
                                                 }
                                                 button {
@@ -242,6 +254,7 @@ pub fn EqualizerModal() -> Element {
                                                     title: "Excluir preset {cp.name}",
                                                     onclick: move |_| {
                                                         player.update_eq(|s| s.delete_custom(&id));
+                                                        player.commit_eq();
                                                         toasts.show(format!("Preset “{n}” excluído"), Kind::Info);
                                                     },
                                                     Icon { svg: icons::TRASH2, size: 12 }
@@ -258,9 +271,12 @@ pub fn EqualizerModal() -> Element {
                     button {
                         r#type: "button",
                         class: "eq-reset-btn",
-                        onclick: move |_| player.update_eq(|s| {
-                            s.apply("flat");
-                        }),
+                        onclick: move |_| {
+                            player.update_eq(|s| {
+                                s.apply("flat");
+                            });
+                            player.commit_eq();
+                        },
                         Icon { svg: icons::ROTATE_CCW, size: 14 }
                         span { "Restaurar para Plano" }
                     }

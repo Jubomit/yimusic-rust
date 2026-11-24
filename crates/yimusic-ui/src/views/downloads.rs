@@ -96,7 +96,6 @@ pub fn DownloadsView() -> Element {
     let (v1, v2) = (visible.clone(), visible.clone());
     let q_text = query();
     let size = format_bytes(state.total_bytes);
-    let active_jobs = state.queue.iter().filter(|q| q.status != "error").count();
     let clear_state = clear();
     let saved = if total == 1 {
         "música salva"
@@ -194,29 +193,7 @@ pub fn DownloadsView() -> Element {
                     }
                 }
             }
-            if !state.queue.is_empty() {
-                section { class: "downloads-queue-panel", "aria-label": "Fila de downloads",
-                    div { class: "downloads-queue-header",
-                        div { class: "downloads-queue-title",
-                            if active_jobs > 0 {
-                                Icon { svg: icons::LOADER2, size: 15, class: "animate-spin" }
-                            } else {
-                                Icon { svg: icons::DOWNLOAD_CLOUD, size: 15 }
-                            }
-                            span { "Fila de Downloads ({state.queue.len()})" }
-                        }
-                        button { r#type: "button", class: "storage-btn", onclick: move |_| dl.cancel("all".into()),
-                            Icon { svg: icons::X, size: 14 }
-                            span { if active_jobs > 0 { "Cancelar fila" } else { "Limpar fila" } }
-                        }
-                    }
-                    div { class: "downloads-queue-list custom-scrollbar",
-                        for item in state.queue.iter().cloned() {
-                            QueueRow { key: "{item.id}", item }
-                        }
-                    }
-                }
-            }
+            DownloadsQueuePanel {}
             if total > 0 {
                 if let Some(err) = error.as_ref() {
                     div { class: "downloads-offline-banner downloads-error-banner", role: "alert",
@@ -262,6 +239,39 @@ pub fn DownloadsView() -> Element {
                         text: "Use o menu (⋯) de qualquer música, clique em “Baixar” numa playlist ou ative “Baixar ao ouvir” acima.",
                         action: Some(("Explorar músicas".to_owned(), EventHandler::new(move |_| nav.tab.set(Tab::Explore)))),
                     }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DownloadsQueuePanel() -> Element {
+    let dl = use_context::<Downloads>();
+    let queue = dl.progress.read().clone();
+    if queue.is_empty() {
+        return rsx! {};
+    }
+    let active_jobs = queue.iter().filter(|q| q.status != "error").count();
+    rsx! {
+        section { class: "downloads-queue-panel", "aria-label": "Fila de downloads",
+            div { class: "downloads-queue-header",
+                div { class: "downloads-queue-title",
+                    if active_jobs > 0 {
+                        Icon { svg: icons::LOADER2, size: 15, class: "animate-spin" }
+                    } else {
+                        Icon { svg: icons::DOWNLOAD_CLOUD, size: 15 }
+                    }
+                    span { "Fila de Downloads ({queue.len()})" }
+                }
+                button { r#type: "button", class: "storage-btn", onclick: move |_| dl.cancel("all".into()),
+                    Icon { svg: icons::X, size: 14 }
+                    span { if active_jobs > 0 { "Cancelar fila" } else { "Limpar fila" } }
+                }
+            }
+            div { class: "downloads-queue-list custom-scrollbar",
+                for item in queue.iter().cloned() {
+                    QueueRow { key: "{item.id}", item }
                 }
             }
         }

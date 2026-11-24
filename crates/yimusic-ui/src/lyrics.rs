@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -16,7 +18,7 @@ pub const FONT_MAX: f64 = 48.0;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LyricsState {
     pub id: String,
-    pub lines: Vec<LyricLine>,
+    pub lines: Rc<Vec<LyricLine>>,
     pub synced: bool,
     pub loading: bool,
 }
@@ -155,7 +157,7 @@ impl Player {
             if lyrics.peek().id == t.id {
                 lyrics.set(LyricsState {
                     id: t.id.clone(),
-                    lines: res.lines,
+                    lines: Rc::new(res.lines),
                     synced: res.synced,
                     loading: false,
                 });

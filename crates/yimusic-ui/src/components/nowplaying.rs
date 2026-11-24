@@ -1,4 +1,7 @@
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use yimusic_types::LyricLine;
 
 use crate::components::shared::ArtistLink;
 use crate::components::trackmenu::TrackMenuCtx;
@@ -27,17 +30,8 @@ pub fn NowPlaying() -> Element {
     let menu = use_context::<TrackMenuCtx>();
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let mut broken = use_signal(String::new);
-    let drag = use_timeline_drag(false);
     let track = player.current.read().clone();
     let playing = *player.playing.read();
-    let duration = *player.duration.read();
-    let current = *player.current_time.read();
-    let shown = drag.shown(current);
-    let progress = if duration > 0.0 {
-        shown / duration * 100.0
-    } else {
-        0.0
-    };
     let repeat = *player.repeat.read();
     let shuffle = *player.shuffle.read();
     let rate = *player.rate.read();
@@ -53,25 +47,17 @@ pub fn NowPlaying() -> Element {
     };
     let lyr = player.lyrics.read().clone();
     let ready = lyr.id == track.id;
-    let lines = if ready { lyr.lines.clone() } else { Vec::new() };
+    let lines = if ready {
+        lyr.lines.clone()
+    } else {
+        Default::default()
+    };
     let synced = ready && lyr.synced;
     let offset = player.lyric_offset(&track.id);
-    let active = active_index(&lines, synced, current + offset);
     let font = *player.lyrics_font.read();
     let cover_ok = !track.cover.is_empty() && broken() != track.cover;
-
-    use_effect(use_reactive!(|active| {
-        if active.is_some() {
-            dom::scroll_center(LYRICS_ID, ".np-line.active");
-        }
-    }));
-    let tid = track.id.clone();
-    use_effect(use_reactive!(|tid| {
-        let _ = tid;
-        if let Some(el) = dom::element_by_id(LYRICS_ID) {
-            el.set_scroll_top(0);
-        }
-    }));
+    let has_track = !track.id.is_empty();
+    let loading = has_track && (!ready || lyr.loading);
 
     let (t1, t2, cover) = (track.clone(), track.clone(), track.cover.clone());
     let pct = (vol * 100.0).round();
@@ -106,40 +92,7 @@ pub fn NowPlaying() -> Element {
                             p { class: "np-album", "{track.album}" }
                         }
                     }
-                    div { class: "np-seek",
-                        span { class: "np-time", "{format_time(shown)}" }
-                        div {
-                            class: "np-seek-track",
-                            role: "slider",
-                            tabindex: "0",
-                            "aria-label": "Posição na faixa",
-                            "aria-valuemin": "0",
-                            "aria-valuemax": "{duration.round()}",
-                            "aria-valuenow": "{current.round()}",
-                            "aria-valuetext": "{format_time(current)} de {format_time(duration)}",
-                            onpointerdown: move |e| drag.down(&e, duration),
-                            onpointermove: move |e| drag.moved(&e, duration),
-                            onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
-                            onpointercancel: move |_| drag.cancel(),
-                            onpointerleave: move |_| drag.leave(),
-                            onkeydown: move |e| {
-                                if duration <= 0.0 { return; }
-                                let step = if e.modifiers().shift() { 15.0 } else { 5.0 };
-                                let t = match e.key() {
-                                    Key::ArrowRight => current + step,
-                                    Key::ArrowLeft => current - step,
-                                    Key::Home => 0.0,
-                                    Key::End => duration - 1.0,
-                                    _ => return,
-                                };
-                                e.prevent_default();
-                                e.stop_propagation();
-                                player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
-                            },
-                            div { class: "np-seek-fill", style: "width: {progress}%;" }
-                        }
-                        span { class: "np-time", "{format_time(duration)}" }
-                    }
+                    NpSeek {}
                     div { class: "np-controls",
                         button { class: if shuffle { "np-btn active" } else { "np-btn" }, title: "Aleatório", onclick: move |_| player.toggle_shuffle(),
                             Icon { svg: icons::SHUFFLE, size: 19 }
@@ -187,51 +140,134 @@ pub fn NowPlaying() -> Element {
                                 style: "--volume-percent: {vol * 100.0}%;",
                                 oninput: move |e| {
                                     if let Ok(v) = e.value().parse::<f64>() {
-                                        player.change_volume(v);
+                                        player.preview_volume(v);
                                     }
                                 },
+                                onchange: move |_| player.commit_volume(),
                             }
                         }
                     }
                 }
-                aside { class: "np-lyrics custom-scrollbar", id: LYRICS_ID, style: "--lyrics-font-size: {font}px;",
-                    if lines.is_empty() {
-                        div { class: "np-no-lyrics",
-                            Icon { svg: icons::MUSIC, size: 40 }
-                            p {
-                                if !track.id.is_empty() && (!ready || lyr.loading) {
-                                    "Buscando letra..."
-                                } else if !track.id.is_empty() {
-                                    "Nenhuma letra disponível."
-                                } else {
-                                    "Nenhuma faixa em reprodução."
-                                }
-                            }
+                NpLyrics { lines: lines.clone(), synced, offset, track_id: track.id.clone(), font, loading, has_track }
+            }
+        }
+    }
+}
+
+#[component]
+fn NpSeek() -> Element {
+    let mut player = use_context::<Player>();
+    let duration = *player.duration.read();
+    let current = *player.current_time.read();
+    let drag = use_timeline_drag(false);
+    let shown = drag.shown(current);
+    let progress = if duration > 0.0 {
+        shown / duration * 100.0
+    } else {
+        0.0
+    };
+    rsx! {
+        div { class: "np-seek",
+            span { class: "np-time", "{format_time(shown)}" }
+            div {
+                class: "np-seek-track",
+                role: "slider",
+                tabindex: "0",
+                "aria-label": "Posição na faixa",
+                "aria-valuemin": "0",
+                "aria-valuemax": "{duration.round()}",
+                "aria-valuenow": "{current.round()}",
+                "aria-valuetext": "{format_time(current)} de {format_time(duration)}",
+                onpointerenter: move |e| drag.enter(&e),
+                onpointerdown: move |e| drag.down(&e, duration),
+                onpointermove: move |e| drag.moved(&e, duration),
+                onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
+                onpointercancel: move |_| drag.cancel(),
+                onpointerleave: move |_| drag.leave(),
+                onkeydown: move |e| {
+                    if duration <= 0.0 { return; }
+                    let step = if e.modifiers().shift() { 15.0 } else { 5.0 };
+                    let t = match e.key() {
+                        Key::ArrowRight => current + step,
+                        Key::ArrowLeft => current - step,
+                        Key::Home => 0.0,
+                        Key::End => duration - 1.0,
+                        _ => return,
+                    };
+                    e.prevent_default();
+                    e.stop_propagation();
+                    player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
+                },
+                div { class: "np-seek-fill", style: "width: {progress}%;" }
+            }
+            span { class: "np-time", "{format_time(duration)}" }
+        }
+    }
+}
+
+#[component]
+fn NpLyrics(
+    lines: Rc<Vec<LyricLine>>,
+    synced: bool,
+    offset: f64,
+    track_id: String,
+    font: f64,
+    loading: bool,
+    has_track: bool,
+) -> Element {
+    let mut player = use_context::<Player>();
+    let active = active_index(&lines, synced, *player.current_time.read() + offset);
+
+    use_effect(use_reactive!(|active| {
+        if active.is_some() {
+            dom::scroll_center(LYRICS_ID, ".np-line.active");
+        }
+    }));
+    use_effect(use_reactive!(|track_id| {
+        let _ = track_id;
+        if let Some(el) = dom::element_by_id(LYRICS_ID) {
+            el.set_scroll_top(0);
+        }
+    }));
+
+    rsx! {
+        aside { class: "np-lyrics custom-scrollbar", id: LYRICS_ID, style: "--lyrics-font-size: {font}px;",
+            if lines.is_empty() {
+                div { class: "np-no-lyrics",
+                    Icon { svg: icons::MUSIC, size: 40 }
+                    p {
+                        if has_track && loading {
+                            "Buscando letra..."
+                        } else if has_track {
+                            "Nenhuma letra disponível."
+                        } else {
+                            "Nenhuma faixa em reprodução."
                         }
-                    } else {
-                        for (i, line) in lines.iter().cloned().enumerate() {
-                            {
-                                let class = if !synced {
-                                    "np-line plain"
-                                } else if Some(i) == active {
-                                    "np-line active"
-                                } else if active.is_some_and(|a| i < a) {
-                                    "np-line past"
-                                } else {
-                                    "np-line"
-                                };
-                                rsx! {
-                                    p {
-                                        key: "{i}",
-                                        class,
-                                        onclick: move |_| {
-                                            if synced {
-                                                player.seek_to((line.time - offset).max(0.0));
-                                            }
-                                        },
-                                        "{line.text}"
+                    }
+                }
+            } else {
+                for (i, line) in lines.iter().enumerate() {
+                    {
+                        let class = if !synced {
+                            "np-line plain"
+                        } else if Some(i) == active {
+                            "np-line active"
+                        } else if active.is_some_and(|a| i < a) {
+                            "np-line past"
+                        } else {
+                            "np-line"
+                        };
+                        let at = line.time;
+                        rsx! {
+                            p {
+                                key: "{i}",
+                                class,
+                                onclick: move |_| {
+                                    if synced {
+                                        player.seek_to((at - offset).max(0.0));
                                     }
-                                }
+                                },
+                                "{line.text}"
                             }
                         }
                     }
