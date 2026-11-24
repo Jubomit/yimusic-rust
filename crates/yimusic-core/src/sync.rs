@@ -95,6 +95,8 @@ pub struct SyncClient {
     /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
     meta_dirty: Arc<AtomicBool>,
     meta_schedule: Arc<Mutex<bool>>,
+    /// Serializa snapshot+gravação entre o worker e `flush_meta`/Drop.
+    meta_io: Arc<Mutex<()>>,
     pending: Mutex<PendingSnapshots>,
     needs_snapshot: Mutex<HashSet<String>>,
     playlist_epochs: Mutex<HashMap<String, u64>>,
@@ -291,6 +293,7 @@ impl SyncClient {
             meta: Arc::new(Mutex::new(meta)),
             meta_dirty: Arc::new(AtomicBool::new(false)),
             meta_schedule: Arc::new(Mutex::new(false)),
+            meta_io: Arc::new(Mutex::new(())),
             pending: Mutex::new(PendingSnapshots::default()),
             needs_snapshot: Mutex::new(HashSet::new()),
             playlist_epochs: Mutex::new(HashMap::new()),
@@ -380,9 +383,13 @@ impl SyncClient {
         let meta = Arc::clone(&self.meta);
         let dirty = Arc::clone(&self.meta_dirty);
         let schedule = Arc::clone(&self.meta_schedule);
+        let io = Arc::clone(&self.meta_io);
         let path = self.meta_path.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(250));
+            // O `io` cobre snapshot+gravação: `flush_meta` concorrente espera
+            // a escrita em voo e não é sobrescrito por snapshot velho.
+            let _io = io.lock().unwrap_or_else(|e| e.into_inner());
             let snapshot = {
                 let mut scheduled = schedule.lock().unwrap_or_else(|e| e.into_inner());
                 *scheduled = false;
@@ -395,8 +402,10 @@ impl SyncClient {
         });
     }
 
-    /// Grava imediatamente o meta pendente (fechamento/testes).
+    /// Grava imediatamente o meta pendente (fechamento/testes). Espera uma
+    /// escrita do worker que já esteja em voo.
     pub fn flush_meta(&self) {
+        let _io = self.meta_io.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = {
             let mut scheduled = self.meta_schedule.lock().unwrap_or_else(|e| e.into_inner());
             *scheduled = false;
@@ -1553,6 +1562,21 @@ mod tests {
             serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
                 .unwrap();
         assert_eq!(meta.get(store_keys::THEME), Some(&49));
+    }
+
+    #[test]
+    fn flush_meta_wins_over_stale_worker_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        client.mark_local_key_updated(store_keys::THEME, 1);
+        std::thread::sleep(Duration::from_millis(260));
+        client.mark_local_key_updated(store_keys::THEME, 99);
+        client.flush_meta();
+        std::thread::sleep(Duration::from_millis(350));
+        let meta: HashMap<String, i64> =
+            serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(meta.get(store_keys::THEME), Some(&99));
     }
 
     fn connected_client(dir: &Path) -> SyncClient {

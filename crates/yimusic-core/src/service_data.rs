@@ -42,6 +42,12 @@ fn msg(code: &str, message: &str) -> AppError {
     AppError::new(code, message)
 }
 
+/// SYN-13: só pula a leitura da playlist quando o `setVideoId` veio da UI e
+/// existe cache fresco de membros; caso contrário valida a playlist.
+fn needs_playlist_read(set_video_id: Option<&str>, has_cached_members: bool) -> bool {
+    set_video_id.is_none() || !has_cached_members
+}
+
 /// SYN-13: deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
 /// um segundo `browse` só para remover duplicatas.
 fn added_map(tracks: &[Track]) -> HashMap<String, f64> {
@@ -383,9 +389,11 @@ impl Ytm {
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
         let cached = self.cached_members(&pid);
-        // SYN-13: com `oldSetVideoId` da UI não é preciso reler a playlist
-        // inteira; o cache de membros (se fresco) serve para checar duplicata.
-        let pl = if old_set_video_id.is_none() {
+        // SYN-13: com `oldSetVideoId` da UI só pulamos a leitura inteira se o
+        // cache de membros ainda estiver fresco; sem cache, lemos para validar
+        // `editable`/duplicata em vez de confiar cegamente no id.
+        let need_read = needs_playlist_read(old_set_video_id, cached.is_some());
+        let pl = if need_read {
             let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
             if !pl.editable {
                 return Err(msg(
@@ -709,6 +717,13 @@ mod tests {
             add_action("x", false)["dedupeOption"],
             "DEDUPE_OPTION_CHECK"
         );
+    }
+
+    #[test]
+    fn playlist_read_only_skipped_with_set_id_and_cache() {
+        assert!(needs_playlist_read(None, true));
+        assert!(needs_playlist_read(Some("set"), false));
+        assert!(!needs_playlist_read(Some("set"), true));
     }
 
     #[test]

@@ -2,11 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use yimusic_types::{ArtistRef, LyricsData};
 
 use crate::cover::is_cover_url;
@@ -193,6 +193,8 @@ pub struct Library {
     /// PFN-01: mutações em memória só gravam o índice em `flush`, no fim do
     /// job ou de um comando, em vez de reescrever/sincronizar por faixa.
     dirty: bool,
+    /// Contador de gravações efetivas do índice (teste de lote PFN-01).
+    writes: AtomicU64,
 }
 
 /// PFN-05: listagem única em `open`, indexada por id, para não varrer
@@ -256,6 +258,7 @@ impl Library {
             entries: HashMap::new(),
             unreadable: false,
             dirty: false,
+            writes: AtomicU64::new(0),
         };
         let dirs = [
             lib.dir.clone(),
@@ -444,7 +447,15 @@ impl Library {
         let mut tracks: Vec<&Entry> = self.entries.values().collect();
         tracks.sort_by(|a, b| a.downloaded_at.cmp(&b.downloaded_at).then(a.id.cmp(&b.id)));
         let body = serde_json::json!({ "version": 1, "tracks": tracks });
-        write_atomic(&self.index_path(), body.to_string().as_bytes())
+        let result = write_atomic(&self.index_path(), body.to_string().as_bytes());
+        if result.is_ok() {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+        }
+        result
+    }
+
+    pub fn write_count(&self) -> u64 {
+        self.writes.load(Ordering::Relaxed)
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -485,6 +496,9 @@ impl Library {
     pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
         // DAT-01: nunca aceitar entrada que não poderá ser persistida.
         self.ensure_writable()?;
+        // PFN-01: sem I/O por faixa. O crash antes do `flush` perde apenas os
+        // metadados ricos desta entrada; o áudio no disco é reconstruído no
+        // próximo `open` com id/ext/bytes (título volta a ser o id).
         self.entries.insert(e.id.clone(), e);
         self.dirty = true;
         Ok(())
@@ -565,6 +579,16 @@ impl Library {
                 e.has_lyrics = true;
                 self.dirty = true;
             }
+        }
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        // PFN-01: último lote pendente não pode se perder no fechamento. Falha
+        // aqui é best-effort; o áudio no disco permite reconstruir o índice.
+        if self.dirty && !self.unreadable {
+            let _ = self.save();
         }
     }
 }
@@ -761,6 +785,7 @@ async fn stream_audio(
     let mut writer = tokio::io::BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, file);
     let mut offset: u64 = 0;
     let mut attempts: u32 = 0;
+    let mut resets: u32 = 0;
     let mut last = String::from("Falha ao baixar áudio.");
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -798,8 +823,14 @@ async fn stream_audio(
             }
         };
         // Um servidor/proxy que ignora `Range` devolve 200 com o corpo inteiro;
-        // nesse caso recomeçamos do zero para não duplicar bytes.
+        // nesse caso recomeçamos do zero para não duplicar bytes. `set_len`
+        // não move o cursor: sem `seek(Start(0))` o arquivo ficaria com um
+        // prefixo de zeros. Só um reset é aceito para não girar em falso.
         if offset > 0 && res.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+            if resets >= 1 {
+                return Err(fail("Servidor de mídia não retomou o download."));
+            }
+            resets += 1;
             writer
                 .flush()
                 .await
@@ -809,8 +840,16 @@ async fn stream_audio(
                 .set_len(0)
                 .await
                 .map_err(|e| DlError::Failed(e.to_string()))?;
+            writer
+                .get_mut()
+                .seek(SeekFrom::Start(0))
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
             offset = 0;
-            attempts = 0;
+            attempts += 1;
+            if attempts > 3 {
+                return Err(DlError::Failed(last));
+            }
         }
         let mut got: u64 = 0;
         loop {
@@ -1601,13 +1640,15 @@ mod tests {
             assert!(lib.is_dirty());
         }
         assert!(!dir.path().join("index.json").exists());
+        assert_eq!(lib.write_count(), 0);
         lib.flush().unwrap();
         assert!(!lib.is_dirty());
+        assert_eq!(lib.write_count(), 1);
         let raw: IndexFile =
             serde_json::from_slice(&fs::read(dir.path().join("index.json")).unwrap()).unwrap();
         assert_eq!(raw.tracks.len(), 50);
         lib.flush().unwrap();
-        assert!(!lib.is_dirty());
+        assert_eq!(lib.write_count(), 1);
     }
 
     #[test]
@@ -1624,6 +1665,7 @@ mod tests {
     fn spawn_audio_server(
         body: Vec<u8>,
         abort_first: bool,
+        ignore_range: bool,
         requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     ) -> String {
         use std::io::{Read, Write};
@@ -1644,25 +1686,30 @@ mod tests {
                     .unwrap_or(0);
                 requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let slice = &body[start.min(body.len())..];
-                let status = if start == 0 {
+                let status = if start == 0 || ignore_range {
                     "200 OK"
                 } else {
                     "206 Partial Content"
                 };
+                let payload = if ignore_range && start > 0 {
+                    body.as_slice()
+                } else {
+                    slice
+                };
                 let mut response = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
-                    slice.len()
+                    payload.len()
                 )
                 .into_bytes();
-                if abort_first && n == 0 && slice.len() > 32_768 {
-                    let half = slice.len() / 2;
-                    response.extend_from_slice(&slice[..half]);
+                if abort_first && n == 0 && payload.len() > 32_768 {
+                    let half = payload.len() / 2;
+                    response.extend_from_slice(&payload[..half]);
                     let _ = stream.write_all(&response);
                     let _ = stream.flush();
                     let _ = stream.shutdown(std::net::Shutdown::Both);
                     continue;
                 }
-                response.extend_from_slice(slice);
+                response.extend_from_slice(payload);
                 let _ = stream.write_all(&response);
                 let _ = stream.flush();
                 if n >= 3 {
@@ -1678,7 +1725,7 @@ mod tests {
         let mut body = vec![0u8; 3 * 1024 * 1024];
         body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
         let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let url = spawn_audio_server(body.clone(), false, requests.clone());
+        let url = spawn_audio_server(body.clone(), false, false, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("a.part");
         let http = reqwest::Client::new();
@@ -1694,11 +1741,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_recovers_when_server_ignores_range() {
+        let mut body = vec![9u8; 300_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let url = spawn_audio_server(body.clone(), true, true, requests.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("c.part");
+        let http = reqwest::Client::new();
+        let cancel = AtomicBool::new(false);
+        let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        // Sem `seek(Start(0))` após truncar, o arquivo teria prefixo de zeros.
+        assert_eq!(fs::read(&part).unwrap(), body);
+        assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+    }
+
+    #[tokio::test]
     async fn download_resumes_from_offset_after_connection_cut() {
         let mut body = vec![7u8; 300_000];
         body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
         let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let url = spawn_audio_server(body.clone(), true, requests.clone());
+        let url = spawn_audio_server(body.clone(), true, false, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("b.part");
         let http = reqwest::Client::new();
