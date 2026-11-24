@@ -10,15 +10,16 @@
     "frontendDist": "../target/dx/yimusic-ui/release/web/public"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "windows": [],
     "security": {
+      "freezePrototype": true,
       "csp": {
         "default-src": "'self'",
         "script-src": "'self' 'wasm-unsafe-eval'",
-        "style-src": "'self' 'unsafe-inline'",
+        "style-src": "'self'",
         "font-src": "'self' data:",
-        "img-src": "'self' data: blob: https://*.googleusercontent.com https://*.ggpht.com https://*.ytimg.com https://music.youtube.com/image/ https://www.gstatic.com/youtube/ http://yimusic-media.localhost",
+        "img-src": "'self' data: blob: http://yimusic-media.localhost https://music.youtube.com/image/ https://www.gstatic.com/youtube/ https://lh1.googleusercontent.com https://lh2.googleusercontent.com https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com https://lh7.googleusercontent.com https://lh8.googleusercontent.com https://lh9.googleusercontent.com https://yt1.googleusercontent.com https://yt2.googleusercontent.com https://yt3.googleusercontent.com https://yt4.googleusercontent.com https://yt5.googleusercontent.com https://yt6.googleusercontent.com https://yt7.googleusercontent.com https://yt8.googleusercontent.com https://yt9.googleusercontent.com https://lh1.ggpht.com https://lh2.ggpht.com https://lh3.ggpht.com https://lh4.ggpht.com https://lh5.ggpht.com https://lh6.ggpht.com https://lh7.ggpht.com https://lh8.ggpht.com https://lh9.ggpht.com https://yt1.ggpht.com https://yt2.ggpht.com https://yt3.ggpht.com https://yt4.ggpht.com https://yt5.ggpht.com https://yt6.ggpht.com https://yt7.ggpht.com https://yt8.ggpht.com https://yt9.ggpht.com https://i.ytimg.com https://i1.ytimg.com https://i2.ytimg.com https://i3.ytimg.com https://i4.ytimg.com https://i5.ytimg.com https://i6.ytimg.com https://i7.ytimg.com https://i8.ytimg.com https://i9.ytimg.com",
         "media-src": "'self' blob: http://yimusic-media.localhost",
         "connect-src": "'self' ipc: http://ipc.localhost",
         "object-src": "'none'",
@@ -32,6 +33,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
     "publisher": "Junior",
     "shortDescription": "Player desktop para YouTube Music",
     "icon": [

@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player-offline",
+  "description": "Página local do áudio baixado. Só a rota /player* recebe a capability; /audio e /cover são autorizados pelo token do protocolo yimusic-media.",
+  "windows": [
+    "player-*"
+  ],
+  "remote": {
+    "urls": [
+      "http://yimusic-media.localhost/player*"
+    ]
+  },
+  "permissions": [
+    "allow-player-ready",
+    "allow-player-state",
+    "allow-player-spectrum",
+    "allow-player-media-action"
+  ]
+}

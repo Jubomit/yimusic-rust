@@ -811,14 +811,66 @@ pub fn plan_media_slice(range: Option<&str>, total: u64) -> MediaSlice {
 }
 
 pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
+    if end < start {
+        return Err(std::io::Error::other("faixa de bytes inválida"));
+    }
+    let len = end
+        .checked_sub(start)
+        .and_then(|d| d.checked_add(1))
+        .ok_or_else(|| std::io::Error::other("faixa de bytes grande demais"))?;
+    let len =
+        usize::try_from(len).map_err(|_| std::io::Error::other("faixa de bytes grande demais"))?;
     let mut f = fs::File::open(path)?;
     f.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity((end - start + 1) as usize);
-    f.take(end - start + 1).read_to_end(&mut buf)?;
+    let mut buf = Vec::with_capacity(len);
+    f.take(len as u64).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
-pub fn offline_player_html(e: &Entry) -> String {
+/// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
+/// buffer veio vazio ou fora do arquivo, evitando o underflow de `len - 1`.
+pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String> {
+    let len = u64::try_from(len).ok()?;
+    let last = len.checked_sub(1)?;
+    let end = start.checked_add(last)?;
+    (end < total).then(|| format!("bytes {start}-{end}/{total}"))
+}
+
+/// Nome de arquivo seguro para exportação no Windows: remove caracteres
+/// proibidos, apara ponto/espaço final e troca nomes reservados pelo fallback.
+pub fn safe_file_stem(title: &str, fallback: &str) -> String {
+    fn reserved(stem: &str) -> bool {
+        let base = stem.split('.').next().unwrap_or("").trim_end_matches(' ');
+        let upper = base.to_ascii_uppercase();
+        matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || upper
+                .strip_prefix("COM")
+                .or_else(|| upper.strip_prefix("LPT"))
+                .is_some_and(|n| {
+                    let mut chars = n.chars();
+                    matches!((chars.next(), chars.next()), (Some(c), None) if ('1'..='9').contains(&c))
+                })
+    }
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if "\\/:*?\"<>|".contains(c) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let mut stem: String = clean.trim().chars().take(80).collect();
+    stem = stem.trim_end_matches([' ', '.']).to_owned();
+    if stem.is_empty() || reserved(&stem) {
+        fallback.to_owned()
+    } else {
+        stem
+    }
+}
+
+pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
         .lkfs
         .filter(|v| v.is_finite())
@@ -830,10 +882,48 @@ pub fn offline_player_html(e: &Entry) -> String {
         .unwrap_or_default();
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
-         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
+         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
          data-duration=\"{dur}\" preload=\"auto\"></video></body></html>",
-        id = e.id
+        id = e.id,
+        token = token
     )
+}
+
+/// Move a biblioteca antiga (roaming) para a pasta local sem sobrescrever uma
+/// biblioteca já existente. Se a cópia falhar, remove o destino parcial para
+/// que a próxima inicialização tente de novo.
+pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool> {
+    if target.exists() || !legacy.exists() {
+        return Ok(false);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if fs::rename(legacy, target).is_ok() {
+        return Ok(true);
+    }
+    let copied = copy_dir_all(legacy, target);
+    if copied.is_err() {
+        let _ = fs::remove_dir_all(target);
+    }
+    copied?;
+    let _ = fs::remove_dir_all(legacy);
+    Ok(true)
+}
+
+fn copy_dir_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&src, &dst)?;
+        } else {
+            fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1028,8 +1118,52 @@ mod tests {
         assert_eq!(t.duration, 165);
         assert_eq!(t.cover, "http://yimusic-media.localhost/cover/BSTsnWoslP4");
         assert!(!t.has_lyrics);
-        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap());
+        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap(), "tok123");
         assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
+        assert!(html.contains("/audio/BSTsnWoslP4?t=tok123"));
+    }
+
+    #[test]
+    fn export_names_avoid_windows_reserved_and_trailing_dots() {
+        assert_eq!(safe_file_stem("A/B:C?", "fallback"), "A B C");
+        assert_eq!(safe_file_stem("  nome... ", "fallback"), "nome");
+        assert_eq!(safe_file_stem("CON", "dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+        assert_eq!(safe_file_stem("aux.txt", "dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+        assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
+        assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
+        assert_eq!(safe_file_stem("...", "id"), "id");
+        assert_eq!(safe_file_stem(&"x".repeat(120), "id").len(), 80);
+    }
+
+    #[test]
+    fn content_range_rejects_empty_and_overflow() {
+        assert_eq!(
+            content_range_header(10, 5, 100).as_deref(),
+            Some("bytes 10-14/100")
+        );
+        assert_eq!(content_range_header(10, 0, 100), None);
+        assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
+        assert_eq!(content_range_header(100, 1, 100), None);
+    }
+
+    #[test]
+    fn library_dir_migrates_once_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(!legacy.exists());
+        assert!(!migrate_library_dir(&legacy, &target).unwrap());
+
+        let existing = dir.path().join("existing/downloads");
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join("index.json"), b"{}").unwrap();
+        fs::create_dir_all(&legacy).unwrap();
+        assert!(!migrate_library_dir(&legacy, &existing).unwrap());
+        assert_eq!(fs::read(existing.join("index.json")).unwrap(), b"{}");
     }
 
     #[test]

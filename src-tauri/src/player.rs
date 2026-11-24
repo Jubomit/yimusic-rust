@@ -1,7 +1,8 @@
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -24,9 +25,11 @@ type CmdResult<T> = Result<T, AppError>;
 
 const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
 pub(crate) const LABEL_PREFIX: &str = "player-";
-pub(crate) const BROWSER_ARGS: &str = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
-    --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+pub(crate) const BROWSER_ARGS: &str =
+    "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
+    --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI";
 const ROTATION_EVERY: Duration = Duration::from_secs(30);
+const PRELOAD_DEBOUNCE: Duration = Duration::from_millis(750);
 
 fn is_offline_player_url(url: &Url) -> bool {
     url.scheme() == "http"
@@ -72,12 +75,14 @@ struct Inner {
     cookie_sig: Option<u64>,
     load_gen: u64,
     now_playing: String,
+    last_preload: Option<(String, Instant)>,
 }
 
 pub struct Player {
     token: String,
     script: String,
     inner: Mutex<Inner>,
+    media_tokens: Mutex<HashMap<String, String>>,
     cookie_lock: tauri::async_runtime::Mutex<()>,
 }
 
@@ -92,6 +97,15 @@ pub(crate) fn random_token() -> String {
         a.hash_one(std::process::id()),
         b.hash_one(std::time::SystemTime::now())
     )
+}
+
+/// Token de mídia por janela: 128 bits do CSPRNG do sistema, em hexadecimal.
+pub(crate) fn random_media_token() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        return random_token();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub(crate) fn sig(cookie: &str) -> u64 {
@@ -134,9 +148,30 @@ impl Player {
                 cookie_sig: None,
                 load_gen: 0,
                 now_playing: String::new(),
+                last_preload: None,
             }),
+            media_tokens: Mutex::new(HashMap::new()),
             cookie_lock: tauri::async_runtime::Mutex::new(()),
         }
+    }
+
+    /// Token autorizado a pedir `/player`, `/audio` e (somente na janela main)
+    /// `/cover` pelo protocolo `yimusic-media`.
+    pub(crate) fn media_token(&self, label: &str) -> Option<String> {
+        self.media_tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(label)
+            .cloned()
+    }
+
+    pub(crate) fn offline_url(&self, label: &str, id: &str) -> Option<Url> {
+        let token = self.media_token(label)?;
+        Url::parse(&format!(
+            "{}/player?v={id}&t={token}",
+            yimusic_core::downloads::MEDIA_ORIGIN
+        ))
+        .ok()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -157,6 +192,7 @@ impl Player {
             inner.next_label += 1;
             format!("{LABEL_PREFIX}{}", inner.next_label)
         };
+        let media_token = random_media_token();
         let show = cfg!(debug_assertions) && std::env::var_os("YIMUSIC_SHOW_PLAYER").is_some();
         let blank = Url::parse("about:blank").map_err(err)?;
         let saved_env = std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
@@ -196,6 +232,10 @@ impl Player {
             }
         }
         if let Ok(w) = &built {
+            self.media_tokens
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(label.clone(), media_token);
             if test_muted() {
                 let _ = native::set_muted(w, true);
             }
@@ -232,8 +272,14 @@ impl Player {
 
     fn destroy_warm(&self, app: &AppHandle) {
         let warm = self.lock().warm.take();
-        if let Some(w) = Self::window(app, warm.map(|(l, _)| l)) {
-            let _ = w.destroy();
+        if let Some(label) = warm.map(|(l, _)| l) {
+            self.media_tokens
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&label);
+            if let Some(w) = Self::window(app, Some(label)) {
+                let _ = w.destroy();
+            }
         }
     }
 
@@ -252,9 +298,9 @@ impl Player {
             inner.now_playing = video_id.to_owned();
             inner.load_gen
         };
-        if let Some(local) = app
+        if app
             .state::<crate::downloads::Downloads>()
-            .offline_url(video_id)
+            .is_offline(video_id)
         {
             self.destroy_warm(app);
             let w = match self.active_window(app) {
@@ -265,6 +311,9 @@ impl Player {
                     w
                 }
             };
+            let local = self
+                .offline_url(w.label(), video_id)
+                .ok_or_else(|| err("token de mídia indisponível para a página offline"))?;
             return w.navigate(local).map_err(err);
         }
         let warm = self.lock().warm.clone();
@@ -309,19 +358,20 @@ impl Player {
         if !is_video_id(video_id)
             || app
                 .state::<crate::downloads::Downloads>()
-                .offline_url(video_id)
-                .is_some()
+                .is_offline(video_id)
         {
             self.destroy_warm(app);
             return Ok(());
         }
-        if self
-            .lock()
-            .warm
-            .as_ref()
-            .is_some_and(|(_, id)| id == video_id)
+        let now = Instant::now();
         {
-            return Ok(());
+            let mut inner = self.lock();
+            if inner.warm.as_ref().is_some_and(|(_, id)| id == video_id)
+                || preload_debounced(inner.last_preload.as_ref(), video_id, now)
+            {
+                return Ok(());
+            }
+            inner.last_preload = Some((video_id.to_owned(), now));
         }
         self.destroy_warm(app);
         let w = self.spawn_window(app)?;
@@ -421,15 +471,31 @@ impl Player {
             inner.now_playing.clear();
             (inner.active.take(), inner.warm.take())
         };
-        for w in [
-            Self::window(app, active),
-            Self::window(app, warm.map(|(l, _)| l)),
-        ]
-        .into_iter()
-        .flatten()
+        let labels: Vec<String> = [active, warm.map(|(l, _)| l)]
+            .into_iter()
+            .flatten()
+            .collect();
         {
-            let _ = w.destroy();
+            let mut tokens = self.media_tokens.lock().unwrap_or_else(|e| e.into_inner());
+            for label in &labels {
+                tokens.remove(label);
+            }
         }
+        for label in labels {
+            if let Some(w) = Self::window(app, Some(label)) {
+                let _ = w.destroy();
+            }
+        }
+    }
+
+    /// Chamado quando o cofre trava: o áudio para e a página remota/link
+    /// offline deixa de existir, sem continuar enviando comandos atrás do PIN.
+    pub fn suspend(app: &AppHandle) {
+        let player = app.state::<Player>();
+        if let Some(w) = player.active_window(app) {
+            let _ = w.eval(command_js(&player.token, &json!({ "type": "pause" })));
+        }
+        player.destroy(app);
     }
 
     fn persist_rotated(&self, app: &AppHandle) {
@@ -494,6 +560,20 @@ fn main_only(window: &WebviewWindow) -> CmdResult<()> {
     }
 }
 
+fn ensure_player_unlocked(locked: bool) -> CmdResult<()> {
+    if locked {
+        Err(crate::auth::locked_error())
+    } else {
+        Ok(())
+    }
+}
+
+fn preload_debounced(last: Option<&(String, Instant)>, video_id: &str, now: Instant) -> bool {
+    last.is_some_and(|(id, at)| {
+        id == video_id && now.saturating_duration_since(*at) < PRELOAD_DEBOUNCE
+    })
+}
+
 #[tauri::command]
 pub async fn player_load(
     app: AppHandle,
@@ -527,6 +607,12 @@ pub async fn player_preload(
 ) -> CmdResult<()> {
     main_only(&window)?;
     crate::auth::ensure_unlocked(&state)?;
+    if !state.rate.allow("player_preload") {
+        return Err(AppError::new(
+            "rate_limited",
+            "Muitas solicitações seguidas. Aguarde um instante.",
+        ));
+    }
     player.preload(&app, &video_id).await
 }
 
@@ -540,14 +626,20 @@ pub fn player_cmd(
     value: Option<Value>,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    if matches!(kind.as_str(), "play" | "seek") {
-        crate::auth::ensure_unlocked(&state)?;
-    }
+    ensure_player_unlocked(state.lock().is_locked())?;
     player.command(&app, &kind, &value.unwrap_or(Value::Null))
 }
 
+fn player_ipc_allowed(label: &str, locked: bool, rate_ok: bool) -> bool {
+    label.starts_with(LABEL_PREFIX) && !locked && rate_ok
+}
+
 fn from_player(window: &WebviewWindow, state: &AppState, command: &'static str) -> bool {
-    window.label().starts_with(LABEL_PREFIX) && state.rate.allow(command)
+    player_ipc_allowed(
+        window.label(),
+        state.lock().is_locked(),
+        state.rate.allow(command),
+    )
 }
 
 #[tauri::command]
@@ -788,6 +880,38 @@ mod tests {
             ..PlayerState::default()
         })
         .unwrap()
+    }
+
+    #[test]
+    fn locked_player_rejects_commands_and_ipc() {
+        assert!(ensure_player_unlocked(false).is_ok());
+        assert_eq!(ensure_player_unlocked(true).unwrap_err().code, "locked");
+        assert!(player_ipc_allowed("player-1", false, true));
+        assert!(!player_ipc_allowed("player-1", true, true));
+        assert!(!player_ipc_allowed("main", false, true));
+    }
+
+    #[test]
+    fn media_tokens_are_opaque_and_unique() {
+        let a = random_media_token();
+        let b = random_media_token();
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn preload_is_debounced_per_video() {
+        let now = Instant::now();
+        let last = ("dQw4w9WgXcQ".to_owned(), now);
+        assert!(preload_debounced(Some(&last), "dQw4w9WgXcQ", now));
+        assert!(!preload_debounced(Some(&last), "9bZkp7q19f0", now));
+        assert!(!preload_debounced(
+            Some(&last),
+            "dQw4w9WgXcQ",
+            now + PRELOAD_DEBOUNCE
+        ));
+        assert!(!preload_debounced(None, "dQw4w9WgXcQ", now));
     }
 
     #[test]

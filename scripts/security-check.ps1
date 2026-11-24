@@ -57,8 +57,33 @@ foreach ($f in $files) {
 $conf = Get-Content -Raw "src-tauri\tauri.conf.json" | ConvertFrom-Json
 $csp = $conf.app.security.csp
 if (-not $csp) { $findings.Add("CSP ausente") }
-elseif ($csp.'script-src' -match "'unsafe-inline'|'unsafe-eval'") { $findings.Add("script-src permite inline/eval: $($csp.'script-src')") }
+if ($csp.'script-src' -match "'unsafe-inline'|'unsafe-eval'") { $findings.Add("script-src permite inline/eval: $($csp.'script-src')") }
+if ($csp.'style-src' -match "'unsafe-inline'") { $findings.Add("style-src permite unsafe-inline") }
+if (-not $csp.'frame-ancestors' -or $csp.'frame-ancestors' -notmatch "'none'") { $findings.Add("frame-ancestors deve ser 'none'") }
+$img = [string]$csp.'img-src'
+if (-not $img) { $findings.Add("img-src ausente") }
+elseif ($img -match '(^|\s)(\*|https?://\*|https?://\*\.)') { $findings.Add("img-src com curinga amplo: $img") }
+$connect = [string]$csp.'connect-src'
+if (-not $connect) { $findings.Add("connect-src ausente") }
+else {
+  if ($connect -notmatch "'self'") { $findings.Add("connect-src sem 'self'") }
+  if ($connect -notmatch 'ipc:') { $findings.Add("connect-src sem ipc:") }
+  $extraConnect = @($connect -split '\s+' | Where-Object { $_ -match '^https?://' -and $_ -ne 'http://ipc.localhost' })
+  if ($extraConnect.Count -gt 0) { $findings.Add("connect-src com host remoto: $($extraConnect -join ', ')") }
+}
+if ($conf.app.withGlobalTauri -ne $false) { $findings.Add("withGlobalTauri deve ser false") }
+if ($conf.app.security.freezePrototype -ne $true) { $findings.Add("freezePrototype deve ser true") }
 if ($conf.app.security.dangerousDisableAssetCspModification) { $findings.Add("modificação de CSP desligada") }
+
+# Assinatura do instalador e updater: desativados até existir certificado/chave
+# real. Nunca inventar chave; se o updater for habilitado, pubkey é obrigatória.
+$updater = $conf.plugins.updater
+if ($updater) {
+  if (-not $updater.pubkey) { $findings.Add("updater habilitado sem pubkey") }
+  if ($conf.bundle.createUpdaterArtifacts -ne $true) { $findings.Add("updater habilitado sem createUpdaterArtifacts") }
+} elseif ($conf.bundle.createUpdaterArtifacts -eq $true) {
+  $findings.Add("createUpdaterArtifacts sem plugin updater")
+}
 
 foreach ($cap in Get-ChildItem "src-tauri\capabilities\*.json") {
   $c = Get-Content -Raw $cap.FullName | ConvertFrom-Json
@@ -66,8 +91,23 @@ foreach ($cap in Get-ChildItem "src-tauri\capabilities\*.json") {
     $id = if ($perm -is [string]) { $perm } else { $perm.identifier }
     if ($id -match '^(shell|fs|http|process):' -or $id -match ':default$') { $findings.Add("permissão ampla em $($cap.Name): $id") }
   }
-  if ($c.remote -and ($c.permissions | Where-Object { $_ -notmatch '^allow-player-' })) {
-    $findings.Add("capability remota $($cap.Name) com permissão fora do player")
+  if ($c.remote) {
+    $remoteUrls = @($c.remote.urls)
+    if ($remoteUrls.Count -eq 0) { $findings.Add("capability remota $($cap.Name) sem URLs") }
+    foreach ($u in $remoteUrls) {
+      if ($u -match '^https?://\*' -or $u -match '://\*/') { $findings.Add("capability remota $($cap.Name) com curinga: $u") }
+      if ($u -eq 'http://yimusic-media.localhost/*') { $findings.Add("capability remota $($cap.Name) libera todas as rotas de mídia") }
+      if ($u -match '^https://' -and $u -notmatch '^https://music\.youtube\.com/') {
+        $findings.Add("host remoto não permitido em $($cap.Name): $u")
+      }
+      if ($u -match '^http://' -and $u -notmatch '^http://yimusic-media\.localhost/player') {
+        $findings.Add("rota de mídia remota não permitida em $($cap.Name): $u")
+      }
+    }
+    $foreign = @($c.permissions | Where-Object { $_ -notmatch '^allow-player-' })
+    if ($foreign.Count -gt 0) {
+      $findings.Add("capability remota $($cap.Name) com permissão fora do player")
+    }
   }
 }
 

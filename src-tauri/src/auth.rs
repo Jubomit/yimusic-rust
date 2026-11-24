@@ -106,6 +106,9 @@ fn notify_lock(app: &AppHandle, locked: bool) {
         if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
             let _ = crate::commands::set_mini(&w, false);
         }
+        // SEC-08: sem isto a página remota continuaria tocando e enviando
+        // next/play/pause por trás da tela de PIN.
+        crate::player::Player::suspend(app);
     }
     let _ = app.emit_to(MAIN_WINDOW, events::LOCKED, locked);
     crate::desktop::Desktop::refresh(app);

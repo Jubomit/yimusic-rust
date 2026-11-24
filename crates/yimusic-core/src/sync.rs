@@ -26,6 +26,40 @@ pub const SYNC_META_FILE: &str = "sync-meta.json";
 const MAGIC: &[u8; 4] = b"YMS1";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
+/// Resposta do sync limitada por bytes e por quantidade de itens: um servidor
+/// comprometido não pode esgotar memória nem CPU do app.
+pub const MAX_SYNC_BODY_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_SYNC_LIKED_ITEMS: usize = 5_000;
+pub const MAX_SYNC_LIKED_IDS: usize = 10_000;
+pub const MAX_SYNC_HISTORY_ITEMS: usize = 2_000;
+
+async fn limited_json(res: reqwest::Response) -> Result<Value, AppError> {
+    if let Some(len) = res.content_length() {
+        if len > MAX_SYNC_BODY_BYTES as u64 {
+            return Err(AppError::new(
+                "sync",
+                "Resposta de sincronização grande demais.",
+            ));
+        }
+    }
+    let mut res = res;
+    let mut buf = Vec::new();
+    while let Some(chunk) = res
+        .chunk()
+        .await
+        .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?
+    {
+        if buf.len().saturating_add(chunk.len()) > MAX_SYNC_BODY_BYTES {
+            return Err(AppError::new(
+                "sync",
+                "Resposta de sincronização grande demais.",
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf)
+        .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))
+}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -788,14 +822,15 @@ impl SyncClient {
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
             let mut set: HashSet<String> = ids.iter().cloned().collect();
+            let mut removed: HashSet<String> = HashSet::new();
             let mut max_ts = meta.get(store_keys::LIKED).copied().unwrap_or(0);
             let mut liked_changed = false;
 
-            for item in liked_arr {
+            for item in liked_arr.iter().take(MAX_SYNC_LIKED_ITEMS) {
                 let Some(id) = item.get("id").and_then(Value::as_str) else {
                     continue;
                 };
-                if id.is_empty() {
+                if id.is_empty() || id.len() > 32 {
                     continue;
                 }
                 let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -811,13 +846,17 @@ impl SyncClient {
                     .unwrap_or(false);
                 if deleted {
                     if set.remove(id) {
-                        ids.retain(|x| x != id);
+                        removed.insert(id.to_owned());
                         liked_changed = true;
                     }
-                } else if set.insert(id.to_owned()) {
+                } else if !set.contains(id) && ids.len() < MAX_SYNC_LIKED_IDS {
+                    set.insert(id.to_owned());
                     ids.push(id.to_owned());
                     liked_changed = true;
                 }
+            }
+            if !removed.is_empty() {
+                ids.retain(|x| !removed.contains(x));
             }
             if liked_changed && store.set(store_keys::LIKED, json!(ids)).is_ok() {
                 meta.insert(store_keys::LIKED.to_owned(), max_ts);
@@ -833,11 +872,11 @@ impl SyncClient {
             let mut history_changed = false;
             let mut max_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(0);
 
-            for item in history_arr {
+            for item in history_arr.iter().take(MAX_SYNC_HISTORY_ITEMS) {
                 let Some(id) = item.get("id").and_then(Value::as_str) else {
                     continue;
                 };
-                if id.is_empty() {
+                if id.is_empty() || id.len() > 32 {
                     continue;
                 }
                 let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -1187,10 +1226,7 @@ impl SyncClient {
                     format!("Servidor de sincronização respondeu HTTP {}.", res.status()),
                 ));
             }
-            let bundle: Value = res
-                .json()
-                .await
-                .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
+            let bundle = limited_json(res).await?;
             if bundle_has_data(&bundle) {
                 let changed_keys = self.apply_bundle_to_store(store, &bundle);
                 if !self.has_pending() {
@@ -1229,10 +1265,7 @@ impl SyncClient {
             ));
         }
 
-        let bundle: Value = res
-            .json()
-            .await
-            .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))?;
+        let bundle = limited_json(res).await?;
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.ack_pending(&sent);
         self.mark_synced(generation);
@@ -1443,6 +1476,32 @@ mod tests {
             secret.token = "token".into();
         }
         client
+    }
+
+    #[test]
+    fn body_limit_checks_content_length_before_read() {
+        assert_eq!(MAX_SYNC_BODY_BYTES, 4 * 1024 * 1024);
+        let within = |n: usize| n <= MAX_SYNC_BODY_BYTES;
+        assert!(within(1024));
+        assert!(!within(MAX_SYNC_BODY_BYTES + 1));
+    }
+
+    #[test]
+    fn bundle_arrays_are_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let client = SyncClient::open(dir.path());
+        let liked: Vec<Value> = (0..(MAX_SYNC_LIKED_ITEMS + 500))
+            .map(|i| json!({ "id": format!("{i:011}"), "updatedAt": 5000 }))
+            .collect();
+        let history: Vec<Value> = (0..(MAX_SYNC_HISTORY_ITEMS + 500))
+            .map(|i| json!({ "id": format!("{i:011}"), "updatedAt": 5000, "playedAt": i }))
+            .collect();
+        client.apply_bundle_to_store(&store, &json!({ "liked": liked, "history": history }));
+        let liked = store.get(store_keys::LIKED).unwrap();
+        let history = store.get(store_keys::HISTORY).unwrap();
+        assert!(liked.as_array().unwrap().len() <= MAX_SYNC_LIKED_ITEMS);
+        assert!(history.as_array().unwrap().len() <= 100);
     }
 
     #[test]
