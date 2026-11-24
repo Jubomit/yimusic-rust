@@ -81,7 +81,11 @@ pub struct Ytm {
 impl Ytm {
     /// `pin_active` vem do arquivo de segurança. Com PIN, a sessão só é
     /// carregada depois do unlock (`unlock_vault`), nunca no boot.
-    pub fn open(data_dir: &Path, legacy_dir: Option<&Path>, pin_active: bool) -> Self {
+    pub fn open(
+        data_dir: &Path,
+        legacy_dir: Option<&Path>,
+        pin_active: bool,
+    ) -> Result<Self, AppError> {
         let vault = Vault::new(data_dir);
         let mut vault_unreadable = false;
         let mut vault_locked = pin_active;
@@ -111,7 +115,11 @@ impl Ytm {
                 Ok(VaultKind::Missing) => legacy_dir.and_then(|d| vault.migrate_from_electron(d)),
             }
         };
-        Self {
+        let lrclib = crate::lyrics::Lrclib::new()
+            .map_err(|e| AppError::new("network", format!("cliente HTTP de letras: {e}")))?;
+        let covers = crate::cover::CoverColors::new()
+            .map_err(|e| AppError::new("network", format!("cliente HTTP de capas: {e}")))?;
+        Ok(Self {
             vault,
             legacy_dir: legacy_dir.map(Path::to_path_buf),
             vault_unreadable: AtomicBool::new(vault_unreadable),
@@ -129,9 +137,9 @@ impl Ytm {
                 lyrics_cache: VecDeque::new(),
             }),
             playlist_locks: Mutex::new(HashMap::new()),
-            lrclib: crate::lyrics::Lrclib::new(),
-            covers: crate::cover::CoverColors::new(),
-        }
+            lrclib,
+            covers,
+        })
     }
 
     fn key_slot(&self) -> std::sync::MutexGuard<'_, Option<Zeroizing<[u8; 32]>>> {
@@ -636,7 +644,7 @@ mod tests {
     #[test]
     fn no_session_reports_reason() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false);
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -656,7 +664,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, true);
+        let ytm = Ytm::open(dir.path(), None, true).unwrap();
         assert!(ytm.is_vault_locked());
         assert!(!ytm.has_cookie());
         let generation = ytm.session_generation();
@@ -687,7 +695,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, true);
+        let ytm = Ytm::open(dir.path(), None, true).unwrap();
         ytm.unlock_vault(&key).unwrap();
         ytm.logout().unwrap();
         assert!(!vault.exists());
@@ -708,7 +716,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, true);
+        let ytm = Ytm::open(dir.path(), None, true).unwrap();
         ytm.unlock_vault(&key).unwrap();
         ytm.logout().unwrap();
         // Sequência da purga completa: Lock::wipe + reset do estado do Ytm.
@@ -731,7 +739,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, true);
+        let ytm = Ytm::open(dir.path(), None, true).unwrap();
         ytm.unlock_vault(&key).unwrap();
         let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
         let generation_now = ytm.session_generation();
@@ -761,7 +769,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, true);
+        let ytm = Ytm::open(dir.path(), None, true).unwrap();
         ytm.unlock_vault(&key).unwrap();
         let (old_cookie, old_generation) = ytm.session_cookie_with_generation().unwrap();
         ytm.logout().unwrap();
@@ -800,7 +808,7 @@ mod tests {
         vault
             .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
             .unwrap();
-        let ytm = Arc::new(Ytm::open(dir.path(), None, true));
+        let ytm = Arc::new(Ytm::open(dir.path(), None, true).unwrap());
         ytm.unlock_vault(&key).unwrap();
         let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
         let barrier = Arc::new(std::sync::Barrier::new(2));
@@ -834,7 +842,7 @@ mod tests {
         vault
             .save(&Session::from_cookie("SAPISID=abc; SID=1"))
             .unwrap();
-        let ytm = Ytm::open(dir.path(), None, false);
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
         ytm.adopt_vault_key(&key).unwrap();
         assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
         assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
@@ -845,7 +853,7 @@ mod tests {
     #[test]
     fn revoked_marks_session_without_erasing_it() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false);
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
         ytm.set_session(Some(Session::Cookie("SAPISID=a; SID=b".into())));
         let generation = ytm.lock().generation;
         assert!(!ytm.is_revoked());

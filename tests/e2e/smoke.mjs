@@ -2,10 +2,18 @@
 // Desde o M5 sem sessão o app abre na tela de login: a sessão vem da pasta legada (só leitura)
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
-const PORT = 9333;
+const PORT = await new Promise((resolve, reject) => {
+  const server = createServer();
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => {
+    const { port } = server.address();
+    server.close(() => resolve(port));
+  });
+});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, extra = "") => results.push(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);

@@ -177,31 +177,31 @@ struct Poll {
 }
 
 impl Downloads {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, AppError> {
         let ua = player::chrome_user_agent();
-        let build = |timeout: u64| {
+        let build = |timeout: u64| -> CmdResult<reqwest::Client> {
             reqwest::Client::builder()
                 .user_agent(ua.clone())
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(timeout))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
-                .expect("cliente HTTP")
+                .map_err(|e| AppError::new("network", format!("cliente HTTP: {e}")))
         };
-        Self {
+        Ok(Self {
             lib: Mutex::new(Library::open(&paths::data_dir().join("downloads"))),
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
             wake: tokio::sync::Notify::new(),
-            http: build(60),
-            cover_http: build(8),
+            http: build(60)?,
+            cover_http: build(8)?,
             cookie_sig: Mutex::new(None),
             epoch: AtomicU64::new(0),
             token: player::random_token(),
             last_emit: Mutex::new(None),
             emit_pending: AtomicBool::new(false),
-        }
+        })
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
@@ -832,12 +832,6 @@ impl Downloads {
     }
 }
 
-impl Default for Downloads {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 pub(crate) fn remove_dir_now(dir: &std::path::Path) -> bool {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => true,
@@ -987,6 +981,21 @@ fn video_id(id: &str) -> CmdResult<()> {
     }
 }
 
+fn track_list(tracks: Value) -> CmdResult<Vec<Value>> {
+    match tracks {
+        Value::Array(list) => Ok(list),
+        one @ Value::Object(_) => Ok(vec![one]),
+        _ => Err(AppError::invalid()),
+    }
+}
+
+fn clamp_quota(gb: f64) -> Option<u64> {
+    if !gb.is_finite() || gb < 0.0 {
+        return None;
+    }
+    Some((gb.floor() as u64).min(1024))
+}
+
 #[tauri::command]
 pub fn downloads_list(
     window: WebviewWindow,
@@ -1006,11 +1015,7 @@ pub fn downloads_add(
     tracks: Value,
 ) -> CmdResult<AddResult> {
     guard(&window, &state, "downloads_add")?;
-    let list = match tracks {
-        Value::Array(list) => list,
-        one @ Value::Object(_) => vec![one],
-        _ => return Err(AppError::invalid()),
-    };
+    let list = track_list(tracks)?;
     Ok(d.enqueue(&app, &list))
 }
 
@@ -1077,11 +1082,8 @@ pub fn downloads_set_quota(
     gb: f64,
 ) -> CmdResult<Value> {
     guard(&window, &state, "downloads_set_quota")?;
-    if !gb.is_finite() || gb < 0.0 {
-        return Err(AppError::invalid());
-    }
-    d.quota_gb
-        .store((gb.floor() as u64).min(1024), Ordering::Relaxed);
+    let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
+    d.quota_gb.store(gb, Ordering::Relaxed);
     d.apply_quota(&app);
     d.emit(&app, true);
     Ok(json!({ "applied": true }))
@@ -1161,4 +1163,47 @@ pub async fn downloads_export_lyrics(
         file_name: format!("{safe}.{format}"),
         content,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn video_ids_are_validated() {
+        assert!(video_id("dQw4w9WgXcQ").is_ok());
+        for bad in [
+            "",
+            "curto",
+            "dQw4w9WgXc",
+            "dQw4w9WgXcQx",
+            "../etc/passwd",
+            "id com espaço",
+        ] {
+            let err = video_id(bad).unwrap_err();
+            assert_eq!(err.code, "invalid", "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn downloads_add_accepts_array_object_and_rejects_scalars() {
+        let one = json!({ "id": "dQw4w9WgXcQ" });
+        assert_eq!(track_list(one.clone()).unwrap(), vec![one.clone()]);
+        assert_eq!(track_list(json!([one])).unwrap().len(), 1);
+        for bad in [json!(null), json!("id"), json!(42), json!(true)] {
+            assert_eq!(track_list(bad).unwrap_err().code, "invalid");
+        }
+    }
+
+    #[test]
+    fn quota_is_finite_positive_and_capped() {
+        assert_eq!(clamp_quota(0.0), Some(0));
+        assert_eq!(clamp_quota(1.9), Some(1));
+        assert_eq!(clamp_quota(1024.0), Some(1024));
+        assert_eq!(clamp_quota(1025.0), Some(1024));
+        assert_eq!(clamp_quota(-0.1), None);
+        assert_eq!(clamp_quota(f64::NAN), None);
+        assert_eq!(clamp_quota(f64::INFINITY), None);
+    }
 }
