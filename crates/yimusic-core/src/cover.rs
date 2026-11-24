@@ -23,6 +23,8 @@ pub enum CoverError {
     TooLarge,
     #[error("imagem da capa inválida")]
     Decode,
+    #[error("cliente HTTP: {0}")]
+    Http(String),
 }
 
 pub fn is_cover_url(url: &str) -> bool {
@@ -217,16 +219,16 @@ pub struct CoverColors {
 }
 
 impl CoverColors {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, CoverError> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .expect("cliente HTTP");
-        Self {
+            .map_err(|e| CoverError::Http(e.to_string()))?;
+        Ok(Self {
             http,
             cache: Mutex::new(VecDeque::new()),
-        }
+        })
     }
 
     pub async fn colors(&self, url: &str) -> Result<(String, String), CoverError> {
@@ -250,12 +252,6 @@ impl CoverColors {
         }
         cache.push_back((url.to_owned(), colors.clone()));
         Ok(colors)
-    }
-}
-
-impl Default for CoverColors {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

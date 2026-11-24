@@ -72,7 +72,7 @@ pub struct Ytm {
 }
 
 impl Ytm {
-    pub fn open(data_dir: &Path, legacy_dir: Option<&Path>) -> Self {
+    pub fn open(data_dir: &Path, legacy_dir: Option<&Path>) -> Result<Self, AppError> {
         let vault = Vault::new(data_dir);
         let (session, vault_unreadable) = match vault.load() {
             Ok(Some(s)) => (Some(s), false),
@@ -86,7 +86,11 @@ impl Ytm {
                 (None, true)
             }
         };
-        Self {
+        let lrclib = crate::lyrics::Lrclib::new()
+            .map_err(|e| AppError::new("network", format!("cliente HTTP de letras: {e}")))?;
+        let covers = crate::cover::CoverColors::new()
+            .map_err(|e| AppError::new("network", format!("cliente HTTP de capas: {e}")))?;
+        Ok(Self {
             vault,
             vault_unreadable,
             inner: Mutex::new(Inner {
@@ -99,9 +103,9 @@ impl Ytm {
                 lyrics_cache: VecDeque::new(),
             }),
             playlist_locks: Mutex::new(HashMap::new()),
-            lrclib: crate::lyrics::Lrclib::new(),
-            covers: crate::cover::CoverColors::new(),
-        }
+            lrclib,
+            covers,
+        })
     }
 
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -389,7 +393,7 @@ mod tests {
     #[test]
     fn no_session_reports_reason() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None);
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

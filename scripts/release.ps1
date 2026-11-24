@@ -1,6 +1,7 @@
 ﻿# Release: gate completo + auditoria + instalador NSIS + artefatos como os do app atual.
-# Saída em release\: o instalador, sbom.json (CycloneDX) e SHA512SUMS.txt.
-# Requer: cargo-audit, cargo-deny, cargo-cyclonedx (cargo install --locked cargo-audit cargo-deny cargo-cyclonedx).
+# Saída em release\: o instalador, sbom.json, sbom-ui.json (CycloneDX) e SHA512SUMS.txt.
+# Requer versões exatas: dioxus-cli 0.7.10, tauri-cli 2.12.6, cargo-audit 0.23.0,
+# cargo-deny 0.22.1 e cargo-cyclonedx 0.5.10 (todas com --locked).
 $ErrorActionPreference = "Stop"
 Set-Location $(if ($PSScriptRoot) { Join-Path $PSScriptRoot ".." } else { (Get-Location).Path })
 
@@ -11,22 +12,44 @@ function Invoke-Step($name, [scriptblock]$cmd) {
 }
 
 Invoke-Step "fmt" { cargo fmt --all --check }
-Invoke-Step "clippy" { cargo clippy --workspace --all-targets -- -D warnings }
-Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown -- -D warnings }
-Invoke-Step "testes" { cargo test --workspace }
-Invoke-Step "cargo audit" { cargo audit }
-Invoke-Step "cargo deny" { cargo deny check licenses bans sources }
+Invoke-Step "clippy" { cargo clippy --workspace --all-targets --locked -- -D warnings }
+Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
+Invoke-Step "testes" { cargo test --workspace --locked }
+Invoke-Step "cargo audit" { cargo audit --file Cargo.lock }
+Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }
 Invoke-Step "security-check" { powershell -NoProfile -File scripts\security-check.ps1 -Strict }
+# Escaneia a UI não comprimida (JS/WASM/HTML) antes do NSIS; o payload do
+# instalador é comprimido e não é extraído por security-check.ps1.
+Invoke-Step "UI (WASM)" { dx build --platform web --package yimusic-ui --release }
+Invoke-Step "segredos na UI" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Payload "target\dx\yimusic-ui\release\web\public" }
+
+$lockHash = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash
 Invoke-Step "instalador" { cargo tauri build }
+if ((Get-FileHash Cargo.lock -Algorithm SHA256).Hash -ne $lockHash) {
+    throw "Cargo.lock mudou durante o cargo tauri build; refaça o release com --locked"
+}
 
 $out = "release"
 New-Item -ItemType Directory -Force $out | Out-Null
 $setup = Get-ChildItem "target\release\bundle\nsis\*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Copy-Item $setup.FullName $out -Force
 Invoke-Step "segredos no instalador" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Installer $setup.FullName }
+# SBOM do app (src-tauri) e da UI (yimusic-ui/Dioxus/WASM). O SBOM do
+# src-tauri não inclui dependências da UI, que não é membro daquele pacote.
 Invoke-Step "SBOM" { cargo cyclonedx --format json --override-filename sbom --manifest-path src-tauri\Cargo.toml }
+Invoke-Step "SBOM (UI)" { cargo cyclonedx --format json --override-filename sbom-ui --manifest-path crates\yimusic-ui\Cargo.toml --target all }
 Move-Item "src-tauri\sbom.json" (Join-Path $out "sbom.json") -Force
-$sums = @($setup, (Get-Item (Join-Path $out "sbom.json"))) | ForEach-Object {
+Move-Item "crates\yimusic-ui\sbom-ui.json" (Join-Path $out "sbom-ui.json") -Force
+# O cargo-cyclonedx gera um SBOM por membro do workspace; só os dois acima
+# são publicados. Remove os auxiliares para não sujar o checkout.
+Get-ChildItem "crates", "src-tauri" -Recurse -File -Include sbom.json, sbom-ui.json |
+    Remove-Item -Force
+$uiSbom = Get-Content (Join-Path $out "sbom-ui.json") -Raw | ConvertFrom-Json
+$uiNames = @($uiSbom.components | ForEach-Object { $_.name })
+if (-not ($uiNames -contains "dioxus" -or $uiNames -contains "web-sys")) {
+    throw "SBOM da UI não contém dioxus/web-sys"
+}
+$sums = @($setup, (Get-Item (Join-Path $out "sbom.json")), (Get-Item (Join-Path $out "sbom-ui.json"))) | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA512).Hash.ToLower(), $_.Name
 }
 $sums | Set-Content -Encoding ascii (Join-Path $out "SHA512SUMS.txt")

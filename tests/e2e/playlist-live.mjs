@@ -3,6 +3,11 @@
 // que não estava nas curtidas. Uso: node tests/e2e/playlist-live.mjs <exe> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
 
+if (process.env.YIMUSIC_E2E_LIVE !== "1") {
+  console.error("playlist-live escreve na conta real; rode com YIMUSIC_E2E_LIVE=1 e dados temporários.");
+  process.exit(2);
+}
+
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
 const PORT = 9343, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const A = "BSTsnWoslP4";

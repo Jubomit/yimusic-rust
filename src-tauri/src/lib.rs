@@ -79,7 +79,24 @@ pub fn run() {
     migrate_local_storage(&data_dir, legacy.as_deref());
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
-    let ytm = Arc::new(Ytm::open(&data_dir, legacy.as_deref()));
+    let ytm = match Ytm::open(&data_dir, legacy.as_deref()) {
+        Ok(ytm) => Arc::new(ytm),
+        Err(e) => {
+            let message = format!("falha ao criar clientes HTTP na inicialização: {e}");
+            tracing::error!("{message}");
+            yimusic_core::logging::write(&data_dir, "backend", "startup", &message, "");
+            std::process::exit(1);
+        }
+    };
+    let downloads = match downloads::Downloads::new() {
+        Ok(downloads) => downloads,
+        Err(e) => {
+            let message = format!("falha ao criar cliente HTTP de downloads: {e}");
+            tracing::error!("{message}");
+            yimusic_core::logging::write(&data_dir, "backend", "startup", &message, "");
+            std::process::exit(1);
+        }
+    };
     let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
     let bg_sync = Arc::clone(&sync);
     let bg_sync_store = Arc::clone(&store);
@@ -104,7 +121,7 @@ pub fn run() {
         })
         .manage(player::Player::new())
         .manage(auth::AuthFlows::default())
-        .manage(downloads::Downloads::new())
+        .manage(downloads)
         .manage(desktop::Desktop::default())
         .register_asynchronous_uri_scheme_protocol("yimusic-media", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
