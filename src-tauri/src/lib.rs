@@ -4,6 +4,7 @@ mod desktop;
 mod downloads;
 mod player;
 mod state;
+mod sync_commands;
 mod ytm_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,6 +74,9 @@ pub fn run() {
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
     let ytm = Arc::new(Ytm::open(&data_dir, legacy_dir(&data_dir).as_deref()));
+    let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
+    let bg_sync = Arc::clone(&sync);
+    let bg_sync_store = Arc::clone(&store);
     let security = yimusic_core::security::Lock::open(&data_dir, legacy_dir(&data_dir).as_deref());
 
     let mut builder = tauri::Builder::default();
@@ -86,6 +90,7 @@ pub fn run() {
         .manage(AppState {
             store: Arc::clone(&store),
             ytm,
+            sync,
             rate: yimusic_core::rate::RateLimiter::default(),
             security: std::sync::Mutex::new(security),
             maximized: AtomicBool::new(false),
@@ -168,6 +173,15 @@ pub fn run() {
             desktop::desktop_notify_track,
             desktop::desktop_get_login_item,
             desktop::desktop_set_login_item,
+            sync_commands::sync_get_status,
+            sync_commands::sync_set_url,
+            sync_commands::sync_login_google,
+            sync_commands::sync_login_password,
+            sync_commands::sync_register,
+            sync_commands::sync_logout_all,
+            sync_commands::sync_cancel_login,
+            sync_commands::sync_logout,
+            sync_commands::sync_now,
         ])
         .on_window_event(|window, event| {
             if window.label() != MAIN_WINDOW {
@@ -204,6 +218,22 @@ pub fn run() {
                 if flush_store.is_dirty() {
                     if let Err(e) = flush_store.flush() {
                         tracing::warn!("falha ao gravar state.json: {e}");
+                    }
+                }
+            });
+            let sync_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if bg_sync.is_dirty()
+                        && bg_sync.is_connected()
+                        && auth::ensure_unlocked(&sync_handle.state::<AppState>()).is_ok()
+                    {
+                        if let Ok(out) = bg_sync.sync_now(&bg_sync_store).await {
+                            if !out.changed_keys.is_empty() {
+                                let _ = bg_sync_store.flush();
+                            }
+                        }
                     }
                 }
             });

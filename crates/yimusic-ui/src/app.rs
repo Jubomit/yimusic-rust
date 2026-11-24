@@ -125,7 +125,7 @@ pub fn App() -> Element {
         artist: Signal::new(None),
         artist_return: Signal::new(None),
     });
-    let session = use_context_provider(|| Session::new(player, data, nav, toasts));
+    let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let mut maximized = use_signal(|| false);

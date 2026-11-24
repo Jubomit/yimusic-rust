@@ -234,7 +234,14 @@ pub fn store_set(
     value: Value,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    state.store.set(&key, value).map_err(store_err)
+    let changed = state.store.get(&key).as_ref() != Some(&value);
+    state.store.set(&key, value).map_err(store_err)?;
+    if changed {
+        state
+            .sync
+            .mark_local_key_updated(&key, yimusic_core::sync::now_ms());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -244,7 +251,11 @@ pub fn store_remove(
     key: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    state.store.remove(&key).map_err(store_err)
+    state.store.remove(&key).map_err(store_err)?;
+    state
+        .sync
+        .mark_local_key_updated(&key, yimusic_core::sync::now_ms());
+    Ok(())
 }
 
 #[tauri::command]
