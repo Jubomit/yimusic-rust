@@ -75,16 +75,29 @@ pub fn run() {
     // reimportar credenciais antigas nem depois de uma purga pré-marcador.
     let fresh_install = !paths::local_dir().join("webview-main").exists()
         && yimusic_core::migration::should_migrate(&data_dir);
-    let legacy = legacy_dir(&data_dir).filter(|_| fresh_install);
-    migrate_local_storage(&data_dir, legacy.as_deref());
+    let legacy_candidate = legacy_dir(&data_dir);
+    let legacy = legacy_candidate.as_deref().filter(|_| fresh_install);
+    migrate_local_storage(&data_dir, legacy);
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
-    let ytm = Arc::new(Ytm::open(&data_dir, legacy.as_deref()));
+    let security = yimusic_core::security::Lock::open(&data_dir, legacy);
+    let pin_active = security.has_pin();
+    // Com PIN no primeiro boot, o cofre do Electron só pode ser importado
+    // depois do unlock (a chave ainda não existe). Não marca a migração como
+    // concluída para não perder essa importação.
+    let deferred_legacy = pin_active
+        && !yimusic_core::vault::Vault::new(&data_dir).exists()
+        && !yimusic_core::migration::done(&data_dir);
+    let legacy_for_vault = legacy_candidate
+        .as_deref()
+        .filter(|_| fresh_install || deferred_legacy);
+    let ytm = Arc::new(Ytm::open(&data_dir, legacy_for_vault, pin_active));
     let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
     let bg_sync = Arc::clone(&sync);
     let bg_sync_store = Arc::clone(&store);
-    let security = yimusic_core::security::Lock::open(&data_dir, legacy.as_deref());
-    yimusic_core::migration::mark_done(&data_dir);
+    if !deferred_legacy {
+        yimusic_core::migration::mark_done(&data_dir);
+    }
 
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) || std::env::var_os("YIMUSIC_SINGLE_INSTANCE").is_some() {
@@ -210,6 +223,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            yimusic_core::browser_login::cleanup_abandoned_profiles();
             let main = create_main_window(app)?;
             player::Player::start_rotation(app.handle().clone());
             auth::start_auto_lock(app.handle().clone());

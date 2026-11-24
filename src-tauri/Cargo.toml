@@ -29,6 +29,7 @@ tauri-plugin-single-instance = "2"
 # Já no projeto pelo core: download em fatias e fila dos downloads
 reqwest = { version = "0.13", default-features = false }
 tokio = { version = "1", features = ["time", "sync"] }
+zeroize = { version = "1", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 # Mesmas versões que o wry usa (nada novo baixado): cookies com domínio e mudo do WebView2
