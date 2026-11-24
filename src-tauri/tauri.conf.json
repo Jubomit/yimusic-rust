@@ -13,7 +13,6 @@
     "withGlobalTauri": false,
     "windows": [],
     "security": {
-      "freezePrototype": true,
       "csp": {
         "default-src": "'self'",
         "script-src": "'self' 'wasm-unsafe-eval'",

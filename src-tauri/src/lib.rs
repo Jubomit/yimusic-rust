@@ -40,10 +40,11 @@ fn is_external_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
 }
 
-/// TAU-06: mantém a UI existente (que usa `window.__TAURI__`) funcionando sem
-/// `withGlobalTauri`, expondo a ponte apenas na janela local. Também desvia
-/// `setAttribute("style")` para a CSSOM, permitindo CSP `style-src 'self'`
-/// sem `'unsafe-inline'` (a UI Dioxus define estilos dinamicamente).
+/// TAU-06: com `withGlobalTauri` desligado, a ponte empacotada usa
+/// `__TAURI_INTERNALS__` e `__yimusicBridge__` (apenas na janela local).
+/// Também desvia `setAttribute("style")` para a CSSOM, permitindo CSP
+/// `style-src 'self'` sem `'unsafe-inline'` (a UI Dioxus define estilos
+/// dinamicamente).
 const MAIN_SHIM: &str = r#"(function () {
   var internals = function () { return window.__TAURI_INTERNALS__; };
   if (!window.__TAURI__) {
@@ -59,14 +60,22 @@ const MAIN_SHIM: &str = r#"(function () {
         };
       });
     };
+    var bridge = {
+      core: { invoke: function () {
+        var i = internals();
+        return i.invoke.apply(i, arguments);
+      } },
+      event: { listen: listen }
+    };
     Object.defineProperty(window, "__TAURI__", {
-      value: {
-        core: { invoke: function () {
-          var i = internals();
-          return i.invoke.apply(i, arguments);
-        } },
-        event: { listen: listen }
-      },
+      value: bridge,
+      configurable: false,
+      writable: false
+    });
+    // Ponte empacotada usada pelo wasm:
+    // wasm-bindgen não aceita namespace com ponto/nome composto.
+    Object.defineProperty(window, "__yimusicBridge__", {
+      value: { listen: listen },
       configurable: false,
       writable: false
     });

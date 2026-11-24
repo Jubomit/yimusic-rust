@@ -12,9 +12,9 @@ use tauri::{
 };
 use yimusic_core::downloads::{
     candidate_from_url, choose_candidate, content_range_header, download_audio,
-    migrate_library_dir, offline_player_html, plan_media_slice, read_slice, safe_file_stem,
-    sanitize_track, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
-    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
+    migrate_library_dir, migration_complete, offline_player_html, plan_media_slice, read_slice,
+    safe_file_stem, sanitize_track, DlError, DownloadTrack, Entry, Library, PublicTrack,
+    StreamMeta, DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
@@ -52,24 +52,92 @@ fn library_dir() -> PathBuf {
     if let Err(e) = std::fs::create_dir_all(&local) {
         tracing::warn!("downloads: falha ao criar {}: {e}", local.display());
     }
-    if legacy.exists() && !target.exists() {
-        match migrate_library_dir(&legacy, &target) {
-            Ok(_) => {
+    if !legacy.exists() {
+        let _ = std::fs::write(&marker, b"1");
+        return target;
+    }
+    // Destino existente sem marcador pode ser cópia interrompida/pasta vazia:
+    // só use/marque se a validação confirmar índice + áudio do legado.
+    if target.exists() && migration_complete(&legacy, &target) {
+        let _ = std::fs::write(&marker, b"1");
+        return target;
+    }
+    if !target.exists() {
+        // Caminho rápido da primeira execução: só rename no mesmo volume.
+        // Nunca copia 10 GB no startup; se não for possível, cai no
+        // background abaixo.
+        match std::fs::rename(&legacy, &target) {
+            Ok(()) => {
                 let _ = std::fs::write(&marker, b"1");
+                return target;
             }
             Err(e) => {
                 tracing::warn!(
-                    "downloads: falha ao migrar {} para {}: {e}; usando a pasta antiga",
+                    "downloads: rename de {} -> {} falhou ({e}); retomando em background",
                     legacy.display(),
                     target.display()
                 );
-                return legacy;
             }
         }
-    } else {
-        let _ = std::fs::write(&marker, b"1");
     }
-    target
+    // Destino parcial: `migrate_library_dir` só completa lacunas e valida o
+    // índice/áudio antes de remover o legado.
+    // Destino parcial ou rename impossível: a cópia fica fora do caminho
+    // crítico e o estado de progresso é reportado na fila de downloads.
+    let status = MIGRATION_STATUS.get_or_init(|| Mutex::new(MigrationProgress::default()));
+    {
+        let mut st = status.lock().unwrap_or_else(|e| e.into_inner());
+        st.running = true;
+        st.error.clear();
+        st.borrowed = true;
+    }
+    let legacy_bg = legacy.clone();
+    let target_bg = target.clone();
+    let marker_bg = marker.clone();
+    std::thread::spawn(move || {
+        let outcome = migrate_library_dir(&legacy_bg, &target_bg);
+        let mut st = MIGRATION_STATUS
+            .get_or_init(|| Mutex::new(MigrationProgress::default()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        st.running = false;
+        if outcome.is_ok() && migration_complete(&legacy_bg, &target_bg) {
+            let _ = std::fs::write(&marker_bg, b"1");
+            st.done = true;
+            st.copied = 1;
+            st.borrowed = false;
+        } else {
+            st.error = outcome
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "cópia incompleta".into());
+            // Mantém `borrowed` para a UI saber que ainda lê a pasta antiga.
+        }
+    });
+    // Enquanto copia, a biblioteca antiga continua disponível. O `Library`
+    // aberto nela é remapeado para a pasta local quando a migração terminar
+    // (a próxima abertura usa o destino).
+    legacy
+}
+
+#[derive(Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationProgress {
+    running: bool,
+    done: bool,
+    borrowed: bool,
+    copied: u64,
+    error: String,
+}
+
+static MIGRATION_STATUS: OnceLock<Mutex<MigrationProgress>> = OnceLock::new();
+
+fn migration_progress() -> MigrationProgress {
+    MIGRATION_STATUS
+        .get_or_init(|| Mutex::new(MigrationProgress::default()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 struct Job {
@@ -107,6 +175,7 @@ pub struct DlState {
     tracks: Vec<PublicTrack>,
     queue: Vec<QueueItem>,
     total_bytes: u64,
+    migration: MigrationProgress,
 }
 
 #[derive(Serialize)]
@@ -242,7 +311,15 @@ impl Downloads {
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
-        self.lib.lock().unwrap_or_else(|e| e.into_inner())
+        let mut guard = self.lib.lock().unwrap_or_else(|e| e.into_inner());
+        let progress = migration_progress();
+        if progress.done && !progress.borrowed {
+            let target = paths::local_dir().join("downloads");
+            if guard.dir() != target {
+                *guard = Library::open(&target);
+            }
+        }
+        guard
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, Vec<Job>> {
@@ -295,6 +372,7 @@ impl Downloads {
             tracks,
             queue,
             total_bytes,
+            migration: migration_progress(),
         }
     }
 
@@ -1178,6 +1256,8 @@ pub fn downloads_list(
     d: State<'_, Downloads>,
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_list")?;
+    // `d.state()`/`lib()` reabre a biblioteca no destino local quando a
+    // migração em background termina.
     Ok(d.state())
 }
 

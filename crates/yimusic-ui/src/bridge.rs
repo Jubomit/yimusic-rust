@@ -5,10 +5,12 @@ use yimusic_types::AppError;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(js_namespace = ["__TAURI__", "core"], js_name = invoke, catch)]
+    // `withGlobalTauri` está desligado: a ponte empacotada usa o interno do
+    // Tauri; o shim da janela principal instala `__yimusicBridge__`.
+    #[wasm_bindgen(js_namespace = ["__TAURI_INTERNALS__"], js_name = invoke, catch)]
     async fn tauri_invoke(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
 
-    #[wasm_bindgen(js_namespace = ["__TAURI__", "event"], js_name = listen, catch)]
+    #[wasm_bindgen(js_namespace = ["__yimusicBridge__"], js_name = listen, catch)]
     async fn tauri_listen(
         event: &str,
         handler: &Closure<dyn FnMut(JsValue)>,

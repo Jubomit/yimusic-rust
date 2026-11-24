@@ -72,7 +72,9 @@ else {
   if ($extraConnect.Count -gt 0) { $findings.Add("connect-src com host remoto: $($extraConnect -join ', ')") }
 }
 if ($conf.app.withGlobalTauri -ne $false) { $findings.Add("withGlobalTauri deve ser false") }
-if ($conf.app.security.freezePrototype -ne $true) { $findings.Add("freezePrototype deve ser true") }
+# freezePrototype do Tauri vale para TODAS as webviews, inclusive a página
+# remota music.youtube.com; não há override por janela. Mantido desligado para
+# não quebrar o player remoto (risco residual documentado no Lote 5).
 if ($conf.app.security.dangerousDisableAssetCspModification) { $findings.Add("modificação de CSP desligada") }
 
 # Assinatura do instalador e updater: desativados até existir certificado/chave

@@ -285,3 +285,51 @@ pub const SYNC_STATE_KEYS: [&str; 8] = [
     store_keys::LYRICS_OFFSETS,
     store_keys::THEME,
 ];
+
+/// Nome de arquivo seguro para exportação no Windows (também usado no WASM).
+pub fn safe_file_stem(title: &str, fallback: &str) -> String {
+    fn reserved(stem: &str) -> bool {
+        let base = stem.split('.').next().unwrap_or("").trim_end_matches(' ');
+        let upper = base.to_ascii_uppercase();
+        matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || upper
+                .strip_prefix("COM")
+                .or_else(|| upper.strip_prefix("LPT"))
+                .is_some_and(|n| {
+                    let mut chars = n.chars();
+                    matches!((chars.next(), chars.next()), (Some(c), None) if ('1'..='9').contains(&c))
+                })
+    }
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if "\\/:*?\"<>|".contains(c) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let mut stem: String = clean.trim().chars().take(80).collect();
+    stem = stem.trim_end_matches([' ', '.']).to_owned();
+    if stem.is_empty() || reserved(&stem) {
+        fallback.to_owned()
+    } else {
+        stem
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_export_names() {
+        assert_eq!(safe_file_stem("A/B:C?", "fallback"), "A B C");
+        assert_eq!(safe_file_stem("  nome... ", "fallback"), "nome");
+        assert_eq!(safe_file_stem("CON", "id"), "id");
+        assert_eq!(safe_file_stem("aux.txt", "id"), "id");
+        assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
+        assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
+    }
+}

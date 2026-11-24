@@ -369,6 +369,10 @@ impl Library {
         }
     }
 
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn audio_dir(&self) -> PathBuf {
         self.dir.join("audio")
     }
@@ -836,39 +840,7 @@ pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String
     (end < total).then(|| format!("bytes {start}-{end}/{total}"))
 }
 
-/// Nome de arquivo seguro para exportação no Windows: remove caracteres
-/// proibidos, apara ponto/espaço final e troca nomes reservados pelo fallback.
-pub fn safe_file_stem(title: &str, fallback: &str) -> String {
-    fn reserved(stem: &str) -> bool {
-        let base = stem.split('.').next().unwrap_or("").trim_end_matches(' ');
-        let upper = base.to_ascii_uppercase();
-        matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || upper
-                .strip_prefix("COM")
-                .or_else(|| upper.strip_prefix("LPT"))
-                .is_some_and(|n| {
-                    let mut chars = n.chars();
-                    matches!((chars.next(), chars.next()), (Some(c), None) if ('1'..='9').contains(&c))
-                })
-    }
-    let clean: String = title
-        .chars()
-        .map(|c| {
-            if "\\/:*?\"<>|".contains(c) || c.is_control() {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-    let mut stem: String = clean.trim().chars().take(80).collect();
-    stem = stem.trim_end_matches([' ', '.']).to_owned();
-    if stem.is_empty() || reserved(&stem) {
-        fallback.to_owned()
-    } else {
-        stem
-    }
-}
+pub use yimusic_types::safe_file_stem;
 
 pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
@@ -889,38 +861,78 @@ pub fn offline_player_html(e: &Entry, token: &str) -> String {
     )
 }
 
-/// Move a biblioteca antiga (roaming) para a pasta local sem sobrescrever uma
-/// biblioteca já existente. Se a cópia falhar, remove o destino parcial para
-/// que a próxima inicialização tente de novo.
+/// Marca a migração concluída somente depois de o destino ter o índice e todos
+/// os áudios, capas e letras do legado. Sem essa validação uma cópia
+/// interrompida seria aceita como definitiva e o legado ficaria ignorado.
+pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
+    fn all_present(from: &Path, to: &Path) -> bool {
+        if !from.exists() {
+            return true;
+        }
+        let Ok(rd) = fs::read_dir(from) else {
+            return false;
+        };
+        let mut names: Vec<String> = rd
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| !is_junk(n))
+            .collect();
+        names.sort();
+        names.iter().all(|n| {
+            let src = from.join(n);
+            let dst = to.join(n);
+            match (fs::metadata(&src), fs::metadata(&dst)) {
+                (Ok(a), Ok(b)) => a.len() == b.len(),
+                _ => false,
+            }
+        })
+    }
+    target.join("index.json").is_file()
+        && ["audio", "covers", "lyrics"]
+            .iter()
+            .all(|d| all_present(&legacy.join(d), &target.join(d)))
+}
+
+/// Copia (ou renomeia) a biblioteca antiga para a pasta local. O destino pode
+/// já existir parcialmente: nesse caso só completa arquivos faltantes e nunca
+/// apaga o legado antes de `migration_complete` confirmar a cópia.
 pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool> {
-    if target.exists() || !legacy.exists() {
+    if !legacy.exists() {
         return Ok(false);
     }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    if fs::rename(legacy, target).is_ok() {
+    if !target.exists() && fs::rename(legacy, target).is_ok() {
         return Ok(true);
     }
-    let copied = copy_dir_all(legacy, target);
-    if copied.is_err() {
-        let _ = fs::remove_dir_all(target);
+    // Rename falhou (volume diferente/bloqueio) ou o destino já é parcial:
+    // copia o que falta e valida antes de apagar qualquer coisa do legado.
+    copy_missing_dir(legacy, target)?;
+    if !migration_complete(legacy, target) {
+        return Err(std::io::Error::other("migração de downloads incompleta"));
     }
-    copied?;
     let _ = fs::remove_dir_all(legacy);
     Ok(true)
 }
 
-fn copy_dir_all(from: &Path, to: &Path) -> std::io::Result<()> {
+fn copy_missing_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            copy_dir_all(&src, &dst)?;
+            copy_missing_dir(&src, &dst)?;
         } else {
-            fs::copy(&src, &dst)?;
+            let same = match (fs::metadata(&src), fs::metadata(&dst)) {
+                (Ok(a), Ok(b)) => a.len() == b.len(),
+                _ => false,
+            };
+            if !same {
+                fs::copy(&src, &dst)?;
+            }
         }
     }
     Ok(())
@@ -1152,18 +1164,59 @@ mod tests {
         let legacy = dir.path().join("roaming/downloads");
         let target = dir.path().join("local/downloads");
         fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
         fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        assert!(!migration_complete(&legacy, &target));
         assert!(migrate_library_dir(&legacy, &target).unwrap());
         assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
         assert!(!legacy.exists());
         assert!(!migrate_library_dir(&legacy, &target).unwrap());
+    }
 
-        let existing = dir.path().join("existing/downloads");
-        fs::create_dir_all(&existing).unwrap();
-        fs::write(existing.join("index.json"), b"{}").unwrap();
-        fs::create_dir_all(&legacy).unwrap();
-        assert!(!migrate_library_dir(&legacy, &existing).unwrap());
-        assert_eq!(fs::read(existing.join("index.json")).unwrap(), b"{}");
+    #[test]
+    fn library_dir_resumes_partial_copy_and_keeps_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::create_dir_all(legacy.join("covers")).unwrap();
+        fs::create_dir_all(legacy.join("lyrics")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"a").unwrap();
+        fs::write(legacy.join("audio/bbbbbbbbbbb.webm"), b"b").unwrap();
+        fs::write(legacy.join("covers/aaaaaaaaaaa.jpg"), b"img").unwrap();
+        fs::write(legacy.join("lyrics/aaaaaaaaaaa.json"), b"{}").unwrap();
+        // Cópia interrompida: destino existe sem marcador e sem o segundo áudio.
+        fs::create_dir_all(target.join("audio")).unwrap();
+        fs::write(target.join("index.json"), b"{}").unwrap();
+        // Arquivo truncado no destino: a retomada precisa recopiá-lo.
+        fs::write(target.join("audio/aaaaaaaaaaa.webm"), b"xx").unwrap();
+        assert!(!migration_complete(&legacy, &target));
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert_eq!(
+            fs::read(target.join("audio/aaaaaaaaaaa.webm")).unwrap(),
+            b"a"
+        );
+        assert!(target.join("audio/bbbbbbbbbbb.webm").exists());
+        assert!(target.join("covers/aaaaaaaaaaa.jpg").exists());
+        assert!(target.join("lyrics/aaaaaaaaaaa.json").exists());
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn library_dir_empty_target_is_not_marked_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        fs::create_dir_all(&target).unwrap();
+        assert!(!migration_complete(&legacy, &target));
+        // Sem marcador e com destino vazio: o legado é migrado, não ignorado.
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(!legacy.exists());
     }
 
     #[test]
