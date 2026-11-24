@@ -14,7 +14,7 @@ const SEARCH_CACHE_MAX: usize = 50;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(3 * 60);
 const MAX_COOKIE_LEN: usize = 16 * 1024;
 
-pub const REVOKED_MESSAGE: &str = "Sua sessão do Google foi encerrada ou revogada (ex.: troca de senha ou logout remoto). Por segurança, as credenciais locais foram apagadas. Conecte-se novamente.";
+pub const REVOKED_MESSAGE: &str = "O Google recusou a sessão salva (HTTP 401) duas vezes. As credenciais locais foram mantidas. Desconecte e entre de novo para confirmar a revogação.";
 pub const SIGNED_OUT_MESSAGE: &str = "Sua conta Google está desconectada (a sessão expirou). Entre de novo para ver biblioteca, curtidas e playlists.";
 
 pub fn clean_text(s: &str, max: usize) -> String {
@@ -58,6 +58,7 @@ pub(crate) struct Inner {
     pub(crate) session: Option<Session>,
     pub(crate) client: Option<Arc<Client>>,
     pub(crate) generation: u64,
+    pub(crate) revoked: bool,
     pub(crate) search_cache: VecDeque<(String, Instant, SearchResult)>,
     pub(crate) members: VecDeque<(String, Instant, Vec<yimusic_types::Track>)>,
     pub(crate) removed: HashMap<String, HashMap<String, Instant>>,
@@ -121,6 +122,7 @@ impl Ytm {
                 session,
                 client: None,
                 generation: 0,
+                revoked: false,
                 search_cache: VecDeque::new(),
                 members: VecDeque::new(),
                 removed: HashMap::new(),
@@ -312,7 +314,32 @@ impl Ytm {
         self.lock().generation
     }
 
-    pub async fn account_status_with(&self, purge: bool) -> AccountStatus {
+    fn set_session(&self, session: Option<Session>) {
+        let mut inner = self.lock();
+        inner.session = session;
+        inner.client = None;
+        inner.generation += 1;
+        inner.revoked = false;
+        inner.search_cache.clear();
+        inner.members.clear();
+        inner.removed.clear();
+        inner.lyrics_cache.clear();
+    }
+
+    fn mark_revoked(&self, generation: u64) -> bool {
+        let mut inner = self.lock();
+        if inner.generation != generation || inner.session.is_none() {
+            return false;
+        }
+        inner.revoked = true;
+        true
+    }
+
+    pub fn is_revoked(&self) -> bool {
+        self.lock().revoked
+    }
+
+    pub async fn account_status_with(&self, _purge: bool) -> AccountStatus {
         let has_session = self.lock().session.is_some();
         if !has_session {
             let reason = if self.vault_unreadable.load(Ordering::Relaxed) {
@@ -343,6 +370,7 @@ impl Ytm {
         }
         match result {
             Ok(Some(mut acc)) => {
+                self.lock().revoked = false;
                 self.fill_counts(&mut acc).await;
                 AccountStatus {
                     is_connected: true,
@@ -356,12 +384,16 @@ impl Ytm {
                 ..AccountStatus::default()
             },
             Err(e) if e.kind() == "revoked" => {
-                if purge && self.lock().generation == generation {
-                    let _ = self.logout();
-                }
+                // Um 401 pode ser transitório (proxy, endpoint instável). Mantém o
+                // cofre e só marca a sessão como suspeita; apagar exige logout.
+                let marked = self.mark_revoked(generation);
                 AccountStatus {
                     reason: "revoked".into(),
-                    message: REVOKED_MESSAGE.into(),
+                    message: if marked {
+                        REVOKED_MESSAGE.into()
+                    } else {
+                        SIGNED_OUT_MESSAGE.into()
+                    },
                     ..AccountStatus::default()
                 }
             }
@@ -808,5 +840,21 @@ mod tests {
         assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
         ytm.downgrade_vault_to_legacy(&key).unwrap();
         assert_eq!(vault.kind().unwrap(), VaultKind::Legacy);
+    }
+
+    #[test]
+    fn revoked_marks_session_without_erasing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false);
+        ytm.set_session(Some(Session::Cookie("SAPISID=a; SID=b".into())));
+        let generation = ytm.lock().generation;
+        assert!(!ytm.is_revoked());
+        assert!(ytm.mark_revoked(generation));
+        assert!(ytm.is_revoked());
+        assert!(ytm.has_cookie());
+        assert!(!ytm.mark_revoked(generation + 1));
+        ytm.set_session(None);
+        assert!(!ytm.is_revoked());
+        assert!(!ytm.has_cookie());
     }
 }

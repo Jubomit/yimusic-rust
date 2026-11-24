@@ -25,11 +25,21 @@ pub async fn edit_playlist(
     Ok((interpret_edit_response(Some(&res)), res))
 }
 
+pub(crate) fn delete_succeeded(data: &Value) -> bool {
+    interpret_edit_response(Some(data)) == EditResult::Ok
+}
+
 pub async fn delete_playlist(client: &Client, playlist_id: &str) -> Result<(), InnertubeError> {
-    client
+    let res = client
         .post("playlist/delete", json!({ "playlistId": playlist_id }))
-        .await
-        .map(|_| ())
+        .await?;
+    if delete_succeeded(&res) {
+        Ok(())
+    } else {
+        Err(InnertubeError::Other(
+            "O YouTube não confirmou a exclusão da playlist.".into(),
+        ))
+    }
 }
 
 pub async fn create_playlist(
@@ -47,4 +57,17 @@ pub async fn create_playlist(
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or(InnertubeError::Parse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_requires_explicit_success() {
+        assert!(delete_succeeded(&json!({ "status": "STATUS_SUCCEEDED" })));
+        assert!(!delete_succeeded(&json!({ "status": "STATUS_FAILED" })));
+        assert!(!delete_succeeded(&json!({})));
+        assert!(!delete_succeeded(&Value::Null));
+    }
 }

@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use crate::components::shared::{
     play_all, AsyncState, CoverImage, EmptyState, TrackToolbar, TracksHeader, VirtualTrackList,
 };
-use crate::downloads::{format_bytes, Downloads, QueueItem};
+use crate::downloads::{format_bytes, should_show_empty, Downloads, QueueItem};
 use crate::icons::{self, Icon};
 use crate::state::{Nav, Player, Tab};
 use crate::tracklist;
@@ -85,6 +85,8 @@ pub fn DownloadsView() -> Element {
 
     let state = dl.state.read().clone();
     let loading = *dl.loading.read();
+    let error = dl.error.read().clone();
+    let failed = error.is_some();
     let auto = *dl.auto.read();
     let total = state.tracks.len();
     let visible = Rc::new(tracklist::sort_tracks(
@@ -201,8 +203,23 @@ pub fn DownloadsView() -> Element {
                     }
                 }
             }
+            if total > 0 {
+                if let Some(err) = error.as_ref() {
+                    div { class: "downloads-offline-banner downloads-error-banner", role: "alert",
+                        Icon { svg: icons::ALERT_CIRCLE, size: 15 }
+                        span { "{err.message}" }
+                        button { r#type: "button", class: "storage-btn", onclick: move |_| dl.refresh(), "Tentar novamente" }
+                    }
+                }
+            }
             div { class: "tracks-table-container",
-                AsyncState { loading: loading && total == 0, error: None, list: true, label: "Carregando downloads locais…" }
+                AsyncState {
+                    loading: loading && total == 0 && !failed,
+                    error: if total == 0 { error.clone() } else { None },
+                    on_retry: Some(EventHandler::new(move |_| dl.refresh())),
+                    list: true,
+                    label: "Carregando downloads locais…",
+                }
                 if total > 0 {
                     TrackToolbar {
                         query: q_text.clone(),
@@ -224,7 +241,7 @@ pub fn DownloadsView() -> Element {
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }
-                } else if !loading && state.queue.is_empty() {
+                } else if should_show_empty(loading, failed, total, state.queue.is_empty()) {
                     EmptyState {
                         icon: icons::DOWNLOAD_CLOUD,
                         title: "Nenhuma música baixada ainda",

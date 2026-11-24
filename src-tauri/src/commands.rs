@@ -217,6 +217,10 @@ fn store_err(e: StoreError) -> AppError {
     match e {
         StoreError::UnknownKey | StoreError::InvalidValue => AppError::invalid(),
         StoreError::TooLarge => AppError::new("too_large", "Valor grande demais."),
+        StoreError::ReadOnly => AppError::new(
+            "read_only",
+            "O estado salvo não pôde ser lido; gravações estão bloqueadas.",
+        ),
     }
 }
 

@@ -153,6 +153,12 @@ pub async fn security_unlock(
     pin: String,
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
+    if !state.lock().is_locked() {
+        return Err(AppError::new(
+            "security",
+            "O aplicativo já está destravado.",
+        ));
+    }
     rate(&state, "security_unlock")?;
     let pin = Zeroizing::new(pin);
     let before = state.lock().is_locked();

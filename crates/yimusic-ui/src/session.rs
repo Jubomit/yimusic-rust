@@ -403,8 +403,17 @@ impl Session {
         let out = bridge::invoke0::<SyncOutcome>("sync_now")
             .await
             .map_err(|e| e.message)?;
+        let synced = out.synced;
         self.apply_cloud_outcome(out).await;
+        sync_outcome_result(synced)
+    }
+}
+
+fn sync_outcome_result(synced: bool) -> Result<(), String> {
+    if synced {
         Ok(())
+    } else {
+        Err("A sincronização não foi concluída. Verifique a conexão e tente de novo.".into())
     }
 }
 
@@ -432,5 +441,11 @@ mod tests {
             email: "a@b.co".into(),
             ..ok
         }));
+    }
+
+    #[test]
+    fn cloud_sync_success_requires_synced_outcome() {
+        assert!(sync_outcome_result(true).is_ok());
+        assert!(sync_outcome_result(false).is_err());
     }
 }

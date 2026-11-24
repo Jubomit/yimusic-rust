@@ -35,11 +35,18 @@ pub fn AccountModal() -> Element {
     let logout = move |_| {
         spawn(async move {
             match bridge::invoke0::<PurgeReport>("auth_logout").await {
-                Ok(r) if !r.success => toasts.show(
-                    "Não foi possível apagar a sessão salva. Tente de novo.",
+                Ok(r) if r.success => session.disconnect(),
+                Ok(_) => toasts.show(
+                    "A sessão salva não foi apagada. Tente de novo antes de desconectar.",
                     Kind::Error,
                 ),
-                _ => session.disconnect(),
+                Err(err) => toasts.show(
+                    format!(
+                        "Não foi possível desconectar com segurança: {}",
+                        err.message
+                    ),
+                    Kind::Error,
+                ),
             }
         });
     };
