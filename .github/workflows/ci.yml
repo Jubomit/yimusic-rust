@@ -2,8 +2,14 @@ name: ci
 
 on:
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
 
 permissions:
   contents: read
@@ -33,20 +39,15 @@ jobs:
       - name: Cache dos CLIs
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin/dx.exe
-            ~/.cargo/bin/cargo-tauri.exe
-          key: clis-${{ runner.os }}-dx-0.7.10-tauri-2.12
+          path: ~/.cargo/bin/dx.exe
+          key: clis-${{ runner.os }}-dx-0.7.10
 
-      - name: Instalar CLIs (só quando faltam)
+      - name: Instalar dx (só quando falta)
         shell: pwsh
         run: |
           $bin = "$env:USERPROFILE\.cargo\bin"
           if (-not (Test-Path "$bin\dx.exe")) {
             cargo install dioxus-cli --version 0.7.10 --locked
-          }
-          if (-not (Test-Path "$bin\cargo-tauri.exe")) {
-            cargo install tauri-cli --version "~2.12" --locked
           }
 
       - name: fmt
