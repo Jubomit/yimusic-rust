@@ -138,29 +138,32 @@ pub fn build_cookie_string(cookies: &[CdpCookie], now_s: f64) -> Zeroizing<Strin
     let mut usable: Vec<&CdpCookie> = cookies
         .iter()
         .filter(|c| is_usable(c, now_s))
-        .filter(|c| {
-            yimusic_player_free::parse_cookie_string(&format!("{}={}", c.name, c.value))
-                == [(c.name.clone(), c.value.clone())]
-        })
+        .filter(|c| yimusic_player_free::is_safe_pair(&c.name, &c.value))
         .collect();
     usable.sort_by_key(|c| std::cmp::Reverse(c.domain.len()));
     let mut seen = std::collections::HashSet::new();
-    let line = Zeroizing::new(
-        usable
-            .into_iter()
-            .filter(|c| seen.insert(c.name.clone()))
-            .map(|c| format!("{}={}", c.name, c.value))
-            .collect::<Vec<_>>()
-            .join("; "),
-    );
+    let mut line = Zeroizing::new(String::new());
+    for c in usable {
+        if !seen.insert(c.name.as_str()) {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push_str("; ");
+        }
+        line.push_str(&c.name);
+        line.push('=');
+        line.push_str(&c.value);
+    }
     let mut parsed = yimusic_player_free::parse_cookie_string(&line);
-    let out = Zeroizing::new(
-        parsed
-            .iter()
-            .map(|(n, v)| format!("{n}={v}"))
-            .collect::<Vec<_>>()
-            .join("; "),
-    );
+    let mut out = Zeroizing::new(String::new());
+    for (name, value) in &parsed {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        out.push_str(name);
+        out.push('=');
+        out.push_str(value);
+    }
     for (name, value) in &mut parsed {
         name.zeroize();
         value.zeroize();
@@ -186,6 +189,9 @@ mod yimusic_player_free {
             && value
                 .bytes()
                 .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
+    }
+    pub fn is_safe_pair(name: &str, value: &str) -> bool {
+        is_cookie_name(name) && is_cookie_value(value)
     }
     pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
         let mut out = Vec::new();
@@ -721,8 +727,16 @@ fn watch_login_window(child: &mut Child, timeout: Duration, cancel: &AtomicBool)
 fn take_message(pending: &mut Vec<u8>) -> Option<Value> {
     loop {
         let end = pending.iter().position(|b| *b == 0)?;
-        let bytes: Vec<u8> = pending.drain(..=end).collect();
-        if let Ok(value) = serde_json::from_slice::<Value>(&bytes[..bytes.len() - 1]) {
+        let mut bytes: Vec<u8> = pending[..=end].to_vec();
+        // O buffer acumulado contém cookies; limpe o prefixo consumido antes
+        // de deslocar o resto.
+        pending[..=end].zeroize();
+        let rest = pending.len() - end - 1;
+        pending.copy_within(end + 1.., 0);
+        pending.truncate(rest);
+        let parsed = serde_json::from_slice::<Value>(&bytes[..bytes.len() - 1]).ok();
+        bytes.zeroize();
+        if let Some(value) = parsed {
             return Some(value);
         }
     }
@@ -789,9 +803,9 @@ impl CdpPipe {
         self.writer.flush().ok()?;
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let value = self.next_message(deadline)?;
+            let mut value = self.next_message(deadline)?;
             if value.get("id").and_then(Value::as_u64) == Some(id) {
-                return value.get("result").cloned();
+                return value.get_mut("result").map(Value::take);
             }
         }
     }
@@ -807,10 +821,18 @@ impl CdpPipe {
     }
 
     fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
-        let result = self
+        let mut result = self
             .send("Network.getAllCookies")
             .or_else(|| self.send("Storage.getCookies"))?;
-        serde_json::from_value(result.get("cookies")?.clone()).ok()
+        let cookies = result.get_mut("cookies")?.take();
+        serde_json::from_value(cookies).ok()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CdpPipe {
+    fn drop(&mut self) {
+        self.pending.zeroize();
     }
 }
 

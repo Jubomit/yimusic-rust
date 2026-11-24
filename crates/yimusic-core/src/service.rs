@@ -67,8 +67,9 @@ pub(crate) struct Inner {
 pub struct Ytm {
     vault: Vault,
     legacy_dir: Option<PathBuf>,
-    vault_unreadable: bool,
+    vault_unreadable: AtomicBool,
     vault_locked: AtomicBool,
+    pin_removal: AtomicBool,
     vault_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     pub(crate) inner: Mutex<Inner>,
     pub(crate) playlist_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -112,8 +113,9 @@ impl Ytm {
         Self {
             vault,
             legacy_dir: legacy_dir.map(Path::to_path_buf),
-            vault_unreadable,
+            vault_unreadable: AtomicBool::new(vault_unreadable),
             vault_locked: AtomicBool::new(vault_locked),
+            pin_removal: AtomicBool::new(false),
             vault_key: Mutex::new(None),
             inner: Mutex::new(Inner {
                 session,
@@ -237,11 +239,44 @@ impl Ytm {
         let mut inner = self.lock();
         Self::clear_session_locked(&mut inner);
         *self.key_slot() = None;
+        self.pin_removal.store(false, Ordering::Relaxed);
         self.vault_locked.store(true, Ordering::Relaxed);
         drop(inner);
     }
 
+    /// Estado após purga completa: sem PIN, sem sessão, sem chave e sem a
+    /// trava de cofre — o próximo login precisa funcionar sem reiniciar.
+    pub fn reset_vault_state(&self) {
+        let mut inner = self.lock();
+        Self::clear_session_locked(&mut inner);
+        *self.key_slot() = None;
+        self.pin_removal.store(false, Ordering::Relaxed);
+        self.vault_locked.store(false, Ordering::Relaxed);
+        self.vault_unreadable.store(false, Ordering::Relaxed);
+        drop(inner);
+    }
+
+    /// Marca uma remoção de PIN em andamento. Enquanto ativo, rotações e
+    /// logins não podem gravar o cofre.
+    pub fn begin_pin_removal(&self) -> bool {
+        let _inner = self.lock();
+        self.pin_removal
+            .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    pub fn end_pin_removal(&self, clear_key: bool) {
+        let _inner = self.lock();
+        if clear_key {
+            *self.key_slot() = None;
+        }
+        self.pin_removal.store(false, Ordering::Relaxed);
+    }
+
     fn save_session(&self, session: &Session) -> Result<(), VaultError> {
+        if self.pin_removal.load(Ordering::Relaxed) {
+            return Err(VaultError::Locked);
+        }
         let key = self.take_key_snapshot();
         match key.as_deref() {
             Some(key) => self.vault.save_with_key(session, key),
@@ -280,7 +315,7 @@ impl Ytm {
     pub async fn account_status_with(&self, purge: bool) -> AccountStatus {
         let has_session = self.lock().session.is_some();
         if !has_session {
-            let reason = if self.vault_unreadable {
+            let reason = if self.vault_unreadable.load(Ordering::Relaxed) {
                 "vault-unreadable"
             } else if self.is_vault_locked() {
                 "vault-locked"
@@ -493,6 +528,7 @@ impl Ytm {
         // A sessão some antes do arquivo. A geração muda sob o mesmo lock,
         // então rotações antigas não conseguem recriar o cofre.
         Self::clear_session_locked(&mut inner);
+        self.pin_removal.store(false, Ordering::Relaxed);
         let result = self
             .vault
             .clear()
@@ -629,6 +665,59 @@ mod tests {
             .unwrap();
         assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
         assert!(ytm.has_cookie());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reset_after_full_purge_allows_new_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [3u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        ytm.logout().unwrap();
+        // Sequência da purga completa: Lock::wipe + reset do estado do Ytm.
+        ytm.reset_vault_state();
+        assert!(!ytm.is_vault_locked());
+        assert!(!ytm.has_cookie());
+        let generation = ytm.session_generation();
+        ytm.save_cookie(Zeroizing::new("SAPISID=novo; SID=2".to_owned()), generation)
+            .unwrap();
+        assert!(ytm.has_cookie());
+        assert!(vault.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pin_removal_blocks_vault_writes_until_finished() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [4u8; 32];
+        let vault = Vault::new(dir.path());
+        vault
+            .save_with_key(&Session::from_cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let ytm = Ytm::open(dir.path(), None, true);
+        ytm.unlock_vault(&key).unwrap();
+        let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
+        let generation_now = ytm.session_generation();
+
+        assert!(ytm.begin_pin_removal());
+        assert!(!ytm.begin_pin_removal(), "remoção já em andamento");
+        assert!(!ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+        assert!(ytm
+            .save_cookie(
+                Zeroizing::new("SAPISID=novo; SID=2".to_owned()),
+                generation_now
+            )
+            .is_err());
+        assert_eq!(ytm.session().unwrap().cookie(), Some("SAPISID=abc; SID=1"));
+
+        ytm.end_pin_removal(false);
+        assert!(ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
     }
 
     #[cfg(windows)]

@@ -135,11 +135,13 @@ pub fn security_lock(
     state: State<'_, AppState>,
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
-    let before = state.lock().is_locked();
-    let res = state.lock().lock();
+    let mut lock = state.lock();
+    let before = lock.is_locked();
+    let res = lock.lock();
     if res.success {
         state.ytm.lock_vault();
     }
+    drop(lock);
     Ok(after(&app, before, res))
 }
 
@@ -155,34 +157,42 @@ pub async fn security_unlock(
     let pin = Zeroizing::new(pin);
     let before = state.lock().is_locked();
     let app2 = app.clone();
-    let (res, key) = tauri::async_runtime::spawn_blocking(move || {
-        let state = app2.state::<AppState>();
-        let mut lock = state.lock();
+    let (res, error) = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
         let res = lock.unlock(&pin, now_ms());
-        let key = lock.vault_key().map(|k| Zeroizing::new(*k));
-        (res, key)
+        if !res.success {
+            return (res, None);
+        }
+        let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) else {
+            let _ = lock.lock();
+            app_state.ytm.lock_vault();
+            return (
+                res,
+                Some(AppError::new(
+                    "vault",
+                    "O cofre não devolveu a chave de desbloqueio.",
+                )),
+            );
+        };
+        if let Err(e) = app_state.ytm.unlock_vault(&key) {
+            let _ = lock.lock();
+            app_state.ytm.lock_vault();
+            return (
+                res,
+                Some(AppError::new(
+                    "vault",
+                    format!("Não foi possível abrir o cofre: {e}"),
+                )),
+            );
+        }
+        (res, None)
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
-    if res.success {
-        let Some(key) = key else {
-            let _ = state.lock().lock();
-            state.ytm.lock_vault();
-            notify_lock(&app, true);
-            return Err(AppError::new(
-                "vault",
-                "O cofre não devolveu a chave de desbloqueio.",
-            ));
-        };
-        if let Err(e) = state.ytm.unlock_vault(&key) {
-            let _ = state.lock().lock();
-            state.ytm.lock_vault();
-            notify_lock(&app, true);
-            return Err(AppError::new(
-                "vault",
-                format!("Não foi possível abrir o cofre: {e}"),
-            ));
-        }
+    if let Some(error) = error {
+        notify_lock(&app, true);
+        return Err(error);
     }
     Ok(after(&app, before, res))
 }
@@ -195,11 +205,13 @@ pub fn security_retry_load(
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
     rate(&state, "security_retry_load")?;
-    let before = state.lock().is_locked();
-    let res = state.lock().retry_load();
+    let mut lock = state.lock();
+    let before = lock.is_locked();
+    let res = lock.retry_load();
     if res.state.as_ref().is_some_and(|s| s.locked) {
         state.ytm.lock_vault();
     }
+    drop(lock);
     Ok(after(&app, before, res))
 }
 
@@ -216,22 +228,21 @@ pub async fn security_set_pin(
     let pin = Zeroizing::new(pin);
     let current = Zeroizing::new(current_pin.unwrap_or_default());
     let app2 = app.clone();
-    let (res, key) = tauri::async_runtime::spawn_blocking(move || {
-        let state = app2.state::<AppState>();
-        let mut lock = state.lock();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
         let res = lock.set_pin(&pin, &current, now_ms());
-        let key = lock.vault_key().map(|k| Zeroizing::new(*k));
-        (res, key)
+        if res.success {
+            if let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) {
+                if let Err(e) = app_state.ytm.adopt_vault_key(&key) {
+                    tracing::warn!("cofre: migração para o PIN não concluída: {e}");
+                }
+            }
+        }
+        res
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
-    if res.success {
-        if let Some(key) = key {
-            if let Err(e) = state.ytm.adopt_vault_key(&key) {
-                tracing::warn!("cofre: migração para o PIN não concluída: {e}");
-            }
-        }
-    }
     Ok(res)
 }
 
@@ -247,33 +258,55 @@ pub async fn security_remove_pin(
     rate(&state, "security_remove_pin")?;
     let current = Zeroizing::new(current_pin);
     let before = state.lock().is_locked();
-    let (check, key) = {
-        let mut lock = state.lock();
-        let check = lock.verify_pin(&current, now_ms());
-        let key = lock.vault_key().map(|k| Zeroizing::new(*k));
-        (check, key)
-    };
-    if !check.success {
-        return Ok(after(&app, before, check));
-    }
-    if let Some(key) = key {
-        if let Err(e) = state.ytm.downgrade_vault_to_legacy(&key) {
-            return Err(AppError::new(
-                "vault",
-                format!("Não foi possível reverter o cofre antes de remover o PIN: {e}"),
-            ));
-        }
-    }
     let app2 = app.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
-        app2.state::<AppState>()
-            .lock()
-            .remove_pin(&current, now_ms())
+    let (res, error) = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
+        if lock.is_locked() {
+            return (
+                LockResult {
+                    success: false,
+                    error: Some("O app está bloqueado.".into()),
+                    ..LockResult::default()
+                },
+                None,
+            );
+        }
+        let check = lock.verify_pin(&current, now_ms());
+        if !check.success {
+            return (check, None);
+        }
+        let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) else {
+            return (lock.remove_pin(&current, now_ms()), None);
+        };
+        if !app_state.ytm.begin_pin_removal() {
+            return (
+                LockResult {
+                    success: false,
+                    error: Some("Já há uma remoção de PIN em andamento.".into()),
+                    ..LockResult::default()
+                },
+                None,
+            );
+        }
+        if let Err(e) = app_state.ytm.downgrade_vault_to_legacy(&key) {
+            app_state.ytm.end_pin_removal(false);
+            return (
+                LockResult::default(),
+                Some(AppError::new(
+                    "vault",
+                    format!("Não foi possível reverter o cofre antes de remover o PIN: {e}"),
+                )),
+            );
+        }
+        let res = lock.remove_pin(&current, now_ms());
+        app_state.ytm.end_pin_removal(res.success);
+        (res, None)
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
-    if res.success {
-        state.ytm.clear_vault_key();
+    if let Some(error) = error {
+        return Err(error);
     }
     Ok(after(&app, before, res))
 }
@@ -588,8 +621,10 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     if full {
         report.downloads = downloads.wipe_all(app);
         report.app_session = state.store.wipe();
-        report.lock_settings = state.lock().wipe();
-        state.ytm.lock_vault();
+        let mut lock = state.lock();
+        report.lock_settings = lock.wipe();
+        state.ytm.reset_vault_state();
+        drop(lock);
         report.sync_data = state.sync.wipe();
         report.logs = yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
         let player_dir = yimusic_core::paths::local_dir().join("webview-player");
@@ -743,9 +778,15 @@ pub fn start_auto_lock(app: AppHandle) {
             let idle = tick.is_multiple_of(5)
                 && idle_seconds().is_some_and(|s| s >= u64::from(minutes) * 60);
             if resumed || idle || session_locked() {
-                let changed = state.lock().lock_if_enabled();
+                let changed = {
+                    let mut lock = state.lock();
+                    let changed = lock.lock_if_enabled();
+                    if changed {
+                        state.ytm.lock_vault();
+                    }
+                    changed
+                };
                 if changed {
-                    state.ytm.lock_vault();
                     notify_lock(&app, true);
                 }
             }
