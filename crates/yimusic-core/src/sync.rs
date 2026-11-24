@@ -388,7 +388,35 @@ impl SyncClient {
             tracing::warn!("sync: playlist {} incompleta; snapshot não enviado", pl.id);
             return;
         }
-        let now = now_ms();
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = p.playlists.get(&pl.id).cloned();
+        // Leitura não pode parecer mutação: preserva updatedAt anterior e usa 0
+        // quando o snapshot nunca foi enviado. O relógio local muda só em
+        // record_playlist_mutation.
+        let updated_at = previous
+            .as_ref()
+            .and_then(|v| v.get("updatedAt"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let previous_tracks: HashMap<String, (f64, i64)> = previous
+            .as_ref()
+            .and_then(|v| v.get("tracks"))
+            .and_then(Value::as_array)
+            .map(|tracks| {
+                tracks
+                    .iter()
+                    .filter_map(|t| {
+                        Some((
+                            t.get("id")?.as_str()?.to_owned(),
+                            (
+                                t.get("addedAt").and_then(Value::as_f64).unwrap_or(0.0),
+                                t.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+                            ),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let tracks: Vec<Value> = pl
             .tracks
             .iter()
@@ -396,17 +424,18 @@ impl SyncClient {
             .enumerate()
             .filter(|(_, t)| !t.id.is_empty())
             .map(|(idx, t)| {
+                let (prev_added, prev_updated) =
+                    previous_tracks.get(&t.id).copied().unwrap_or((0.0, 0));
                 json!({
                     "id": t.id,
                     "position": idx,
                     "track": t,
-                    "addedAt": t.added_at.unwrap_or(now as f64),
-                    "updatedAt": now,
+                    "addedAt": t.added_at.unwrap_or(prev_added),
+                    "updatedAt": prev_updated,
                     "deleted": false
                 })
             })
             .collect();
-        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         p.playlists.insert(
             pl.id.clone(),
             json!({
@@ -415,11 +444,45 @@ impl SyncClient {
                 "description": pl.description,
                 "cover": pl.cover,
                 "kind": kind,
-                "updatedAt": now,
+                "updatedAt": updated_at,
                 "tracks": tracks
             }),
         );
+        drop(p);
         self.mark_mutated();
+    }
+
+    /// Marca uma playlist como alterada localmente, atualizando os timestamps
+    /// usados pelo merge LWW. Só deve ser chamado após mutação confirmada.
+    pub fn record_playlist_mutation(&self, playlist_id: &str) {
+        if !self.is_connected() || playlist_id.is_empty() {
+            return;
+        }
+        let now = now_ms();
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(item) = p.playlists.get_mut(playlist_id) else {
+            return;
+        };
+        let Some(obj) = item.as_object_mut() else {
+            return;
+        };
+        obj.insert("updatedAt".into(), json!(now));
+        if let Some(tracks) = obj.get_mut("tracks").and_then(Value::as_array_mut) {
+            for track in tracks {
+                if let Some(track) = track.as_object_mut() {
+                    track.insert("updatedAt".into(), json!(now));
+                }
+            }
+        }
+        drop(p);
+        self.mark_mutated();
+    }
+
+    /// Snapshot + mutação confirmada num único passo, para chamadores que
+    /// acabaram de alterar a playlist no YouTube.
+    pub fn record_playlist_snapshot_mutated(&self, pl: &PlaylistData, kind: &str) {
+        self.record_playlist_snapshot(pl, kind);
+        self.record_playlist_mutation(&pl.id);
     }
 
     pub fn record_playlist_deleted(&self, playlist_id: &str) {
@@ -1336,6 +1399,39 @@ mod tests {
             .unwrap()
             .playlists
             .contains_key("PL123"));
+    }
+
+    #[test]
+    fn reading_playlist_does_not_bump_updated_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        let playlist = PlaylistData {
+            id: "PL123".into(),
+            name: "Teste".into(),
+            tracks: vec![Track {
+                id: "dQw4w9WgXcQ".into(),
+                ..Track::default()
+            }],
+            complete: true,
+            ..PlaylistData::default()
+        };
+        client.record_playlist_snapshot(&playlist, "saved");
+        let first = client.pending.lock().unwrap().playlists["PL123"].clone();
+        assert_eq!(first["updatedAt"], 0);
+        assert_eq!(first["tracks"][0]["updatedAt"], 0);
+
+        client.record_playlist_snapshot(&playlist, "saved");
+        let second = client.pending.lock().unwrap().playlists["PL123"].clone();
+        assert_eq!(second["updatedAt"], first["updatedAt"]);
+        assert_eq!(
+            second["tracks"][0]["updatedAt"],
+            first["tracks"][0]["updatedAt"]
+        );
+
+        client.record_playlist_mutation("PL123");
+        let mutated = client.pending.lock().unwrap().playlists["PL123"].clone();
+        assert!(mutated["updatedAt"].as_i64().unwrap() > 0);
+        assert!(mutated["tracks"][0]["updatedAt"].as_i64().unwrap() > 0);
     }
 
     #[cfg(windows)]

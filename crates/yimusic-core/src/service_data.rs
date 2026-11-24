@@ -504,7 +504,7 @@ impl Ytm {
         let (result, _) = edit::edit_playlist(&c, &pid, actions)
             .await
             .map_err(AppError::from)?;
-        if result == EditResult::Failed {
+        if result != EditResult::Ok {
             return Err(msg("error", "Não foi possível atualizar a playlist."));
         }
         Ok(())
