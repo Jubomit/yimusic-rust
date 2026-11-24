@@ -391,7 +391,8 @@ pub async fn auth_import_cookie(
     main_only(&window)?;
     ensure_unlocked(&state)?;
     rate(&state, "auth_import_cookie")?;
-    state.ytm.import_cookie(&cookie).await
+    let generation = state.ytm.session_generation();
+    state.ytm.import_cookie(&cookie, generation).await
 }
 
 #[derive(Serialize, Default)]
@@ -444,6 +445,7 @@ pub async fn auth_browser_login(
             "Já há um login pelo navegador em andamento.",
         ));
     };
+    let generation = state.ytm.session_generation();
     let (app2, flag2, b2) = (app.clone(), Arc::clone(&flag), browser.clone());
     let captured = tauri::async_runtime::spawn_blocking(move || {
         browser_login::capture_cookies(
@@ -458,7 +460,7 @@ pub async fn auth_browser_login(
     })
     .await
     .map_err(|e| AppError::new("auth", e.to_string()));
-    let result = finish_browser_login(&app, &flag, captured, &browser.name).await;
+    let result = finish_browser_login(&app, &flag, captured, &browser.name, generation).await;
     AuthFlows::finish(&flows.browser, &flag);
     Ok(result)
 }
@@ -468,6 +470,7 @@ async fn finish_browser_login(
     flag: &AtomicBool,
     captured: CmdResult<Result<Zeroizing<String>, LoginError>>,
     browser: &str,
+    generation: u64,
 ) -> LoginResult {
     let cookie = match captured {
         Err(e) => return login_fail("launch-failed", e.message),
@@ -523,7 +526,7 @@ async fn finish_browser_login(
         };
     };
     let state = app.state::<AppState>();
-    if let Err(e) = state.ytm.save_cookie(cookie) {
+    if let Err(e) = state.ytm.save_cookie(cookie, generation) {
         return login_fail("vault-failed", e.message);
     }
     crate::player::Player::session_changed(app);

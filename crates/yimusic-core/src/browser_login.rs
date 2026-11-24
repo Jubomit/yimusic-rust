@@ -475,12 +475,21 @@ fn restrict_profile_acl(path: &Path) -> bool {
     let Some(user) = std::env::var("USERNAME").ok().filter(|u| !u.is_empty()) else {
         return false;
     };
+    let Some(icacls) = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .map(|root| root.join("System32").join("icacls.exe"))
+        .filter(|p| p.is_file())
+    else {
+        tracing::warn!("login: icacls.exe não encontrado; ambiente gerenciado?");
+        return false;
+    };
     let principal = match std::env::var("USERDOMAIN") {
         Ok(domain) if !domain.is_empty() => format!("{domain}\\{user}"),
         _ => user.clone(),
     };
     let grant = |who: &str| {
-        let status = Command::new("icacls")
+        let status = Command::new(&icacls)
             .arg(path)
             .args(["/inheritance:r", "/grant:r"])
             .arg(format!("{who}:(OI)(CI)F"))
@@ -787,6 +796,16 @@ impl CdpPipe {
         }
     }
 
+    fn send_nowait(&mut self, method: &str) -> bool {
+        let id = self.next;
+        self.next += 1;
+        let mut message = json!({ "id": id, "method": method })
+            .to_string()
+            .into_bytes();
+        message.push(0);
+        self.writer.write_all(&message).is_ok() && self.writer.flush().is_ok()
+    }
+
     fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
         let result = self
             .send("Network.getAllCookies")
@@ -802,6 +821,10 @@ struct CdpPipe;
 impl CdpPipe {
     fn send(&mut self, _: &str) -> Option<Value> {
         None
+    }
+
+    fn send_nowait(&mut self, _: &str) -> bool {
+        false
     }
 
     fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
@@ -833,7 +856,7 @@ pub fn capture_cookies(
         let _ = std::fs::remove_dir_all(&profile);
         return Err(fail(
             "acl-failed",
-            "Não foi possível restringir o acesso ao perfil temporário do navegador.",
+            "Não foi possível restringir o acesso ao perfil temporário do navegador (icacls indisponível ou bloqueado por política).",
         ));
     }
     let mut guard = ProfileGuard::new(profile.clone());
@@ -886,7 +909,8 @@ fn run_capture(
     let (mut child, mut cdp) = launch_pipe(&browser.executable, profile)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let out = read_cookies(&mut cdp, cancel);
-    let _ = cdp.send("Browser.close");
+    // Sem esperar resposta: um `Browser.close` pode travar até 10 s.
+    cdp.send_nowait("Browser.close");
     drop(cdp);
     if !wait_exit(&mut child, Duration::from_secs(3)) {
         kill_tree(&mut child);
@@ -926,7 +950,7 @@ fn read_cookies(cdp: &mut CdpPipe, cancel: &AtomicBool) -> Result<Zeroizing<Stri
     } else {
         fail(
             "launch-failed",
-            "Não foi possível conectar ao navegador pela depuração segura.",
+            "O navegador não aceitou a depuração por pipe (--remote-debugging-io-pipes). Atualize o Chromium/Edge ou use \"Colar cookies\". Nenhuma porta TCP foi aberta.",
         )
     })
 }

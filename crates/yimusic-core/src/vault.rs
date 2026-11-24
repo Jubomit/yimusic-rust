@@ -301,7 +301,16 @@ impl Vault {
     }
 
     /// Grava o cofre legado, sem PIN. Use apenas quando não há PIN configurado.
+    /// Um cofre já protegido por PIN devolve [`VaultError::Locked`]; o downgrade
+    /// só existe em [`Vault::downgrade_to_legacy`], depois de verificar o PIN.
     pub fn save(&self, session: &Session) -> Result<(), VaultError> {
+        if self.kind()? == VaultKind::PinProtected {
+            return Err(VaultError::Locked);
+        }
+        self.save_legacy(session)
+    }
+
+    fn save_legacy(&self, session: &Session) -> Result<(), VaultError> {
         let text = session.serialize();
         if Session::parse(text).is_none() {
             return Err(VaultError::InvalidSession);
@@ -374,7 +383,7 @@ impl Vault {
             VaultKind::PinProtected => {
                 let session = decrypt_v2(&bytes[MAGIC_V2.len()..], key)?;
                 if let Some(session) = &session {
-                    self.save(session)?;
+                    self.save_legacy(session)?;
                 }
                 Ok(session)
             }
@@ -545,6 +554,23 @@ mod tests {
         assert!(raw.starts_with(MAGIC_V2));
         assert!(!String::from_utf8_lossy(&raw).contains("SAPISID"));
         assert!(!String::from_utf8_lossy(&raw).contains("YMV1"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn legacy_save_refuses_to_downgrade_pin_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path());
+        let key = [2u8; 32];
+        v.save_with_key(&cookie("SAPISID=abc; SID=1"), &key)
+            .unwrap();
+        let before = fs::read(dir.path().join(VAULT_FILE)).unwrap();
+        assert!(matches!(
+            v.save(&cookie("SAPISID=troca; SID=2")),
+            Err(VaultError::Locked)
+        ));
+        assert_eq!(fs::read(dir.path().join(VAULT_FILE)).unwrap(), before);
+        assert_eq!(v.kind().unwrap(), VaultKind::PinProtected);
     }
 
     #[cfg(windows)]

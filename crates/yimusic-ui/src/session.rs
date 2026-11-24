@@ -51,7 +51,7 @@ impl Default for LockState {
             auto_lock_options: vec![0, 1, 5, 15, 30, 60],
             lyrics_external: true,
             unreadable: false,
-            pin_min: 6,
+            pin_min: 8,
             pin_max: 32,
         }
     }
