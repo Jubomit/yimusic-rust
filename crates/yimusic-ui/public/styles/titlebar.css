@@ -2,7 +2,6 @@
 .titlebar {
   height: var(--titlebar-height);
   background: var(--bg-titlebar);
-  backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--border-glass);
   display: flex;
   align-items: center;
@@ -11,6 +10,7 @@
   z-index: 100;
   position: relative;
   -webkit-app-region: drag;
+  contain: paint;
 }
 
 .titlebar-logo,

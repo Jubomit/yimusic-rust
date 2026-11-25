@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -5,7 +7,7 @@ use serde_json::{json, Map, Value};
 use yimusic_types::{store_keys, LyricLine, LyricsData, StoreSetArgs};
 
 use crate::bridge;
-use crate::state::Player;
+use crate::state::{is_hex_color, Player};
 
 pub const OFFSET_STEP: f64 = 0.25;
 const OFFSET_LIMIT: f64 = 10.0;
@@ -16,7 +18,7 @@ pub const FONT_MAX: f64 = 48.0;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LyricsState {
     pub id: String,
-    pub lines: Vec<LyricLine>,
+    pub lines: Rc<Vec<LyricLine>>,
     pub synced: bool,
     pub loading: bool,
 }
@@ -155,12 +157,15 @@ impl Player {
             if lyrics.peek().id == t.id {
                 lyrics.set(LyricsState {
                     id: t.id.clone(),
-                    lines: res.lines,
+                    lines: Rc::new(res.lines),
                     synced: res.synced,
                     loading: false,
                 });
             }
         });
+        if is_hex_color(&track.color) {
+            return;
+        }
         if track.cover.is_empty() {
             return;
         }

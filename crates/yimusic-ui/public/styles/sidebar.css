@@ -2,12 +2,12 @@
 .sidebar {
   width: var(--sidebar-width);
   background: var(--bg-sidebar);
-  backdrop-filter: blur(16px);
   border-right: 1px solid var(--border-glass);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
   flex-shrink: 0;
+  contain: paint;
 }
 
 .nav-group {

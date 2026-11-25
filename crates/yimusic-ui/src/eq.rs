@@ -193,16 +193,78 @@ pub enum SleepTimer {
 
 impl Player {
     pub fn send_eq(&self) {
-        let eq = self.eq.peek();
-        crate::engine::cmd("eq", json!(eq.gains));
-        crate::engine::cmd("preamp", json!(eq.preamp));
+        let (gains, preamp) = {
+            let eq = self.eq.peek();
+            (eq.gains, eq.preamp)
+        };
+        let (send_gains, send_preamp) = {
+            let r = self.refs.peek();
+            (
+                !r.eq_sent || r.last_eq_gains != gains,
+                !r.eq_sent || r.last_eq_preamp != preamp,
+            )
+        };
+        if send_gains {
+            crate::engine::cmd("eq", json!(gains));
+        }
+        if send_preamp {
+            crate::engine::cmd("preamp", json!(preamp));
+        }
+        let mut r = self.refs();
+        r.last_eq_gains = gains;
+        r.last_eq_preamp = preamp;
+        r.last_eq_send = js_sys::Date::now();
+        r.eq_sent = true;
+        r.eq_pending = false;
     }
 
     pub fn update_eq(&self, f: impl FnOnce(&mut EqState)) {
         let mut eq = self.eq;
         f(&mut eq.write());
+        self.send_eq_throttled();
+    }
+
+    /// Chamado no `onchange` dos sliders e em ações discretas: aplica e persiste.
+    pub fn commit_eq(&self) {
         self.send_eq();
         self.save_prefs();
+    }
+
+    fn send_eq_throttled(&self) {
+        let (gains, preamp) = {
+            let eq = self.eq.peek();
+            (eq.gains, eq.preamp)
+        };
+        {
+            let r = self.refs.peek();
+            if r.eq_sent && r.last_eq_gains == gains && r.last_eq_preamp == preamp {
+                return;
+            }
+        }
+        if js_sys::Date::now() - self.refs.peek().last_eq_send >= 100.0 {
+            self.send_eq();
+            return;
+        }
+        {
+            let mut r = self.refs();
+            r.eq_pending = true;
+            if r.eq_timer {
+                return;
+            }
+            r.eq_timer = true;
+        }
+        let this = *self;
+        spawn_forever(async move {
+            crate::dom::sleep_ms(100).await;
+            let pending = {
+                let mut r = this.refs();
+                r.eq_timer = false;
+                std::mem::take(&mut r.eq_pending)
+            };
+            if pending {
+                this.send_eq();
+            }
+        });
     }
 
     pub fn set_sleep_timer(&self, timer: Option<SleepTimer>) {

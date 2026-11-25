@@ -23,14 +23,20 @@ body {
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
+  contain: paint;
 }
 
 .ambient-glow {
   position: absolute;
   border-radius: 50%;
-  filter: blur(140px);
+  background: radial-gradient(
+    circle at center,
+    var(--glow-color, var(--theme-ambient, #ff0033)) 0%,
+    transparent 70%
+  );
   opacity: 0.18;
-  transition: background 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s ease;
+  transition: opacity 1.2s ease;
+  contain: paint;
 }
 
 .ambient-glow.glow-1 {
@@ -38,7 +44,7 @@ body {
   height: 600px;
   top: -150px;
   left: 20%;
-  background: var(--theme-ambient, #ff0033);
+  --glow-color: var(--theme-ambient, #ff0033);
 }
 
 .ambient-glow.glow-2 {
@@ -46,21 +52,9 @@ body {
   height: 500px;
   bottom: 50px;
   right: 15%;
-  background: var(--theme-secondary, #7928ca);
+  --glow-color: var(--theme-secondary, #7928ca);
 }
 
-@keyframes ambient-drift-1 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(70px, 40px) scale(1.08); }
-}
-
-@keyframes ambient-drift-2 {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-60px, -30px) scale(1.06); }
-}
-
-.ambient-glow.glow-1 { animation: ambient-drift-1 46s ease-in-out infinite; }
-.ambient-glow.glow-2 { animation: ambient-drift-2 58s ease-in-out infinite; }
 
 
 .app-container {

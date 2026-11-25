@@ -81,6 +81,8 @@ pub fn VisualizerOverlay() -> Element {
     let mut player = use_context::<Player>();
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let mut full = use_signal(|| false);
+    use_effect(move || crate::engine::cmd("visualizer", serde_json::json!(true)));
+    use_drop(move || crate::engine::cmd("visualizer", serde_json::json!(false)));
     let track = player.current.read().clone();
 
     use_effect(move || {

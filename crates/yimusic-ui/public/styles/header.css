@@ -5,11 +5,12 @@
   justify-content: space-between;
   padding: 14px 36px;
   background: var(--bg-header);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
   z-index: 10;
   border-bottom: 1px solid var(--border-glass);
+  contain: paint;
 }
 
 .mood-chips-container {

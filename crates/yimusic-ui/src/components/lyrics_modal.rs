@@ -1,4 +1,7 @@
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use yimusic_types::LyricLine;
 
 use crate::components::shared::CoverImage;
 use crate::dom::{self, ModalA11y};
@@ -24,27 +27,15 @@ pub fn LyricsModal() -> Element {
     let track = player.current.read().clone();
     let lyr = player.lyrics.read().clone();
     let ready = lyr.id == track.id;
-    let lines = if ready { lyr.lines.clone() } else { Vec::new() };
+    let lines = if ready {
+        lyr.lines.clone()
+    } else {
+        Rc::new(Vec::new())
+    };
     let synced = ready && lyr.synced;
     let loading = !track.id.is_empty() && (!ready || lyr.loading);
     let offset = player.lyric_offset(&track.id);
-    let time = *player.current_time.read() + offset;
-    let active = active_index(&lines, synced, time);
-    let playing = *player.playing.read();
     let font = *player.lyrics_font.read();
-
-    use_effect(use_reactive!(|active| {
-        if active.is_some() {
-            dom::scroll_center(BODY_ID, ".active-line");
-        }
-    }));
-    let tid = track.id.clone();
-    use_effect(use_reactive!(|tid| {
-        let _ = tid;
-        if let Some(el) = dom::element_by_id(BODY_ID) {
-            el.set_scroll_top(0);
-        }
-    }));
 
     let color = if track.color.is_empty() {
         "#ff0055".to_owned()
@@ -55,6 +46,8 @@ pub fn LyricsModal() -> Element {
     let mut exporting = use_signal(|| false);
     let toasts = use_context::<crate::toast::Toasts>();
     let export_track = track.clone();
+    let body_lines = lines.clone();
+    let body_track = track.id.clone();
     rsx! {
         div {
             id: DIALOG_ID,
@@ -178,38 +171,66 @@ pub fn LyricsModal() -> Element {
                             }
                         }
                     } else {
-                        for (i, line) in lines.iter().cloned().enumerate() {
-                            {
-                                let is_active = Some(i) == active;
-                                let class = if !synced {
-                                    "lyrics-line upcoming-line"
-                                } else if is_active {
-                                    "lyrics-line active-line"
-                                } else if active.is_some_and(|a| i < a) {
-                                    "lyrics-line past-line"
-                                } else {
-                                    "lyrics-line upcoming-line"
-                                };
-                                rsx! {
-                                    p {
-                                        key: "{i}",
-                                        class,
-                                        title: if synced { "Clique para pular para esta estrofe" },
-                                        onclick: move |_| {
-                                            if synced {
-                                                player.seek_to((line.time - offset).max(0.0));
-                                            }
-                                        },
-                                        span { class: "line-text", "{line.text}" }
-                                        if is_active && playing {
-                                            span { class: "singing-indicator",
-                                                span { class: "singing-dot dot-1" }
-                                                span { class: "singing-dot dot-2" }
-                                                span { class: "singing-dot dot-3" }
-                                            }
-                                        }
-                                    }
-                                }
+                        LyricsLines { lines: body_lines.clone(), synced, offset, track_id: body_track.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Só esta lista lê `current_time`. O modal e o cabeçalho ficam estáveis.
+#[component]
+fn LyricsLines(lines: Rc<Vec<LyricLine>>, synced: bool, offset: f64, track_id: String) -> Element {
+    let mut player = use_context::<Player>();
+    let active = use_memo(use_reactive!(|lines, synced, offset| {
+        active_index(&lines, synced, *player.current_time.read() + offset)
+    }));
+    use_effect(move || {
+        if active().is_some() {
+            dom::scroll_center(BODY_ID, ".active-line");
+        }
+    });
+    let active = active();
+    let playing = *player.playing.read();
+
+    use_effect(use_reactive!(|track_id| {
+        let _ = track_id;
+        if let Some(el) = dom::element_by_id(BODY_ID) {
+            el.set_scroll_top(0);
+        }
+    }));
+
+    rsx! {
+        for (i, line) in lines.iter().enumerate() {
+            {
+                let is_active = Some(i) == active;
+                let class = if !synced {
+                    "lyrics-line upcoming-line"
+                } else if is_active {
+                    "lyrics-line active-line"
+                } else if active.is_some_and(|a| i < a) {
+                    "lyrics-line past-line"
+                } else {
+                    "lyrics-line upcoming-line"
+                };
+                let at = line.time;
+                rsx! {
+                    p {
+                        key: "{i}",
+                        class,
+                        title: if synced { "Clique para pular para esta estrofe" },
+                        onclick: move |_| {
+                            if synced {
+                                player.seek_to((at - offset).max(0.0));
+                            }
+                        },
+                        span { class: "line-text", "{line.text}" }
+                        if is_active && playing {
+                            span { class: "singing-indicator",
+                                span { class: "singing-dot dot-1" }
+                                span { class: "singing-dot dot-2" }
+                                span { class: "singing-dot dot-3" }
                             }
                         }
                     }
