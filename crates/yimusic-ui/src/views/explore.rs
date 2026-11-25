@@ -5,7 +5,7 @@ use serde_json::json;
 use yimusic_types::SearchResult;
 
 use crate::cache::use_ytm;
-use crate::components::shared::{AsyncState, PlaylistCardView, TrackListSection};
+use crate::components::shared::{AsyncState, EmptyState, PlaylistCardView, TrackListSection};
 use crate::dom;
 use crate::icons::{self, Icon};
 
@@ -139,7 +139,7 @@ pub fn ExploreView() -> Element {
                     }
                 }
             }
-            section { class: "content-section",
+            section { class: "content-section", id: "explore-genres",
                 h2 { class: "section-title", "Humores e Gêneros Musicais" }
                 div { class: "genres-grid",
                     for (name, query, gradient) in GENRES {
@@ -165,6 +165,18 @@ pub fn ExploreView() -> Element {
             section { class: "content-section", id: RESULTS_ID,
                 h2 { class: "section-title", "{sel_title}" }
                 AsyncState { loading: q.loading, error: q.error.clone(), on_retry: move |_| reload.run() }
+                if !q.loading && q.error.is_none() && tracks.is_empty() && playlists.is_empty() {
+                    EmptyState {
+                        icon: icons::SEARCH_X,
+                        title: "Nada encontrado em “{sel_title}”",
+                        text: "O YouTube Music não retornou músicas nem playlists para este gênero agora.",
+                        action: Some(("Escolher outro gênero".to_owned(), EventHandler::new(move |_| {
+                            if let Some(el) = dom::element_by_id("explore-genres") {
+                                dom::scroll_into_view_smooth(&el);
+                            }
+                        }))),
+                    }
+                }
                 TrackListSection { key: "{sel_query}", tracks }
                 if !playlists.is_empty() {
                     div { class: "playlists-grid", style: "margin-top: 24px;",

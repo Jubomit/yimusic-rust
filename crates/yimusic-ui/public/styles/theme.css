@@ -9,6 +9,7 @@
   --border-glass-hover: rgba(0, 0, 0, 0.24);
   --accent-red: #d4002b;
   --accent-red-hover: #b80024;
+  --text-on-accent: #ffffff;
   --accent-glow: rgba(212, 0, 43, 0.25);
   --accent-glow-strong: rgba(212, 0, 43, 0.4);
   --accent-soft: rgba(212, 0, 43, 0.08);
@@ -75,6 +76,7 @@
     --border-glass-hover: rgba(0, 0, 0, 0.24);
     --accent-red: #d4002b;
     --accent-red-hover: #b80024;
+    --text-on-accent: #ffffff;
     --accent-glow: rgba(212, 0, 43, 0.25);
     --accent-glow-strong: rgba(212, 0, 43, 0.4);
     --accent-soft: rgba(212, 0, 43, 0.08);
@@ -192,6 +194,7 @@
   --accent-tint: rgba(255, 0, 51, 0.15);
   --accent-ring: rgba(255, 0, 51, 0.25);
   --accent-border: rgba(255, 0, 51, 0.3);
+  --text-on-accent: #1a0005;
   --success: #00ff88;
   --warning: #ffb703;
   --bg-card: rgba(26, 26, 32, 0.95);

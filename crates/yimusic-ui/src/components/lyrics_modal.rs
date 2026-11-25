@@ -91,16 +91,17 @@ pub fn LyricsModal() -> Element {
                     }
                     if synced {
                         div { class: "lyrics-offset", role: "group", "aria-label": "Ajustar sincronia da letra",
-                            button { r#type: "button", title: "Letra atrasada (−0,25 s)", onclick: move |_| player.change_lyric_offset(&id1, offset - OFFSET_STEP), "−" }
+                            button { r#type: "button", title: "Letra atrasada (−0,25 s)", "aria-label": "Atrasar a letra em 0,25 segundos", onclick: move |_| player.change_lyric_offset(&id1, offset - OFFSET_STEP), "−" }
                             button {
                                 r#type: "button",
                                 class: "lyrics-offset-value",
                                 title: "Zerar ajuste",
+                                "aria-label": "Zerar ajuste de sincronia",
                                 disabled: offset == 0.0,
                                 onclick: move |_| player.change_lyric_offset(&id2, 0.0),
                                 "{format_offset(offset)}"
                             }
-                            button { r#type: "button", title: "Letra adiantada (+0,25 s)", onclick: move |_| player.change_lyric_offset(&id3, offset + OFFSET_STEP), "+" }
+                            button { r#type: "button", title: "Letra adiantada (+0,25 s)", "aria-label": "Adiantar a letra em 0,25 segundos", onclick: move |_| player.change_lyric_offset(&id3, offset + OFFSET_STEP), "+" }
                         }
                     }
                     div { class: "karaoke-badge",
@@ -125,11 +126,13 @@ pub fn LyricsModal() -> Element {
                                     match crate::bridge::invoke::<_, Option<ExportedLyrics>>("downloads_export_lyrics", &args).await {
                                         Ok(Some(f)) => {
                                             let mime = if f.format == "lrc" { "application/x-lrc" } else { "text/plain" };
-                                            crate::playlist_io::download_text(&f.file_name, &f.content, mime);
-                                            toasts.show(
-                                                format!("Letra exportada ({})", if f.format == "lrc" { ".lrc sincronizada" } else { ".txt" }),
-                                                crate::toast::Kind::Success,
-                                            );
+                                            match crate::playlist_io::download_text(&f.file_name, &f.content, mime) {
+                                                Ok(()) => toasts.show(
+                                                    format!("Letra exportada ({})", if f.format == "lrc" { ".lrc sincronizada" } else { ".txt" }),
+                                                    crate::toast::Kind::Success,
+                                                ),
+                                                Err(_) => toasts.show("Não foi possível baixar a letra", crate::toast::Kind::Error),
+                                            }
                                         }
                                         Ok(None) => toasts.show("Nenhuma letra disponível para esta faixa.", crate::toast::Kind::Error),
                                         Err(e) => toasts.show(

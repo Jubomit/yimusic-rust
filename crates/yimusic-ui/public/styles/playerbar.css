@@ -62,8 +62,18 @@
   transition: opacity var(--transition-fast);
 }
 
-.player-thumb-wrapper:hover .thumb-expand-btn {
+/* UX-16: invisível continua focável — revelar no hover, no foco de teclado
+   e em telas sem hover. */
+.player-thumb-wrapper:hover .thumb-expand-btn,
+.player-thumb-wrapper:focus-within .thumb-expand-btn,
+.thumb-expand-btn:focus-visible {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .thumb-expand-btn {
+    opacity: 1;
+  }
 }
 
 .player-meta {
@@ -444,6 +454,9 @@
   cursor: pointer;
   display: flex;
   align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
   transition: color var(--transition-fast);
 }
 

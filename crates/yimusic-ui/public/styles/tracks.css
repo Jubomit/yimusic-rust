@@ -190,6 +190,47 @@
   transition: background var(--transition-fast);
   content-visibility: auto;
   contain-intrinsic-size: auto 60px;
+  position: relative;
+}
+
+/* UX-15: botão primário cobre a linha; ações e link de artista são irmãos
+   focáveis acima dele, sem `div role=button` aninhando controles. */
+.track-row-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.track-row-hit:focus-visible {
+  outline-offset: -2px;
+}
+
+.rank-num,
+.track-row-thumb,
+.track-row-meta,
+.track-row-album,
+.track-row-plays {
+  pointer-events: none;
+}
+
+.track-row-meta .artist-link,
+.track-row-actions {
+  position: relative;
+  z-index: 2;
+}
+
+.track-row-actions {
+  pointer-events: none;
+}
+
+.track-row-meta .artist-link,
+.track-row-actions button {
+  pointer-events: auto;
 }
 
 .top-track-row:hover {

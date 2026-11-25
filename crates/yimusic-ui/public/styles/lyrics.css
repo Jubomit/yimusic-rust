@@ -182,7 +182,8 @@
 }
 
 .lyrics-offset button {
-  min-width: 30px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 5px 8px;
   border: none;
   background: rgba(255, 255, 255, 0.06);

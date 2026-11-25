@@ -215,6 +215,7 @@ pub fn EqualizerModal() -> Element {
                                 key: "{key}",
                                 r#type: "button",
                                 class: if eq.preset == key { "preset-btn active" } else { "preset-btn" },
+                                "aria-pressed": "{eq.preset == key}",
                                 onclick: move |_| {
                                     player.update_eq(|s| {
                                         s.apply(key);
@@ -239,6 +240,7 @@ pub fn EqualizerModal() -> Element {
                                                 button {
                                                     r#type: "button",
                                                     class: "preset-custom-apply",
+                                                    "aria-pressed": "{active}",
                                                     onclick: move |_| {
                                                         player.update_eq(|s| {
                                                             s.apply(&key);

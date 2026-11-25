@@ -19,6 +19,20 @@ select:focus-visible {
   color: var(--ov-70);
 }
 
+/* Região viva / rótulos que só o leitor de tela deve ouvir. */
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -78,7 +92,7 @@ select:focus-visible {
   padding: 10px 16px;
   border-radius: var(--radius-sm);
   background: var(--accent-red);
-  color: #fff;
+  color: var(--text-on-accent);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;

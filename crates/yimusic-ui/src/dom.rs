@@ -221,20 +221,27 @@ pub async fn copy_text(text: &str) -> bool {
     wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
 }
 
-pub fn scroll_into_view_smooth(el: &Element) {
-    let reduce = web_sys::window()
+pub fn reduced_motion() -> bool {
+    web_sys::window()
         .and_then(|w| {
             w.match_media("(prefers-reduced-motion: reduce)")
                 .ok()
                 .flatten()
         })
-        .is_some_and(|m| m.matches());
-    let opts = web_sys::ScrollIntoViewOptions::new();
-    opts.set_behavior(if reduce {
+        .is_some_and(|m| m.matches())
+}
+
+pub fn scroll_behavior(reduce: bool) -> web_sys::ScrollBehavior {
+    if reduce {
         web_sys::ScrollBehavior::Auto
     } else {
         web_sys::ScrollBehavior::Smooth
-    });
+    }
+}
+
+pub fn scroll_into_view_smooth(el: &Element) {
+    let opts = web_sys::ScrollIntoViewOptions::new();
+    opts.set_behavior(scroll_behavior(reduced_motion()));
     opts.set_block(web_sys::ScrollLogicalPosition::Start);
     el.scroll_into_view_with_scroll_into_view_options(&opts);
 }
@@ -376,6 +383,17 @@ pub fn scroll_center(container_id: &str, selector: &str) {
     let top = (el.offset_top() - c.offset_height() / 2 + el.offset_height() / 2).max(0);
     let opts = web_sys::ScrollToOptions::new();
     opts.set_top(f64::from(top));
-    opts.set_behavior(web_sys::ScrollBehavior::Smooth);
+    opts.set_behavior(scroll_behavior(reduced_motion()));
     c.scroll_to_with_scroll_to_options(&opts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_motion_scrolls_without_animation() {
+        assert_eq!(scroll_behavior(true), web_sys::ScrollBehavior::Auto);
+        assert_eq!(scroll_behavior(false), web_sys::ScrollBehavior::Smooth);
+    }
 }

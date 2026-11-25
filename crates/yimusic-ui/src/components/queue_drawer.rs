@@ -95,16 +95,15 @@ fn QueueRow(
     let toasts = use_context::<Toasts>();
     let menu = use_context::<TrackMenuCtx>();
     let track = queue.get(idx).cloned().unwrap_or_default();
-    let (t1, t2, t3) = (track.clone(), track.clone(), track.clone());
-    let (q1, q2) = (queue.clone(), queue.clone());
+    let (t1, t3) = (track.clone(), track.clone());
+    let q1 = queue.clone();
     let (d_start, d_end, d_drop) = (drag.clone(), drag.clone(), drag.clone());
+    let label = format!("Reproduzir {} de {}", track.title, track.artist);
     rsx! {
         div {
             class: "queue-item",
             draggable: "true",
             "data-queue-index": "{idx}",
-            role: "button",
-            tabindex: "0",
             ondragstart: move |e| {
                 d_start.set(Some(idx));
                 toggle_item_class(&e.as_web_event(), "is-dragging", true);
@@ -126,17 +125,17 @@ fn QueueRow(
                 d_end.set(None);
                 clear_drag_classes();
             },
-            onclick: move |_| player.play_track(&t1, &q1),
-            onkeydown: move |e| {
-                if dom::press_key(&e) {
-                    player.play_track(&t2, &q2);
-                }
-            },
             oncontextmenu: move |e| menu.open_at(&t3, &e, None),
+            button {
+                r#type: "button",
+                class: "queue-item-hit",
+                "aria-label": "{label}",
+                onclick: move |_| player.play_track(&t1, &q1),
+            }
             span { class: "queue-grip", "aria-hidden": "true", title: "Arraste para reordenar", Icon { svg: icons::GRIP_VERTICAL, size: 14 } }
             div { class: "queue-item-thumb",
                 CoverImage { src: track.cover.clone(), alt: track.title.clone() }
-                button { r#type: "button", class: "queue-play-hover", tabindex: "-1", "aria-hidden": "true",
+                div { class: "queue-play-hover", "aria-hidden": "true",
                     Icon { svg: icons::PLAY, size: 14, fill: "currentColor" }
                 }
             }

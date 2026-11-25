@@ -107,7 +107,7 @@
   align-items: center;
   gap: 8px;
   background: var(--accent-red);
-  color: white;
+  color: var(--text-on-accent);
   border: none;
   padding: 12px 24px;
   border-radius: var(--radius-full);
@@ -295,7 +295,7 @@
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 6px;
+  padding: 8px;
   border-radius: 50%;
   transition: var(--transition-ui);
 }
@@ -306,6 +306,42 @@
 
 .qp-fav-btn.liked {
   color: var(--accent-red);
+}
+
+/* UX-15: o cartão não é mais `div role=button`. Um botão primário cobre o
+   cartão e curtir/mais ações são irmãos acima dele. */
+.qp-hit,
+.card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.qp-thumb-wrap,
+.qp-details,
+.card-thumb-wrap,
+.card-info {
+  pointer-events: none;
+}
+
+.qp-fav-btn,
+.qp-details .artist-link,
+.quick-pick-item .track-more-btn,
+.card-save-btn,
+.card-remove-btn {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+}
+
+.qp-hit:focus-visible,
+.card-hit:focus-visible {
+  outline-offset: -2px;
 }
 
 .quick-picks-grid + .playlists-grid {
@@ -400,13 +436,15 @@
 
 .card-remove-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  bottom: 6px;
+  right: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.7);
@@ -427,13 +465,15 @@
 
 .card-save-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 6px;
+  right: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.7);
@@ -451,6 +491,14 @@
 
 .card-save-btn:hover {
   background: rgba(0, 150, 136, 0.9);
+}
+
+/* Toque: sem hover não há como revelar ações ocultas. */
+@media (hover: none) {
+  .card-save-btn,
+  .card-remove-btn {
+    opacity: 1;
+  }
 }
 
 .card-title {

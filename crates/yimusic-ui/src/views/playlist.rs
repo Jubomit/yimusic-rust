@@ -40,6 +40,21 @@ fn edit_error(e: &AppError, cookie_text: &str, fallback: &str) -> String {
     }
 }
 
+/// Texto do estado vazio: álbum e playlist têm causas e ações diferentes.
+fn empty_state_copy(is_album: bool) -> (&'static str, &'static str) {
+    if is_album {
+        (
+            "Álbum sem faixas disponíveis",
+            "O YouTube Music não retornou músicas para este álbum. Tente carregar de novo.",
+        )
+    } else {
+        (
+            "Playlist vazia",
+            "Nenhuma música nesta playlist ainda. Busque faixas para adicionar por aqui.",
+        )
+    }
+}
+
 async fn import_file(title: String, toasts: Toasts) {
     let Some(input) = crate::dom::document()
         .and_then(|d| d.get_element_by_id(IMPORT_INPUT))
@@ -538,7 +553,22 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
             div { class: "tracks-table-container",
                 AsyncState { loading: q.loading, error: q.error.clone(), on_retry: move |_| reload.run(), list: true }
                 if !q.loading && q.error.is_none() && pd.is_some() && tracks.is_empty() {
-                    EmptyState { icon: icons::MUSIC, title: "Playlist vazia", text: "Nenhuma música nesta playlist ainda." }
+                    {
+                        let (empty_title, empty_text) = empty_state_copy(is_album);
+                        let action = if is_album {
+                            ("Recarregar álbum".to_owned(), EventHandler::new(move |_| reload.run()))
+                        } else {
+                            ("Buscar músicas".to_owned(), EventHandler::new(move |_| nav.tab.set(Tab::Explore)))
+                        };
+                        rsx! {
+                            EmptyState {
+                                icon: if is_album { icons::DISC } else { icons::MUSIC },
+                                title: "{empty_title}",
+                                text: "{empty_text}",
+                                action: Some(action),
+                            }
+                        }
+                    }
                 }
                 if !tracks.is_empty() {
                     TrackToolbar {
@@ -565,5 +595,21 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_state_copy_is_specific_per_kind() {
+        let (album_title, album_text) = empty_state_copy(true);
+        assert!(album_title.contains("Álbum"));
+        assert!(album_text.contains("álbum"));
+        let (list_title, list_text) = empty_state_copy(false);
+        assert_eq!(list_title, "Playlist vazia");
+        assert!(list_text.contains("adicionar"));
+        assert_ne!(album_title, list_title);
     }
 }
