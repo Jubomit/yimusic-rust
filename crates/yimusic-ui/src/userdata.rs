@@ -405,16 +405,43 @@ impl UserData {
         persist(store_keys::SAVED_PLAYLISTS, json!(*self.saved.peek()));
     }
 
-    pub fn remove_saved(mut self, id: &str) {
-        self.saved.write().retain(|p| p.card.id != id);
+    /// Remove e devolve o card com a posição original, para o toast “Desfazer”.
+    pub fn take_saved(mut self, id: &str) -> Option<(usize, SavedPlaylist)> {
+        let at = self.saved.peek().iter().position(|p| p.card.id == id)?;
+        let removed = {
+            let mut saved = self.saved.write();
+            saved.remove(at)
+        };
+        persist(store_keys::SAVED_PLAYLISTS, json!(*self.saved.peek()));
+        Some((at, removed))
+    }
+
+    pub fn restore_saved(mut self, at: usize, entry: SavedPlaylist) {
+        if entry.card.id.is_empty() || self.saved.peek().iter().any(|p| p.card.id == entry.card.id)
+        {
+            return;
+        }
+        let mut saved = self.saved.write();
+        let at = at.min(saved.len());
+        saved.insert(at, entry);
+        drop(saved);
         persist(store_keys::SAVED_PLAYLISTS, json!(*self.saved.peek()));
     }
 
     pub fn toggle_saved(self, pl: &PlaylistCard) {
         if self.saved.peek().iter().any(|p| p.card.id == pl.id) {
-            self.remove_saved(&pl.id);
-            self.toasts
-                .show("Removida das playlists salvas", Kind::Info);
+            if let Some((at, entry)) = self.take_saved(&pl.id) {
+                self.toasts.show_action(
+                    "Removida das playlists salvas",
+                    Kind::Info,
+                    "Desfazer",
+                    move || {
+                        let data = self;
+                        data.restore_saved(at, entry.clone());
+                        data.toasts.show("Playlist restaurada", Kind::Success);
+                    },
+                );
+            }
         } else {
             self.save_playlist(pl);
             self.toasts

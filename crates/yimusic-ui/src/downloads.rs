@@ -13,6 +13,9 @@ use crate::toast::{Kind, Toasts};
 pub const QUOTA_OPTIONS: [u64; 5] = [10, 20, 50, 100, 0];
 const DEFAULT_QUOTA_GB: u64 = 10;
 const AUTO_AFTER_MS: i32 = 20_000;
+/// Cada IPC `downloads_add` leva no máximo este lote; listas grandes são
+/// fatiadas e o resultado final informa “X de Y”.
+pub const DOWNLOAD_BATCH: usize = 50;
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -144,6 +147,67 @@ pub fn format_bytes(n: u64) -> String {
 /// Só mostra "nenhuma música baixada" quando a carga terminou sem erro.
 pub fn should_show_empty(loading: bool, failed: bool, total: usize, queue_empty: bool) -> bool {
     !loading && !failed && total == 0 && queue_empty
+}
+
+/// Rótulo do card “Downloads Offline” da biblioteca, com número e tamanho reais.
+pub fn offline_summary(count: usize, bytes: u64) -> String {
+    match count {
+        0 => "Nenhuma faixa salva".into(),
+        1 => format!("1 faixa salva • {}", format_bytes(bytes)),
+        n => format!("{n} faixas salvas • {}", format_bytes(bytes)),
+    }
+}
+
+/// Feedback final de um envio fatiado: nunca promete mais do que entrou na fila.
+pub fn download_many_feedback(
+    added: usize,
+    total: usize,
+    skipped: usize,
+    failed: usize,
+    label: &str,
+) -> (String, Kind) {
+    let s = if added == 1 { "" } else { "s" };
+    if added == 0 && failed >= total {
+        (
+            "Não foi possível enfileirar os downloads".into(),
+            Kind::Error,
+        )
+    } else if added == 0 && failed > 0 {
+        let skipped_note = if skipped > 0 {
+            format!("; {skipped} já estavam baixadas ou na fila")
+        } else {
+            String::new()
+        };
+        (
+            format!("Falha ao enfileirar {failed} de {total} músicas de {label}{skipped_note}"),
+            Kind::Error,
+        )
+    } else if added == 0 {
+        (
+            "Todas as músicas já estão baixadas ou na fila".into(),
+            Kind::Info,
+        )
+    } else if added == total {
+        (
+            format!("{added} música{s} de {label} adicionada{s} aos downloads"),
+            Kind::Success,
+        )
+    } else {
+        let mut rest = Vec::new();
+        if skipped > 0 {
+            rest.push(format!("{skipped} já estavam baixadas ou na fila"));
+        }
+        if failed > 0 {
+            rest.push(format!("{failed} falharam"));
+        }
+        (
+            format!(
+                "{added} de {total} músicas de {label} adicionadas aos downloads ({})",
+                rest.join(", ")
+            ),
+            Kind::Info,
+        )
+    }
 }
 
 impl Downloads {
@@ -329,35 +393,31 @@ impl Downloads {
         if tracks.is_empty() {
             return;
         }
-        let list: Vec<Track> = tracks.into_iter().take(200).collect();
+        let total = tracks.len();
         spawn_forever(async move {
-            match bridge::invoke::<_, AddResult>("downloads_add", &json!({ "tracks": list })).await
-            {
-                Ok(r) => {
-                    self.commit(r.state);
-                    if r.added > 0 {
-                        let s = if r.added > 1 { "s" } else { "" };
-                        self.toasts.show(
-                            format!(
-                                "{} música{s} de {label} adicionada{s} aos downloads",
-                                r.added
-                            ),
-                            Kind::Success,
-                        );
-                    } else {
-                        self.toasts
-                            .show("Todas as músicas já estão baixadas ou na fila", Kind::Info);
+            if total > DOWNLOAD_BATCH {
+                self.toasts.show(
+                    format!("Enfileirando {total} músicas em lotes de {DOWNLOAD_BATCH}…"),
+                    Kind::Info,
+                );
+            }
+            let mut added = 0usize;
+            let mut skipped = 0usize;
+            let mut failed = 0usize;
+            for batch in tracks.chunks(DOWNLOAD_BATCH) {
+                match bridge::invoke::<_, AddResult>("downloads_add", &json!({ "tracks": batch }))
+                    .await
+                {
+                    Ok(r) => {
+                        added += r.added;
+                        skipped += batch.len().saturating_sub(r.added);
+                        self.commit(r.state);
                     }
-                }
-                Err(e) => {
-                    let msg = if e.message.is_empty() {
-                        "Não foi possível enfileirar os downloads".into()
-                    } else {
-                        e.message
-                    };
-                    self.toasts.show(msg, Kind::Error);
+                    Err(_) => failed += batch.len(),
                 }
             }
+            let (message, kind) = download_many_feedback(added, total, skipped, failed, &label);
+            self.toasts.show(message, kind);
         });
     }
 
@@ -518,5 +578,39 @@ mod tests {
         assert!(!should_show_empty(true, false, 0, true));
         assert!(!should_show_empty(false, false, 2, true));
         assert!(!should_show_empty(false, false, 0, false));
+    }
+
+    #[test]
+    fn offline_summary_has_real_count_and_size() {
+        assert_eq!(offline_summary(0, 0), "Nenhuma faixa salva");
+        assert_eq!(offline_summary(1, 1024), "1 faixa salva • 1 KB");
+        assert_eq!(
+            offline_summary(321, 3 * 1024 * 1024),
+            "321 faixas salvas • 3,0 MB"
+        );
+    }
+
+    #[test]
+    fn download_many_reports_x_of_y() {
+        let (ok, kind) = download_many_feedback(80, 80, 0, 0, "“Mix”");
+        assert_eq!(kind, Kind::Success);
+        assert!(ok.contains("80 música") && ok.contains("“Mix”"));
+
+        let (partial, kind) = download_many_feedback(120, 200, 80, 0, "“Mix”");
+        assert_eq!(kind, Kind::Info);
+        assert!(partial.contains("120 de 200"));
+        assert!(partial.contains("80 já estavam"));
+
+        let (failed, kind) = download_many_feedback(0, 10, 0, 10, "“Mix”");
+        assert_eq!(kind, Kind::Error);
+        assert!(failed.contains("Não foi possível enfileirar"));
+
+        let (some_failed, kind) = download_many_feedback(0, 10, 6, 4, "“Mix”");
+        assert_eq!(kind, Kind::Error);
+        assert!(some_failed.contains("4 de 10"));
+
+        let (queued, kind) = download_many_feedback(0, 10, 10, 0, "“Mix”");
+        assert_eq!(kind, Kind::Info);
+        assert!(queued.contains("já estão baixadas"));
     }
 }

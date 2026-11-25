@@ -94,7 +94,7 @@ pub fn NowPlaying() -> Element {
                     }
                     NpSeek {}
                     div { class: "np-controls",
-                        button { class: if shuffle { "np-btn active" } else { "np-btn" }, title: "Aleatório", onclick: move |_| player.toggle_shuffle(),
+                        button { class: if shuffle { "np-btn active" } else { "np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
                             Icon { svg: icons::SHUFFLE, size: 19 }
                         }
                         button { class: "np-btn", title: "Anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 24 } }
@@ -102,7 +102,7 @@ pub fn NowPlaying() -> Element {
                             Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 28, fill: "currentColor" }
                         }
                         button { class: "np-btn", title: "Próxima", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 24 } }
-                        button { class: if repeat != Repeat::Off { "np-btn active" } else { "np-btn" }, title: "Repetir", onclick: move |_| player.set_repeat(repeat.next()),
+                        button { class: if repeat != Repeat::Off { "np-btn active" } else { "np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
                             Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 19 }
                         }
                     }
@@ -110,6 +110,8 @@ pub fn NowPlaying() -> Element {
                         button {
                             class: if liked { "np-btn liked" } else { "np-btn" },
                             title: if liked { "Remover dos favoritos" } else { "Favoritar" },
+                            "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
+                            "aria-pressed": "{liked}",
                             onclick: move |_| data.toggle_like(&t1),
                             Icon { svg: icons::HEART, size: 20, fill: heart_fill }
                         }
@@ -124,7 +126,7 @@ pub fn NowPlaying() -> Element {
                             "{rate}×"
                         }
                         div { class: "np-volume",
-                            button { class: "np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, onclick: move |_| player.toggle_mute(),
+                            button { class: "np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-pressed": "{*player.muted.read()}", onclick: move |_| player.toggle_mute(),
                                 Icon { svg: vol_icon, size: 20 }
                             }
                             input {

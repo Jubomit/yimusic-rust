@@ -3,17 +3,34 @@ use std::rc::Rc;
 
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use wasm_bindgen::JsCast;
 
 use crate::dom::sleep_ms;
 use crate::icons::{self, Icon};
 
+/// O toast segue "em uso" se o outro canal (mouse ou teclado) ainda está nele.
+fn engaged(e: &web_sys::Event, selector: &str) -> bool {
+    e.current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| el.matches(selector).unwrap_or(false))
+}
+
 const DURATION: i32 = 3000;
-const DURATION_WITH_ACTION: i32 = 6000;
 const MAX_TOASTS: usize = 4;
+
+/// Erros e toasts com ação ("Desfazer") só fecham pelo botão: o usuário
+/// precisa de tempo para reagir.
+fn autoclose_ms(kind: Kind, has_action: bool) -> Option<i32> {
+    if has_action || kind == Kind::Error {
+        None
+    } else {
+        Some(DURATION)
+    }
+}
 
 type Action = Rc<RefCell<dyn FnMut()>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Success,
     Error,
@@ -27,6 +44,12 @@ struct Item {
     kind: Kind,
     action: Option<(String, Action)>,
     armed: u32,
+}
+
+impl Item {
+    fn pinned(&self) -> bool {
+        autoclose_ms(self.kind, self.action.is_some()).is_none()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -65,15 +88,12 @@ impl Toasts {
         let mut this = *self;
         let id = *this.next_id.peek() + 1;
         this.next_id.set(id);
-        let ms = if action.is_some() {
-            DURATION_WITH_ACTION
-        } else {
-            DURATION
-        };
         {
             let mut list = this.list.write();
-            let excess = (list.len() + 1).saturating_sub(MAX_TOASTS);
-            list.drain(..excess);
+            while list.len() >= MAX_TOASTS {
+                let at = list.iter().position(|t| !t.pinned()).unwrap_or(0);
+                list.remove(at);
+            }
             list.push(Item {
                 id,
                 message,
@@ -82,17 +102,21 @@ impl Toasts {
                 armed: 0,
             });
         }
-        this.arm(id, ms);
+        if let Some(ms) = self.delay(id) {
+            this.arm(id, ms);
+        }
     }
 
-    fn duration(&self, id: u32) -> Option<i32> {
-        self.list.peek().iter().find(|t| t.id == id).map(|t| {
-            if t.action.is_some() {
-                DURATION_WITH_ACTION
-            } else {
-                DURATION
-            }
-        })
+    /// Tempo restante até fechar; `None` quando o toast deve ficar aberto.
+    fn delay(&self, id: u32) -> Option<i32> {
+        let list = self.list.peek();
+        let item = list.iter().find(|t| t.id == id)?;
+        autoclose_ms(item.kind, item.action.is_some())
+    }
+
+    /// Invalida o timer pendente: pausa enquanto o mouse ou o foco estão nele.
+    fn pause(&self, id: u32) {
+        self.bump(id);
     }
 
     fn bump(&self, id: u32) -> Option<u32> {
@@ -145,11 +169,23 @@ pub fn ToastHost() -> Element {
                             key: "{id}",
                             class,
                             role: if t.kind == Kind::Error { "alert" },
-                            onmouseenter: move |_| {
-                                toasts.bump(id);
+                            onmouseenter: move |_| toasts.pause(id),
+                            onmouseleave: move |e| {
+                                use dioxus::web::WebEventExt;
+                                if engaged(&e.as_web_event(), ":focus-within") {
+                                    return;
+                                }
+                                if let Some(ms) = toasts.delay(id) {
+                                    toasts.arm(id, ms);
+                                }
                             },
-                            onmouseleave: move |_| {
-                                if let Some(ms) = toasts.duration(id) {
+                            onfocusin: move |_| toasts.pause(id),
+                            onfocusout: move |e| {
+                                use dioxus::web::WebEventExt;
+                                if engaged(&e.as_web_event(), ":hover") {
+                                    return;
+                                }
+                                if let Some(ms) = toasts.delay(id) {
                                     toasts.arm(id, ms);
                                 }
                             },
@@ -173,5 +209,20 @@ pub fn ToastHost() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_and_actions_never_autoclose() {
+        assert_eq!(autoclose_ms(Kind::Error, false), None);
+        assert_eq!(autoclose_ms(Kind::Error, true), None);
+        assert_eq!(autoclose_ms(Kind::Success, true), None);
+        assert_eq!(autoclose_ms(Kind::Info, true), None);
+        assert_eq!(autoclose_ms(Kind::Success, false), Some(DURATION));
+        assert_eq!(autoclose_ms(Kind::Info, false), Some(DURATION));
     }
 }

@@ -296,6 +296,27 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
 }
 
+/* UX-15: botão primário cobre o card; o play é irmão acima dele. */
+.lib-card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.lib-card-hit:focus-visible {
+  outline-offset: -2px;
+}
+
+.lib-card-icon,
+.lib-card-info {
+  pointer-events: none;
+}
+
 .lib-card.liked-gradient {
   background: linear-gradient(135deg, #d12a3a 0%, #a8204e 100%);
 }
@@ -376,11 +397,20 @@
   transform: translateY(10px);
   cursor: pointer;
   transition: var(--transition-ui);
+  z-index: 2;
 }
 
-.lib-card:hover .lib-play-hover {
+.lib-card:hover .lib-play-hover,
+.lib-play-hover:focus-visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (hover: none) {
+  .lib-play-hover {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 

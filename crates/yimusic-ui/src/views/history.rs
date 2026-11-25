@@ -4,7 +4,6 @@ use dioxus::prelude::*;
 use yimusic_types::Track;
 
 use crate::components::shared::{ArtistLink, CoverImage, EmptyState};
-use crate::dom;
 use crate::icons::{self, Icon};
 use crate::state::Player;
 use crate::stats::{self, browser_local};
@@ -71,21 +70,19 @@ fn ListenChart(played: Rc<Vec<f64>>) -> Element {
 fn HistoryRow(item: HistoryItem, index: usize, queue: Rc<Vec<Track>>) -> Element {
     let mut player = use_context::<Player>();
     let data = use_context::<UserData>();
-    let (t1, t2) = (item.track.clone(), item.track.clone());
-    let q2 = queue.clone();
+    let t1 = item.track.clone();
     let id = item.track.id.clone();
     let when = stats::format_played_at(item.played_at, js_sys::Date::now(), browser_local);
+    let label = format!("Reproduzir {} de {}", item.track.title, item.track.artist);
     rsx! {
         div {
             class: "top-track-row",
-            role: "button",
-            tabindex: "0",
-            onclick: move |_| player.play_track(&t1, &queue),
-            onkeydown: move |e| {
-                if dom::press_key(&e) {
-                    player.play_track(&t2, &q2);
-                }
-            },
+            button {
+                r#type: "button",
+                class: "track-row-hit",
+                "aria-label": "{label}",
+                onclick: move |_| player.play_track(&t1, &queue),
+            }
             span { class: "rank-num", "{index + 1}" }
             CoverImage { src: item.track.cover.clone(), alt: item.track.title.clone(), class: "track-row-thumb" }
             div { class: "track-row-meta",

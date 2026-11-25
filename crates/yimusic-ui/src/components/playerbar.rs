@@ -62,15 +62,23 @@ pub fn PlayerBar() -> Element {
     } else {
         "player-thumb"
     };
+    let live = if *player.is_ad.read() {
+        "Anúncio do YouTube Music".to_owned()
+    } else if has_track {
+        format!("Tocando agora: {} — {}", track.title, track.artist)
+    } else {
+        String::new()
+    };
 
     rsx! {
         footer { class: "playerbar", style: "--track-accent: {accent}; --track-glow: {accent}25;",
+            span { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true", "{live}" }
             div { class: "playerbar-ambient-glow" }
 
             div { class: "player-track-info", ondoubleclick: move |_| player.show_now_playing.set(true),
                 div { class: "player-thumb-wrapper",
                     CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: thumb_class }
-                    button { class: "thumb-expand-btn", title: "Tocando agora (tela cheia)", onclick: move |_| player.show_now_playing.set(true),
+                    button { class: "thumb-expand-btn", title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |_| player.show_now_playing.set(true),
                         Icon { svg: icons::MAXIMIZE2, size: 13 }
                     }
                 }
@@ -88,15 +96,17 @@ pub fn PlayerBar() -> Element {
                     button {
                         class: if liked { "like-btn liked" } else { "like-btn" },
                         title: if liked { "Remover dos favoritos" } else { "Marcar como favorito" },
+                        "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Marcar {track.title} como favorita" },
+                        "aria-pressed": "{liked}",
                         disabled: !has_track,
                         onclick: move |_| data.toggle_like(&like_track),
                         Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
                     TrackDownloadButton { track: track.clone() }
-                    button { class: "quick-pip-btn", title: "Adicionar à playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
+                    button { class: "quick-pip-btn", title: "Adicionar à playlist", "aria-label": "Adicionar {track.title} a uma playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                     }
-                    button { class: "quick-pip-btn quick-pip-secondary", title: "Alternar Mini-Player", onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
+                    button { class: "quick-pip-btn quick-pip-secondary", title: "Alternar Mini-Player", "aria-label": "Alternar Mini-Player", "aria-pressed": "{mini}", onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
                         Icon { svg: icons::PICTURE_IN_PICTURE2, size: 17 }
                     }
                 }
@@ -107,10 +117,12 @@ pub fn PlayerBar() -> Element {
                     button {
                         class: if shuffle { "ctrl-btn active" } else { "ctrl-btn" },
                         title: if shuffle { "Ordem Aleatória: Ativa" } else { "Ativar Ordem Aleatória" },
+                        "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" },
+                        "aria-pressed": "{shuffle}",
                         onclick: move |_| player.toggle_shuffle(),
                         Icon { svg: icons::SHUFFLE, size: 17 }
                     }
-                    button { class: "ctrl-btn", title: "Faixa Anterior", onclick: move |_| player.prev_track(),
+                    button { class: "ctrl-btn", title: "Faixa Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
                         Icon { svg: icons::SKIP_BACK, size: 20 }
                     }
                     button {
@@ -124,12 +136,14 @@ pub fn PlayerBar() -> Element {
                             Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "play-icon" }
                         }
                     }
-                    button { class: "ctrl-btn", title: "Próxima Faixa", onclick: move |_| player.next_track(false),
+                    button { class: "ctrl-btn", title: "Próxima Faixa", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
                         Icon { svg: icons::SKIP_FORWARD, size: 20 }
                     }
                     button {
                         class: if repeat != Repeat::Off { "ctrl-btn active" } else { "ctrl-btn" },
                         title: match repeat { Repeat::One => "Repetir Faixa Atual", Repeat::All => "Repetir Todas", Repeat::Off => "Repetição Desativada" },
+                        "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" },
+                        "aria-pressed": "{repeat != Repeat::Off}",
                         onclick: move |_| player.set_repeat(repeat.next()),
                         Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 18 }
                     }
@@ -148,25 +162,27 @@ pub fn PlayerBar() -> Element {
                         "{rate}×"
                     }
                 }
-                button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", onclick: move |_| player.show_visualizer.set(!show_vis),
+                button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", "aria-label": "Visualizador de áudio", "aria-pressed": "{show_vis}", onclick: move |_| player.show_visualizer.set(!show_vis),
                     Icon { svg: icons::ACTIVITY, size: 18 }
                     if playing {
                         span { class: "mini-bars-indicator", span {} span {} span {} }
                     }
                 }
-                button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", onclick: move |_| player.show_lyrics.set(!show_lyr),
+                button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
                     Icon { svg: icons::MIC2, size: 18 }
                 }
-                button { class: tool_class(show_eq), title: "Equalizador DSP", onclick: move |_| player.show_equalizer.set(!show_eq),
+                button { class: tool_class(show_eq), title: "Equalizador DSP", "aria-label": "Equalizador", "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
                     Icon { svg: icons::SLIDERS_HORIZONTAL, size: 18 }
                 }
-                button { class: tool_class(show_q), title: "Fila de Reprodução", onclick: move |_| player.show_queue.set(!show_q),
+                button { class: tool_class(show_q), title: "Fila de Reprodução", "aria-label": "Fila de reprodução", "aria-pressed": "{show_q}", onclick: move |_| player.show_queue.set(!show_q),
                     Icon { svg: icons::LIST_MUSIC, size: 18 }
                 }
                 div { class: "volume-slider-box",
                     button {
                         class: "volume-mute-btn",
                         title: if *player.muted.read() { "Desmutar" } else { "Mutar" },
+                        "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" },
+                        "aria-pressed": "{*player.muted.read()}",
                         onclick: move |_| player.toggle_mute(),
                         Icon { svg: volume_icon, size: 19 }
                     }
