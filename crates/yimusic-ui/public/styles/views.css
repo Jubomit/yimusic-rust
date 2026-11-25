@@ -398,6 +398,7 @@
   cursor: pointer;
   transition: var(--transition-ui);
   z-index: 2;
+  pointer-events: auto;
 }
 
 .lib-card:hover .lib-play-hover,

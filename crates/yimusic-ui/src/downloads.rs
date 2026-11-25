@@ -174,7 +174,7 @@ pub fn download_many_feedback(
     let s = if added == 1 { "" } else { "s" };
     if added == 0 && failed >= total {
         (
-            "Não foi possível enfileirar os downloads".into(),
+            format!("Falha ao enfileirar {failed} de {total} músicas de {label}"),
             Kind::Error,
         )
     } else if added == 0 && failed > 0 {
@@ -735,7 +735,7 @@ mod tests {
 
         let (failed, kind) = download_many_feedback(0, 10, 0, 10, "“Mix”");
         assert_eq!(kind, Kind::Error);
-        assert!(failed.contains("Não foi possível enfileirar"));
+        assert!(failed.contains("Falha ao enfileirar 10 de 10"));
 
         let (some_failed, kind) = download_many_feedback(0, 10, 6, 4, "“Mix”");
         assert_eq!(kind, Kind::Error);
