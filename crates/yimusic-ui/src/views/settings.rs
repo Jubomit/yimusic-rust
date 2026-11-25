@@ -44,6 +44,16 @@ const SLEEP_OPTIONS: [(&str, &str); 7] = [
     ("track", "Fim da faixa atual"),
 ];
 
+fn post_login_sync_toast(action: &str, result: &Result<(), String>) -> (String, Kind) {
+    match result {
+        Ok(()) => (format!("{action} e sincronizada."), Kind::Success),
+        Err(e) => (
+            format!("{action}, mas a sincronização falhou: {e}"),
+            Kind::Error,
+        ),
+    }
+}
+
 #[component]
 fn SleepTimerSetting() -> Element {
     let player = use_context::<Player>();
@@ -315,9 +325,15 @@ pub fn SettingsView() -> Element {
                                 onclick: move |_| {
                                     sync_busy.set(true);
                                     spawn(async move {
-                                        if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_logout_all").await {
-                                            session.cloud_sync.set(st);
-                                            toasts.show("Sessão encerrada em todos os aparelhos.", Kind::Success);
+                                        match bridge::invoke0::<SyncStatus>("sync_logout_all").await {
+                                            Ok(st) => {
+                                                session.cloud_sync.set(st);
+                                                toasts.show("Sessão encerrada em todos os aparelhos.", Kind::Success);
+                                            }
+                                            Err(err) => toasts.show(
+                                                format!("Não foi possível sair de todos os aparelhos: {}", err.message),
+                                                Kind::Error,
+                                            ),
                                         }
                                         sync_busy.set(false);
                                     });
@@ -332,9 +348,15 @@ pub fn SettingsView() -> Element {
                                 onclick: move |_| {
                                     sync_busy.set(true);
                                     spawn(async move {
-                                        if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_logout").await {
-                                            session.cloud_sync.set(st);
-                                            toasts.show("Sincronização em nuvem desconectada.", Kind::Info);
+                                        match bridge::invoke0::<SyncStatus>("sync_logout").await {
+                                            Ok(st) => {
+                                                session.cloud_sync.set(st);
+                                                toasts.show("Sincronização em nuvem desconectada.", Kind::Info);
+                                            }
+                                            Err(err) => toasts.show(
+                                                format!("Não foi possível desconectar a sincronização: {}", err.message),
+                                                Kind::Error,
+                                            ),
                                         }
                                         sync_busy.set(false);
                                     });
@@ -382,8 +404,9 @@ pub fn SettingsView() -> Element {
                                                     Ok(st) => {
                                                         session.cloud_sync.set(st);
                                                         sync_password.set(String::new());
-                                                        let _ = session.sync_cloud_now().await;
-                                                        toasts.show("Conta conectada e sincronizada.", Kind::Success);
+                                                        let result = session.sync_cloud_now().await;
+                                                        let (msg, kind) = post_login_sync_toast("Conta conectada", &result);
+                                                        toasts.show(msg, kind);
                                                     }
                                                     Err(err) => toasts.show(&err.message, Kind::Error),
                                                 }
@@ -406,8 +429,9 @@ pub fn SettingsView() -> Element {
                                                     Ok(st) => {
                                                         session.cloud_sync.set(st);
                                                         sync_password.set(String::new());
-                                                        let _ = session.sync_cloud_now().await;
-                                                        toasts.show("Conta criada e sincronizada.", Kind::Success);
+                                                        let result = session.sync_cloud_now().await;
+                                                        let (msg, kind) = post_login_sync_toast("Conta criada", &result);
+                                                        toasts.show(msg, kind);
                                                     }
                                                     Err(err) => toasts.show(&err.message, Kind::Error),
                                                 }
@@ -426,8 +450,9 @@ pub fn SettingsView() -> Element {
                                                 match bridge::invoke0::<SyncStatus>("sync_login_google").await {
                                                     Ok(st) => {
                                                         session.cloud_sync.set(st);
-                                                        let _ = session.sync_cloud_now().await;
-                                                        toasts.show("Conta Google vinculada ao PostgreSQL!", Kind::Success);
+                                                        let result = session.sync_cloud_now().await;
+                                                        let (msg, kind) = post_login_sync_toast("Conta Google vinculada", &result);
+                                                        toasts.show(msg, kind);
                                                     }
                                                     Err(err) => toasts.show(&err.message, Kind::Error),
                                                 }
@@ -452,5 +477,22 @@ pub fn SettingsView() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_login_toast_only_reports_success_after_sync() {
+        let (msg, kind) = post_login_sync_toast("Conta conectada", &Ok(()));
+        assert_eq!(msg, "Conta conectada e sincronizada.");
+        assert!(matches!(kind, Kind::Success));
+
+        let (msg, kind) = post_login_sync_toast("Conta conectada", &Err("HTTP 500".into()));
+        assert!(msg.contains("sincronização falhou"));
+        assert!(msg.contains("HTTP 500"));
+        assert!(matches!(kind, Kind::Error));
     }
 }

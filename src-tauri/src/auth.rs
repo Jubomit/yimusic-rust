@@ -8,6 +8,7 @@ use yimusic_core::browser_login::{self, LoginError};
 use yimusic_core::security::{Lock, LockResult, LockState};
 use yimusic_core::service::Ytm;
 use yimusic_types::{store_keys, Account, AppError};
+use zeroize::Zeroizing;
 
 use crate::state::AppState;
 use crate::MAIN_WINDOW;
@@ -105,6 +106,9 @@ fn notify_lock(app: &AppHandle, locked: bool) {
         if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
             let _ = crate::commands::set_mini(&w, false);
         }
+        // SEC-08: sem isto a página remota continuaria tocando e enviando
+        // next/play/pause por trás da tela de PIN.
+        crate::player::Player::suspend(app);
     }
     let _ = app.emit_to(MAIN_WINDOW, events::LOCKED, locked);
     crate::desktop::Desktop::refresh(app);
@@ -134,8 +138,13 @@ pub fn security_lock(
     state: State<'_, AppState>,
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
-    let before = state.lock().is_locked();
-    let res = state.lock().lock();
+    let mut lock = state.lock();
+    let before = lock.is_locked();
+    let res = lock.lock();
+    if res.success {
+        state.ytm.lock_vault();
+    }
+    drop(lock);
     Ok(after(&app, before, res))
 }
 
@@ -147,14 +156,53 @@ pub async fn security_unlock(
     pin: String,
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
+    if !state.lock().is_locked() {
+        return Err(AppError::new(
+            "security",
+            "O aplicativo já está destravado.",
+        ));
+    }
     rate(&state, "security_unlock")?;
+    let pin = Zeroizing::new(pin);
     let before = state.lock().is_locked();
     let app2 = app.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
-        app2.state::<AppState>().lock().unlock(&pin, now_ms())
+    let (res, error) = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
+        let res = lock.unlock(&pin, now_ms());
+        if !res.success {
+            return (res, None);
+        }
+        let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) else {
+            let _ = lock.lock();
+            app_state.ytm.lock_vault();
+            return (
+                res,
+                Some(AppError::new(
+                    "vault",
+                    "O cofre não devolveu a chave de desbloqueio.",
+                )),
+            );
+        };
+        if let Err(e) = app_state.ytm.unlock_vault(&key) {
+            let _ = lock.lock();
+            app_state.ytm.lock_vault();
+            return (
+                res,
+                Some(AppError::new(
+                    "vault",
+                    format!("Não foi possível abrir o cofre: {e}"),
+                )),
+            );
+        }
+        (res, None)
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
+    if let Some(error) = error {
+        notify_lock(&app, true);
+        return Err(error);
+    }
     Ok(after(&app, before, res))
 }
 
@@ -166,8 +214,13 @@ pub fn security_retry_load(
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
     rate(&state, "security_retry_load")?;
-    let before = state.lock().is_locked();
-    let res = state.lock().retry_load();
+    let mut lock = state.lock();
+    let before = lock.is_locked();
+    let res = lock.retry_load();
+    if res.state.as_ref().is_some_and(|s| s.locked) {
+        state.ytm.lock_vault();
+    }
+    drop(lock);
     Ok(after(&app, before, res))
 }
 
@@ -181,15 +234,25 @@ pub async fn security_set_pin(
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
     rate(&state, "security_set_pin")?;
-    let cur = current_pin.unwrap_or_default();
+    let pin = Zeroizing::new(pin);
+    let current = Zeroizing::new(current_pin.unwrap_or_default());
     let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        app2.state::<AppState>()
-            .lock()
-            .set_pin(&pin, &cur, now_ms())
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
+        let res = lock.set_pin(&pin, &current, now_ms());
+        if res.success {
+            if let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) {
+                if let Err(e) = app_state.ytm.adopt_vault_key(&key) {
+                    tracing::warn!("cofre: migração para o PIN não concluída: {e}");
+                }
+            }
+        }
+        res
     })
     .await
-    .map_err(|e| AppError::new("security", e.to_string()))
+    .map_err(|e| AppError::new("security", e.to_string()))?;
+    Ok(res)
 }
 
 #[tauri::command]
@@ -200,16 +263,60 @@ pub async fn security_remove_pin(
     current_pin: String,
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
+    ensure_unlocked(&state)?;
     rate(&state, "security_remove_pin")?;
+    let current = Zeroizing::new(current_pin);
     let before = state.lock().is_locked();
     let app2 = app.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
-        app2.state::<AppState>()
-            .lock()
-            .remove_pin(&current_pin, now_ms())
+    let (res, error) = tauri::async_runtime::spawn_blocking(move || {
+        let app_state = app2.state::<AppState>();
+        let mut lock = app_state.lock();
+        if lock.is_locked() {
+            return (
+                LockResult {
+                    success: false,
+                    error: Some("O app está bloqueado.".into()),
+                    ..LockResult::default()
+                },
+                None,
+            );
+        }
+        let check = lock.verify_pin(&current, now_ms());
+        if !check.success {
+            return (check, None);
+        }
+        let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) else {
+            return (lock.remove_pin(&current, now_ms()), None);
+        };
+        if !app_state.ytm.begin_pin_removal() {
+            return (
+                LockResult {
+                    success: false,
+                    error: Some("Já há uma remoção de PIN em andamento.".into()),
+                    ..LockResult::default()
+                },
+                None,
+            );
+        }
+        if let Err(e) = app_state.ytm.downgrade_vault_to_legacy(&key) {
+            app_state.ytm.end_pin_removal(false);
+            return (
+                LockResult::default(),
+                Some(AppError::new(
+                    "vault",
+                    format!("Não foi possível reverter o cofre antes de remover o PIN: {e}"),
+                )),
+            );
+        }
+        let res = lock.remove_pin(&current, now_ms());
+        app_state.ytm.end_pin_removal(res.success);
+        (res, None)
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
+    if let Some(error) = error {
+        return Err(error);
+    }
     Ok(after(&app, before, res))
 }
 
@@ -223,7 +330,7 @@ pub async fn security_set_auto_lock(
 ) -> CmdResult<LockResult> {
     main_only(&window)?;
     rate(&state, "security_set_auto_lock")?;
-    let cur = current_pin.unwrap_or_default();
+    let cur = Zeroizing::new(current_pin.unwrap_or_default());
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         app2.state::<AppState>()
@@ -263,11 +370,20 @@ pub fn auth_security_status(
     state: State<'_, AppState>,
 ) -> CmdResult<SecurityStatus> {
     main_only(&window)?;
+    let pinned = state.lock().has_pin();
     Ok(SecurityStatus {
         encryption_available: cfg!(windows),
-        vault_present: state.ytm.session().is_some(),
-        backend: "Windows DPAPI",
-        cipher: "DPAPI (CryptProtectData, escopo do usuário)",
+        vault_present: state.ytm.vault_present(),
+        backend: if pinned {
+            "Windows DPAPI + AES-256-GCM"
+        } else {
+            "Windows DPAPI"
+        },
+        cipher: if pinned {
+            "AES-256-GCM com chave mestra embrulhada por Argon2id(PIN); DPAPI por cima"
+        } else {
+            "DPAPI (CryptProtectData, escopo do usuário)"
+        },
         auth_partition: "Perfil temporário apagado após o login",
         renderer_has_cookies: false,
         dev_tools_enabled: cfg!(debug_assertions),
@@ -317,7 +433,8 @@ pub async fn auth_import_cookie(
     main_only(&window)?;
     ensure_unlocked(&state)?;
     rate(&state, "auth_import_cookie")?;
-    state.ytm.import_cookie(&cookie).await
+    let generation = state.ytm.session_generation();
+    state.ytm.import_cookie(&cookie, generation).await
 }
 
 #[derive(Serialize, Default)]
@@ -370,6 +487,7 @@ pub async fn auth_browser_login(
             "Já há um login pelo navegador em andamento.",
         ));
     };
+    let generation = state.ytm.session_generation();
     let (app2, flag2, b2) = (app.clone(), Arc::clone(&flag), browser.clone());
     let captured = tauri::async_runtime::spawn_blocking(move || {
         browser_login::capture_cookies(
@@ -384,7 +502,7 @@ pub async fn auth_browser_login(
     })
     .await
     .map_err(|e| AppError::new("auth", e.to_string()));
-    let result = finish_browser_login(&app, &flag, captured, &browser.name).await;
+    let result = finish_browser_login(&app, &flag, captured, &browser.name, generation).await;
     AuthFlows::finish(&flows.browser, &flag);
     Ok(result)
 }
@@ -392,8 +510,9 @@ pub async fn auth_browser_login(
 async fn finish_browser_login(
     app: &AppHandle,
     flag: &AtomicBool,
-    captured: CmdResult<Result<String, LoginError>>,
+    captured: CmdResult<Result<Zeroizing<String>, LoginError>>,
     browser: &str,
+    generation: u64,
 ) -> LoginResult {
     let cookie = match captured {
         Err(e) => return login_fail("launch-failed", e.message),
@@ -449,7 +568,7 @@ async fn finish_browser_login(
         };
     };
     let state = app.state::<AppState>();
-    if let Err(e) = state.ytm.save_cookie(cookie) {
+    if let Err(e) = state.ytm.save_cookie(cookie, generation) {
         return login_fail("vault-failed", e.message);
     }
     crate::player::Player::session_changed(app);
@@ -476,6 +595,10 @@ pub struct PurgeReport {
     player_partition: bool,
     app_session: bool,
     lock_settings: bool,
+    downloads: bool,
+    sync_data: bool,
+    logs: bool,
+    browser_profiles: bool,
     remote_revoked: bool,
 }
 
@@ -499,34 +622,62 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     let vault = state.ytm.logout().is_ok();
     crate::player::Player::destroy_all(app);
     let downloads = app.state::<crate::downloads::Downloads>();
-    if full {
-        downloads.wipe_all(app);
-    } else {
-        downloads.stop_worker(app);
-    }
     let mut report = PurgeReport {
         vault,
-        player_partition: true,
+        browser_profiles: browser_login::purge_profiles(),
         ..PurgeReport::default()
     };
     if full {
+        report.downloads = downloads.wipe_all(app);
         report.app_session = state.store.wipe();
-        report.lock_settings = state.lock().wipe();
-        let _ = state.sync.wipe();
-        yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
-        crate::downloads::remove_dir_soon(yimusic_core::paths::local_dir().join("webview-player"));
+        let mut lock = state.lock();
+        report.lock_settings = lock.wipe();
+        state.ytm.reset_vault_state();
+        drop(lock);
+        report.sync_data = state.sync.wipe();
+        report.logs = yimusic_core::logging::wipe(&yimusic_core::paths::data_dir());
+        let player_dir = yimusic_core::paths::local_dir().join("webview-player");
+        report.player_partition = crate::downloads::remove_dir_now(&player_dir);
+        if !report.player_partition {
+            crate::downloads::remove_dir_soon(player_dir);
+        }
+        crate::downloads::remove_dir_soon(
+            yimusic_core::paths::local_dir().join("webview-downloader"),
+        );
         notify_lock(app, false);
     } else {
+        downloads.stop_worker(app);
         let keep: Vec<&str> = store_keys::ALL
             .iter()
             .copied()
             .filter(|k| !USER_KEYS.contains(k))
             .collect();
         state.store.remove_all_except(&keep);
-        let _ = state.store.flush();
-        report.app_session = true;
+        report.app_session = state.store.flush().is_ok();
+        report.downloads = true;
+        report.logs = true;
+        report.player_partition = true;
+        report.sync_data = true;
     }
-    report.success = state.ytm.session().is_none();
+    let data_dir = yimusic_core::paths::data_dir();
+    if let Some(legacy) = crate::legacy_dir(&data_dir).filter(|dir| dir == &data_dir) {
+        yimusic_core::migration::shred_legacy_credentials(&legacy);
+    }
+    if full {
+        yimusic_core::migration::remove_legacy_storage(&data_dir);
+    }
+    yimusic_core::migration::mark_done(&data_dir);
+    report.success = if full {
+        report.vault
+            && report.app_session
+            && report.lock_settings
+            && report.downloads
+            && report.sync_data
+            && report.logs
+            && report.browser_profiles
+    } else {
+        report.vault && report.app_session && report.browser_profiles
+    };
     if let Some(s) = to_revoke {
         report.remote_revoked = Ytm::revoke_remote(&s).await;
     }
@@ -636,7 +787,14 @@ pub fn start_auto_lock(app: AppHandle) {
             let idle = tick.is_multiple_of(5)
                 && idle_seconds().is_some_and(|s| s >= u64::from(minutes) * 60);
             if resumed || idle || session_locked() {
-                let changed = state.lock().lock_if_enabled();
+                let changed = {
+                    let mut lock = state.lock();
+                    let changed = lock.lock_if_enabled();
+                    if changed {
+                        state.ytm.lock_vault();
+                    }
+                    changed
+                };
                 if changed {
                     notify_lock(&app, true);
                 }

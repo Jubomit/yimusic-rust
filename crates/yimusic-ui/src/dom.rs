@@ -17,9 +17,8 @@ pub fn panic_screen(message: &str) {
         return;
     };
     if let Some(w) = web_sys::window() {
-        let invoke = js_sys::Reflect::get(&w, &"__TAURI__".into())
-            .and_then(|t| js_sys::Reflect::get(&t, &"core".into()))
-            .and_then(|c| js_sys::Reflect::get(&c, &"invoke".into()))
+        let invoke = js_sys::Reflect::get(&w, &"__TAURI_INTERNALS__".into())
+            .and_then(|t| js_sys::Reflect::get(&t, &"invoke".into()))
             .ok()
             .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
         if let Some(f) = invoke {

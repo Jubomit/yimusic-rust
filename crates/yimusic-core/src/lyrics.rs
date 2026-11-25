@@ -177,19 +177,30 @@ pub enum LrclibError {
     Other(String),
 }
 
+impl std::fmt::Display for LrclibError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::RateLimited => write!(f, "limite de consultas do LRCLIB"),
+            Self::Other(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for LrclibError {}
+
 pub struct Lrclib {
     http: reqwest::Client,
 }
 
 impl Lrclib {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, LrclibError> {
         let http = reqwest::Client::builder()
             .timeout(LRCLIB_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .user_agent("YiMusic/2.0")
             .build()
-            .expect("cliente HTTP");
-        Self { http }
+            .map_err(|e| LrclibError::Other(format!("cliente HTTP: {e}")))?;
+        Ok(Self { http })
     }
 
     async fn call(
@@ -336,12 +347,6 @@ impl Lrclib {
             (None, Some(e)) => Err(e),
             (None, None) => Ok(None),
         }
-    }
-}
-
-impl Default for Lrclib {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

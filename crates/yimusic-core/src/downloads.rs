@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -186,16 +186,24 @@ impl Entry {
 pub struct Library {
     dir: PathBuf,
     entries: HashMap<String, Entry>,
+    unreadable: bool,
 }
 
-fn names(dir: &Path) -> Vec<String> {
-    fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default()
+const INDEX_VERSION: u32 = 1;
+
+fn names(dir: &Path) -> std::io::Result<Vec<String>> {
+    match fs::read_dir(dir) {
+        Ok(rd) => rd
+            .map(|entry| {
+                entry?
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| std::io::Error::other("nome de arquivo não UTF-8"))
+            })
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
 }
 
 fn is_junk(name: &str) -> bool {
@@ -212,6 +220,7 @@ impl Library {
         let mut lib = Self {
             dir: dir.to_path_buf(),
             entries: HashMap::new(),
+            unreadable: false,
         };
         let dirs = [
             lib.dir.clone(),
@@ -219,36 +228,76 @@ impl Library {
             lib.covers_dir(),
             lib.lyrics_dir(),
         ];
-        let listed: Vec<Vec<String>> = dirs.iter().map(|d| names(d)).collect();
+        let listed: Vec<Vec<String>> = match dirs.iter().map(|d| names(d)).collect() {
+            Ok(listed) => listed,
+            Err(e) => {
+                tracing::warn!(
+                    "downloads: não foi possível listar {}: {e}; biblioteca preservada",
+                    dir.display()
+                );
+                lib.unreadable = true;
+                return lib;
+            }
+        };
         for (d, list) in dirs.iter().zip(&listed) {
             for n in list.iter().filter(|n| is_junk(n)) {
                 let _ = fs::remove_file(d.join(n));
             }
         }
-        let parsed = fs::read(lib.index_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice::<IndexFile>(&b).ok());
-        let index_ok = parsed.is_some();
+
         let mut dirty = false;
-        for raw in parsed.map(|p| p.tracks).unwrap_or_default() {
-            let Ok(mut e) = serde_json::from_value::<Entry>(raw) else {
-                dirty = true;
-                continue;
-            };
-            if !is_video_id(&e.id) {
-                dirty = true;
-                continue;
+        let mut rebuilt = false;
+        let mut parsed = None;
+        match fs::read(lib.index_path()) {
+            Ok(bytes) => match serde_json::from_slice::<IndexFile>(&bytes) {
+                Ok(index) if index.version == INDEX_VERSION => parsed = Some(index),
+                Ok(_) => {
+                    tracing::warn!("downloads: versão de índice desconhecida; reconstruindo");
+                    if !lib.quarantine_index() {
+                        lib.unreadable = true;
+                        return lib;
+                    }
+                    rebuilt = true;
+                }
+                Err(e) => {
+                    tracing::warn!("downloads: index.json ilegível ({e}); reconstruindo");
+                    if !lib.quarantine_index() {
+                        lib.unreadable = true;
+                        return lib;
+                    }
+                    rebuilt = true;
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => rebuilt = true,
+            Err(e) => {
+                tracing::warn!("downloads: falha ao ler index.json ({e}); biblioteca preservada");
+                lib.unreadable = true;
+                return lib;
             }
-            e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
-            if !listed[1].contains(&format!("{}.{}", e.id, e.ext)) {
-                dirty = true;
-                continue;
-            }
-            e.has_cover = listed[2].contains(&format!("{}.jpg", e.id));
-            e.has_lyrics = listed[3].contains(&format!("{}.json", e.id));
-            lib.entries.insert(e.id.clone(), e);
         }
-        if index_ok {
+
+        if rebuilt {
+            lib.rebuild_entries(&listed);
+            dirty = !lib.entries.is_empty();
+        } else if let Some(index) = parsed {
+            for raw in index.tracks {
+                let Ok(mut e) = serde_json::from_value::<Entry>(raw) else {
+                    dirty = true;
+                    continue;
+                };
+                if !is_video_id(&e.id) {
+                    dirty = true;
+                    continue;
+                }
+                e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
+                if !listed[1].contains(&format!("{}.{}", e.id, e.ext)) {
+                    dirty = true;
+                    continue;
+                }
+                e.has_cover = listed[2].contains(&format!("{}.jpg", e.id));
+                e.has_lyrics = listed[3].contains(&format!("{}.json", e.id));
+                lib.entries.insert(e.id.clone(), e);
+            }
             let sweeps: [(usize, &[&str]); 3] =
                 [(1, &["webm", "m4a"]), (2, &["jpg"]), (3, &["json"])];
             for (i, exts) in sweeps {
@@ -260,9 +309,68 @@ impl Library {
             }
         }
         if dirty {
-            let _ = lib.save();
+            if let Err(e) = lib.save() {
+                tracing::warn!("downloads: falha ao regravar index.json: {e}");
+            }
         }
         lib
+    }
+
+    fn quarantine_index(&self) -> bool {
+        let corrupt = self.dir.join("index.json.corrupt");
+        let _ = fs::remove_file(&corrupt);
+        match fs::rename(self.index_path(), &corrupt) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("downloads: não foi possível preservar index.json: {e}");
+                false
+            }
+        }
+    }
+
+    fn rebuild_entries(&mut self, listed: &[Vec<String>]) {
+        for name in &listed[1] {
+            let Some(id) = track_file_id(name, &["webm", "m4a"]) else {
+                continue;
+            };
+            if self.entries.contains_key(id) {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(self.audio_dir().join(name)) else {
+                continue;
+            };
+            let ext = name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("webm");
+            let bytes = meta.len();
+            let downloaded_at = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            let has_cover = listed[2].contains(&format!("{id}.jpg"));
+            let has_lyrics = listed[3].contains(&format!("{id}.json"));
+            self.entries.insert(
+                id.to_owned(),
+                Entry {
+                    id: id.to_owned(),
+                    title: id.to_owned(),
+                    ext: ext.to_owned(),
+                    mime_type: if ext == "m4a" {
+                        "audio/mp4".into()
+                    } else {
+                        "audio/webm".into()
+                    },
+                    bytes,
+                    has_cover,
+                    has_lyrics,
+                    downloaded_at,
+                    ..Entry::default()
+                },
+            );
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn audio_dir(&self) -> PathBuf {
@@ -291,6 +399,11 @@ impl Library {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
+        if self.unreadable {
+            return Err(std::io::Error::other(
+                "biblioteca de downloads em modo somente leitura",
+            ));
+        }
         let mut tracks: Vec<&Entry> = self.entries.values().collect();
         tracks.sort_by(|a, b| a.downloaded_at.cmp(&b.downloaded_at).then(a.id.cmp(&b.id)));
         let body = serde_json::json!({ "version": 1, "tracks": tracks });
@@ -317,9 +430,21 @@ impl Library {
         list.into_iter().map(Entry::public).collect()
     }
 
-    pub fn insert(&mut self, e: Entry) {
-        self.entries.insert(e.id.clone(), e);
-        let _ = self.save();
+    pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
+        let id = e.id.clone();
+        let previous = self.entries.insert(id.clone(), e);
+        if let Err(err) = self.save() {
+            match previous {
+                Some(old) => {
+                    self.entries.insert(id, old);
+                }
+                None => {
+                    self.entries.remove(&id);
+                }
+            }
+            return Err(err);
+        }
+        Ok(())
     }
 
     fn remove_files(&self, id: &str) {
@@ -690,14 +815,34 @@ pub fn plan_media_slice(range: Option<&str>, total: u64) -> MediaSlice {
 }
 
 pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
+    if end < start {
+        return Err(std::io::Error::other("faixa de bytes inválida"));
+    }
+    let len = end
+        .checked_sub(start)
+        .and_then(|d| d.checked_add(1))
+        .ok_or_else(|| std::io::Error::other("faixa de bytes grande demais"))?;
+    let len =
+        usize::try_from(len).map_err(|_| std::io::Error::other("faixa de bytes grande demais"))?;
     let mut f = fs::File::open(path)?;
     f.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity((end - start + 1) as usize);
-    f.take(end - start + 1).read_to_end(&mut buf)?;
+    let mut buf = Vec::with_capacity(len);
+    f.take(len as u64).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
-pub fn offline_player_html(e: &Entry) -> String {
+/// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
+/// buffer veio vazio ou fora do arquivo, evitando o underflow de `len - 1`.
+pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String> {
+    let len = u64::try_from(len).ok()?;
+    let last = len.checked_sub(1)?;
+    let end = start.checked_add(last)?;
+    (end < total).then(|| format!("bytes {start}-{end}/{total}"))
+}
+
+pub use yimusic_types::safe_file_stem;
+
+pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
         .lkfs
         .filter(|v| v.is_finite())
@@ -709,10 +854,252 @@ pub fn offline_player_html(e: &Entry) -> String {
         .unwrap_or_default();
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
-         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
+         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
          data-duration=\"{dur}\" preload=\"auto\"></video></body></html>",
-        id = e.id
+        id = e.id,
+        token = token
     )
+}
+
+fn read_index(dir: &Path) -> Option<IndexFile> {
+    let bytes = fs::read(dir.join("index.json")).ok()?;
+    let index = serde_json::from_slice::<IndexFile>(&bytes).ok()?;
+    (index.version == INDEX_VERSION).then_some(index)
+}
+
+fn track_id(track: &Value) -> Option<&str> {
+    track.get("id")?.as_str().filter(|id| is_video_id(id))
+}
+
+fn audio_names(dir: &Path) -> Vec<String> {
+    names(&dir.join("audio"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| track_file_id(n, &["webm", "m4a"]).is_some() && !is_junk(n))
+        .collect()
+}
+
+fn audio_ext(name: &str) -> &str {
+    name.rsplit_once('.').map_or("webm", |(_, ext)| ext)
+}
+
+/// Garante que o índice cobre todos os áudios existentes (inclusive os que o
+/// legado não listava), com `ext`/`bytes` iguais ao arquivo real. Sem isso a
+/// `Library::open(target)` descartaria entradas e apagaria os órfãos.
+fn ensure_index_coverage(mut index: IndexFile, dirs: &[&Path]) -> IndexFile {
+    index.version = INDEX_VERSION;
+    let mut by_id: HashMap<String, Value> = index
+        .tracks
+        .drain(..)
+        .filter_map(|t| {
+            let id = track_id(&t)?.to_owned();
+            Some((id, t))
+        })
+        .collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    for dir in dirs {
+        for name in audio_names(dir) {
+            let Some(id) = track_file_id(&name, &["webm", "m4a"]) else {
+                continue;
+            };
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+            let path = dir.join("audio").join(&name);
+            let bytes = fs::metadata(&path).map_or(0, |m| m.len());
+            let downloaded_at = fs::metadata(&path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            let ext = audio_ext(&name);
+            let entry = by_id.entry(id.to_owned()).or_insert_with(|| {
+                serde_json::json!({
+                    "id": id,
+                    "title": id,
+                    "artist": "",
+                    "ext": ext,
+                    "bytes": bytes,
+                    "downloadedAt": downloaded_at
+                })
+            });
+            entry["ext"] = Value::String(ext.to_owned());
+            entry["bytes"] = Value::Number(bytes.into());
+            entry["mimeType"] = Value::String(if ext == "m4a" {
+                "audio/mp4".into()
+            } else {
+                "audio/webm".into()
+            });
+        }
+    }
+    let mut tracks: Vec<Value> = by_id.into_values().collect();
+    tracks.sort_by_key(|t| track_id(t).unwrap_or("").to_owned());
+    index.tracks = tracks;
+    index
+}
+
+fn merge_indexes(target: Option<IndexFile>, legacy: Option<IndexFile>) -> IndexFile {
+    let mut seen = HashSet::new();
+    let mut tracks = Vec::new();
+    for index in [target, legacy].into_iter().flatten() {
+        for track in index.tracks {
+            if let Some(id) = track_id(&track) {
+                if seen.insert(id.to_owned()) {
+                    tracks.push(track);
+                }
+            }
+        }
+    }
+    IndexFile {
+        version: INDEX_VERSION,
+        tracks,
+    }
+}
+
+fn files_equal(a: &Path, b: &Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else {
+        return false;
+    };
+    let (Ok(ma), Ok(mb)) = (fa.metadata(), fb.metadata()) else {
+        return false;
+    };
+    if ma.len() != mb.len() {
+        return false;
+    }
+    let mut ba = [0u8; 64 * 1024];
+    let mut bb = [0u8; 64 * 1024];
+    loop {
+        let na = match fa.read(&mut ba) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        let nb = match fb.read(&mut bb) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+/// Índice do destino precisa listar cada áudio (com a mesma extensão) tanto do
+/// legado quanto do próprio destino.
+fn index_covers_audio(index: &IndexFile, dir: &Path) -> bool {
+    let entries: HashSet<(&str, &str)> = index
+        .tracks
+        .iter()
+        .filter_map(|t| Some((track_id(t)?, t.get("ext")?.as_str()?)))
+        .collect();
+    audio_names(dir).iter().all(|name| {
+        track_file_id(name, &["webm", "m4a"])
+            .is_some_and(|id| entries.contains(&(id, audio_ext(name))))
+    })
+}
+
+/// Marca a migração concluída somente depois de o destino ter o índice
+/// cobrindo todos os áudios do legado/destino e todos os arquivos copiados com
+/// conteúdo idêntico. Sem essa validação uma cópia interrompida seria aceita
+/// como definitiva e o legado ficaria ignorado.
+pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
+    fn all_present(from: &Path, to: &Path) -> bool {
+        if !from.exists() {
+            return true;
+        }
+        let Ok(rd) = fs::read_dir(from) else {
+            return false;
+        };
+        let mut names: Vec<String> = rd
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| !is_junk(n))
+            .collect();
+        names.sort();
+        names
+            .iter()
+            .all(|n| files_equal(&from.join(n), &to.join(n)))
+    }
+    let has_audio = !audio_names(legacy).is_empty() || !audio_names(target).is_empty();
+    let Some(index) = read_index(target) else {
+        return !has_audio
+            && ["audio", "covers", "lyrics"]
+                .iter()
+                .all(|d| all_present(&legacy.join(d), &target.join(d)));
+    };
+    index_covers_audio(&index, legacy)
+        && index_covers_audio(&index, target)
+        && ["audio", "covers", "lyrics"]
+            .iter()
+            .all(|d| all_present(&legacy.join(d), &target.join(d)))
+}
+
+/// Copia a biblioteca antiga para o destino, mescla os índices por id e valida
+/// sem apagar o legado. O chamador deve trocar a `Library` aberta para o
+/// destino antes de remover a pasta antiga; uma falha deixa o legado intacto.
+pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool> {
+    if !legacy.exists() {
+        return Ok(false);
+    }
+    if target.exists() && migration_complete(legacy, target) {
+        return Ok(true);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let target_index = read_index(target);
+    let legacy_index = read_index(legacy);
+    // Sempre copia do legado (não confia em tamanho igual); o index.json é
+    // mesclado separadamente para não apagar faixas que só existem no destino.
+    copy_library_files(legacy, target)?;
+    let merged =
+        ensure_index_coverage(merge_indexes(target_index, legacy_index), &[target, legacy]);
+    let body = serde_json::to_vec(&merged).map_err(std::io::Error::other)?;
+    write_atomic(&target.join("index.json"), &body)?;
+    if !migration_complete(legacy, target) {
+        return Err(std::io::Error::other("migração de downloads incompleta"));
+    }
+    Ok(true)
+}
+
+/// Migração síncrona completa (rename/cópia + validação + remoção). Usada por
+/// testes e chamadores sem worker concorrente; o app usa
+/// `stage_library_copy` e só remove o legado depois do swap da `Library`.
+pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool> {
+    if !legacy.exists() {
+        return Ok(false);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    if !target.exists() && fs::rename(legacy, target).is_ok() {
+        return Ok(true);
+    }
+    // Rename falhou (volume diferente/bloqueio) ou o destino já é parcial:
+    // copia o que falta e valida antes de apagar qualquer coisa do legado.
+    if !stage_library_copy(legacy, target)? {
+        return Ok(false);
+    }
+    Ok(fs::remove_dir_all(legacy).is_ok())
+}
+
+fn copy_library_files(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_library_files(&src, &dst)?;
+        } else if entry.file_name() != "index.json" {
+            // Copia sempre do legado: igualdade de tamanho não prova conteúdo.
+            fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -856,7 +1243,7 @@ mod tests {
             fs::write(lib.audio_path("aaaaaaaaaaa", "webm"), b"x").unwrap();
             let mut e = entry("aaaaaaaaaaa", 1, 5);
             e.lkfs = Some(-9.5);
-            lib.insert(e);
+            lib.insert(e).unwrap();
             assert!(lib.write_lyrics(
                 "aaaaaaaaaaa",
                 &LyricsData {
@@ -869,7 +1256,7 @@ mod tests {
             ));
             fs::write(lib.audio_path("ooooooooooo", "m4a"), b"orphan").unwrap();
             fs::write(lib.part_path("bbbbbbbbbbb"), b"junk").unwrap();
-            lib.insert(entry("zzzzzzzzzzz", 1, 6));
+            lib.insert(entry("zzzzzzzzzzz", 1, 6)).unwrap();
         }
         let lib = Library::open(&root);
         assert!(lib
@@ -882,8 +1269,9 @@ mod tests {
         assert_eq!(lib.public_tracks()[0].cover, "");
         fs::write(root.join("index.json"), b"{corrompido").unwrap();
         let lib2 = Library::open(&root);
-        assert!(lib2.get("aaaaaaaaaaa").is_none());
+        assert!(lib2.get("aaaaaaaaaaa").is_some());
         assert!(lib2.audio_path("aaaaaaaaaaa", "webm").exists());
+        assert!(root.join("index.json.corrupt").exists());
     }
 
     #[test]
@@ -906,8 +1294,139 @@ mod tests {
         assert_eq!(t.duration, 165);
         assert_eq!(t.cover, "http://yimusic-media.localhost/cover/BSTsnWoslP4");
         assert!(!t.has_lyrics);
-        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap());
+        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap(), "tok123");
         assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
+        assert!(html.contains("/audio/BSTsnWoslP4?t=tok123"));
+    }
+
+    #[test]
+    fn export_names_avoid_windows_reserved_and_trailing_dots() {
+        assert_eq!(safe_file_stem("A/B:C?", "fallback"), "A B C");
+        assert_eq!(safe_file_stem("  nome... ", "fallback"), "nome");
+        assert_eq!(safe_file_stem("CON", "dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+        assert_eq!(safe_file_stem("aux.txt", "dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+        assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
+        assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
+        assert_eq!(safe_file_stem("...", "id"), "id");
+        assert_eq!(safe_file_stem(&"x".repeat(120), "id").len(), 80);
+    }
+
+    #[test]
+    fn content_range_rejects_empty_and_overflow() {
+        assert_eq!(
+            content_range_header(10, 5, 100).as_deref(),
+            Some("bytes 10-14/100")
+        );
+        assert_eq!(content_range_header(10, 0, 100), None);
+        assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
+        assert_eq!(content_range_header(100, 1, 100), None);
+    }
+
+    #[test]
+    fn stage_merges_target_and_legacy_indexes() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"aaaa").unwrap();
+        let mut old = Library::open(&legacy);
+        old.insert(entry("aaaaaaaaaaa", 4, 1)).unwrap();
+        fs::create_dir_all(target.join("audio")).unwrap();
+        fs::write(target.join("audio/bbbbbbbbbbb.webm"), b"bbbb").unwrap();
+        let mut new = Library::open(&target);
+        new.insert(entry("bbbbbbbbbbb", 4, 2)).unwrap();
+        drop(old);
+        drop(new);
+
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        let merged = Library::open(&target);
+        assert!(merged.get("aaaaaaaaaaa").is_some());
+        assert!(merged.get("bbbbbbbbbbb").is_some());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(target.join("audio/bbbbbbbbbbb.webm").exists());
+    }
+
+    #[test]
+    fn migration_rejects_same_size_different_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        for (root, bytes, at) in [
+            (&legacy, b"aaaa".as_slice(), 1),
+            (&target, b"bbbb".as_slice(), 2),
+        ] {
+            fs::create_dir_all(root.join("audio")).unwrap();
+            fs::write(root.join("audio/aaaaaaaaaaa.webm"), bytes).unwrap();
+            let mut lib = Library::open(root);
+            lib.insert(entry("aaaaaaaaaaa", 4, at)).unwrap();
+        }
+        assert!(!migration_complete(&legacy, &target));
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        assert_eq!(
+            fs::read(target.join("audio/aaaaaaaaaaa.webm")).unwrap(),
+            b"aaaa"
+        );
+    }
+
+    #[test]
+    fn library_dir_migrates_once_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        assert!(!migration_complete(&legacy, &target));
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(!legacy.exists());
+        assert!(!migrate_library_dir(&legacy, &target).unwrap());
+    }
+
+    #[test]
+    fn library_dir_resumes_partial_copy_and_keeps_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::create_dir_all(legacy.join("covers")).unwrap();
+        fs::create_dir_all(legacy.join("lyrics")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"a").unwrap();
+        fs::write(legacy.join("audio/bbbbbbbbbbb.webm"), b"b").unwrap();
+        fs::write(legacy.join("covers/aaaaaaaaaaa.jpg"), b"img").unwrap();
+        fs::write(legacy.join("lyrics/aaaaaaaaaaa.json"), b"{}").unwrap();
+        // Cópia interrompida: destino existe sem marcador e sem o segundo áudio.
+        fs::create_dir_all(target.join("audio")).unwrap();
+        fs::write(target.join("index.json"), b"{}").unwrap();
+        // Arquivo truncado no destino: a retomada precisa recopiá-lo.
+        fs::write(target.join("audio/aaaaaaaaaaa.webm"), b"xx").unwrap();
+        assert!(!migration_complete(&legacy, &target));
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert_eq!(
+            fs::read(target.join("audio/aaaaaaaaaaa.webm")).unwrap(),
+            b"a"
+        );
+        assert!(target.join("audio/bbbbbbbbbbb.webm").exists());
+        assert!(target.join("covers/aaaaaaaaaaa.jpg").exists());
+        assert!(target.join("lyrics/aaaaaaaaaaa.json").exists());
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn library_dir_empty_target_is_not_marked_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        fs::create_dir_all(legacy.join("audio")).unwrap();
+        fs::write(legacy.join("index.json"), b"{}").unwrap();
+        fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        fs::create_dir_all(&target).unwrap();
+        assert!(!migration_complete(&legacy, &target));
+        // Sem marcador e com destino vazio: o legado é migrado, não ignorado.
+        assert!(migrate_library_dir(&legacy, &target).unwrap());
+        assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
+        assert!(!legacy.exists());
     }
 
     #[test]
@@ -926,7 +1445,7 @@ mod tests {
         fs::create_dir_all(lib.audio_dir()).unwrap();
         for (id, at) in [("aaaaaaaaaaa", 1), ("bbbbbbbbbbb", 2), ("ccccccccccc", 3)] {
             fs::write(lib.audio_path(id, "webm"), b"x").unwrap();
-            lib.insert(entry(id, 10, at));
+            lib.insert(entry(id, 10, at)).unwrap();
         }
         assert_eq!(lib.apply_quota(20, &["aaaaaaaaaaa"]), ["bbbbbbbbbbb"]);
         assert!(!lib.audio_path("bbbbbbbbbbb", "webm").exists());
@@ -936,5 +1455,19 @@ mod tests {
         assert_eq!(lib.public_tracks().len(), 0);
         assert!(!lib.audio_path("aaaaaaaaaaa", "webm").exists());
         assert!(lib.wipe() && !dir.path().join("index.json").exists());
+    }
+
+    #[test]
+    fn unreadable_library_blocks_save_and_rolls_back_insert() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("audio")).unwrap();
+        fs::write(root.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
+        // index.json como diretório força erro de leitura e escrita.
+        fs::create_dir(root.join("index.json")).unwrap();
+        let mut lib = Library::open(root);
+        assert!(lib.insert(entry("bbbbbbbbbbb", 1, 1)).is_err());
+        assert!(lib.get("bbbbbbbbbbb").is_none());
+        assert!(root.join("audio/aaaaaaaaaaa.webm").exists());
     }
 }

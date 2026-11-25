@@ -119,16 +119,8 @@ pub fn parse_json(text: &str) -> Result<(String, Vec<String>), serde_json::Error
 }
 
 pub fn safe_file_name(title: &str, ext: &str) -> String {
-    let clean: String = title
-        .chars()
-        .filter(|c| !"\\/:*?\"<>|".contains(*c))
-        .collect();
-    let clean = clean.trim();
-    let base: String = if clean.is_empty() { "playlist" } else { clean }
-        .chars()
-        .take(80)
-        .collect();
-    format!("{base}.{ext}")
+    let stem = yimusic_types::safe_file_stem(title, "playlist");
+    format!("{stem}.{ext}")
 }
 
 pub fn download_text(filename: &str, text: &str, mime: &str) {
@@ -249,8 +241,13 @@ mod tests {
 
     #[test]
     fn safe_names() {
-        assert_eq!(safe_file_name("A/B:C?", "json"), "ABC.json");
+        assert_eq!(safe_file_name("A/B:C?", "json"), "A B C.json");
         assert_eq!(safe_file_name("  ", "m3u8"), "playlist.m3u8");
+        assert_eq!(safe_file_name("nome... ", "json"), "nome.json");
+        assert_eq!(safe_file_name("CON", "json"), "playlist.json");
+        assert_eq!(safe_file_name("aux.txt", "m3u8"), "playlist.m3u8");
+        assert_eq!(safe_file_name("COM9.lrc", "json"), "playlist.json");
+        assert_eq!(safe_file_name("lpt10", "json"), "lpt10.json");
         assert_eq!(safe_file_name(&"x".repeat(100), "json").len(), 85);
     }
 }

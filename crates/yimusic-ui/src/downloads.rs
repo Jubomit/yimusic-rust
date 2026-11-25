@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use yimusic_types::{store_keys, Track};
+use yimusic_types::{store_keys, AppError, Track};
 
 use crate::bridge;
 use crate::toast::{Kind, Toasts};
@@ -43,10 +43,21 @@ impl QueueItem {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+pub struct Migration {
+    pub running: bool,
+    pub done: bool,
+    pub borrowed: bool,
+    pub copied: u64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct DlState {
     pub tracks: Vec<Track>,
     pub queue: Vec<QueueItem>,
     pub total_bytes: u64,
+    pub migration: Migration,
 }
 
 impl DlState {
@@ -67,10 +78,14 @@ impl DlState {
             })
             .collect();
         format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{}:{}:{}:{}",
             self.total_bytes,
             tracks.join(","),
-            queue.join(",")
+            queue.join(","),
+            self.migration.running,
+            self.migration.done,
+            self.migration.borrowed,
+            self.migration.error
         )
     }
 }
@@ -87,6 +102,7 @@ pub struct Downloads {
     pub ids: Signal<HashSet<String>>,
     pub queued: Signal<HashSet<String>>,
     pub loading: Signal<bool>,
+    pub error: Signal<Option<AppError>>,
     pub auto: Signal<bool>,
     pub quota_gb: Signal<u64>,
     pending: Signal<Option<DlState>>,
@@ -114,6 +130,11 @@ pub fn format_bytes(n: u64) -> String {
     }
 }
 
+/// Só mostra "nenhuma música baixada" quando a carga terminou sem erro.
+pub fn should_show_empty(loading: bool, failed: bool, total: usize, queue_empty: bool) -> bool {
+    !loading && !failed && total == 0 && queue_empty
+}
+
 impl Downloads {
     pub fn new(toasts: Toasts) -> Self {
         Self {
@@ -121,6 +142,7 @@ impl Downloads {
             ids: Signal::new(HashSet::new()),
             queued: Signal::new(HashSet::new()),
             loading: Signal::new(true),
+            error: Signal::new(None),
             auto: Signal::new(false),
             quota_gb: Signal::new(DEFAULT_QUOTA_GB),
             pending: Signal::new(None),
@@ -149,10 +171,15 @@ impl Downloads {
 
     pub fn refresh(mut self) {
         let gb = *self.quota_gb.peek();
+        self.loading.set(true);
         spawn_forever(async move {
             let _ = bridge::invoke::<_, Value>("downloads_set_quota", &json!({ "gb": gb })).await;
-            if let Ok(s) = bridge::invoke0::<DlState>("downloads_list").await {
-                self.commit(s);
+            match bridge::invoke0::<DlState>("downloads_list").await {
+                Ok(s) => {
+                    self.error.set(None);
+                    self.commit(s);
+                }
+                Err(e) => self.error.set(Some(e)),
             }
             self.loading.set(false);
         });
@@ -179,6 +206,7 @@ impl Downloads {
 
     fn commit(mut self, s: DlState) {
         self.pending.set(None);
+        self.error.set(None);
         let ids: HashSet<String> = s.tracks.iter().map(|t| t.id.clone()).collect();
         let queued: HashSet<String> = s.queue.iter().map(|q| q.id.clone()).collect();
         if *self.ids.peek() != ids {
@@ -364,4 +392,30 @@ pub fn DownloadsSync(locked: bool) -> Element {
         });
     }));
     rsx! {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_state_is_deserialized_and_affects_structure() {
+        let state: DlState = serde_json::from_str(
+            r#"{"tracks":[],"queue":[],"totalBytes":0,
+                "migration":{"running":true,"done":false,"borrowed":true,"copied":0,"error":"x"}}"#,
+        )
+        .unwrap();
+        assert!(state.migration.running && state.migration.borrowed);
+        assert_eq!(state.migration.error, "x");
+        assert!(state.structure().contains("true:false:true:x"));
+    }
+
+    #[test]
+    fn empty_state_is_not_shown_after_load_failure() {
+        assert!(should_show_empty(false, false, 0, true));
+        assert!(!should_show_empty(false, true, 0, true));
+        assert!(!should_show_empty(true, false, 0, true));
+        assert!(!should_show_empty(false, false, 2, true));
+        assert!(!should_show_empty(false, false, 0, false));
+    }
 }

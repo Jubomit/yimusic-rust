@@ -276,13 +276,15 @@ fn playlist_shelf(res: &Value) -> Option<&Value> {
         .or_else(|| res.pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicShelfRenderer"))
 }
 
-fn entries_of(items: &[Value], fb: &Fallback) -> Vec<Entry> {
+fn entries_of(items: &[Value], fb: &Fallback, playlist_id: Option<&str>) -> Vec<Entry> {
     items
         .iter()
         .filter_map(|i| i.get("musicResponsiveListItemRenderer"))
         .filter_map(|it| {
             let track = responsive_track_fb(it, None, fb)?;
-            let remove = it.get("menu").and_then(find_remove_action);
+            let remove = it
+                .get("menu")
+                .and_then(|menu| find_remove_action(menu, playlist_id, &track.id));
             let added_secs = it
                 .pointer("/playlistItemData/voteSortValue")
                 .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
@@ -321,7 +323,7 @@ async fn read_entries(
     let mut entries = shelf
         .and_then(|s| s.get("contents"))
         .and_then(Value::as_array)
-        .map(|items| entries_of(items, &fb))
+        .map(|items| entries_of(items, &fb, Some(pid)))
         .unwrap_or_default();
     let mut next = shelf.and_then(continuation_of);
     let unique = |e: &[Entry]| {
@@ -340,7 +342,7 @@ async fn read_entries(
         match fetch_continuation(client, &c).await {
             Ok(page) => {
                 let (items, container) = continuation_items(&page);
-                entries.extend(entries_of(&items, &fb));
+                entries.extend(entries_of(&items, &fb, Some(pid)));
                 next = continuation_of(&container);
             }
             Err(e) => {
@@ -444,7 +446,7 @@ pub fn album_from(res: &Value, browse_id: &str) -> PlaylistData {
         .and_then(|s| s.get("contents"))
         .and_then(Value::as_array)
         .map(|items| {
-            entries_of(items, &fb)
+            entries_of(items, &fb, None)
                 .into_iter()
                 .map(|e| e.track)
                 .collect()
@@ -570,7 +572,7 @@ pub fn playlist_first_page(res: &Value) -> (String, Vec<Track>, Option<Continuat
     let entries = shelf
         .and_then(|s| s.get("contents"))
         .and_then(Value::as_array)
-        .map(|i| entries_of(i, &fb))
+        .map(|i| entries_of(i, &fb, None))
         .unwrap_or_default();
     (
         name,
