@@ -246,26 +246,18 @@ pub fn TrackCard(track: Track, queue: Rc<Vec<Track>>) -> Element {
     let menu = use_context::<crate::components::trackmenu::TrackMenuCtx>();
     let (active, playing, liked) = flags(&player, &data, &track.id);
     let heart_fill = if liked { "currentColor" } else { "none" };
-    let (t1, t2, t3, t4, t5) = (
-        track.clone(),
-        track.clone(),
-        track.clone(),
-        track.clone(),
-        track.clone(),
-    );
-    let q2 = queue.clone();
+    let (t1, t3, t4, t5) = (track.clone(), track.clone(), track.clone(), track.clone());
+    let label = format!("Reproduzir {} de {}", track.title, track.artist);
     rsx! {
         div {
             class: if active { "quick-pick-item is-active" } else { "quick-pick-item" },
-            role: "button",
-            tabindex: "0",
-            onclick: move |_| player.play_track(&t1, &queue),
-            onkeydown: move |e| {
-                if dom::press_key(&e) {
-                    player.play_track(&t2, &q2);
-                }
-            },
             oncontextmenu: move |e| menu.open_at(&t3, &e, None),
+            button {
+                r#type: "button",
+                class: "qp-hit",
+                "aria-label": "{label}",
+                onclick: move |_| player.play_track(&t1, &queue),
+            }
             div { class: "qp-thumb-wrap",
                 CoverImage { src: track.cover.clone(), alt: track.title.clone() }
                 div { class: if playing { "qp-play-badge playing" } else { "qp-play-badge" },
@@ -278,7 +270,9 @@ pub fn TrackCard(track: Track, queue: Rc<Vec<Track>>) -> Element {
             }
             button {
                 class: if liked { "qp-fav-btn liked" } else { "qp-fav-btn" },
-                title: "Favoritar",
+                title: if liked { "Remover dos favoritos" } else { "Favoritar" },
+                "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
+                "aria-pressed": "{liked}",
                 onclick: move |e| {
                     e.stop_propagation();
                     data.toggle_like(&t4);
@@ -311,6 +305,39 @@ fn track_row_key(track: &Track, index: usize) -> String {
     format!("{}-{index}", track.id)
 }
 
+/// Marquee do título: o botão primário cobre a linha, então o hover é lido no
+/// contêiner e repassado ao título.
+fn toggle_title_marquee(e: &Event<MouseData>, on: bool) {
+    use dioxus::web::WebEventExt;
+    let Some(target) = e
+        .as_web_event()
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+    else {
+        return;
+    };
+    let Ok(Some(row)) = target.closest(".top-track-row") else {
+        return;
+    };
+    let Ok(Some(title)) = row.query_selector(".track-row-title") else {
+        return;
+    };
+    let Ok(title) = title.dyn_into::<web_sys::HtmlElement>() else {
+        return;
+    };
+    if !on {
+        let _ = title.class_list().remove_1("marquee");
+        return;
+    }
+    let over = title.scroll_width() - title.client_width();
+    if over > 4 {
+        let _ = title
+            .style()
+            .set_property("--marquee-shift", &format!("-{}px", over + 12));
+        let _ = title.class_list().add_1("marquee");
+    }
+}
+
 #[component]
 pub fn TrackRow(
     track: Track,
@@ -326,28 +353,22 @@ pub fn TrackRow(
     let copies = track.copies.filter(|c| *c > 1);
     let downloaded = use_context::<crate::downloads::Downloads>().is_downloaded(&track.id);
     let heart_fill = if liked { "currentColor" } else { "none" };
-    let (t1, t2, t3, t4, t5) = (
-        track.clone(),
-        track.clone(),
-        track.clone(),
-        track.clone(),
-        track.clone(),
-    );
-    let q2 = queue.clone();
+    let (t1, t3, t4, t5) = (track.clone(), track.clone(), track.clone(), track.clone());
     let (c1, c2) = (row_ctx.clone(), row_ctx);
+    let label = format!("Reproduzir {} de {}", track.title, track.artist);
     rsx! {
         div { role: "listitem", "aria-setsize": "{total}", "aria-posinset": "{index + 1}",
             div {
                 class: if active { "top-track-row is-active" } else { "top-track-row" },
-                role: "button",
-                tabindex: "0",
-                onclick: move |_| player.play_track(&t1, &queue),
-                onkeydown: move |e| {
-                    if dom::press_key(&e) {
-                        player.play_track(&t2, &q2);
-                    }
-                },
+                onmouseenter: move |e| toggle_title_marquee(&e, true),
+                onmouseleave: move |e| toggle_title_marquee(&e, false),
                 oncontextmenu: move |e| menu.open_at(&t3, &e, c1.clone()),
+                button {
+                    r#type: "button",
+                    class: "track-row-hit",
+                    "aria-label": "{label}",
+                    onclick: move |_| player.play_track(&t1, &queue),
+                }
                 span { class: "rank-num",
                     if playing {
                         div { class: "mini-bars-playing", span {} span {} span {} }
@@ -359,21 +380,6 @@ pub fn TrackRow(
                 div { class: "track-row-meta",
                     span {
                         class: "track-row-title",
-                        onmouseenter: move |e| {
-                            use dioxus::web::WebEventExt;
-                            let Some(el) = e.as_web_event().target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) else { return };
-                            let over = el.scroll_width() - el.client_width();
-                            if over > 4 {
-                                let _ = el.style().set_property("--marquee-shift", &format!("-{}px", over + 12));
-                                let _ = el.class_list().add_1("marquee");
-                            }
-                        },
-                        onmouseleave: move |e| {
-                            use dioxus::web::WebEventExt;
-                            if let Some(el) = e.as_web_event().target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
-                                let _ = el.class_list().remove_1("marquee");
-                            }
-                        },
                         span { class: "track-row-title-text", "{track.title}" }
                         if downloaded {
                             span { class: "track-downloaded-badge", title: "Disponível offline", "aria-label": "Disponível offline",
@@ -392,6 +398,8 @@ pub fn TrackRow(
                     button {
                         class: if liked { "track-row-like-btn liked" } else { "track-row-like-btn" },
                         title: if liked { "Remover das curtidas" } else { "Curtir" },
+                        "aria-label": if liked { "Remover {track.title} das curtidas" } else { "Curtir {track.title}" },
+                        "aria-pressed": "{liked}",
                         onclick: move |e| {
                             e.stop_propagation();
                             data.toggle_like(&t4);
@@ -902,6 +910,7 @@ pub fn PlaylistCardView(
 ) -> Element {
     let nav = use_context::<Nav>();
     let data = use_context::<UserData>();
+    let toasts = use_context::<Toasts>();
     let mut menu = use_signal(|| None::<(f64, f64)>);
     let is_album = playlist.kind == "album";
     let is_private = !is_album && data.is_private(&playlist.id);
@@ -911,28 +920,27 @@ pub fn PlaylistCardView(
     let can_save = savable && !community && !is_album;
     let saved = can_save && data.is_saved(&playlist.id);
     let mosaic = playlist.cover.is_empty() && tracks.as_ref().is_some_and(|t| t.len() > 1);
-    let (p1, p2, p3, p4) = (
-        playlist.clone(),
-        playlist.clone(),
-        playlist.clone(),
-        playlist.id.clone(),
-    );
+    let (p1, p3, p4) = (playlist.clone(), playlist.clone(), playlist.id.clone());
+    let open_label = if is_album {
+        format!("Abrir álbum {}", playlist.title)
+    } else {
+        format!("Abrir playlist {}", playlist.title)
+    };
+    let remove_title = playlist.title.clone();
     rsx! {
         div {
             class: "playlist-card glass-panel",
-            role: "button",
-            tabindex: "0",
-            onclick: move |_| nav.open_playlist(p1.clone()),
-            onkeydown: move |e| {
-                if dom::press_key(&e) {
-                    nav.open_playlist(p2.clone());
-                }
-            },
             oncontextmenu: move |e| {
                 e.prevent_default();
                 let c = e.client_coordinates();
                 menu.set(Some((c.x, c.y)));
             },
+            button {
+                r#type: "button",
+                class: "card-hit",
+                "aria-label": "{open_label}",
+                onclick: move |_| nav.open_playlist(p1.clone()),
+            }
             div { class: "card-thumb-wrap",
                 if let (true, Some(t)) = (mosaic, tracks.clone()) {
                     MosaicCover { tracks: t, alt: playlist.title.clone() }
@@ -947,6 +955,7 @@ pub fn PlaylistCardView(
                         r#type: "button",
                         class: if saved { "card-save-btn saved" } else { "card-save-btn" },
                         "aria-label": if saved { "Remover {playlist.title} das playlists salvas" } else { "Salvar {playlist.title} na biblioteca" },
+                        "aria-pressed": "{saved}",
                         title: if saved { "Remover da biblioteca" } else { "Salvar na biblioteca" },
                         onclick: move |e| {
                             e.stop_propagation();
@@ -966,7 +975,18 @@ pub fn PlaylistCardView(
                         title: "Remover da biblioteca",
                         onclick: move |e| {
                             e.stop_propagation();
-                            data.remove_saved(&p4);
+                            if let Some((at, entry)) = data.take_saved(&p4) {
+                                toasts.show_action(
+                                    format!("“{remove_title}” removida das playlists salvas"),
+                                    Kind::Info,
+                                    "Desfazer",
+                                    move || {
+                                        let userdata = data;
+                                        userdata.restore_saved(at, entry.clone());
+                                        toasts.show("Playlist restaurada", Kind::Success);
+                                    },
+                                );
+                            }
                         },
                         Icon { svg: icons::X, size: 14 }
                     }

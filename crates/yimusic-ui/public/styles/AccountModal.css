@@ -216,10 +216,11 @@
 .am-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .am-btn-danger-solid {
-  background: #ef4444;
-  border-color: #ef4444;
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
 }
-.am-btn-danger-solid:hover:not(:disabled) { background: #dc2626; }
+.am-btn-danger-solid:hover:not(:disabled) { background: #b91c1c; }
 
 .am-foot {
   display: flex;

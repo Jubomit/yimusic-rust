@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Value};
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use yimusic_types::{PlaylistCard, PlaylistData, Track};
 
@@ -123,32 +124,68 @@ pub fn safe_file_name(title: &str, ext: &str) -> String {
     format!("{stem}.{ext}")
 }
 
-pub fn download_text(filename: &str, text: &str, mime: &str) {
+/// O objeto URL precisa sobreviver ao clique: revogar no mesmo tick pode
+/// cancelar o download no WebView. 1,5 s dá tempo de o Chromium iniciar.
+const REVOKE_DELAY_MS: i32 = 1_500;
+
+fn revoke_later(url: String) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    let Ok(func) = callback.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+    // Se o timer não for agendado, o objeto URL fica vivo até o documento
+    // fechar; é preferível a arriscar cortar o download.
+    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&func, REVOKE_DELAY_MS);
+}
+
+pub fn download_text(filename: &str, text: &str, mime: &str) -> Result<(), &'static str> {
     let parts = js_sys::Array::of1(&text.into());
     let opts = web_sys::BlobPropertyBag::new();
     opts.set_type(&format!("{mime};charset=utf-8"));
-    let Ok(blob) = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts) else {
-        return;
-    };
-    let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else {
-        return;
-    };
-    if let Some(doc) = crate::dom::document() {
-        if let Some(a) = doc
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts)
+        .map_err(|_| "não foi possível montar o arquivo")?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)
+        .map_err(|_| "não foi possível gerar o link do arquivo")?;
+    let result = (|| {
+        let doc = crate::dom::document().ok_or("documento indisponível")?;
+        let anchor = doc
             .create_element("a")
-            .ok()
-            .and_then(|e| e.dyn_into::<web_sys::HtmlAnchorElement>().ok())
-        {
-            a.set_href(&url);
-            a.set_download(filename);
-            if let Some(body) = doc.body() {
-                let _ = body.append_child(&a);
-                a.click();
-                a.remove();
-            }
-        }
+            .map_err(|_| "não foi possível criar o link de download")?
+            .dyn_into::<web_sys::HtmlAnchorElement>()
+            .map_err(|_| "link de download inválido")?;
+        anchor.set_href(&url);
+        anchor.set_download(filename);
+        let body = doc.body().ok_or("corpo do documento indisponível")?;
+        body.append_child(&anchor)
+            .map_err(|_| "não foi possível anexar o link de download")?;
+        anchor.click();
+        anchor.remove();
+        Ok(())
+    })();
+    revoke_later(url);
+    result
+}
+
+/// Payload usado pelo download; separado para testar nome, MIME e conteúdo.
+fn export_payload(tracks: &[Track], title: &str, as_json: bool) -> (String, String, &'static str) {
+    if as_json {
+        (
+            safe_file_name(title, "json"),
+            serde_json::to_string_pretty(&to_json(tracks, title)).unwrap_or_default(),
+            "application/json",
+        )
+    } else {
+        (
+            safe_file_name(title, "m3u8"),
+            to_m3u(tracks, title),
+            "audio/x-mpegurl",
+        )
     }
-    let _ = web_sys::Url::revoke_object_url(&url);
 }
 
 pub fn export_tracks(tracks: &[Track], title: &str, as_json: bool, toasts: Toasts) {
@@ -156,20 +193,14 @@ pub fn export_tracks(tracks: &[Track], title: &str, as_json: bool, toasts: Toast
         toasts.show("Nenhuma música para exportar", Kind::Info);
         return;
     }
-    if as_json {
-        let text = serde_json::to_string_pretty(&to_json(tracks, title)).unwrap_or_default();
-        download_text(&safe_file_name(title, "json"), &text, "application/json");
-    } else {
-        download_text(
-            &safe_file_name(title, "m3u8"),
-            &to_m3u(tracks, title),
-            "audio/x-mpegurl",
-        );
+    let (filename, text, mime) = export_payload(tracks, title, as_json);
+    match download_text(&filename, &text, mime) {
+        Ok(()) => toasts.show(
+            format!("Lista exportada ({} músicas)", tracks.len()),
+            Kind::Success,
+        ),
+        Err(_) => toasts.show("Não foi possível exportar a lista", Kind::Error),
     }
-    toasts.show(
-        format!("Lista exportada ({} músicas)", tracks.len()),
-        Kind::Success,
-    );
 }
 
 pub fn export_playlist(pl: PlaylistCard, as_json: bool, toasts: Toasts) {
@@ -249,5 +280,17 @@ mod tests {
         assert_eq!(safe_file_name("COM9.lrc", "json"), "playlist.json");
         assert_eq!(safe_file_name("lpt10", "json"), "lpt10.json");
         assert_eq!(safe_file_name(&"x".repeat(100), "json").len(), 85);
+    }
+
+    #[test]
+    fn export_payload_matches_format() {
+        let tracks = vec![t("aaaaaaaaaaa", "Song", "Band", 10.0)];
+        let (name, text, mime) = export_payload(&tracks, "Mix/1", false);
+        assert_eq!((name.as_str(), mime), ("Mix 1.m3u8", "audio/x-mpegurl"));
+        assert!(text.starts_with("#EXTM3U"));
+
+        let (name, text, mime) = export_payload(&tracks, "Mix/1", true);
+        assert_eq!((name.as_str(), mime), ("Mix 1.json", "application/json"));
+        assert_eq!(parse_json(&text).unwrap().1, vec!["aaaaaaaaaaa".to_owned()]);
     }
 }

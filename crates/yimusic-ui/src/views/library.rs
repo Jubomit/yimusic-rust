@@ -8,6 +8,7 @@ use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::shared::{AsyncState, EmptyState, PlaylistCardView, TrackCard};
 use crate::dom::{self, sleep_ms};
+use crate::downloads::{offline_summary, Downloads};
 use crate::icons::{self, Icon};
 use crate::state::{Nav, Player, Tab};
 use crate::tracklist::{collate, normalize};
@@ -73,6 +74,11 @@ pub fn LibraryView() -> Element {
 
     let liked_count = data.liked.read().len();
     let likes_loading = *data.likes_loading.read();
+    let downloads = use_context::<Downloads>();
+    let downloads_label = offline_summary(
+        *downloads.downloaded_count.read(),
+        *downloads.total_bytes.read(),
+    );
     let saved = data.saved.read().clone();
     let history: Vec<Track> = data
         .history
@@ -122,14 +128,12 @@ pub fn LibraryView() -> Element {
             div { class: "library-quick-cards",
                 div {
                     class: "lib-card liked-gradient",
-                    role: "button",
-                    tabindex: "0",
-                    onclick: move |_| nav.tab.set(Tab::Liked),
-                    onkeydown: move |e| {
-                        if dom::press_key(&e) {
-                            nav.tab.set(Tab::Liked);
-                        }
-                    },
+                    button {
+                        r#type: "button",
+                        class: "lib-card-hit",
+                        "aria-label": "Abrir músicas curtidas",
+                        onclick: move |_| nav.tab.set(Tab::Liked),
+                    }
                     div { class: "lib-card-icon", Icon { svg: icons::HEART, size: 32, fill: "#ffffff" } }
                     div { class: "lib-card-info",
                         h2 { "Músicas Curtidas" }
@@ -137,8 +141,8 @@ pub fn LibraryView() -> Element {
                     }
                     button {
                         class: "lib-play-hover",
-                        onclick: move |e| {
-                            e.stop_propagation();
+                        "aria-label": "Reproduzir músicas curtidas",
+                        onclick: move |_| {
                             spawn(async move {
                                 let liked_ids = data.liked.peek().clone();
                                 if let Ok(liked) = bridge::invoke::<_, PlaylistData>("ytm_liked", &json!({})).await {
@@ -164,20 +168,16 @@ pub fn LibraryView() -> Element {
                 }
                 div {
                     class: "lib-card saved-gradient",
-                    role: "button",
-                    tabindex: "0",
-                    onclick: move |_| {
-                        if let Some(el) = dom::element_by_id("saved-playlists-section") {
-                            dom::scroll_into_view_smooth(&el);
-                        }
-                    },
-                    onkeydown: move |e| {
-                        if dom::press_key(&e) {
+                    button {
+                        r#type: "button",
+                        class: "lib-card-hit",
+                        "aria-label": "Ir para playlists salvas",
+                        onclick: move |_| {
                             if let Some(el) = dom::element_by_id("saved-playlists-section") {
                                 dom::scroll_into_view_smooth(&el);
                             }
-                        }
-                    },
+                        },
+                    }
                     div { class: "lib-card-icon", Icon { svg: icons::BOOKMARK, size: 32 } }
                     div { class: "lib-card-info",
                         h2 { "Playlists Salvas" }
@@ -188,8 +188,7 @@ pub fn LibraryView() -> Element {
                             r#type: "button",
                             class: "lib-play-hover",
                             "aria-label": "Reproduzir primeira playlist salva",
-                            onclick: move |e| {
-                                e.stop_propagation();
+                            onclick: move |_| {
                                 let first = first.clone();
                                 spawn(async move {
                                     if let Ok(d) = bridge::invoke::<_, PlaylistData>("ytm_playlist", &json!({ "id": first.id })).await {
@@ -207,27 +206,22 @@ pub fn LibraryView() -> Element {
                 }
                 div {
                     class: "lib-card downloads-gradient",
-                    role: "button",
-                    tabindex: "0",
-                    onclick: move |_| nav.tab.set(Tab::Downloads),
-                    onkeydown: move |e| {
-                        if dom::press_key(&e) {
-                            nav.tab.set(Tab::Downloads);
-                        }
-                    },
+                    button {
+                        r#type: "button",
+                        class: "lib-card-hit",
+                        "aria-label": "Abrir downloads offline",
+                        onclick: move |_| nav.tab.set(Tab::Downloads),
+                    }
                     div { class: "lib-card-icon", Icon { svg: icons::DOWNLOAD_CLOUD, size: 32 } }
                     div { class: "lib-card-info",
                         h2 { "Downloads Offline" }
-                        p { "0 faixas salvas" }
+                        p { "{downloads_label}" }
                     }
                     button {
                         r#type: "button",
                         class: "lib-play-hover",
                         "aria-label": "Reproduzir downloads offline",
-                        onclick: move |e| {
-                            e.stop_propagation();
-                            nav.tab.set(Tab::Downloads);
-                        },
+                        onclick: move |_| nav.tab.set(Tab::Downloads),
                         Icon { svg: icons::PLAY, size: 20, fill: "currentColor" }
                     }
                 }

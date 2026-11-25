@@ -50,6 +50,11 @@
   color: var(--text-muted);
   cursor: pointer;
   padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
 }
 
 .eq-close-btn:hover, .visualizer-close-btn:hover, .queue-close-btn:hover {
@@ -351,7 +356,7 @@
 
 .preset-btn.active {
   background: var(--accent-red);
-  color: white;
+  color: var(--text-on-accent);
   border-color: var(--accent-red);
 }
 
@@ -385,7 +390,7 @@
 }
 
 .preset-custom-pill.active .preset-custom-apply {
-  color: #ffffff;
+  color: var(--text-on-accent);
   font-weight: 600;
 }
 
@@ -399,11 +404,13 @@
   color: var(--text-muted);
   padding: 6px 7px;
   cursor: pointer;
+  min-width: 32px;
+  min-height: 32px;
 }
 
 .preset-custom-pill.active .preset-custom-del {
-  color: rgba(255, 255, 255, 0.85);
-  border-left-color: rgba(255, 255, 255, 0.22);
+  color: var(--text-on-accent);
+  border-left-color: color-mix(in srgb, var(--text-on-accent) 30%, transparent);
 }
 
 .preset-custom-del:hover {
