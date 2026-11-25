@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auth-sync-library"
+description = "Enables the auth_sync_library command without any pre-configured scope."
+commands.allow = ["auth_sync_library"]
+
+[[permission]]
+identifier = "deny-auth-sync-library"
+description = "Denies the auth_sync_library command without any pre-configured scope."
+commands.deny = ["auth_sync_library"]

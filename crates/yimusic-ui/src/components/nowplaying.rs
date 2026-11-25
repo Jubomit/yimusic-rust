@@ -1,0 +1,293 @@
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use yimusic_types::LyricLine;
+
+use crate::components::shared::ArtistLink;
+use crate::components::trackmenu::TrackMenuCtx;
+use crate::dom::{self, ModalA11y};
+use crate::icons::{self, Icon};
+use crate::lyrics::active_index;
+use crate::state::{format_time, Player, Repeat};
+use crate::timeline::use_timeline_drag;
+use crate::userdata::UserData;
+
+const DIALOG_ID: &str = "now-playing-dialog";
+const LYRICS_ID: &str = "np-lyrics";
+const RATE_STEPS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+pub fn next_rate(current: f64) -> f64 {
+    RATE_STEPS
+        .iter()
+        .position(|r| (r - current).abs() < 1e-9)
+        .map_or(1.0, |i| RATE_STEPS[(i + 1) % RATE_STEPS.len()])
+}
+
+#[component]
+pub fn NowPlaying() -> Element {
+    let mut player = use_context::<Player>();
+    let data = use_context::<UserData>();
+    let menu = use_context::<TrackMenuCtx>();
+    let mut a11y = use_signal(|| None::<ModalA11y>);
+    let mut broken = use_signal(String::new);
+    let track = player.current.read().clone();
+    let playing = *player.playing.read();
+    let repeat = *player.repeat.read();
+    let shuffle = *player.shuffle.read();
+    let rate = *player.rate.read();
+    let liked = data.is_liked(&track.id);
+    let heart_fill = if liked { "currentColor" } else { "none" };
+    let vol = player.shown_volume();
+    let vol_icon = if vol == 0.0 {
+        icons::VOLUME_X
+    } else if vol < 0.5 {
+        icons::VOLUME1
+    } else {
+        icons::VOLUME2
+    };
+    let lyr = player.lyrics.read().clone();
+    let ready = lyr.id == track.id;
+    let lines = if ready {
+        lyr.lines.clone()
+    } else {
+        Default::default()
+    };
+    let synced = ready && lyr.synced;
+    let offset = player.lyric_offset(&track.id);
+    let font = *player.lyrics_font.read();
+    let cover_ok = !track.cover.is_empty() && broken() != track.cover;
+    let has_track = !track.id.is_empty();
+    let loading = has_track && (!ready || lyr.loading);
+
+    let (t1, t2, cover) = (track.clone(), track.clone(), track.cover.clone());
+    let pct = (vol * 100.0).round();
+    rsx! {
+        div {
+            id: DIALOG_ID,
+            class: "np-backdrop animate-fade-in",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": "Tocando agora",
+            onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_now_playing.set(false)))),
+            if cover_ok {
+                div { class: "np-bg-img", style: "background-image: url({track.cover});" }
+            }
+            div { class: "np-bg-glow" }
+            button { class: "np-close", title: "Fechar (Esc)", onclick: move |_| player.show_now_playing.set(false),
+                Icon { svg: icons::X, size: 22 }
+            }
+            div { class: "np-layout",
+                section { class: "np-main",
+                    div { class: if playing { "np-cover-wrap playing" } else { "np-cover-wrap" },
+                        if cover_ok {
+                            img { class: "np-cover", src: "{track.cover}", alt: "{track.title}", onerror: move |_| broken.set(cover.clone()) }
+                        } else {
+                            div { class: "np-cover np-cover-fallback", Icon { svg: icons::MUSIC, size: 80 } }
+                        }
+                    }
+                    div { class: "np-meta",
+                        h1 { class: "np-title", title: "{track.title}", "{track.title}" }
+                        p { class: "np-artist", ArtistLink { track: track.clone() } }
+                        if !track.album.is_empty() {
+                            p { class: "np-album", "{track.album}" }
+                        }
+                    }
+                    NpSeek {}
+                    div { class: "np-controls",
+                        button { class: if shuffle { "np-btn active" } else { "np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
+                            Icon { svg: icons::SHUFFLE, size: 19 }
+                        }
+                        button { class: "np-btn", title: "Anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 24 } }
+                        button { class: "np-play", title: if playing { "Pausar" } else { "Reproduzir" }, onclick: move |_| player.toggle_play(),
+                            Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 28, fill: "currentColor" }
+                        }
+                        button { class: "np-btn", title: "Próxima", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 24 } }
+                        button { class: if repeat != Repeat::Off { "np-btn active" } else { "np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
+                            Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 19 }
+                        }
+                    }
+                    div { class: "np-extra",
+                        button {
+                            class: if liked { "np-btn liked" } else { "np-btn" },
+                            title: if liked { "Remover dos favoritos" } else { "Favoritar" },
+                            "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
+                            "aria-pressed": "{liked}",
+                            onclick: move |_| data.toggle_like(&t1),
+                            Icon { svg: icons::HEART, size: 20, fill: heart_fill }
+                        }
+                        button { class: "np-btn", title: "Adicionar à playlist", disabled: track.id.is_empty(), onclick: move |_| menu.open_add_to_playlist(&t2),
+                            Icon { svg: icons::LIST_PLUS, size: 20 }
+                        }
+                        button {
+                            class: "np-btn np-rate",
+                            title: "Velocidade de reprodução: 0.5×, 0.75×, 1×, 1.25×, 1.5×, 2× (clique para mudar)",
+                            "aria-label": "Velocidade de reprodução {rate}×, clique para mudar",
+                            onclick: move |_| player.set_rate(next_rate(rate)),
+                            "{rate}×"
+                        }
+                        div { class: "np-volume",
+                            button { class: "np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-pressed": "{*player.muted.read()}", onclick: move |_| player.toggle_mute(),
+                                Icon { svg: vol_icon, size: 20 }
+                            }
+                            input {
+                                r#type: "range",
+                                min: "0",
+                                max: "1",
+                                step: "0.01",
+                                value: "{vol}",
+                                class: "volume-slider",
+                                "aria-label": "Volume",
+                                "aria-valuetext": "{pct}%",
+                                title: "{pct}%",
+                                style: "--volume-percent: {vol * 100.0}%;",
+                                oninput: move |e| {
+                                    if let Ok(v) = e.value().parse::<f64>() {
+                                        player.preview_volume(v);
+                                    }
+                                },
+                                onchange: move |_| player.commit_volume(),
+                            }
+                        }
+                    }
+                }
+                NpLyrics { lines: lines.clone(), synced, offset, track_id: track.id.clone(), font, loading, has_track }
+            }
+        }
+    }
+}
+
+#[component]
+fn NpSeek() -> Element {
+    let mut player = use_context::<Player>();
+    let duration = *player.duration.read();
+    let current = *player.current_time.read();
+    let drag = use_timeline_drag(false);
+    let shown = drag.shown(current);
+    let progress = if duration > 0.0 {
+        shown / duration * 100.0
+    } else {
+        0.0
+    };
+    rsx! {
+        div { class: "np-seek",
+            span { class: "np-time", "{format_time(shown)}" }
+            div {
+                class: "np-seek-track",
+                role: "slider",
+                tabindex: "0",
+                "aria-label": "Posição na faixa",
+                "aria-valuemin": "0",
+                "aria-valuemax": "{duration.round()}",
+                "aria-valuenow": "{current.round()}",
+                "aria-valuetext": "{format_time(current)} de {format_time(duration)}",
+                onpointerenter: move |e| drag.enter(&e),
+                onpointerdown: move |e| drag.down(&e, duration),
+                onpointermove: move |e| drag.moved(&e, duration),
+                onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
+                onpointercancel: move |_| drag.cancel(),
+                onpointerleave: move |_| drag.leave(),
+                onkeydown: move |e| {
+                    if duration <= 0.0 { return; }
+                    let step = if e.modifiers().shift() { 15.0 } else { 5.0 };
+                    let t = match e.key() {
+                        Key::ArrowRight => current + step,
+                        Key::ArrowLeft => current - step,
+                        Key::Home => 0.0,
+                        Key::End => duration - 1.0,
+                        _ => return,
+                    };
+                    e.prevent_default();
+                    e.stop_propagation();
+                    player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
+                },
+                div { class: "np-seek-fill", style: "width: {progress}%;" }
+            }
+            span { class: "np-time", "{format_time(duration)}" }
+        }
+    }
+}
+
+#[component]
+fn NpLyrics(
+    lines: Rc<Vec<LyricLine>>,
+    synced: bool,
+    offset: f64,
+    track_id: String,
+    font: f64,
+    loading: bool,
+    has_track: bool,
+) -> Element {
+    let mut player = use_context::<Player>();
+    let active = use_memo(use_reactive!(|lines, synced, offset| {
+        active_index(&lines, synced, *player.current_time.read() + offset)
+    }));
+    use_effect(move || {
+        if active().is_some() {
+            dom::scroll_center(LYRICS_ID, ".np-line.active");
+        }
+    });
+    let active = active();
+
+    use_effect(use_reactive!(|track_id| {
+        let _ = track_id;
+        if let Some(el) = dom::element_by_id(LYRICS_ID) {
+            el.set_scroll_top(0);
+        }
+    }));
+
+    rsx! {
+        aside { class: "np-lyrics custom-scrollbar", id: LYRICS_ID, style: "--lyrics-font-size: {font}px;",
+            if lines.is_empty() {
+                div { class: "np-no-lyrics",
+                    Icon { svg: icons::MUSIC, size: 40 }
+                    p {
+                        if has_track && loading {
+                            "Buscando letra..."
+                        } else if has_track {
+                            "Nenhuma letra disponível."
+                        } else {
+                            "Nenhuma faixa em reprodução."
+                        }
+                    }
+                }
+            } else {
+                for (i, line) in lines.iter().enumerate() {
+                    {
+                        let class = if !synced {
+                            "np-line plain"
+                        } else if Some(i) == active {
+                            "np-line active"
+                        } else if active.is_some_and(|a| i < a) {
+                            "np-line past"
+                        } else {
+                            "np-line"
+                        };
+                        let at = line.time;
+                        rsx! {
+                            p {
+                                key: "{i}",
+                                class,
+                                onclick: move |_| {
+                                    if synced {
+                                        player.seek_to((at - offset).max(0.0));
+                                    }
+                                },
+                                "{line.text}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rate_cycles() {
+        assert_eq!(super::next_rate(1.0), 1.25);
+        assert_eq!(super::next_rate(2.0), 0.5);
+        assert_eq!(super::next_rate(1.1), 1.0);
+    }
+}

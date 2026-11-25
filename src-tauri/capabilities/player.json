@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player",
+  "description": "Janelas ocultas do player remoto (music.youtube.com, não confiável): só devolvem estado, espectro e teclas de mídia. A página offline tem capability própria.",
+  "windows": [
+    "player-*"
+  ],
+  "remote": {
+    "urls": [
+      "https://music.youtube.com/*"
+    ]
+  },
+  "permissions": [
+    "allow-player-ready",
+    "allow-player-state",
+    "allow-player-spectrum",
+    "allow-player-media-action"
+  ]
+}

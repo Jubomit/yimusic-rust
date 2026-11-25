@@ -1,0 +1,95 @@
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  overflow: hidden;
+  user-select: none;
+  min-height: 100vh;
+}
+
+
+.ambient-background {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  contain: paint;
+}
+
+.ambient-glow {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at center,
+    var(--glow-color, var(--theme-ambient, #ff0033)) 0%,
+    transparent 70%
+  );
+  opacity: 0.18;
+  transition: opacity 1.2s ease;
+  contain: paint;
+}
+
+.ambient-glow.glow-1 {
+  width: 600px;
+  height: 600px;
+  top: -150px;
+  left: 20%;
+  --glow-color: var(--theme-ambient, #ff0033);
+}
+
+.ambient-glow.glow-2 {
+  width: 500px;
+  height: 500px;
+  bottom: 50px;
+  right: 15%;
+  --glow-color: var(--theme-secondary, #7928ca);
+}
+
+
+
+.app-container {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background-color: var(--bg-base);
+  position: relative;
+  overflow: hidden;
+}
+
+.app-workspace {
+  display: flex;
+  flex: 1;
+  height: calc(100vh - var(--titlebar-height) - var(--playerbar-height));
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+
+.main-scroll-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  position: relative;
+}
+
+.content-container {
+  padding: 24px 36px 60px;
+  max-width: 1600px;
+  margin: 0 auto;
+  width: 100%;
+}
+

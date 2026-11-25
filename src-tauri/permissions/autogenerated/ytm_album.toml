@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ytm-album"
+description = "Enables the ytm_album command without any pre-configured scope."
+commands.allow = ["ytm_album"]
+
+[[permission]]
+identifier = "deny-ytm-album"
+description = "Denies the ytm_album command without any pre-configured scope."
+commands.deny = ["ytm_album"]
