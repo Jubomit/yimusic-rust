@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use yimusic_types::{ArtistRef, LyricsData};
 
 use crate::cover::is_cover_url;
@@ -14,6 +15,8 @@ use crate::service::clean_text;
 use crate::util::write_atomic;
 
 pub const DL_CHUNK_BYTES: u64 = 1024 * 1024;
+/// Buffer de escrita/streaming do áudio (PFN-06).
+pub const DOWNLOAD_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 pub const MEDIA_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_AUDIO_BYTES: u64 = 250 * 1024 * 1024;
 pub const DEFAULT_QUOTA_GB: u64 = 10;
@@ -187,6 +190,39 @@ pub struct Library {
     dir: PathBuf,
     entries: HashMap<String, Entry>,
     unreadable: bool,
+    /// PFN-01: mutações em memória só gravam o índice em `flush`, no fim do
+    /// job ou de um comando, em vez de reescrever/sincronizar por faixa.
+    dirty: bool,
+    /// Contador de gravações efetivas do índice (teste de lote PFN-01).
+    writes: AtomicU64,
+}
+
+/// PFN-05: listagem única em `open`, indexada por id, para não varrer
+/// `Vec<String>` com `format!` uma vez por entrada.
+struct Listing {
+    audio_names: HashSet<String>,
+    cover_ids: HashSet<String>,
+    lyric_ids: HashSet<String>,
+}
+
+impl Listing {
+    fn build(lists: &[Vec<String>]) -> Self {
+        let audio_names = lists[1]
+            .iter()
+            .filter(|n| track_file_id(n, &["webm", "m4a"]).is_some())
+            .cloned()
+            .collect();
+        let ids = |list: &[String], exts: &[&str]| -> HashSet<String> {
+            list.iter()
+                .filter_map(|n| track_file_id(n, exts).map(str::to_owned))
+                .collect()
+        };
+        Self {
+            audio_names,
+            cover_ids: ids(&lists[2], &["jpg"]),
+            lyric_ids: ids(&lists[3], &["json"]),
+        }
+    }
 }
 
 const INDEX_VERSION: u32 = 1;
@@ -221,6 +257,8 @@ impl Library {
             dir: dir.to_path_buf(),
             entries: HashMap::new(),
             unreadable: false,
+            dirty: false,
+            writes: AtomicU64::new(0),
         };
         let dirs = [
             lib.dir.clone(),
@@ -244,6 +282,7 @@ impl Library {
                 let _ = fs::remove_file(d.join(n));
             }
         }
+        let listing = Listing::build(&listed);
 
         let mut dirty = false;
         let mut rebuilt = false;
@@ -277,7 +316,7 @@ impl Library {
         }
 
         if rebuilt {
-            lib.rebuild_entries(&listed);
+            lib.rebuild_entries(&listed, &listing);
             dirty = !lib.entries.is_empty();
         } else if let Some(index) = parsed {
             for raw in index.tracks {
@@ -290,18 +329,19 @@ impl Library {
                     continue;
                 }
                 e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
-                if !listed[1].contains(&format!("{}.{}", e.id, e.ext)) {
+                if !listing.audio_names.contains(&format!("{}.{}", e.id, e.ext)) {
                     dirty = true;
                     continue;
                 }
-                e.has_cover = listed[2].contains(&format!("{}.jpg", e.id));
-                e.has_lyrics = listed[3].contains(&format!("{}.json", e.id));
+                e.has_cover = listing.cover_ids.contains(&e.id);
+                e.has_lyrics = listing.lyric_ids.contains(&e.id);
                 lib.entries.insert(e.id.clone(), e);
             }
             let sweeps: [(usize, &[&str]); 3] =
                 [(1, &["webm", "m4a"]), (2, &["jpg"]), (3, &["json"])];
             for (i, exts) in sweeps {
-                for n in &listed[i] {
+                let list = &listed[i];
+                for n in list {
                     if track_file_id(n, exts).is_some_and(|id| !lib.entries.contains_key(id)) {
                         let _ = fs::remove_file(dirs[i].join(n));
                     }
@@ -309,7 +349,7 @@ impl Library {
             }
         }
         if dirty {
-            if let Err(e) = lib.save() {
+            if let Err(e) = lib.flush() {
                 tracing::warn!("downloads: falha ao regravar index.json: {e}");
             }
         }
@@ -328,7 +368,7 @@ impl Library {
         }
     }
 
-    fn rebuild_entries(&mut self, listed: &[Vec<String>]) {
+    fn rebuild_entries(&mut self, listed: &[Vec<String>], listing: &Listing) {
         for name in &listed[1] {
             let Some(id) = track_file_id(name, &["webm", "m4a"]) else {
                 continue;
@@ -346,8 +386,8 @@ impl Library {
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_millis() as u64);
-            let has_cover = listed[2].contains(&format!("{id}.jpg"));
-            let has_lyrics = listed[3].contains(&format!("{id}.json"));
+            let has_cover = listing.cover_ids.contains(id);
+            let has_lyrics = listing.lyric_ids.contains(id);
             self.entries.insert(
                 id.to_owned(),
                 Entry {
@@ -407,7 +447,30 @@ impl Library {
         let mut tracks: Vec<&Entry> = self.entries.values().collect();
         tracks.sort_by(|a, b| a.downloaded_at.cmp(&b.downloaded_at).then(a.id.cmp(&b.id)));
         let body = serde_json::json!({ "version": 1, "tracks": tracks });
-        write_atomic(&self.index_path(), body.to_string().as_bytes())
+        let result = write_atomic(&self.index_path(), body.to_string().as_bytes());
+        if result.is_ok() {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+        }
+        result
+    }
+
+    pub fn write_count(&self) -> u64 {
+        self.writes.load(Ordering::Relaxed)
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// PFN-01: grava o índice em lote. Chamar no fim do job/comando; chamadas
+    /// repetidas sem mutação não reescrevem o arquivo.
+    pub fn flush(&mut self) -> std::io::Result<()> {
+        if !self.dirty {
+            return Ok(());
+        }
+        self.save()?;
+        self.dirty = false;
+        Ok(())
     }
 
     pub fn get(&self, id: &str) -> Option<&Entry> {
@@ -431,18 +494,21 @@ impl Library {
     }
 
     pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
-        let id = e.id.clone();
-        let previous = self.entries.insert(id.clone(), e);
-        if let Err(err) = self.save() {
-            match previous {
-                Some(old) => {
-                    self.entries.insert(id, old);
-                }
-                None => {
-                    self.entries.remove(&id);
-                }
-            }
-            return Err(err);
+        // DAT-01: nunca aceitar entrada que não poderá ser persistida.
+        self.ensure_writable()?;
+        // PFN-01: sem I/O por faixa. O crash antes do `flush` perde apenas os
+        // metadados ricos desta entrada; o áudio no disco é reconstruído no
+        // próximo `open` com id/ext/bytes (título volta a ser o id).
+        self.entries.insert(e.id.clone(), e);
+        self.dirty = true;
+        Ok(())
+    }
+
+    fn ensure_writable(&self) -> std::io::Result<()> {
+        if self.unreadable {
+            return Err(std::io::Error::other(
+                "biblioteca de downloads em modo somente leitura",
+            ));
         }
         Ok(())
     }
@@ -456,21 +522,25 @@ impl Library {
     }
 
     pub fn remove(&mut self, id: &str) {
-        self.entries.remove(id);
+        if self.entries.remove(id).is_some() {
+            self.dirty = true;
+        }
         self.remove_files(id);
-        let _ = self.save();
     }
 
     pub fn clear(&mut self) {
         for id in self.entries.keys() {
             self.remove_files(id);
         }
+        if !self.entries.is_empty() {
+            self.dirty = true;
+        }
         self.entries.clear();
-        let _ = self.save();
     }
 
     pub fn wipe(&mut self) -> bool {
         self.entries.clear();
+        self.dirty = false;
         !self.dir.exists() || fs::remove_dir_all(&self.dir).is_ok()
     }
 
@@ -482,7 +552,7 @@ impl Library {
             self.remove_files(id);
         }
         if !ids.is_empty() {
-            let _ = self.save();
+            self.dirty = true;
         }
         ids
     }
@@ -507,8 +577,18 @@ impl Library {
         if let Some(e) = self.entries.get_mut(id) {
             if !e.has_lyrics {
                 e.has_lyrics = true;
-                let _ = self.save();
+                self.dirty = true;
             }
+        }
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        // PFN-01: último lote pendente não pode se perder no fechamento. Falha
+        // aqui é best-effort; o áudio no disco permite reconstruir o índice.
+        if self.dirty && !self.unreadable {
+            let _ = self.save();
         }
     }
 }
@@ -654,7 +734,7 @@ pub async fn download_audio(
     part: &Path,
     dest: &Path,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(u64),
+    progress: impl FnMut(u64),
 ) -> Result<u64, DlError> {
     if clen > MAX_AUDIO_BYTES {
         return Err(fail(
@@ -662,97 +742,172 @@ pub async fn download_audio(
         ));
     }
     let clean = clean_stream_url(url).ok_or_else(|| fail("Stream de áudio inválido."))?;
-    if let Some(d) = part.parent() {
-        fs::create_dir_all(d).map_err(|e| DlError::Failed(e.to_string()))?;
-    }
-    let result = async {
-        let mut file = fs::File::create(part).map_err(|e| DlError::Failed(e.to_string()))?;
-        let mut offset: u64 = 0;
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(DlError::Cancelled);
-            }
-            if clen > 0 && offset >= clen {
-                break;
-            }
-            let end = if clen > 0 {
-                (offset + DL_CHUNK_BYTES - 1).min(clen - 1)
-            } else {
-                offset + DL_CHUNK_BYTES - 1
-            };
-            let mut res = None;
-            let mut last = String::from("Falha ao baixar segmento de áudio.");
-            for attempt in 0..3u64 {
-                match http
-                    .get(&clean)
-                    .header("Range", format!("bytes={offset}-{end}"))
-                    .send()
-                    .await
-                {
-                    Ok(r) if r.status().is_success() => {
-                        res = Some(r);
-                        break;
-                    }
-                    Ok(r) => {
-                        last = format!("Servidor de mídia respondeu HTTP {}", r.status().as_u16())
-                    }
-                    Err(e) => last = e.to_string(),
-                }
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(DlError::Cancelled);
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(400 * (attempt + 1))).await;
-            }
-            let mut res = res.ok_or(DlError::Failed(last))?;
-            let mut got: u64 = 0;
-            while let Some(chunk) = res
-                .chunk()
-                .await
-                .map_err(|e| DlError::Failed(e.to_string()))?
-            {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(DlError::Cancelled);
-                }
-                if offset == 0 && got == 0 && !is_valid_audio_header(&chunk) {
-                    return Err(fail("Formato de mídia inválido recebido."));
-                }
-                if offset + chunk.len() as u64 > MAX_AUDIO_BYTES {
-                    return Err(fail("Download excedeu o tamanho máximo permitido."));
-                }
-                file.write_all(&chunk)
-                    .map_err(|e| DlError::Failed(e.to_string()))?;
-                offset += chunk.len() as u64;
-                got += chunk.len() as u64;
-                progress(offset);
-            }
-            if got == 0 || (clen == 0 && got < DL_CHUNK_BYTES) {
-                break;
-            }
-        }
-        if offset < 8192 || (clen > 0 && offset != clen) {
-            return Err(fail("Download de áudio incompleto."));
-        }
-        file.sync_all()
-            .map_err(|e| DlError::Failed(e.to_string()))?;
-        Ok(offset)
-    }
-    .await;
+    let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
             for ext in ["webm", "m4a"] {
                 let other = dest.with_extension(ext);
                 if other != dest {
-                    let _ = fs::remove_file(other);
+                    let _ = tokio::fs::remove_file(other).await;
                 }
             }
-            fs::rename(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
+            tokio::fs::rename(part, dest)
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
             Ok(bytes)
         }
         Err(e) => {
-            let _ = fs::remove_file(part);
+            let _ = tokio::fs::remove_file(part).await;
             Err(e)
         }
     }
+}
+
+/// PFN-06: um único GET em streaming (com retomada por `Range` só após erro)
+/// e escrita assíncrona com buffer de 8 MiB, em vez de um GET por MiB no
+/// runtime.
+async fn stream_audio(
+    http: &reqwest::Client,
+    url: &str,
+    clen: u64,
+    part: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64),
+) -> Result<u64, DlError> {
+    if let Some(d) = part.parent() {
+        tokio::fs::create_dir_all(d)
+            .await
+            .map_err(|e| DlError::Failed(e.to_string()))?;
+    }
+    let file = tokio::fs::File::create(part)
+        .await
+        .map_err(|e| DlError::Failed(e.to_string()))?;
+    let mut writer = tokio::io::BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, file);
+    let mut offset: u64 = 0;
+    let mut attempts: u32 = 0;
+    let mut resets: u32 = 0;
+    let mut last = String::from("Falha ao baixar áudio.");
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DlError::Cancelled);
+        }
+        if clen > 0 && offset >= clen {
+            break;
+        }
+        let mut req = http.get(url);
+        if offset > 0 {
+            req = req.header("Range", format!("bytes={offset}-"));
+        }
+        let res = req.send().await;
+        let mut res = match res {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                last = format!("Servidor de mídia respondeu HTTP {}", r.status().as_u16());
+                attempts += 1;
+                if attempts > 3 {
+                    return Err(DlError::Failed(last));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempts)))
+                    .await;
+                continue;
+            }
+            Err(e) => {
+                last = e.to_string();
+                attempts += 1;
+                if attempts > 3 {
+                    return Err(DlError::Failed(last));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempts)))
+                    .await;
+                continue;
+            }
+        };
+        // Um servidor/proxy que ignora `Range` devolve 200 com o corpo inteiro;
+        // nesse caso recomeçamos do zero para não duplicar bytes. `set_len`
+        // não move o cursor: sem `seek(Start(0))` o arquivo ficaria com um
+        // prefixo de zeros. Só um reset é aceito para não girar em falso.
+        if offset > 0 && res.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+            if resets >= 1 {
+                return Err(fail("Servidor de mídia não retomou o download."));
+            }
+            resets += 1;
+            writer
+                .flush()
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
+            writer
+                .get_mut()
+                .set_len(0)
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
+            writer
+                .get_mut()
+                .seek(SeekFrom::Start(0))
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
+            offset = 0;
+            attempts += 1;
+            if attempts > 3 {
+                return Err(DlError::Failed(last));
+            }
+        }
+        let mut got: u64 = 0;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DlError::Cancelled);
+            }
+            let chunk = match res.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(e) => {
+                    last = e.to_string();
+                    break;
+                }
+            };
+            if offset == 0 && got == 0 && !is_valid_audio_header(&chunk) {
+                return Err(fail("Formato de mídia inválido recebido."));
+            }
+            if offset.saturating_add(chunk.len() as u64) > MAX_AUDIO_BYTES {
+                return Err(fail("Download excedeu o tamanho máximo permitido."));
+            }
+            writer
+                .write_all(&chunk)
+                .await
+                .map_err(|e| DlError::Failed(e.to_string()))?;
+            offset += chunk.len() as u64;
+            got += chunk.len() as u64;
+            progress(offset);
+            if clen > 0 && offset >= clen {
+                break;
+            }
+        }
+        writer
+            .flush()
+            .await
+            .map_err(|e| DlError::Failed(e.to_string()))?;
+        if clen == 0 {
+            if got == 0 {
+                return Err(fail("Download de áudio incompleto."));
+            }
+            break;
+        }
+        if offset >= clen {
+            break;
+        }
+        attempts += 1;
+        if attempts > 3 {
+            return Err(DlError::Failed(last));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempts))).await;
+    }
+    if offset < 8192 || (clen > 0 && offset != clen) {
+        return Err(fail("Download de áudio incompleto."));
+    }
+    let file = writer.into_inner();
+    file.sync_all()
+        .await
+        .map_err(|e| DlError::Failed(e.to_string()))?;
+    Ok(offset)
 }
 
 #[derive(Debug, PartialEq)]
@@ -1257,6 +1412,7 @@ mod tests {
             fs::write(lib.audio_path("ooooooooooo", "m4a"), b"orphan").unwrap();
             fs::write(lib.part_path("bbbbbbbbbbb"), b"junk").unwrap();
             lib.insert(entry("zzzzzzzzzzz", 1, 6)).unwrap();
+            lib.flush().unwrap();
         }
         let lib = Library::open(&root);
         assert!(lib
@@ -1331,10 +1487,12 @@ mod tests {
         fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"aaaa").unwrap();
         let mut old = Library::open(&legacy);
         old.insert(entry("aaaaaaaaaaa", 4, 1)).unwrap();
+        old.flush().unwrap();
         fs::create_dir_all(target.join("audio")).unwrap();
         fs::write(target.join("audio/bbbbbbbbbbb.webm"), b"bbbb").unwrap();
         let mut new = Library::open(&target);
         new.insert(entry("bbbbbbbbbbb", 4, 2)).unwrap();
+        new.flush().unwrap();
         drop(old);
         drop(new);
 
@@ -1359,6 +1517,7 @@ mod tests {
             fs::write(root.join("audio/aaaaaaaaaaa.webm"), bytes).unwrap();
             let mut lib = Library::open(root);
             lib.insert(entry("aaaaaaaaaaa", 4, at)).unwrap();
+            lib.flush().unwrap();
         }
         assert!(!migration_complete(&legacy, &target));
         assert!(stage_library_copy(&legacy, &target).unwrap());
@@ -1469,5 +1628,152 @@ mod tests {
         assert!(lib.insert(entry("bbbbbbbbbbb", 1, 1)).is_err());
         assert!(lib.get("bbbbbbbbbbb").is_none());
         assert!(root.join("audio/aaaaaaaaaaa.webm").exists());
+    }
+
+    #[test]
+    fn batch_insert_writes_index_only_on_flush() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path());
+        for i in 0..50 {
+            let id = format!("{i:011}");
+            lib.insert(entry(&id, 1, i)).unwrap();
+            assert!(lib.is_dirty());
+        }
+        assert!(!dir.path().join("index.json").exists());
+        assert_eq!(lib.write_count(), 0);
+        lib.flush().unwrap();
+        assert!(!lib.is_dirty());
+        assert_eq!(lib.write_count(), 1);
+        let raw: IndexFile =
+            serde_json::from_slice(&fs::read(dir.path().join("index.json")).unwrap()).unwrap();
+        assert_eq!(raw.tracks.len(), 50);
+        lib.flush().unwrap();
+        assert_eq!(lib.write_count(), 1);
+    }
+
+    #[test]
+    fn flush_failure_keeps_entries_dirty_for_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path());
+        fs::create_dir(dir.path().join("index.json")).unwrap();
+        lib.insert(entry("aaaaaaaaaaa", 1, 1)).unwrap();
+        assert!(lib.flush().is_err());
+        assert!(lib.is_dirty());
+        assert!(lib.get("aaaaaaaaaaa").is_some());
+    }
+
+    fn spawn_audio_server(
+        body: Vec<u8>,
+        abort_first: bool,
+        ignore_range: bool,
+        requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { break };
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+                let mut buf = [0u8; 8192];
+                let read = stream.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..read]).to_ascii_lowercase();
+                let start = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("range: bytes="))
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let slice = &body[start.min(body.len())..];
+                let status = if start == 0 || ignore_range {
+                    "200 OK"
+                } else {
+                    "206 Partial Content"
+                };
+                let payload = if ignore_range && start > 0 {
+                    body.as_slice()
+                } else {
+                    slice
+                };
+                let mut response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                )
+                .into_bytes();
+                if abort_first && n == 0 && payload.len() > 32_768 {
+                    let half = payload.len() / 2;
+                    response.extend_from_slice(&payload[..half]);
+                    let _ = stream.write_all(&response);
+                    let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Both);
+                    continue;
+                }
+                response.extend_from_slice(payload);
+                let _ = stream.write_all(&response);
+                let _ = stream.flush();
+                if n >= 3 {
+                    break;
+                }
+            }
+        });
+        format!("http://{addr}/audio")
+    }
+
+    #[tokio::test]
+    async fn download_streams_in_a_single_request() {
+        let mut body = vec![0u8; 3 * 1024 * 1024];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let url = spawn_audio_server(body.clone(), false, false, requests.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("a.part");
+        let http = reqwest::Client::new();
+        let cancel = AtomicBool::new(false);
+        let mut seen = 0u64;
+        let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |n| seen = n)
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        assert_eq!(seen, body.len() as u64);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(fs::read(&part).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn download_recovers_when_server_ignores_range() {
+        let mut body = vec![9u8; 300_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let url = spawn_audio_server(body.clone(), true, true, requests.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("c.part");
+        let http = reqwest::Client::new();
+        let cancel = AtomicBool::new(false);
+        let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        // Sem `seek(Start(0))` após truncar, o arquivo teria prefixo de zeros.
+        assert_eq!(fs::read(&part).unwrap(), body);
+        assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+    }
+
+    #[tokio::test]
+    async fn download_resumes_from_offset_after_connection_cut() {
+        let mut body = vec![7u8; 300_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let requests = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let url = spawn_audio_server(body.clone(), true, false, requests.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("b.part");
+        let http = reqwest::Client::new();
+        let cancel = AtomicBool::new(false);
+        let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        assert_eq!(fs::read(&part).unwrap(), body);
+        assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
     }
 }

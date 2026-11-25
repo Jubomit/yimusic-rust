@@ -90,7 +90,13 @@ pub struct SyncClient {
     meta_path: PathBuf,
     http: reqwest::Client,
     secret: Mutex<StoredSyncSecret>,
-    meta: Mutex<HashMap<String, i64>>,
+    meta: Arc<Mutex<HashMap<String, i64>>>,
+    /// PFN-03: `store_set`/volume só marca o meta como sujo; um worker grava
+    /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
+    meta_dirty: Arc<AtomicBool>,
+    meta_schedule: Arc<Mutex<bool>>,
+    /// Serializa snapshot+gravação entre o worker e `flush_meta`/Drop.
+    meta_io: Arc<Mutex<()>>,
     pending: Mutex<PendingSnapshots>,
     needs_snapshot: Mutex<HashSet<String>>,
     playlist_epochs: Mutex<HashMap<String, u64>>,
@@ -284,7 +290,10 @@ impl SyncClient {
             meta_path,
             http,
             secret: Mutex::new(secret),
-            meta: Mutex::new(meta),
+            meta: Arc::new(Mutex::new(meta)),
+            meta_dirty: Arc::new(AtomicBool::new(false)),
+            meta_schedule: Arc::new(Mutex::new(false)),
+            meta_io: Arc::new(Mutex::new(())),
             pending: Mutex::new(PendingSnapshots::default()),
             needs_snapshot: Mutex::new(HashSet::new()),
             playlist_epochs: Mutex::new(HashMap::new()),
@@ -362,6 +371,52 @@ impl SyncClient {
         Ok(self.status())
     }
 
+    fn schedule_meta_save(&self) {
+        self.meta_dirty.store(true, Ordering::Release);
+        {
+            let mut scheduled = self.meta_schedule.lock().unwrap_or_else(|e| e.into_inner());
+            if *scheduled {
+                return;
+            }
+            *scheduled = true;
+        }
+        let meta = Arc::clone(&self.meta);
+        let dirty = Arc::clone(&self.meta_dirty);
+        let schedule = Arc::clone(&self.meta_schedule);
+        let io = Arc::clone(&self.meta_io);
+        let path = self.meta_path.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(250));
+            // O `io` cobre snapshot+gravação: `flush_meta` concorrente espera
+            // a escrita em voo e não é sobrescrito por snapshot velho.
+            let _io = io.lock().unwrap_or_else(|e| e.into_inner());
+            let snapshot = {
+                let mut scheduled = schedule.lock().unwrap_or_else(|e| e.into_inner());
+                *scheduled = false;
+                if !dirty.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            };
+            save_meta(&path, &snapshot);
+        });
+    }
+
+    /// Grava imediatamente o meta pendente (fechamento/testes). Espera uma
+    /// escrita do worker que já esteja em voo.
+    pub fn flush_meta(&self) {
+        let _io = self.meta_io.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = {
+            let mut scheduled = self.meta_schedule.lock().unwrap_or_else(|e| e.into_inner());
+            *scheduled = false;
+            if !self.meta_dirty.swap(false, Ordering::AcqRel) {
+                return;
+            }
+            self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        };
+        save_meta(&self.meta_path, &snapshot);
+    }
+
     pub fn mark_local_key_updated(&self, key: &str, ts_ms: i64) {
         if !SYNC_STATE_KEYS.contains(&key) {
             return;
@@ -369,13 +424,12 @@ impl SyncClient {
         {
             let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
             meta.insert(key.to_owned(), ts_ms);
-            save_meta(&self.meta_path, &meta);
         }
+        self.schedule_meta_save();
         if self.is_connected() {
             self.mark_mutated();
         }
     }
-
     pub fn record_liked_snapshot(&self, tracks: &[Track]) {
         if !self.is_connected() {
             return;
@@ -390,7 +444,6 @@ impl SyncClient {
                 t.id.clone(),
                 json!({
                     "id": t.id,
-                    "track": t,
                     "likedAt": now,
                     "updatedAt": now,
                     "deleted": false
@@ -521,7 +574,6 @@ impl SyncClient {
                 json!({
                     "id": t.id,
                     "position": idx,
-                    "track": t,
                     "addedAt": t.added_at.unwrap_or(prev_added),
                     "updatedAt": track_updated,
                     "deleted": false
@@ -722,20 +774,22 @@ impl SyncClient {
             PendingSnapshots::default()
         };
         if !sent.liked_tracks.is_empty() {
-            let mut list: Vec<Value> = liked_by_id.values().cloned().collect();
+            // SYN-14: merge por HashMap (O(k+n)) em vez de `retain` por item.
+            let mut merged = liked_by_id;
             for (id, item) in &sent.liked_tracks {
-                let entry = json!({
-                    "id": id,
-                    "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
-                    "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                    "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
-                });
-                list.retain(|x| {
-                    x.get("id").and_then(Value::as_str) != Some(entry["id"].as_str().unwrap_or(""))
-                });
-                list.push(entry);
+                merged.insert(
+                    id.clone(),
+                    json!({
+                        "id": id,
+                        "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
+                        "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
+                    }),
+                );
             }
-            if !list.is_empty() {
+            if !merged.is_empty() {
+                let mut list: Vec<Value> = merged.into_values().collect();
+                list.sort_by_key(|x| x.get("id").and_then(Value::as_str).unwrap_or("").to_owned());
                 list.truncate(10_000);
                 payload.insert("liked".into(), Value::Array(list));
             }
@@ -801,147 +855,153 @@ impl SyncClient {
     }
 
     pub fn apply_bundle_to_store(&self, store: &Store, bundle: &Value) -> Vec<String> {
-        let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
-        let mut changed = Vec::new();
+        let changed = {
+            let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let mut changed = Vec::new();
 
-        if let Some(theme) = bundle.get("theme").and_then(Value::as_str) {
-            let remote_ts = bundle
-                .get("themeUpdatedAt")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
-            let local_ts = meta.get(store_keys::THEME).copied().unwrap_or(0);
-            if remote_ts > local_ts && store.set(store_keys::THEME, json!(theme)).is_ok() {
-                meta.insert(store_keys::THEME.to_owned(), remote_ts);
-                changed.push(store_keys::THEME.to_owned());
+            if let Some(theme) = bundle.get("theme").and_then(Value::as_str) {
+                let remote_ts = bundle
+                    .get("themeUpdatedAt")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                let local_ts = meta.get(store_keys::THEME).copied().unwrap_or(0);
+                if remote_ts > local_ts && store.set(store_keys::THEME, json!(theme)).is_ok() {
+                    meta.insert(store_keys::THEME.to_owned(), remote_ts);
+                    changed.push(store_keys::THEME.to_owned());
+                }
             }
-        }
 
-        if let Some(liked_arr) = bundle.get("liked").and_then(Value::as_array) {
-            let mut ids: Vec<String> = store
-                .get(store_keys::LIKED)
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or_default();
-            let mut set: HashSet<String> = ids.iter().cloned().collect();
-            let mut removed: HashSet<String> = HashSet::new();
-            let mut max_ts = meta.get(store_keys::LIKED).copied().unwrap_or(0);
-            let mut liked_changed = false;
+            if let Some(liked_arr) = bundle.get("liked").and_then(Value::as_array) {
+                let mut ids: Vec<String> = store
+                    .get(store_keys::LIKED)
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let mut set: HashSet<String> = ids.iter().cloned().collect();
+                let mut removed: HashSet<String> = HashSet::new();
+                let mut max_ts = meta.get(store_keys::LIKED).copied().unwrap_or(0);
+                let mut liked_changed = false;
 
-            for item in liked_arr.iter().take(MAX_SYNC_LIKED_ITEMS) {
-                let Some(id) = item.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                if id.is_empty() || id.len() > 32 {
-                    continue;
-                }
-                let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
-                let item_key = format!("liked:{id}");
-                if ts <= meta.get(&item_key).copied().unwrap_or(0) {
-                    continue;
-                }
-                meta.insert(item_key, ts);
-                max_ts = max_ts.max(ts);
-                let deleted = item
-                    .get("deleted")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if deleted {
-                    if set.remove(id) {
-                        removed.insert(id.to_owned());
+                for item in liked_arr.iter().take(MAX_SYNC_LIKED_ITEMS) {
+                    let Some(id) = item.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if id.is_empty() || id.len() > 32 {
+                        continue;
+                    }
+                    let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
+                    let item_key = format!("liked:{id}");
+                    if ts <= meta.get(&item_key).copied().unwrap_or(0) {
+                        continue;
+                    }
+                    meta.insert(item_key, ts);
+                    max_ts = max_ts.max(ts);
+                    let deleted = item
+                        .get("deleted")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if deleted {
+                        if set.remove(id) {
+                            removed.insert(id.to_owned());
+                            liked_changed = true;
+                        }
+                    } else if !set.contains(id) && ids.len() < MAX_SYNC_LIKED_IDS {
+                        set.insert(id.to_owned());
+                        ids.push(id.to_owned());
                         liked_changed = true;
                     }
-                } else if !set.contains(id) && ids.len() < MAX_SYNC_LIKED_IDS {
-                    set.insert(id.to_owned());
-                    ids.push(id.to_owned());
-                    liked_changed = true;
+                }
+                if !removed.is_empty() {
+                    ids.retain(|x| !removed.contains(x));
+                }
+                if liked_changed && store.set(store_keys::LIKED, json!(ids)).is_ok() {
+                    meta.insert(store_keys::LIKED.to_owned(), max_ts);
+                    changed.push(store_keys::LIKED.to_owned());
                 }
             }
-            if !removed.is_empty() {
-                ids.retain(|x| !removed.contains(x));
-            }
-            if liked_changed && store.set(store_keys::LIKED, json!(ids)).is_ok() {
-                meta.insert(store_keys::LIKED.to_owned(), max_ts);
-                changed.push(store_keys::LIKED.to_owned());
-            }
-        }
 
-        if let Some(history_arr) = bundle.get("history").and_then(Value::as_array) {
-            let mut list: Vec<Value> = store
-                .get(store_keys::HISTORY)
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default();
-            let mut history_changed = false;
-            let mut max_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(0);
+            if let Some(history_arr) = bundle.get("history").and_then(Value::as_array) {
+                let mut list: Vec<Value> = store
+                    .get(store_keys::HISTORY)
+                    .and_then(|v| v.as_array().cloned())
+                    .unwrap_or_default();
+                let mut history_changed = false;
+                let mut max_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(0);
 
-            for item in history_arr.iter().take(MAX_SYNC_HISTORY_ITEMS) {
-                let Some(id) = item.get("id").and_then(Value::as_str) else {
-                    continue;
-                };
-                if id.is_empty() || id.len() > 32 {
-                    continue;
-                }
-                let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
-                let item_key = format!("history:{id}");
-                if ts <= meta.get(&item_key).copied().unwrap_or(0) {
-                    continue;
-                }
-                meta.insert(item_key, ts);
-                max_ts = max_ts.max(ts);
-                let deleted = item
-                    .get("deleted")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if deleted {
-                    let before = list.len();
+                for item in history_arr.iter().take(MAX_SYNC_HISTORY_ITEMS) {
+                    let Some(id) = item.get("id").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    if id.is_empty() || id.len() > 32 {
+                        continue;
+                    }
+                    let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
+                    let item_key = format!("history:{id}");
+                    if ts <= meta.get(&item_key).copied().unwrap_or(0) {
+                        continue;
+                    }
+                    meta.insert(item_key, ts);
+                    max_ts = max_ts.max(ts);
+                    let deleted = item
+                        .get("deleted")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if deleted {
+                        let before = list.len();
+                        list.retain(|x| x.get("id").and_then(Value::as_str) != Some(id));
+                        history_changed = history_changed || list.len() != before;
+                        continue;
+                    }
+                    let mut track = list
+                        .iter()
+                        .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            json!({
+                                "id": id,
+                                "title": "Sem título",
+                                "artist": "",
+                                "album": "",
+                                "duration": 0,
+                                "cover": "",
+                                "color": "#ff0033",
+                                "secondaryColor": "#7928ca",
+                                "genre": "",
+                                "plays": "",
+                                "lyrics": []
+                            })
+                        });
+                    if let Some(played_at) = item.get("playedAt").and_then(Value::as_f64) {
+                        track["playedAt"] = json!(played_at);
+                    }
+                    if let Some(position) = item.get("position").and_then(Value::as_f64) {
+                        track["position"] = json!(position);
+                    }
                     list.retain(|x| x.get("id").and_then(Value::as_str) != Some(id));
-                    history_changed = history_changed || list.len() != before;
-                    continue;
+                    list.push(track);
+                    history_changed = true;
                 }
-                let mut track = list
-                    .iter()
-                    .find(|x| x.get("id").and_then(Value::as_str) == Some(id))
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        json!({
-                            "id": id,
-                            "title": "Sem título",
-                            "artist": "",
-                            "album": "",
-                            "duration": 0,
-                            "cover": "",
-                            "color": "#ff0033",
-                            "secondaryColor": "#7928ca",
-                            "genre": "",
-                            "plays": "",
-                            "lyrics": []
-                        })
+
+                if history_changed {
+                    list.sort_by(|a, b| {
+                        let pa = a.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                        let pb = b.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                        pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
                     });
-                if let Some(played_at) = item.get("playedAt").and_then(Value::as_f64) {
-                    track["playedAt"] = json!(played_at);
-                }
-                if let Some(position) = item.get("position").and_then(Value::as_f64) {
-                    track["position"] = json!(position);
-                }
-                list.retain(|x| x.get("id").and_then(Value::as_str) != Some(id));
-                list.push(track);
-                history_changed = true;
-            }
-
-            if history_changed {
-                list.sort_by(|a, b| {
-                    let pa = a.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
-                    let pb = b.get("playedAt").and_then(Value::as_f64).unwrap_or(0.0);
-                    pb.partial_cmp(&pa).unwrap_or(std::cmp::Ordering::Equal)
-                });
-                list.truncate(100);
-                if store.set(store_keys::HISTORY, json!(list)).is_ok() {
-                    meta.insert(store_keys::HISTORY.to_owned(), max_ts);
-                    changed.push(store_keys::HISTORY.to_owned());
+                    list.truncate(100);
+                    if store.set(store_keys::HISTORY, json!(list)).is_ok() {
+                        meta.insert(store_keys::HISTORY.to_owned(), max_ts);
+                        changed.push(store_keys::HISTORY.to_owned());
+                    }
                 }
             }
-        }
 
+            changed
+        };
         if !changed.is_empty() {
-            save_meta(&self.meta_path, &meta);
+            // PFN-03: a escrita passa pelo mesmo `meta_io` do worker; nunca
+            // gravar direto aqui, ou um snapshot antigo pode reverter o merge.
+            self.meta_dirty.store(true, Ordering::Release);
+            self.flush_meta();
         }
         changed
     }
@@ -1376,6 +1436,12 @@ fn wait_oauth_code(
     }
 }
 
+impl Drop for SyncClient {
+    fn drop(&mut self) {
+        self.flush_meta();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1466,6 +1532,84 @@ mod tests {
         assert!(payload["history"][0].get("track").is_none());
         assert!(payload.get("state").is_none());
         assert!(payload.get("likedTracks").is_none());
+    }
+
+    #[test]
+    fn pending_like_merge_replaces_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ", "9bZkp7q19f0"]))
+            .unwrap();
+        let client = connected_client(dir.path());
+        client.record_like_toggle("dQw4w9WgXcQ", false);
+        let (payload, sent) = client.build_push_payload(&store, true);
+        let liked = payload["liked"].as_array().unwrap();
+        assert_eq!(liked.len(), 2);
+        let first = liked
+            .iter()
+            .find(|x| x["id"] == "dQw4w9WgXcQ")
+            .expect("curtida enviada");
+        assert_eq!(first["deleted"], true);
+        assert_eq!(sent.liked_tracks.len(), 1);
+        assert!(sent.liked_tracks["dQw4w9WgXcQ"].get("track").is_none());
+    }
+
+    #[test]
+    fn meta_updates_are_batched_and_flushed() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        for i in 0..50 {
+            client.mark_local_key_updated(store_keys::THEME, i);
+        }
+        // O worker dorme 250 ms; o flush explícito grava o último valor.
+        client.flush_meta();
+        let meta: HashMap<String, i64> =
+            serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(meta.get(store_keys::THEME), Some(&49));
+    }
+
+    #[test]
+    fn apply_bundle_waits_for_meta_io_and_persists_latest() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path()));
+        let client = Arc::new(SyncClient::open(dir.path()));
+        let held = client.meta_io.lock().unwrap();
+        client.mark_local_key_updated(store_keys::THEME, 1000);
+        let worker_client = Arc::clone(&client);
+        let worker_store = Arc::clone(&store);
+        let handle = std::thread::spawn(move || {
+            worker_client.apply_bundle_to_store(
+                &worker_store,
+                &json!({ "theme": "dark", "themeUpdatedAt": 2000 }),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!handle.is_finished(), "apply precisa esperar o meta_io");
+        drop(held);
+        assert_eq!(handle.join().unwrap(), vec![store_keys::THEME.to_owned()]);
+        // O worker antigo não pode regravar 1000 depois do merge.
+        std::thread::sleep(Duration::from_millis(350));
+        let meta: HashMap<String, i64> =
+            serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(meta.get(store_keys::THEME), Some(&2000));
+    }
+
+    #[test]
+    fn flush_meta_wins_over_stale_worker_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        client.mark_local_key_updated(store_keys::THEME, 1);
+        std::thread::sleep(Duration::from_millis(260));
+        client.mark_local_key_updated(store_keys::THEME, 99);
+        client.flush_meta();
+        std::thread::sleep(Duration::from_millis(350));
+        let meta: HashMap<String, i64> =
+            serde_json::from_slice(&std::fs::read(dir.path().join(SYNC_META_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(meta.get(store_keys::THEME), Some(&99));
     }
 
     fn connected_client(dir: &Path) -> SyncClient {

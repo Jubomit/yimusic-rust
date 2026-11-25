@@ -4,7 +4,7 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, value::RawValue, Value};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -13,8 +13,8 @@ use tauri::{
 use yimusic_core::downloads::{
     candidate_from_url, choose_candidate, content_range_header, download_audio, migration_complete,
     offline_player_html, plan_media_slice, read_slice, safe_file_stem, sanitize_track,
-    stage_library_copy, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
-    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
+    stage_library_copy, DlError, DownloadTrack, Entry, Library, StreamMeta, DEFAULT_QUOTA_GB,
+    GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
@@ -30,12 +30,15 @@ use crate::MAIN_WINDOW;
 type CmdResult<T> = Result<T, AppError>;
 
 pub const STATE_EVENT: &str = "downloads:state";
+/// PFN-02: evento leve de progresso consumido pela UI do Lote 3B.
+/// Shape: `{ queue, totalBytes, downloadedCount }` — sem `tracks`.
+pub const PROGRESS_EVENT: &str = "downloads:progress";
 const WORKER_LABEL: &str = "downloader";
 const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
 const WORKER_IDLE: Duration = Duration::from_secs(15);
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
-const EMIT_EVERY: Duration = Duration::from_millis(120);
+const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 const MIGRATED_MARKER: &str = "downloads-migrated-v1";
 
 #[derive(Clone)]
@@ -169,6 +172,7 @@ fn run_migration(app: &AppHandle, job: MigrationJob) {
         {
             let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
             *d.lib() = Library::open(&job.target);
+            d.library_changed();
             if let Err(e) = std::fs::remove_dir_all(&job.legacy) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     error = format!("biblioteca migrada, mas o legado não foi removido: {e}");
@@ -203,7 +207,7 @@ fn run_migration(app: &AppHandle, job: MigrationJob) {
             d.migrating.store(false, Ordering::Release);
         }
     }
-    d.emit(app, true);
+    d.emit_state(app);
     d.wake.notify_waiters();
 }
 
@@ -239,10 +243,29 @@ struct QueueItem {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DlState {
-    tracks: Vec<PublicTrack>,
+    /// PFN-02: array já serializado e versionado. O emit de progresso reusa os
+    /// bytes em vez de clonar/ordenar/serializar a biblioteca a cada 120 ms.
+    tracks: Arc<Box<RawValue>>,
     queue: Vec<QueueItem>,
     total_bytes: u64,
     migration: MigrationProgress,
+}
+
+struct TrackSnapshot {
+    version: u64,
+    tracks: Arc<Box<RawValue>>,
+    total_bytes: u64,
+    downloaded_count: usize,
+}
+
+/// PFN-02: payload leve emitido a cada ~500 ms durante o progresso.
+/// Não contém a biblioteca (`Vec<Track>`); a UI completa vem de `STATE_EVENT`.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsProgress {
+    queue: Vec<QueueItem>,
+    total_bytes: u64,
+    downloaded_count: usize,
 }
 
 #[derive(Serialize)]
@@ -277,8 +300,11 @@ pub struct Downloads {
     cookie_sig: Mutex<Option<u64>>,
     epoch: AtomicU64,
     token: String,
-    last_emit: Mutex<Option<Instant>>,
-    emit_pending: AtomicBool,
+    last_progress: Mutex<Option<Instant>>,
+    progress_pending: AtomicBool,
+    library_version: AtomicU64,
+    library_snapshot: Mutex<TrackSnapshot>,
+    last_index_flush: Mutex<Instant>,
 }
 
 fn now_ms() -> u64 {
@@ -390,13 +416,52 @@ impl Downloads {
             cookie_sig: Mutex::new(None),
             epoch: AtomicU64::new(0),
             token: player::random_token(),
-            last_emit: Mutex::new(None),
-            emit_pending: AtomicBool::new(false),
+            last_progress: Mutex::new(None),
+            progress_pending: AtomicBool::new(false),
+            library_version: AtomicU64::new(0),
+            library_snapshot: Mutex::new(TrackSnapshot {
+                version: u64::MAX,
+                tracks: Arc::new(RawValue::from_string("[]".into()).expect("array vazio")),
+                total_bytes: 0,
+                downloaded_count: 0,
+            }),
+            last_index_flush: Mutex::new(Instant::now()),
         })
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         self.lib.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// PFN-01: índice em lote; chamado no fim do job/comando.
+    fn flush_library(&self) -> std::io::Result<()> {
+        let result = self.lib().flush();
+        if result.is_ok() {
+            *self
+                .last_index_flush
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        }
+        result
+    }
+
+    /// PFN-01: no máximo uma gravação por segundo durante a fila; `force`
+    /// fecha o lote quando o worker fica ocioso ou no fechamento.
+    fn flush_library_debounced(&self, force: bool) -> std::io::Result<()> {
+        if !self.lib().is_dirty() {
+            return Ok(());
+        }
+        let due = force
+            || self
+                .last_index_flush
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .elapsed()
+                >= Duration::from_secs(1);
+        if !due {
+            return Ok(());
+        }
+        self.flush_library()
     }
 
     /// Escritas na biblioteca só começam se a migração não estiver ativa. O
@@ -423,14 +488,44 @@ impl Downloads {
         self.lib().audio_file(id).is_some()
     }
 
-    pub fn state(&self) -> DlState {
+    fn library_changed(&self) {
+        self.library_version.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn snapshot(&self) -> (Arc<Box<RawValue>>, u64, usize) {
+        let version = self.library_version.load(Ordering::Acquire);
+        let mut cached = self
+            .library_snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if cached.version == version {
+            return (
+                Arc::clone(&cached.tracks),
+                cached.total_bytes,
+                cached.downloaded_count,
+            );
+        }
         let (tracks, total_bytes) = {
             let lib = self.lib();
             (lib.public_tracks(), lib.total_bytes())
         };
+        let downloaded_count = tracks.len();
+        let tracks = Arc::new(
+            serde_json::value::to_raw_value(&tracks)
+                .unwrap_or_else(|_| RawValue::from_string("[]".into()).expect("array JSON vazio")),
+        );
+        *cached = TrackSnapshot {
+            version,
+            tracks: Arc::clone(&tracks),
+            total_bytes,
+            downloaded_count,
+        };
+        (tracks, total_bytes, downloaded_count)
+    }
+
+    fn queue_items(&self) -> Vec<QueueItem> {
         let now = Instant::now();
-        let queue = self
-            .jobs()
+        self.jobs()
             .iter()
             .map(|j| {
                 let retrying = j.retry_at.is_some();
@@ -452,33 +547,55 @@ impl Downloads {
                     }),
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn state(&self) -> DlState {
+        let (tracks, total_bytes, _) = self.snapshot();
         DlState {
             tracks,
-            queue,
+            queue: self.queue_items(),
             total_bytes,
             migration: migration_progress(),
         }
     }
 
-    fn emit(&self, app: &AppHandle, now: bool) {
+    /// PFN-02: `downloads:state` só em mudança estrutural (add/remove/fim de
+    /// job/migração/cota). O progresso usa `emit_progress`.
+    fn emit_state(&self, app: &AppHandle) {
         if app.state::<AppState>().lock().is_locked() {
             return;
         }
-        let mut last = self.last_emit.lock().unwrap_or_else(|e| e.into_inner());
-        let due = last.is_none_or(|t| t.elapsed() >= EMIT_EVERY);
-        if now || due {
+        *self.last_progress.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        self.progress_pending.store(false, Ordering::Relaxed);
+        let _ = app.emit_to(MAIN_WINDOW, STATE_EVENT, self.state());
+    }
+
+    /// PFN-02: payload leve a cada ~500 ms; sem clonar/serializar a biblioteca.
+    fn emit_progress(&self, app: &AppHandle) {
+        if app.state::<AppState>().lock().is_locked() {
+            return;
+        }
+        let mut last = self.last_progress.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
+        if due {
             *last = Some(Instant::now());
             drop(last);
-            self.emit_pending.store(false, Ordering::Relaxed);
-            let _ = app.emit_to(MAIN_WINDOW, STATE_EVENT, self.state());
-        } else if !self.emit_pending.swap(true, Ordering::Relaxed) {
+            self.progress_pending.store(false, Ordering::Relaxed);
+            let (_, total_bytes, downloaded_count) = self.snapshot();
+            let payload = DownloadsProgress {
+                queue: self.queue_items(),
+                total_bytes,
+                downloaded_count,
+            };
+            let _ = app.emit_to(MAIN_WINDOW, PROGRESS_EVENT, payload);
+        } else if !self.progress_pending.swap(true, Ordering::Relaxed) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(EMIT_EVERY).await;
+                tokio::time::sleep(PROGRESS_EVERY).await;
                 let d = app.state::<Downloads>();
-                if d.emit_pending.load(Ordering::Relaxed) {
-                    d.emit(&app, true);
+                if d.progress_pending.load(Ordering::Relaxed) {
+                    d.emit_progress(&app);
                 }
             });
         }
@@ -494,7 +611,26 @@ impl Downloads {
         let protected = [playing.as_str(), active.as_str()];
         let protected: Vec<&str> = protected.into_iter().filter(|s| !s.is_empty()).collect();
         let quota = self.quota_bytes();
-        self.lib().apply_quota(quota, &protected);
+        let removed = {
+            let mut lib = self.lib();
+            let removed = lib.apply_quota(quota, &protected);
+            // PFN-01: cota sem remoção não pode gerar escrita/fsync; o lote do
+            // worker grava o insert pendente no momento certo.
+            if !removed.is_empty() {
+                if let Err(e) = lib.flush() {
+                    tracing::warn!("downloads: falha ao gravar índice após cota: {e}");
+                } else {
+                    *self
+                        .last_index_flush
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                }
+            }
+            removed
+        };
+        if !removed.is_empty() {
+            self.library_changed();
+        }
     }
 
     pub fn enqueue(&self, app: &AppHandle, raw: &[Value]) -> AddResult {
@@ -533,7 +669,7 @@ impl Downloads {
             }
         }
         if added > 0 {
-            self.emit(app, true);
+            self.emit_state(app);
             self.wake.notify_one();
         }
         AddResult {
@@ -560,14 +696,21 @@ impl Downloads {
         } else {
             self.jobs().retain(|j| j.track.id != id);
         }
-        self.emit(app, true);
+        self.emit_state(app);
     }
 
     pub fn remove(&self, app: &AppHandle, id: &str) {
         self.cancel_active_if(id);
         self.jobs().retain(|j| j.track.id != id);
-        self.lib().remove(id);
-        self.emit(app, true);
+        {
+            let mut lib = self.lib();
+            lib.remove(id);
+            if let Err(e) = lib.flush() {
+                tracing::warn!("downloads: falha ao gravar índice ao remover: {e}");
+            }
+        }
+        self.library_changed();
+        self.emit_state(app);
     }
 
     pub fn clear(&self, app: &AppHandle) {
@@ -580,8 +723,15 @@ impl Downloads {
         {
             flag.store(true, Ordering::Relaxed);
         }
-        self.lib().clear();
-        self.emit(app, true);
+        {
+            let mut lib = self.lib();
+            lib.clear();
+            if let Err(e) = lib.flush() {
+                tracing::warn!("downloads: falha ao gravar índice ao limpar: {e}");
+            }
+        }
+        self.library_changed();
+        self.emit_state(app);
     }
 
     fn cancel_active_if(&self, id: &str) {
@@ -608,6 +758,8 @@ impl Downloads {
         {
             flag.store(true, Ordering::Relaxed);
         }
+        // PFN-01: fecha o lote mesmo se o worker for interrompido no meio.
+        let _ = self.flush_library_debounced(true);
         if let Some(w) = app.get_webview_window(WORKER_LABEL) {
             let _ = w.destroy();
         }
@@ -621,7 +773,9 @@ impl Downloads {
         }
         self.stop_worker(app);
         remove_dir_soon(paths::local_dir().join("webview-downloader"));
-        self.lib().wipe()
+        let wiped = self.lib().wipe();
+        self.library_changed();
+        wiped
     }
 
     pub fn lyrics(&self, id: &str) -> Option<LyricsData> {
@@ -688,6 +842,9 @@ impl Downloads {
                     idle_since = Instant::now();
                     continue;
                 }
+                // PFN-01: fila esvaziou (ou só restam retries); fecha o lote
+                // agora, sem esperar os 15 s de WORKER_IDLE.
+                let _ = d.flush_library_debounced(true);
                 let retry_wait = d
                     .jobs()
                     .iter()
@@ -713,7 +870,7 @@ impl Downloads {
                     }
                     None => d.wake.notified().await,
                 }
-                d.emit(&app, true);
+                d.emit_progress(&app);
             }
         });
     }
@@ -723,7 +880,7 @@ impl Downloads {
         *self.active.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((track.id.clone(), cancel.clone()));
         let epoch = self.epoch.load(Ordering::Relaxed);
-        self.emit(app, true);
+        self.emit_state(app);
 
         let main = async {
             let info = self.capture(app, &track.id, &cancel).await?;
@@ -735,7 +892,10 @@ impl Downloads {
         });
 
         if self.epoch.load(Ordering::Relaxed) != epoch {
-            self.lib().remove(&track.id);
+            let mut lib = self.lib();
+            lib.remove(&track.id);
+            let _ = lib.flush();
+            self.library_changed();
         } else {
             match res {
                 Ok((info, bytes)) => {
@@ -781,7 +941,21 @@ impl Downloads {
                         );
                     } else {
                         self.apply_quota(app);
-                        self.jobs().retain(|j| j.track.id != track.id);
+                        let flushed = self.flush_library_debounced(false);
+                        self.library_changed();
+                        if let Err(e) = flushed {
+                            tracing::warn!("downloads: falha ao gravar index.json: {e}");
+                            let mut lib = self.lib();
+                            lib.remove(&track.id);
+                            let _ = lib.flush();
+                            drop(lib);
+                            self.mark_error(
+                                &track.id,
+                                "Não foi possível gravar a biblioteca de downloads.",
+                            );
+                        } else {
+                            self.jobs().retain(|j| j.track.id != track.id);
+                        }
                     }
                 }
                 Err(DlError::Cancelled) => {
@@ -795,7 +969,7 @@ impl Downloads {
             }
         }
         *self.active.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.emit(app, true);
+        self.emit_state(app);
     }
 
     fn discard_extras(&self, id: &str) {
@@ -1009,7 +1183,7 @@ impl Downloads {
             j.received = 0;
             j.progress = 0.0;
         });
-        self.emit(app, true);
+        self.emit_progress(app);
         let clen = info.clen;
         download_audio(&self.http, &info.url, clen, &part, &dest, cancel, |got| {
             self.update_job(&track.id, |j| {
@@ -1018,7 +1192,7 @@ impl Downloads {
                     j.progress = (got as f64 / clen as f64).min(0.99);
                 }
             });
-            self.emit(app, false);
+            self.emit_progress(app);
         })
         .await
     }
@@ -1469,7 +1643,7 @@ pub fn downloads_set_quota(
     let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
     d.quota_gb.store(gb, Ordering::Relaxed);
     d.apply_quota(&app);
-    d.emit(&app, true);
+    d.emit_state(&app);
     Ok(json!({ "applied": true }))
 }
 
@@ -1513,7 +1687,13 @@ pub async fn downloads_export_lyrics(
             let lib = d.lib();
             if lib.write_lyrics(&video_id, &data) {
                 drop(lib);
-                d.lib().set_has_lyrics(&video_id);
+                let mut lib = d.lib();
+                lib.set_has_lyrics(&video_id);
+                if let Err(e) = lib.flush() {
+                    tracing::warn!("downloads: falha ao gravar índice com letras: {e}");
+                }
+                drop(lib);
+                d.library_changed();
             }
             data
         }
@@ -1543,6 +1723,49 @@ pub async fn downloads_export_lyrics(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn progress_payload_has_no_tracks() {
+        let payload = DownloadsProgress {
+            queue: Vec::new(),
+            total_bytes: 3,
+            downloaded_count: 2,
+        };
+        let value = serde_json::to_value(payload).unwrap();
+        assert_eq!(value["totalBytes"], 3);
+        assert_eq!(value["downloadedCount"], 2);
+        assert!(value.get("tracks").is_none());
+        assert!(value["queue"].is_array());
+    }
+
+    #[test]
+    fn serialized_tracks_payload_is_array() {
+        let tracks = vec![yimusic_core::downloads::PublicTrack {
+            id: "dQw4w9WgXcQ".into(),
+            title: "T".into(),
+            artist: "A".into(),
+            artists: Vec::new(),
+            album: String::new(),
+            duration: 1,
+            cover: String::new(),
+            color: String::new(),
+            secondary_color: String::new(),
+            bytes: 1,
+            has_lyrics: false,
+            downloaded_at: 1,
+            offline_ready: true,
+        }];
+        let raw = serde_json::value::to_raw_value(&tracks).unwrap();
+        let state = DlState {
+            tracks: Arc::new(raw),
+            queue: Vec::new(),
+            total_bytes: 1,
+            migration: MigrationProgress::default(),
+        };
+        let value = serde_json::to_value(state).unwrap();
+        assert_eq!(value["tracks"][0]["id"], "dQw4w9WgXcQ");
+        assert_eq!(value["totalBytes"], 1);
+    }
 
     #[test]
     fn video_ids_are_validated() {

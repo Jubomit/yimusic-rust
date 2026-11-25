@@ -1,6 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use image::{imageops::FilterType, ImageReader, Limits};
@@ -8,12 +8,17 @@ use thiserror::Error;
 
 const HUE_BUCKETS: usize = 24;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
-const MAX_SIDE: u32 = 4096;
-const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+/// PFN-04: capa de playlist/álbum não precisa de 4096² para extrair cores.
+const MAX_SIDE: u32 = 1600;
+const MAX_PIXELS: u64 = MAX_SIDE as u64 * MAX_SIDE as u64;
 const CACHE_MAX: usize = 200;
 const NEUTRAL: (&str, &str) = ("#a0a0a0", "#707070");
 
-#[derive(Debug, Error)]
+pub fn is_hex_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[derive(Debug, Error, Clone)]
 pub enum CoverError {
     #[error("capa inválida")]
     InvalidUrl,
@@ -213,9 +218,16 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     Ok(out)
 }
 
+type CoverPair = (String, String);
+type ColorCache = VecDeque<(String, CoverPair)>;
+type ColorWaiters =
+    HashMap<String, Vec<tokio::sync::oneshot::Sender<Result<CoverPair, CoverError>>>>;
+
+#[derive(Clone)]
 pub struct CoverColors {
     http: reqwest::Client,
-    cache: Mutex<VecDeque<(String, (String, String))>>,
+    cache: Arc<Mutex<ColorCache>>,
+    inflight: Arc<Mutex<ColorWaiters>>,
 }
 
 impl CoverColors {
@@ -227,31 +239,89 @@ impl CoverColors {
             .map_err(|e| CoverError::Http(e.to_string()))?;
         Ok(Self {
             http,
-            cache: Mutex::new(VecDeque::new()),
+            cache: Arc::new(Mutex::new(VecDeque::new())),
+            inflight: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    fn cached(&self, url: &str) -> Option<(String, String)> {
+        self.cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(u, _)| u == url)
+            .map(|(_, colors)| colors.clone())
+    }
+
+    fn remember(&self, url: &str, colors: &(String, String)) {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|(u, _)| u != url);
+        if cache.len() >= CACHE_MAX {
+            cache.pop_front();
+        }
+        cache.push_back((url.to_owned(), colors.clone()));
+    }
+
+    /// Cores já conhecidas pelo `Track` (PFN-04): evita rede/decodificação
+    /// quando a UI envia a cor da faixa.
+    pub fn known(&self, url: &str, color: &str, secondary: &str) -> Option<(String, String)> {
+        if !is_hex_color(color) || !is_hex_color(secondary) {
+            return None;
+        }
+        let colors = (color.to_ascii_lowercase(), secondary.to_ascii_lowercase());
+        if is_cover_url(url) {
+            self.remember(url, &colors);
+        }
+        Some(colors)
     }
 
     pub async fn colors(&self, url: &str) -> Result<(String, String), CoverError> {
         if !is_cover_url(url) {
             return Err(CoverError::InvalidUrl);
         }
-        if let Some(hit) = self
-            .cache
+        if let Some(hit) = self.cached(url) {
+            return Ok(hit);
+        }
+        let rx = {
+            let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+            if !inflight.contains_key(url) {
+                inflight.insert(url.to_owned(), Vec::new());
+                let this = self.clone();
+                let key = url.to_owned();
+                tokio::spawn(async move { this.load(key).await });
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            inflight
+                .get_mut(url)
+                .expect("single-flight registrado")
+                .push(tx);
+            rx
+        };
+        rx.await
+            .unwrap_or_else(|_| Err(CoverError::Fetch("capa cancelada".into())))
+    }
+
+    async fn load(&self, url: String) {
+        let result = async {
+            let bytes = fetch_cover(&self.http, &url).await?;
+            let decoded = tokio::task::spawn_blocking(move || colors_from_bytes(&bytes))
+                .await
+                .map_err(|_| CoverError::Decode)?;
+            decoded
+        }
+        .await;
+        if let Ok(colors) = &result {
+            self.remember(&url, colors);
+        }
+        let waiters = self
+            .inflight
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|(u, _)| u == url)
-        {
-            return Ok(hit.1.clone());
+            .remove(&url)
+            .unwrap_or_default();
+        for waiter in waiters {
+            let _ = waiter.send(result.clone());
         }
-        let bytes = fetch_cover(&self.http, url).await?;
-        let colors = colors_from_bytes(&bytes)?;
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.len() >= CACHE_MAX {
-            cache.pop_front();
-        }
-        cache.push_back((url.to_owned(), colors.clone()));
-        Ok(colors)
     }
 }
 
@@ -298,5 +368,21 @@ mod tests {
         let (c1, _) = colors_from_bytes(&png).unwrap();
         assert!(u8::from_str_radix(&c1[5..7], 16).unwrap() > 200, "{c1}");
         assert!(colors_from_bytes(b"not an image").is_err());
+    }
+
+    #[test]
+    fn known_track_colors_skip_network_and_decode() {
+        let covers = CoverColors::new().unwrap();
+        assert_eq!(
+            covers.known(
+                "https://lh3.googleusercontent.com/abc=w544",
+                "#AABBCC",
+                "#112233"
+            ),
+            Some(("#aabbcc".into(), "#112233".into()))
+        );
+        assert!(covers
+            .known("https://lh3.googleusercontent.com/a", "red", "")
+            .is_none());
     }
 }

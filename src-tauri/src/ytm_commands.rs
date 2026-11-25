@@ -476,9 +476,14 @@ pub async fn ytm_cover_color(
     window: WebviewWindow,
     state: State<'_, AppState>,
     url: String,
+    color: Option<String>,
+    secondary_color: Option<String>,
 ) -> CmdResult<CoverColorResult> {
     guard(&window, &state, "ytm_cover_color")?;
-    let (color, secondary_color) = state.ytm.cover_colors(&url).await?;
+    let (color, secondary_color) = state
+        .ytm
+        .cover_colors_or(&url, color.as_deref(), secondary_color.as_deref())
+        .await?;
     Ok(CoverColorResult {
         color,
         secondary_color,
