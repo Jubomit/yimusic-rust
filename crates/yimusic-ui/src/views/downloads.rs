@@ -49,19 +49,18 @@ fn queue_status(item: &QueueItem) -> String {
 
 fn use_online() -> Signal<bool> {
     let mut online = use_signal(|| web_sys::window().is_none_or(|w| w.navigator().on_line()));
-    use_hook(move || {
-        if let Some(w) = web_sys::window() {
-            for (ev, val) in [("online", true), ("offline", false)] {
-                let cb =
-                    wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || online.set(val));
-                let _ = w.add_event_listener_with_callback(
-                    ev,
-                    wasm_bindgen::JsCast::unchecked_ref(cb.as_ref()),
-                );
-                cb.forget();
-            }
-        }
+    // Listeners removidos no unmount: com `forget()` cada visita à aba deixava
+    // dois closures presos à window escrevendo em um signal já descartado.
+    let listeners = use_hook(|| {
+        let ls: Vec<crate::dom::Listener> = [("online", true), ("offline", false)]
+            .into_iter()
+            .filter_map(|(ev, val)| {
+                crate::dom::Listener::window(ev, false, move |_| online.set(val))
+            })
+            .collect();
+        Rc::new(std::cell::RefCell::new(ls))
     });
+    use_drop(move || listeners.borrow_mut().clear());
     online
 }
 
