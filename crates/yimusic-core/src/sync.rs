@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +32,41 @@ pub const MAX_SYNC_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_SYNC_LIKED_ITEMS: usize = 5_000;
 pub const MAX_SYNC_LIKED_IDS: usize = 10_000;
 pub const MAX_SYNC_HISTORY_ITEMS: usize = 2_000;
+
+// Limites e formatos espelham `react/web/server/sync-service.mjs` (protocolo 2).
+// Um único item fora do contrato faz o servidor recusar o lote inteiro com 422.
+const MAX_LIKED: usize = MAX_SYNC_LIKED_IDS;
+const MAX_HISTORY: usize = 100;
+const MAX_PLAYLISTS: usize = 200;
+const MAX_TRACKS: usize = 2_000;
+const SYNC_THEMES: [&str; 5] = ["light", "dark", "auto", "oled", "sunset"];
+
+fn is_video_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn is_playlist_id(id: &str) -> bool {
+    (2..=80).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':' || b == b'-')
+}
+
+fn liked_ids(value: Option<&Value>) -> HashSet<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 async fn limited_json(res: reqwest::Response) -> Result<Value, AppError> {
     if let Some(len) = res.content_length() {
@@ -102,6 +137,9 @@ pub struct SyncClient {
     playlist_epochs: Mutex<HashMap<String, u64>>,
     mutations: AtomicU64,
     synced: AtomicU64,
+    /// `serverTime - relógio local` medido na última resposta. O servidor recusa
+    /// datas mais de 5 min no futuro; um relógio adiantado travaria o sync.
+    clock_skew_ms: AtomicI64,
     sync_gate: tokio::sync::Mutex<()>,
     oauth_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
@@ -299,6 +337,7 @@ impl SyncClient {
             playlist_epochs: Mutex::new(HashMap::new()),
             mutations: AtomicU64::new(0),
             synced: AtomicU64::new(0),
+            clock_skew_ms: AtomicI64::new(0),
             sync_gate: tokio::sync::Mutex::new(()),
             oauth_cancel: Mutex::new(None),
         }
@@ -350,6 +389,21 @@ impl SyncClient {
     fn reset_dirty(&self) {
         self.mutations.store(0, Ordering::Relaxed);
         self.synced.store(0, Ordering::Relaxed);
+    }
+
+    fn note_server_time(&self, bundle: &Value) {
+        if let Some(server) = bundle.get("serverTime").and_then(Value::as_i64) {
+            if server > 0 {
+                self.clock_skew_ms
+                    .store(server - now_ms(), Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Data no relógio do servidor, nunca no futuro dele e sempre > 0.
+    fn server_clamp(&self, ts: i64) -> i64 {
+        let server_now = now_ms() + self.clock_skew_ms.load(Ordering::Relaxed);
+        ts.clamp(1, server_now.max(1))
     }
 
     fn has_pending(&self) -> bool {
@@ -430,6 +484,61 @@ impl SyncClient {
             self.mark_mutated();
         }
     }
+
+    /// Mudança local vinda do store. Para `liked`, registra cada curtida
+    /// adicionada/removida com a própria data: o push nunca reenvia a lista
+    /// inteira com uma data nova (isso ressuscitava curtidas removidas em
+    /// outro aparelho).
+    pub fn record_local_change(&self, key: &str, old: Option<&Value>, new: Option<&Value>) {
+        let now = now_ms();
+        if key == store_keys::LIKED && self.is_connected() {
+            let before = liked_ids(old);
+            let after = liked_ids(new);
+            let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            for id in after.difference(&before) {
+                meta.insert(format!("liked:{id}"), now);
+                p.liked_tracks.insert(
+                    id.clone(),
+                    json!({ "id": id, "likedAt": now, "updatedAt": now, "deleted": false }),
+                );
+            }
+            for id in before.difference(&after) {
+                meta.insert(format!("liked:{id}"), now);
+                p.liked_tracks.insert(
+                    id.clone(),
+                    json!({ "id": id, "updatedAt": now, "deleted": true }),
+                );
+            }
+        }
+        self.mark_local_key_updated(key, now);
+    }
+
+    /// Primeira conexão com servidor que já tem dados: curtidas locais que a
+    /// nuvem nunca viu entram na fila (pull-first, sem perder o que era só local).
+    fn enqueue_unknown_local_likes(&self, store: &Store) {
+        let local = liked_ids(store.get(store_keys::LIKED).as_ref());
+        let now = now_ms();
+        let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queued = false;
+        for id in local {
+            if meta.contains_key(&format!("liked:{id}")) || p.liked_tracks.contains_key(&id) {
+                continue;
+            }
+            p.liked_tracks.insert(
+                id.clone(),
+                json!({ "id": id, "likedAt": now, "updatedAt": now, "deleted": false }),
+            );
+            queued = true;
+        }
+        drop(p);
+        drop(meta);
+        if queued {
+            self.mark_mutated();
+        }
+    }
+
     pub fn record_liked_snapshot(&self, tracks: &[Track]) {
         if !self.is_connected() {
             return;
@@ -691,81 +800,66 @@ impl SyncClient {
         &self,
         store: &Store,
         include_snapshots: bool,
+        bootstrap: bool,
     ) -> (Value, PendingSnapshots) {
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let now = now_ms();
-        let theme = store
-            .get(store_keys::THEME)
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_else(|| "auto".to_owned());
         let theme_ts = meta.get(store_keys::THEME).copied().unwrap_or(1);
         let liked_ts = meta.get(store_keys::LIKED).copied().unwrap_or(1);
-        let history_ts = meta.get(store_keys::HISTORY).copied().unwrap_or(1);
 
-        let mut liked_by_id: HashMap<String, Value> = HashMap::new();
-        if let Some(list) = store
-            .get(store_keys::LIKED)
-            .and_then(|v| v.as_array().cloned())
+        let mut payload = serde_json::Map::new();
+        if let Some(theme) = store
+            .get(store_keys::THEME)
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .filter(|t| SYNC_THEMES.contains(&t.as_str()))
         {
-            for id in list.into_iter().take(10_000) {
-                let Some(id) = id.as_str() else { continue };
-                if id.is_empty() {
-                    continue;
-                }
-                liked_by_id.insert(
-                    id.to_owned(),
-                    json!({
-                        "id": id,
-                        "likedAt": liked_ts,
-                        "updatedAt": liked_ts,
-                        "deleted": false
-                    }),
-                );
-            }
+            payload.insert(
+                "theme".into(),
+                json!({ "value": theme, "updatedAt": self.server_clamp(theme_ts) }),
+            );
         }
 
+        // Histórico: a data de cada item é o próprio `playedAt`. Assim o
+        // "limpar histórico" de outro aparelho (tombstone com data do servidor)
+        // não é desfeito por um push de reproduções antigas.
+        let mut seen_history = HashSet::new();
         let history: Vec<Value> = store
             .get(store_keys::HISTORY)
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
             .into_iter()
-            .take(100)
             .filter_map(|item| {
                 let id = item.get("id")?.as_str()?.to_owned();
-                if id.is_empty() {
+                if !is_video_id(&id) || !seen_history.insert(id.clone()) {
                     return None;
                 }
                 let played_at = item
                     .get("playedAt")
                     .or_else(|| item.get("played_at"))
                     .and_then(Value::as_f64)
-                    .unwrap_or(now as f64);
-                let position = item.get("position").and_then(Value::as_f64).unwrap_or(0.0);
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|v| v as i64)
+                    .unwrap_or(now);
+                let played_at = self.server_clamp(played_at);
+                let position = item
+                    .get("position")
+                    .and_then(Value::as_f64)
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .unwrap_or(0.0);
                 Some(json!({
                     "id": id,
                     "playedAt": played_at,
                     "position": position,
-                    "updatedAt": history_ts
+                    "updatedAt": played_at
                 }))
             })
+            .take(MAX_HISTORY)
             .collect();
-
-        let mut payload = serde_json::Map::new();
-        payload.insert(
-            "theme".into(),
-            json!({ "value": theme, "updatedAt": theme_ts }),
-        );
-        if !liked_by_id.is_empty() {
-            payload.insert(
-                "liked".into(),
-                Value::Array(liked_by_id.values().cloned().collect()),
-            );
-        }
         if !history.is_empty() {
             payload.insert("history".into(), Value::Array(history));
         }
 
-        let sent = if include_snapshots {
+        let mut sent = if include_snapshots {
             self.pending
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -773,69 +867,116 @@ impl SyncClient {
         } else {
             PendingSnapshots::default()
         };
-        if !sent.liked_tracks.is_empty() {
-            // SYN-14: merge por HashMap (O(k+n)) em vez de `retain` por item.
-            let mut merged = liked_by_id;
-            for (id, item) in &sent.liked_tracks {
-                merged.insert(
-                    id.clone(),
-                    json!({
-                        "id": id,
-                        "likedAt": item.get("likedAt").and_then(Value::as_i64).unwrap_or(now),
-                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                        "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
-                    }),
-                );
+
+        // Curtidas: pendentes primeiro (têm prioridade e datas próprias).
+        let mut liked: Vec<Value> = Vec::new();
+        let mut liked_seen: HashSet<String> = HashSet::new();
+        let mut liked_ids_sent: HashSet<String> = HashSet::new();
+        for (id, item) in &sent.liked_tracks {
+            if liked.len() >= MAX_LIKED {
+                break;
             }
-            if !merged.is_empty() {
-                let mut list: Vec<Value> = merged.into_values().collect();
-                list.sort_by_key(|x| x.get("id").and_then(Value::as_str).unwrap_or("").to_owned());
-                list.truncate(10_000);
-                payload.insert("liked".into(), Value::Array(list));
+            if !is_video_id(id) {
+                // Nunca seria aceito: some da fila junto com o ack.
+                liked_ids_sent.insert(id.clone());
+                continue;
+            }
+            let updated =
+                self.server_clamp(item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now));
+            let liked_at = self.server_clamp(
+                item.get("likedAt")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(updated),
+            );
+            liked.push(json!({
+                "id": id,
+                "likedAt": liked_at,
+                "updatedAt": updated,
+                "deleted": item.get("deleted").and_then(Value::as_bool).unwrap_or(false)
+            }));
+            liked_seen.insert(id.clone());
+            liked_ids_sent.insert(id.clone());
+        }
+        if bootstrap {
+            let ts = self.server_clamp(liked_ts);
+            if let Some(list) = store
+                .get(store_keys::LIKED)
+                .and_then(|v| v.as_array().cloned())
+            {
+                for id in list.iter().filter_map(Value::as_str) {
+                    if liked.len() >= MAX_LIKED {
+                        break;
+                    }
+                    if !is_video_id(id) || !liked_seen.insert(id.to_owned()) {
+                        continue;
+                    }
+                    liked.push(json!({
+                        "id": id,
+                        "likedAt": ts,
+                        "updatedAt": ts,
+                        "deleted": false
+                    }));
+                }
             }
         }
-        if !sent.playlists.is_empty() {
-            let mut list = Vec::new();
-            for (id, item) in &sent.playlists {
-                if item
-                    .get("deleted")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                {
-                    list.push(json!({
-                        "id": id,
-                        "deleted": true,
-                        "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
-                    }));
-                    continue;
-                }
-                let track_ids: Vec<String> = item
-                    .get("tracks")
-                    .and_then(Value::as_array)
-                    .map(|tracks| {
-                        tracks
-                            .iter()
-                            .filter_map(|t| t.get("id").and_then(Value::as_str).map(str::to_owned))
-                            .take(2000)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if track_ids.is_empty() {
-                    continue;
-                }
-                list.push(json!({
-                    "id": id,
-                    "kind": item.get("kind").and_then(Value::as_str).unwrap_or("saved"),
-                    "private": false,
-                    "trackIds": track_ids,
-                    "sourceUpdatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now),
-                    "updatedAt": item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now)
-                }));
+        sent.liked_tracks
+            .retain(|id, _| liked_ids_sent.contains(id));
+        if !liked.is_empty() {
+            payload.insert("liked".into(), Value::Array(liked));
+        }
+
+        let mut playlists = Vec::new();
+        let mut playlist_ids_sent: HashSet<String> = HashSet::new();
+        for (id, item) in &sent.playlists {
+            if playlists.len() >= MAX_PLAYLISTS {
+                break;
             }
-            if !list.is_empty() {
-                list.truncate(200);
-                payload.insert("playlists".into(), Value::Array(list));
+            if !is_playlist_id(id) {
+                playlist_ids_sent.insert(id.clone());
+                continue;
             }
+            let updated =
+                self.server_clamp(item.get("updatedAt").and_then(Value::as_i64).unwrap_or(now));
+            if item
+                .get("deleted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                playlists.push(json!({ "id": id, "deleted": true, "updatedAt": updated }));
+                playlist_ids_sent.insert(id.clone());
+                continue;
+            }
+            let track_ids: Vec<String> = item
+                .get("tracks")
+                .and_then(Value::as_array)
+                .map(|tracks| {
+                    tracks
+                        .iter()
+                        .filter_map(|t| t.get("id").and_then(Value::as_str))
+                        .filter(|t| is_video_id(t))
+                        .map(str::to_owned)
+                        .take(MAX_TRACKS)
+                        .collect()
+                })
+                .unwrap_or_default();
+            playlist_ids_sent.insert(id.clone());
+            if track_ids.is_empty() {
+                continue;
+            }
+            playlists.push(json!({
+                "id": id,
+                "kind": item.get("kind").and_then(Value::as_str).unwrap_or("saved"),
+                "private": false,
+                "trackIds": track_ids,
+                "sourceUpdatedAt": updated,
+                "updatedAt": updated
+            }));
+        }
+        // Playlists que não couberam ficam na fila para o próximo sync.
+        sent.playlists
+            .retain(|id, _| playlist_ids_sent.contains(id));
+        if !playlists.is_empty() {
+            payload.insert("playlists".into(), Value::Array(playlists));
         }
         (Value::Object(payload), sent)
     }
@@ -885,7 +1026,7 @@ impl SyncClient {
                     let Some(id) = item.get("id").and_then(Value::as_str) else {
                         continue;
                     };
-                    if id.is_empty() || id.len() > 32 {
+                    if !is_video_id(id) {
                         continue;
                     }
                     let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -931,7 +1072,7 @@ impl SyncClient {
                     let Some(id) = item.get("id").and_then(Value::as_str) else {
                         continue;
                     };
-                    if id.is_empty() || id.len() > 32 {
+                    if !is_video_id(id) {
                         continue;
                     }
                     let ts = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
@@ -1287,8 +1428,10 @@ impl SyncClient {
                 ));
             }
             let bundle = limited_json(res).await?;
+            self.note_server_time(&bundle);
             if bundle_has_data(&bundle) {
                 let changed_keys = self.apply_bundle_to_store(store, &bundle);
+                self.enqueue_unknown_local_likes(store);
                 if !self.has_pending() {
                     self.mark_synced(generation);
                 }
@@ -1301,7 +1444,8 @@ impl SyncClient {
             }
         }
 
-        let (payload, sent) = self.build_push_payload(store, true);
+        // Só chega aqui na primeira conexão se o servidor estava vazio.
+        let (payload, sent) = self.build_push_payload(store, true, first);
         let res = self
             .http
             .post(format!("{server_url}/v2/sync"))
@@ -1318,14 +1462,34 @@ impl SyncClient {
                 "Sessão de sincronização expirada. Conecte novamente.",
             ));
         }
-        if !res.status().is_success() {
+        if !res.status().is_success() && res.status() != reqwest::StatusCode::UNPROCESSABLE_ENTITY {
             return Err(AppError::new(
                 "sync",
                 format!("Servidor de sincronização respondeu HTTP {}.", res.status()),
             ));
         }
+        if res.status() == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            // O lote foi recusado por inteiro. Reenviar o mesmo lote travaria o
+            // sync para sempre: descarta o que foi enviado e segue.
+            let detail = res
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_default();
+            tracing::warn!("sync: servidor recusou o lote (422) {detail}");
+            self.ack_pending(&sent);
+            self.mark_synced(generation);
+            return Err(AppError::new(
+                "sync_invalid",
+                format!("Servidor recusou os dados de sincronização. {detail}")
+                    .trim_end()
+                    .to_owned(),
+            ));
+        }
 
         let bundle = limited_json(res).await?;
+        self.note_server_time(&bundle);
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.ack_pending(&sent);
         self.mark_synced(generation);
@@ -1523,7 +1687,7 @@ mod tests {
         client.mark_local_key_updated(store_keys::LIKED, 2000);
         client.mark_local_key_updated(store_keys::HISTORY, 3000);
 
-        let (payload, _sent) = client.build_push_payload(&store, true);
+        let (payload, _sent) = client.build_push_payload(&store, true, true);
         assert_eq!(payload["theme"]["value"], "dark");
         assert_eq!(payload["liked"][0]["id"], "dQw4w9WgXcQ");
         assert!(payload["liked"][0].get("track").is_none());
@@ -1543,16 +1707,180 @@ mod tests {
             .unwrap();
         let client = connected_client(dir.path());
         client.record_like_toggle("dQw4w9WgXcQ", false);
-        let (payload, sent) = client.build_push_payload(&store, true);
+        let (payload, sent) = client.build_push_payload(&store, true, false);
         let liked = payload["liked"].as_array().unwrap();
-        assert_eq!(liked.len(), 2);
-        let first = liked
-            .iter()
-            .find(|x| x["id"] == "dQw4w9WgXcQ")
-            .expect("curtida enviada");
-        assert_eq!(first["deleted"], true);
+        // Push normal manda só a mudança pendente; a lista inteira local não
+        // ressuscita uma curtida removida em outro aparelho.
+        assert_eq!(liked.len(), 1);
+        assert_eq!(liked[0]["id"], "dQw4w9WgXcQ");
+        assert_eq!(liked[0]["deleted"], true);
         assert_eq!(sent.liked_tracks.len(), 1);
         assert!(sent.liked_tracks["dQw4w9WgXcQ"].get("track").is_none());
+        // Já o bootstrap (servidor vazio) sobe a lista inteira.
+        let (payload, _) = client.build_push_payload(&store, true, true);
+        assert_eq!(payload["liked"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn regular_push_never_resends_whole_liked_list() {
+        // Aparelho B tem X na lista local e uma data de lista nova. Se reenviasse
+        // a lista inteira, X voltaria na nuvem depois de descurtido no aparelho A.
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ", "9bZkp7q19f0"]))
+            .unwrap();
+        let client = connected_client(dir.path());
+        client.mark_local_key_updated(store_keys::LIKED, now_ms());
+        client.record_local_change(
+            store_keys::LIKED,
+            Some(&json!(["dQw4w9WgXcQ"])),
+            Some(&json!(["dQw4w9WgXcQ", "9bZkp7q19f0"])),
+        );
+        let (payload, _) = client.build_push_payload(&store, true, false);
+        let liked = payload["liked"].as_array().unwrap();
+        assert_eq!(liked.len(), 1);
+        assert_eq!(liked[0]["id"], "9bZkp7q19f0");
+
+        // Na primeira conexão com servidor vazio, a lista inteira sobe.
+        let (payload, _) = client.build_push_payload(&store, true, true);
+        assert_eq!(payload["liked"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn local_liked_diff_queues_adds_and_tombstones() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        client.record_local_change(
+            store_keys::LIKED,
+            Some(&json!(["dQw4w9WgXcQ"])),
+            Some(&json!(["9bZkp7q19f0"])),
+        );
+        let p = client.pending.lock().unwrap();
+        assert_eq!(p.liked_tracks["dQw4w9WgXcQ"]["deleted"], true);
+        assert_eq!(p.liked_tracks["9bZkp7q19f0"]["deleted"], false);
+        drop(p);
+        assert!(client.is_dirty());
+        // Remoto mais antigo que a mudança local não sobrescreve.
+        let store = Store::open(dir.path());
+        store
+            .set(store_keys::LIKED, json!(["9bZkp7q19f0"]))
+            .unwrap();
+        client.apply_bundle_to_store(
+            &store,
+            &json!({ "liked": [{ "id": "dQw4w9WgXcQ", "deleted": false, "updatedAt": 1000 }] }),
+        );
+        assert_eq!(store.get(store_keys::LIKED), Some(json!(["9bZkp7q19f0"])));
+    }
+
+    #[test]
+    fn payload_follows_server_contract() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store
+            .set(
+                store_keys::HISTORY,
+                json!([
+                    { "id": "local-file", "playedAt": 1000.0 },
+                    { "id": "9bZkp7q19f0", "playedAt": 9.0e15 },
+                    { "id": "9bZkp7q19f0", "playedAt": 1000.0 }
+                ]),
+            )
+            .unwrap();
+        let client = connected_client(dir.path());
+        client.record_like_toggle("curto", true);
+        client.record_like_toggle("dQw4w9WgXcQ", true);
+        {
+            let mut p = client.pending.lock().unwrap();
+            p.playlists.insert(
+                "id com espaço".into(),
+                json!({ "id": "id com espaço", "updatedAt": 1000, "tracks": [{ "id": "dQw4w9WgXcQ" }] }),
+            );
+            p.playlists.insert(
+                "PL123".into(),
+                json!({ "id": "PL123", "kind": "playlist", "updatedAt": 9.0e15 as i64,
+                        "tracks": [{ "id": "dQw4w9WgXcQ" }, { "id": "x" }] }),
+            );
+        }
+        let (payload, sent) = client.build_push_payload(&store, true, false);
+        let limit = now_ms() + 1_000;
+
+        assert!(
+            payload.get("theme").is_none(),
+            "sem tema local, nada de tema"
+        );
+        let history = payload["history"].as_array().unwrap();
+        assert_eq!(history.len(), 1);
+        assert!(history[0]["playedAt"].as_i64().unwrap() <= limit);
+        assert_eq!(history[0]["updatedAt"], history[0]["playedAt"]);
+
+        let liked = payload["liked"].as_array().unwrap();
+        assert_eq!(liked.len(), 1);
+        assert_eq!(liked[0]["id"], "dQw4w9WgXcQ");
+
+        let playlists = payload["playlists"].as_array().unwrap();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0]["trackIds"], json!(["dQw4w9WgXcQ"]));
+        assert!(playlists[0]["updatedAt"].as_i64().unwrap() <= limit);
+
+        // Itens inválidos saem da fila no ack em vez de travar o sync.
+        client.ack_pending(&sent);
+        let p = client.pending.lock().unwrap();
+        assert!(p.liked_tracks.is_empty());
+        assert!(p.playlists.is_empty());
+    }
+
+    #[test]
+    fn clock_skew_clamps_future_dates() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        // Relógio local 10 min adiantado em relação ao servidor.
+        client.note_server_time(&json!({ "serverTime": now_ms() - 600_000 }));
+        let clamped = client.server_clamp(now_ms());
+        assert!(clamped <= now_ms() - 590_000);
+        assert_eq!(client.server_clamp(0), 1);
+    }
+
+    #[test]
+    fn playlists_over_limit_stay_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let client = connected_client(dir.path());
+        {
+            let mut p = client.pending.lock().unwrap();
+            for i in 0..(MAX_PLAYLISTS + 5) {
+                let id = format!("PL{i:04}");
+                p.playlists.insert(
+                    id.clone(),
+                    json!({ "id": id, "updatedAt": 1000, "tracks": [{ "id": "dQw4w9WgXcQ" }] }),
+                );
+            }
+        }
+        let (payload, sent) = client.build_push_payload(&store, true, false);
+        assert_eq!(
+            payload["playlists"].as_array().unwrap().len(),
+            MAX_PLAYLISTS
+        );
+        client.ack_pending(&sent);
+        assert_eq!(client.pending.lock().unwrap().playlists.len(), 5);
+    }
+
+    #[test]
+    fn first_pull_queues_likes_the_cloud_never_saw() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        store
+            .set(store_keys::LIKED, json!(["dQw4w9WgXcQ", "9bZkp7q19f0"]))
+            .unwrap();
+        let client = connected_client(dir.path());
+        client.apply_bundle_to_store(
+            &store,
+            &json!({ "liked": [{ "id": "dQw4w9WgXcQ", "deleted": true, "updatedAt": 5000 }] }),
+        );
+        client.enqueue_unknown_local_likes(&store);
+        let p = client.pending.lock().unwrap();
+        assert_eq!(p.liked_tracks.len(), 1);
+        assert!(p.liked_tracks.contains_key("9bZkp7q19f0"));
     }
 
     #[test]
@@ -1692,7 +2020,7 @@ mod tests {
         let store = Store::open(dir.path());
         let client = connected_client(dir.path());
         client.record_like_toggle("dQw4w9WgXcQ", true);
-        let (payload, sent) = client.build_push_payload(&store, true);
+        let (payload, sent) = client.build_push_payload(&store, true, false);
         assert_eq!(payload["liked"][0]["id"], "dQw4w9WgXcQ");
         // Mutação durante o voo não pode ser apagada pelo ack.
         client.record_like_toggle("9bZkp7q19f0", true);

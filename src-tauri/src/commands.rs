@@ -238,13 +238,14 @@ pub fn store_set(
     value: Value,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    let changed = state.store.get(&key).as_ref() != Some(&value);
-    state.store.set(&key, value).map_err(store_err)?;
-    if changed {
-        state
-            .sync
-            .mark_local_key_updated(&key, yimusic_core::sync::now_ms());
+    let old = state.store.get(&key);
+    if old.as_ref() == Some(&value) {
+        return Ok(());
     }
+    state.store.set(&key, value.clone()).map_err(store_err)?;
+    state
+        .sync
+        .record_local_change(&key, old.as_ref(), Some(&value));
     Ok(())
 }
 
@@ -255,10 +256,9 @@ pub fn store_remove(
     key: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
+    let old = state.store.get(&key);
     state.store.remove(&key).map_err(store_err)?;
-    state
-        .sync
-        .mark_local_key_updated(&key, yimusic_core::sync::now_ms());
+    state.sync.record_local_change(&key, old.as_ref(), None);
     Ok(())
 }
 
