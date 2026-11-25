@@ -18,34 +18,75 @@ pub struct RemoveAction {
     pub removed_video_id: Option<String>,
 }
 
-pub fn find_remove_action(v: &Value) -> Option<RemoveAction> {
-    fn walk(v: &Value, depth: usize) -> Option<RemoveAction> {
+/// Procura a ação de remoção da faixa `video_id` dentro do menu da entrada.
+/// A ação só é aceita quando o `playlistId` do payload confere com a playlist
+/// aberta (quando conhecido) e o `removedVideoId` é exatamente a faixa lida:
+/// menus com "remover de outra playlist" não podem vazar `setVideoId` alheio.
+pub fn find_remove_action(
+    v: &Value,
+    playlist_id: Option<&str>,
+    video_id: &str,
+) -> Option<RemoveAction> {
+    fn plausible_playlist_id(id: &str) -> bool {
+        !id.is_empty()
+            && id.len() <= 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    }
+    fn walk(
+        v: &Value,
+        playlist_id: Option<&str>,
+        video_id: &str,
+        depth: usize,
+        inherited_owner: Option<&str>,
+    ) -> Option<RemoveAction> {
         if depth > 12 {
             return None;
         }
         match v {
-            Value::Array(list) => list.iter().find_map(|x| walk(x, depth + 1)),
+            Value::Array(list) => list
+                .iter()
+                .find_map(|x| walk(x, playlist_id, video_id, depth + 1, inherited_owner)),
             Value::Object(map) => {
+                let own_owner = map
+                    .get("playlistId")
+                    .and_then(Value::as_str)
+                    .filter(|id| plausible_playlist_id(id))
+                    .or_else(|| {
+                        map.get("playlistEditEndpoint")
+                            .and_then(|e| e.get("playlistId"))
+                            .and_then(Value::as_str)
+                            .filter(|id| plausible_playlist_id(id))
+                    })
+                    .or(inherited_owner);
                 if map.get("action").and_then(Value::as_str) == Some("ACTION_REMOVE_VIDEO") {
                     let set = map.get("setVideoId").and_then(Value::as_str).unwrap_or("");
-                    if is_set_video_id(set) {
-                        let removed = map
-                            .get("removedVideoId")
-                            .and_then(Value::as_str)
-                            .filter(|id| is_video_id(id))
-                            .map(str::to_owned);
+                    let removed = map
+                        .get("removedVideoId")
+                        .and_then(Value::as_str)
+                        .filter(|id| is_video_id(id));
+                    let owner_ok = match (playlist_id, own_owner) {
+                        (Some(expected), Some(found)) => {
+                            found == expected || found.strip_prefix("VL") == Some(expected)
+                        }
+                        (Some(_), None) => false,
+                        (None, _) => true,
+                    };
+                    if is_set_video_id(set) && removed == Some(video_id) && owner_ok {
                         return Some(RemoveAction {
                             set_video_id: set.to_owned(),
-                            removed_video_id: removed,
+                            removed_video_id: Some(video_id.to_owned()),
                         });
                     }
                 }
-                map.values().find_map(|x| walk(x, depth + 1))
+                map.values()
+                    .find_map(|x| walk(x, playlist_id, video_id, depth + 1, own_owner))
             }
             _ => None,
         }
     }
-    walk(v, 0)
+    walk(v, playlist_id, video_id, 0, None)
 }
 
 #[derive(Debug, Clone)]
@@ -212,27 +253,70 @@ mod tests {
             { "playlistId": "PLx", "actions": [{ "action": "ACTION_REMOVE_VIDEO", "setVideoId": "56B44F6D10557CC6", "removedVideoId": A }] }
         ]);
         assert_eq!(
-            find_remove_action(&payloads),
+            find_remove_action(&payloads, Some("PLx"), A),
             Some(RemoveAction {
                 set_video_id: "56B44F6D10557CC6".into(),
                 removed_video_id: Some(A.into())
             })
         );
         assert_eq!(
-            find_remove_action(&json!([{ "videoId": A }, null, "x"])),
+            find_remove_action(&json!([{ "videoId": A }, null, "x"]), None, A),
             None
         );
         assert_eq!(
             find_remove_action(
-                &json!([{ "action": "ACTION_REMOVE_VIDEO", "setVideoId": "a b<script>" }])
+                &json!([{ "action": "ACTION_REMOVE_VIDEO", "setVideoId": "a b<script>" }]),
+                None,
+                A
             ),
             None
         );
-        let mut deep = json!({ "action": "ACTION_REMOVE_VIDEO", "setVideoId": "S1" });
+        let mut deep = json!({ "action": "ACTION_REMOVE_VIDEO", "setVideoId": "S1", "removedVideoId": A, "playlistId": "PLx" });
         for _ in 0..50 {
             deep = json!({ "x": deep });
         }
-        assert_eq!(find_remove_action(&deep), None);
+        assert_eq!(find_remove_action(&deep, None, A), None);
+    }
+
+    #[test]
+    fn remove_action_must_match_playlist_and_video() {
+        let wrong_video = json!([{
+            "action": "ACTION_REMOVE_VIDEO",
+            "setVideoId": "S1",
+            "removedVideoId": B,
+            "playlistId": "PLx"
+        }]);
+        assert_eq!(find_remove_action(&wrong_video, Some("PLx"), A), None);
+
+        let wrong_playlist = json!([{
+            "action": "ACTION_REMOVE_VIDEO",
+            "setVideoId": "S1",
+            "removedVideoId": A,
+            "playlistId": "PLother"
+        }]);
+        assert_eq!(find_remove_action(&wrong_playlist, Some("PLx"), A), None);
+        assert_eq!(
+            find_remove_action(&wrong_playlist, None, A).map(|r| r.set_video_id),
+            Some("S1".into())
+        );
+
+        let nested = json!({ "menu": { "items": [{
+            "action": "ACTION_REMOVE_VIDEO",
+            "setVideoId": "SAFE",
+            "removedVideoId": A,
+            "playlistId": "VLPLx"
+        }]}});
+        assert_eq!(
+            find_remove_action(&nested, Some("PLx"), A).map(|r| r.set_video_id),
+            Some("SAFE".into())
+        );
+
+        let no_owner = json!([{
+            "action": "ACTION_REMOVE_VIDEO",
+            "setVideoId": "S1",
+            "removedVideoId": A
+        }]);
+        assert_eq!(find_remove_action(&no_owner, Some("PLx"), A), None);
     }
 
     #[test]

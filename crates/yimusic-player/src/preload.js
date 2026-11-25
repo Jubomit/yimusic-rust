@@ -10,7 +10,12 @@
   const ipc = window.__TAURI_INTERNALS__;
   if (!ipc || typeof ipc.invoke !== "function") return;
   const invoke = ipc.invoke.bind(ipc);
-  const send = (cmd, args) => invoke(cmd, args).catch(() => {});
+  const encoder = new TextEncoder();
+  // Corpo binário: o Tauri entrega InvokeBody::Raw sem passar pelo parser JSON.
+  const sendRaw = (cmd, value, max) => {
+    const data = encoder.encode(JSON.stringify(value));
+    return data.length <= max ? invoke(cmd, data).catch(() => {}) : Promise.resolve();
+  };
 
   const origAdd = EventTarget.prototype.addEventListener;
   EventTarget.prototype.addEventListener = function (type, ...rest) {
@@ -121,18 +126,16 @@
     if (!video || hijacked || preloaded) return;
     lockDuration();
     const atEnd = silenced && endedSent && songDuration > 0;
-    send("player_state", {
-      state: {
-        videoId: expectedId,
-        playing: !video.paused && !video.ended,
-        currentTime: atEnd ? songDuration : Number.isFinite(video.currentTime) ? Math.min(video.currentTime, songDuration || Infinity) : 0,
-        duration: songDuration || (Number.isFinite(video.duration) ? video.duration : 0),
-        buffering: !video.paused && video.readyState < 3,
-        ad: isAd(),
-        ended: false,
-        ...extra
-      }
-    });
+    sendRaw("player_state", {
+      videoId: expectedId,
+      playing: !video.paused && !video.ended,
+      currentTime: atEnd ? songDuration : Number.isFinite(video.currentTime) ? Math.min(video.currentTime, songDuration || Infinity) : 0,
+      duration: songDuration || (Number.isFinite(video.duration) ? video.duration : 0),
+      buffering: !video.paused && video.readyState < 3,
+      ad: isAd(),
+      ended: false,
+      ...extra
+    }, 4096);
   }
 
   const graphOk = () => !!(ctx && volGain && endGain && video && routed.has(video));
@@ -432,7 +435,7 @@
     if (!analyser || !video || video.paused || preloaded) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(data);
-    send("player_spectrum", { data: Array.from(data) });
+    if (data.length <= 256) invoke("player_spectrum", data).catch(() => {});
   }, 33);
 
   function onCommand(cmd) {
@@ -524,7 +527,10 @@
     mediaSessionInstalled = true;
     for (const [type, action] of Object.entries(ourActions)) {
       try {
-        origSetHandler.call(navigator.mediaSession, type, () => send("player_media_action", { action }));
+        origSetHandler.call(navigator.mediaSession, type, () => {
+          const data = encoder.encode(action);
+          if (data.length <= 32) invoke("player_media_action", data).catch(() => {});
+        });
       } catch {}
     }
   }
@@ -551,9 +557,9 @@
         }
       } else if (Date.now() - started > 30000) {
         clearInterval(timer);
-        send("player_state", {
-          state: { videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, error: "Player do YouTube Music não carregou." }
-        });
+        sendRaw("player_state", {
+          videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, error: "Player do YouTube Music não carregou."
+        }, 4096);
       }
     }, 250);
   }

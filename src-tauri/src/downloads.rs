@@ -1,5 +1,6 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -10,9 +11,10 @@ use tauri::{
     AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use yimusic_core::downloads::{
-    candidate_from_url, choose_candidate, download_audio, offline_player_html, plan_media_slice,
-    read_slice, sanitize_track, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
-    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE, MEDIA_ORIGIN,
+    candidate_from_url, choose_candidate, content_range_header, download_audio, migration_complete,
+    offline_player_html, plan_media_slice, read_slice, safe_file_stem, sanitize_track,
+    stage_library_copy, DlError, DownloadTrack, Entry, Library, PublicTrack, StreamMeta,
+    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
@@ -34,6 +36,176 @@ const WORKER_IDLE: Duration = Duration::from_secs(15);
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
 const EMIT_EVERY: Duration = Duration::from_millis(120);
+const MIGRATED_MARKER: &str = "downloads-migrated-v1";
+
+#[derive(Clone)]
+struct MigrationJob {
+    legacy: PathBuf,
+    target: PathBuf,
+    marker: PathBuf,
+}
+
+struct LibraryPlan {
+    dir: PathBuf,
+    migration: Option<MigrationJob>,
+    cleanup_legacy: Option<PathBuf>,
+}
+
+fn write_marker(marker: &std::path::Path) -> bool {
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(marker, b"1").is_ok()
+}
+
+/// DAT-04: decide onde abrir a biblioteca sem copiar no startup.
+///
+/// O marcador só vale se o destino continuar válido; se o destino sumiu ou
+/// ficou incompleto e o legado existe, o marcador é apagado e a migração é
+/// retomada. A cópia em si roda depois, em background.
+fn plan_library(local: &std::path::Path, data: &std::path::Path) -> LibraryPlan {
+    let target = local.join("downloads");
+    let legacy = data.join("downloads");
+    let marker = local.join(MIGRATED_MARKER);
+    if let Err(e) = std::fs::create_dir_all(local) {
+        tracing::warn!("downloads: falha ao criar {}: {e}", local.display());
+    }
+    if marker.exists() {
+        if !legacy.exists() {
+            // Biblioteca local legitimamente vazia/apagada depois da migração.
+            return LibraryPlan {
+                dir: target,
+                migration: None,
+                cleanup_legacy: None,
+            };
+        }
+        if target.exists() && migration_complete(&legacy, &target) {
+            return LibraryPlan {
+                dir: target,
+                migration: None,
+                // Crash após copiar/validar e antes de remover: limpa no boot.
+                cleanup_legacy: Some(legacy),
+            };
+        }
+        // Marcador mentiu: destino ausente/incompleto. Remover e remigrar.
+        if let Err(e) = std::fs::remove_file(&marker) {
+            tracing::warn!("downloads: falha ao invalidar marcador: {e}");
+        }
+    }
+    if !legacy.exists() {
+        write_marker(&marker);
+        return LibraryPlan {
+            dir: target,
+            migration: None,
+            cleanup_legacy: None,
+        };
+    }
+    if target.exists() && migration_complete(&legacy, &target) {
+        write_marker(&marker);
+        return LibraryPlan {
+            dir: target,
+            migration: None,
+            cleanup_legacy: Some(legacy),
+        };
+    }
+    LibraryPlan {
+        dir: legacy.clone(),
+        migration: Some(MigrationJob {
+            legacy,
+            target,
+            marker,
+        }),
+        cleanup_legacy: None,
+    }
+}
+
+#[derive(Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationProgress {
+    running: bool,
+    done: bool,
+    borrowed: bool,
+    copied: u64,
+    error: String,
+}
+
+static MIGRATION_STATUS: OnceLock<Mutex<MigrationProgress>> = OnceLock::new();
+
+fn migration_progress() -> MigrationProgress {
+    MIGRATION_STATUS
+        .get_or_init(|| Mutex::new(MigrationProgress::default()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn ensure_not_migrating(migrating: bool) -> CmdResult<()> {
+    if migrating {
+        Err(AppError::new(
+            "migration",
+            "A biblioteca de downloads está migrando. Aguarde a conclusão.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn set_migration_status(f: impl FnOnce(&mut MigrationProgress)) {
+    let mut st = MIGRATION_STATUS
+        .get_or_init(|| Mutex::new(MigrationProgress::default()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    f(&mut st);
+}
+
+fn run_migration(app: &AppHandle, job: MigrationJob) {
+    let d = app.state::<Downloads>();
+    let staged = stage_library_copy(&job.legacy, &job.target);
+    let valid = staged.is_ok() && migration_complete(&job.legacy, &job.target);
+    if valid {
+        // Ordem obrigatória: swap da Library para o destino ANTES de apagar o
+        // legado. O gate de escrita impede comandos de gravar durante o swap.
+        let mut error = String::new();
+        {
+            let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+            *d.lib() = Library::open(&job.target);
+            if let Err(e) = std::fs::remove_dir_all(&job.legacy) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    error = format!("biblioteca migrada, mas o legado não foi removido: {e}");
+                }
+            }
+            if !write_marker(&job.marker) {
+                error = "biblioteca migrada, mas o marcador não foi gravado".into();
+            }
+            set_migration_status(|st| {
+                st.running = false;
+                st.done = true;
+                st.borrowed = false;
+                st.copied = 1;
+                st.error = error;
+            });
+            d.migrating.store(false, Ordering::Release);
+        }
+    } else {
+        let error = staged
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "cópia incompleta".into());
+        {
+            let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+            // Nada é removido: a Library continua apontando para o legado.
+            set_migration_status(|st| {
+                st.running = false;
+                st.done = false;
+                st.borrowed = true;
+                st.error = error;
+            });
+            d.migrating.store(false, Ordering::Release);
+        }
+    }
+    d.emit(app, true);
+    d.wake.notify_waiters();
+}
 
 struct Job {
     track: DownloadTrack,
@@ -70,6 +242,7 @@ pub struct DlState {
     tracks: Vec<PublicTrack>,
     queue: Vec<QueueItem>,
     total_bytes: u64,
+    migration: MigrationProgress,
 }
 
 #[derive(Serialize)]
@@ -90,6 +263,11 @@ struct StreamInfo {
 
 pub struct Downloads {
     lib: Mutex<Library>,
+    /// Fecha a janela entre "checou migrating" e "escreveu na biblioteca".
+    library_gate: std::sync::RwLock<()>,
+    migrating: AtomicBool,
+    pending_migration: Mutex<Option<MigrationJob>>,
+    pending_cleanup: Mutex<Option<PathBuf>>,
     queue: Mutex<Vec<Job>>,
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     quota_gb: AtomicU64,
@@ -177,35 +355,56 @@ struct Poll {
 }
 
 impl Downloads {
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, AppError> {
         let ua = player::chrome_user_agent();
-        let build = |timeout: u64| {
+        let build = |timeout: u64| -> CmdResult<reqwest::Client> {
             reqwest::Client::builder()
                 .user_agent(ua.clone())
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(timeout))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
-                .expect("cliente HTTP")
+                .map_err(|e| AppError::new("network", format!("cliente HTTP: {e}")))
         };
-        Self {
-            lib: Mutex::new(Library::open(&paths::data_dir().join("downloads"))),
+        let plan = plan_library(&paths::local_dir(), &paths::data_dir());
+        if plan.migration.is_some() {
+            let mut st = MIGRATION_STATUS
+                .get_or_init(|| Mutex::new(MigrationProgress::default()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            st.running = true;
+            st.borrowed = true;
+        }
+        Ok(Self {
+            lib: Mutex::new(Library::open(&plan.dir)),
+            library_gate: std::sync::RwLock::new(()),
+            migrating: AtomicBool::new(plan.migration.is_some()),
+            pending_migration: Mutex::new(plan.migration),
+            pending_cleanup: Mutex::new(plan.cleanup_legacy),
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
             wake: tokio::sync::Notify::new(),
-            http: build(60),
-            cover_http: build(8),
+            http: build(60)?,
+            cover_http: build(8)?,
             cookie_sig: Mutex::new(None),
             epoch: AtomicU64::new(0),
             token: player::random_token(),
             last_emit: Mutex::new(None),
             emit_pending: AtomicBool::new(false),
-        }
+        })
     }
 
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         self.lib.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Escritas na biblioteca só começam se a migração não estiver ativa. O
+    /// guard mantém a janela fechada durante o swap de `lib`.
+    fn begin_write(&self) -> CmdResult<std::sync::RwLockReadGuard<'_, ()>> {
+        let guard = self.library_gate.read().unwrap_or_else(|e| e.into_inner());
+        ensure_not_migrating(self.migrating.load(Ordering::Acquire))?;
+        Ok(guard)
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, Vec<Job>> {
@@ -220,9 +419,8 @@ impl Downloads {
             .map(|(id, _)| id.clone())
     }
 
-    pub fn offline_url(&self, id: &str) -> Option<Url> {
-        self.lib().audio_file(id)?;
-        Url::parse(&format!("{MEDIA_ORIGIN}/player?v={id}")).ok()
+    pub fn is_offline(&self, id: &str) -> bool {
+        self.lib().audio_file(id).is_some()
     }
 
     pub fn state(&self) -> DlState {
@@ -259,6 +457,7 @@ impl Downloads {
             tracks,
             queue,
             total_bytes,
+            migration: migration_progress(),
         }
     }
 
@@ -416,6 +615,10 @@ impl Downloads {
     }
 
     pub fn wipe_all(&self, app: &AppHandle) -> bool {
+        if self.migrating.load(Ordering::Acquire) {
+            tracing::warn!("downloads: purga recusada durante a migração da biblioteca");
+            return false;
+        }
         self.stop_worker(app);
         remove_dir_soon(paths::local_dir().join("webview-downloader"));
         self.lib().wipe()
@@ -426,10 +629,46 @@ impl Downloads {
     }
 
     pub fn start(app: AppHandle) {
+        {
+            let d = app.state::<Downloads>();
+            let pending = d
+                .pending_migration
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(job) = pending {
+                let app = app.clone();
+                std::thread::spawn(move || run_migration(&app, job));
+            }
+            let cleanup = d
+                .pending_cleanup
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(legacy) = cleanup {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let d = app.state::<Downloads>();
+                    let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
+                    if let Err(e) = std::fs::remove_dir_all(&legacy) {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            tracing::warn!(
+                                "downloads: legado {} já migrado, mas não removido: {e}",
+                                legacy.display()
+                            );
+                        }
+                    }
+                });
+            }
+        }
         tauri::async_runtime::spawn(async move {
             let d = app.state::<Downloads>();
             let mut idle_since = Instant::now();
             loop {
+                if d.migrating.load(Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                }
                 let next = {
                     let now = Instant::now();
                     let mut jobs = d.jobs();
@@ -506,7 +745,7 @@ impl Downloads {
                     } else {
                         "webm"
                     };
-                    self.lib().insert(Entry {
+                    let inserted = self.lib().insert(Entry {
                         id: track.id.clone(),
                         title: track.title.clone(),
                         artist: track.artist.clone(),
@@ -533,8 +772,17 @@ impl Downloads {
                         remote_cover: track.cover.clone(),
                         downloaded_at: now_ms(),
                     });
-                    self.apply_quota(app);
-                    self.jobs().retain(|j| j.track.id != track.id);
+                    if let Err(e) = inserted {
+                        tracing::warn!("downloads: falha ao gravar index.json: {e}");
+                        self.lib().remove(&track.id);
+                        self.mark_error(
+                            &track.id,
+                            "Não foi possível gravar a biblioteca de downloads.",
+                        );
+                    } else {
+                        self.apply_quota(app);
+                        self.jobs().retain(|j| j.track.id != track.id);
+                    }
                 }
                 Err(DlError::Cancelled) => {
                     self.jobs().retain(|j| j.track.id != track.id);
@@ -823,9 +1071,11 @@ impl Downloads {
     }
 }
 
-impl Default for Downloads {
-    fn default() -> Self {
-        Self::new()
+pub(crate) fn remove_dir_now(dir: &std::path::Path) -> bool {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
     }
 }
 
@@ -859,11 +1109,74 @@ fn plain(status: StatusCode) -> Response<Vec<u8>> {
     )
 }
 
+fn query_value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == key && !v.is_empty()).then_some(v)
+    })
+}
+
+fn token_matches(expected: Option<&str>, provided: Option<&str>) -> bool {
+    match (expected, provided) {
+        (Some(a), Some(b)) => {
+            a.len() == b.len()
+                && a.bytes()
+                    .zip(b.bytes())
+                    .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+                    == 0
+        }
+        _ => false,
+    }
+}
+
+/// Origem declarada precisa ser local quando existe; WebView2 pode omitir
+/// `Origin`/`Referer` em navegação direta do protocolo.
+fn origin_allowed(headers: &tauri::http::HeaderMap) -> bool {
+    let value = headers
+        .get("origin")
+        .or_else(|| headers.get("referer"))
+        .and_then(|v| v.to_str().ok());
+    let Some(value) = value else {
+        return true;
+    };
+    if value.eq_ignore_ascii_case("null") {
+        return true;
+    }
+    let Ok(url) = Url::parse(value) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or("");
+    host == "yimusic-media.localhost"
+        || host == "tauri.localhost"
+        || (cfg!(debug_assertions) && (host == "localhost" || host == "127.0.0.1"))
+}
+
+fn is_media_origin(headers: &tauri::http::HeaderMap) -> bool {
+    let value = headers
+        .get("origin")
+        .or_else(|| headers.get("referer"))
+        .and_then(|v| v.to_str().ok());
+    let Some(value) = value else {
+        return true;
+    };
+    if value.eq_ignore_ascii_case("null") {
+        return true;
+    }
+    Url::parse(value)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|host| host == "yimusic-media.localhost")
+}
+
+fn media_window_label(label: &str) -> bool {
+    label.starts_with(player::LABEL_PREFIX)
+}
+
 pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if app.state::<AppState>().lock().is_locked() {
         return plain(StatusCode::FORBIDDEN);
     }
-    let is_player = label.starts_with(player::LABEL_PREFIX);
+    let is_player = media_window_label(label);
     if !is_player && label != MAIN_WINDOW {
         return plain(StatusCode::FORBIDDEN);
     }
@@ -872,10 +1185,19 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let d = app.state::<Downloads>();
 
     if let Some(id) = path.strip_prefix("/cover/") {
+        // TAU-03: capas só para a UI local; a página remota do player não
+        // recebe nem o token nem o caminho de capa.
+        if label != MAIN_WINDOW || !origin_allowed(req.headers()) {
+            return plain(StatusCode::FORBIDDEN);
+        }
         if !is_video_id(id) {
             return plain(StatusCode::NOT_FOUND);
         }
         let file = d.lib().cover_path(id);
+        let size = std::fs::metadata(&file).map_or(0, |m| m.len());
+        if size == 0 || size > 4 * 1024 * 1024 {
+            return plain(StatusCode::NOT_FOUND);
+        }
         return match std::fs::read(&file) {
             Ok(bytes) => Response::builder()
                 .status(StatusCode::OK)
@@ -890,10 +1212,17 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     if !is_player {
         return plain(StatusCode::FORBIDDEN);
     }
+    if path != "/player" && !path.starts_with("/audio/") {
+        return plain(StatusCode::NOT_FOUND);
+    }
+    let query = uri.query().unwrap_or("");
+    let token = query_value(query, "t");
+    let expected = app.state::<Player>().media_token(label);
+    if !token_matches(expected.as_deref(), token) || !is_media_origin(req.headers()) {
+        return plain(StatusCode::FORBIDDEN);
+    }
     if path == "/player" {
-        let id = uri
-            .query()
-            .and_then(|q| q.strip_prefix("v="))
+        let id = query_value(query, "v")
             .filter(|id| is_video_id(id))
             .unwrap_or("");
         let lib = d.lib();
@@ -901,7 +1230,7 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
             Some((_, e)) => respond(
                 StatusCode::OK,
                 "text/html; charset=utf-8",
-                offline_player_html(e).into_bytes(),
+                offline_player_html(e, token.unwrap_or("")).into_bytes(),
             ),
             None => plain(StatusCode::NOT_FOUND),
         };
@@ -928,6 +1257,9 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let Ok(buf) = read_slice(&file, slice.start, slice.end) else {
         return plain(StatusCode::INTERNAL_SERVER_ERROR);
     };
+    if buf.is_empty() {
+        return plain(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let mut res = Response::builder()
         .status(if slice.status == 200 {
             StatusCode::OK
@@ -937,15 +1269,72 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
         .header("Content-Type", mime)
         .header("Accept-Ranges", "bytes")
         .header("Content-Length", buf.len().to_string())
+        .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-store");
     if slice.status == 206 {
-        let end = slice.start + buf.len() as u64 - 1;
-        res = res.header(
-            "Content-Range",
-            format!("bytes {}-{end}/{total}", slice.start),
-        );
+        let Some(range) = content_range_header(slice.start, buf.len(), total) else {
+            return plain(StatusCode::INTERNAL_SERVER_ERROR);
+        };
+        res = res.header("Content-Range", range);
     }
     res.body(buf).unwrap_or_default()
+}
+
+struct MediaJob {
+    app: AppHandle,
+    label: String,
+    req: Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+}
+
+const MEDIA_WORKERS: usize = 4;
+const MEDIA_QUEUE: usize = 16;
+
+fn media_pool() -> &'static mpsc::SyncSender<MediaJob> {
+    static POOL: OnceLock<mpsc::SyncSender<MediaJob>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<MediaJob>(MEDIA_QUEUE);
+        let rx = Arc::new(Mutex::new(rx));
+        for _ in 0..MEDIA_WORKERS {
+            let rx = Arc::clone(&rx);
+            std::thread::spawn(move || loop {
+                let job = {
+                    let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
+                    match guard.recv() {
+                        Ok(job) => job,
+                        Err(_) => return,
+                    }
+                };
+                let res = handle_media(&job.app, &job.label, &job.req);
+                job.responder.respond(res);
+            });
+        }
+        tx
+    })
+}
+
+/// TAU-03: fila com limite rígido. Requisições em excesso recebem 503 sem
+/// criar thread nova (antes cada pedido da página remota abria uma thread).
+pub fn queue_media(
+    app: AppHandle,
+    label: String,
+    req: Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    let job = MediaJob {
+        app,
+        label,
+        req,
+        responder,
+    };
+    if let Err(err) = media_pool().try_send(job) {
+        tracing::warn!("yimusic-media: fila cheia; requisição recusada");
+        match err {
+            mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job) => job
+                .responder
+                .respond(plain(StatusCode::SERVICE_UNAVAILABLE)),
+        }
+    }
 }
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
@@ -970,6 +1359,21 @@ fn video_id(id: &str) -> CmdResult<()> {
     }
 }
 
+fn track_list(tracks: Value) -> CmdResult<Vec<Value>> {
+    match tracks {
+        Value::Array(list) => Ok(list),
+        one @ Value::Object(_) => Ok(vec![one]),
+        _ => Err(AppError::invalid()),
+    }
+}
+
+fn clamp_quota(gb: f64) -> Option<u64> {
+    if !gb.is_finite() || gb < 0.0 {
+        return None;
+    }
+    Some((gb.floor() as u64).min(1024))
+}
+
 #[tauri::command]
 pub fn downloads_list(
     window: WebviewWindow,
@@ -977,6 +1381,8 @@ pub fn downloads_list(
     d: State<'_, Downloads>,
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_list")?;
+    // `d.state()`/`lib()` reabre a biblioteca no destino local quando a
+    // migração em background termina.
     Ok(d.state())
 }
 
@@ -989,11 +1395,8 @@ pub fn downloads_add(
     tracks: Value,
 ) -> CmdResult<AddResult> {
     guard(&window, &state, "downloads_add")?;
-    let list = match tracks {
-        Value::Array(list) => list,
-        one @ Value::Object(_) => vec![one],
-        _ => return Err(AppError::invalid()),
-    };
+    let _write = d.begin_write()?;
+    let list = track_list(tracks)?;
     Ok(d.enqueue(&app, &list))
 }
 
@@ -1007,6 +1410,7 @@ pub fn downloads_remove(
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_remove")?;
     video_id(&id)?;
+    let _write = d.begin_write()?;
     d.remove(&app, &id);
     Ok(d.state())
 }
@@ -1035,6 +1439,7 @@ pub fn downloads_clear(
     d: State<'_, Downloads>,
 ) -> CmdResult<DlState> {
     guard(&window, &state, "downloads_clear")?;
+    let _write = d.begin_write()?;
     d.clear(&app);
     Ok(d.state())
 }
@@ -1060,11 +1465,9 @@ pub fn downloads_set_quota(
     gb: f64,
 ) -> CmdResult<Value> {
     guard(&window, &state, "downloads_set_quota")?;
-    if !gb.is_finite() || gb < 0.0 {
-        return Err(AppError::invalid());
-    }
-    d.quota_gb
-        .store((gb.floor() as u64).min(1024), Ordering::Relaxed);
+    let _write = d.begin_write()?;
+    let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
+    d.quota_gb.store(gb, Ordering::Relaxed);
     d.apply_quota(&app);
     d.emit(&app, true);
     Ok(json!({ "applied": true }))
@@ -1089,6 +1492,7 @@ pub async fn downloads_export_lyrics(
     offset: Option<f64>,
 ) -> CmdResult<Option<ExportedLyrics>> {
     guard(&window, &state, "downloads_export_lyrics")?;
+    drop(app.state::<Downloads>().begin_write()?);
     self::video_id(&video_id)?;
     let title = yimusic_core::service::clean_text(&title, 200);
     let artist = yimusic_core::service::clean_text(&artist, 200);
@@ -1105,6 +1509,7 @@ pub async fn downloads_export_lyrics(
                 .ytm
                 .lyrics(&video_id, &title, &artist, "", 0.0, external)
                 .await;
+            let _write = d.begin_write()?;
             let lib = d.lib();
             if lib.write_lyrics(&video_id, &data) {
                 drop(lib);
@@ -1116,19 +1521,7 @@ pub async fn downloads_export_lyrics(
     if data.lines.is_empty() {
         return Ok(None);
     }
-    let safe: String = title
-        .chars()
-        .map(|c| if "\\/:*?\"<>|".contains(c) { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .chars()
-        .take(80)
-        .collect();
-    let safe = if safe.is_empty() {
-        video_id.clone()
-    } else {
-        safe
-    };
+    let safe = safe_file_stem(&title, &video_id);
     let (format, content) = if data.synced {
         ("lrc", serialize_lrc(&data.lines, &title, &artist, shift))
     } else {
@@ -1144,4 +1537,171 @@ pub async fn downloads_export_lyrics(
         file_name: format!("{safe}.{format}"),
         content,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn video_ids_are_validated() {
+        assert!(video_id("dQw4w9WgXcQ").is_ok());
+        for bad in [
+            "",
+            "curto",
+            "dQw4w9WgXc",
+            "dQw4w9WgXcQx",
+            "../etc/passwd",
+            "id com espaço",
+        ] {
+            let err = video_id(bad).unwrap_err();
+            assert_eq!(err.code, "invalid", "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn downloads_add_accepts_array_object_and_rejects_scalars() {
+        let one = json!({ "id": "dQw4w9WgXcQ" });
+        assert_eq!(track_list(one.clone()).unwrap(), vec![one.clone()]);
+        assert_eq!(track_list(json!([one])).unwrap().len(), 1);
+        for bad in [json!(null), json!("id"), json!(42), json!(true)] {
+            assert_eq!(track_list(bad).unwrap_err().code, "invalid");
+        }
+    }
+
+    #[test]
+    fn media_tokens_and_routes_are_window_scoped() {
+        assert_eq!(query_value("v=abc&t=deadbeef", "t"), Some("deadbeef"));
+        assert_eq!(query_value("v=abc&t=", "t"), None);
+        assert_eq!(query_value("v=abc", "t"), None);
+        assert!(token_matches(Some("abc"), Some("abc")));
+        assert!(!token_matches(Some("abc"), Some("abd")));
+        assert!(!token_matches(Some("abc"), None));
+        assert!(!token_matches(None, Some("abc")));
+        assert!(media_window_label("player-1"));
+        assert!(!media_window_label("main"));
+    }
+
+    #[test]
+    fn media_origin_rejects_remote_page() {
+        let mut local = tauri::http::HeaderMap::new();
+        local.insert("origin", "http://yimusic-media.localhost".parse().unwrap());
+        assert!(is_media_origin(&local));
+        let mut remote = tauri::http::HeaderMap::new();
+        remote.insert("origin", "https://music.youtube.com".parse().unwrap());
+        assert!(!is_media_origin(&remote));
+        let empty = tauri::http::HeaderMap::new();
+        assert!(is_media_origin(&empty));
+        assert!(origin_allowed(&empty));
+        assert!(!origin_allowed(&remote));
+    }
+
+    fn write_library(root: &std::path::Path, ids: &[&str]) {
+        std::fs::create_dir_all(root.join("audio")).unwrap();
+        std::fs::create_dir_all(root.join("covers")).unwrap();
+        std::fs::create_dir_all(root.join("lyrics")).unwrap();
+        let tracks: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "title": id,
+                    "ext": "webm",
+                    "bytes": 5,
+                    "downloadedAt": 1
+                })
+            })
+            .collect();
+        std::fs::write(
+            root.join("index.json"),
+            serde_json::json!({"version": 1, "tracks": tracks}).to_string(),
+        )
+        .unwrap();
+        for id in ids {
+            std::fs::write(root.join("audio").join(format!("{id}.webm")), b"audio").unwrap();
+            std::fs::write(root.join("covers").join(format!("{id}.jpg")), b"img").unwrap();
+            std::fs::write(root.join("lyrics").join(format!("{id}.json")), b"{}").unwrap();
+        }
+    }
+
+    #[test]
+    fn stale_marker_is_revalidated_and_migration_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local");
+        let data = dir.path().join("roaming");
+        write_library(&data.join("downloads"), &["aaaaaaaaaaa"]);
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join(MIGRATED_MARKER), b"1").unwrap();
+        // Destino ausente + marcador + legado válido: marcador deve cair.
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(plan.cleanup_legacy.is_none());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+
+        // Destino incompleto (só parte dos áudios): também remigra.
+        let partial = local.join("downloads");
+        std::fs::create_dir_all(partial.join("audio")).unwrap();
+        std::fs::write(partial.join("index.json"), b"{}").unwrap();
+        std::fs::write(local.join(MIGRATED_MARKER), b"1").unwrap();
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+    }
+
+    #[test]
+    fn marker_is_written_only_with_valid_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("local");
+        let data = dir.path().join("roaming");
+        write_library(&data.join("downloads"), &["aaaaaaaaaaa"]);
+        // Sem marcador e sem destino: abre legado e agenda migração; não marca.
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, data.join("downloads"));
+        assert!(plan.migration.is_some());
+        assert!(!local.join(MIGRATED_MARKER).exists());
+
+        // Destino completo sem marcador: valida, aceita e grava o marcador.
+        write_library(&local.join("downloads"), &["aaaaaaaaaaa"]);
+        let plan = plan_library(&local, &data);
+        assert_eq!(plan.dir, local.join("downloads"));
+        assert!(plan.migration.is_none());
+        assert_eq!(plan.cleanup_legacy, Some(data.join("downloads")));
+        assert!(local.join(MIGRATED_MARKER).exists());
+    }
+
+    #[test]
+    fn migration_copy_keeps_legacy_until_swap() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("roaming/downloads");
+        let target = dir.path().join("local/downloads");
+        write_library(&legacy, &["aaaaaaaaaaa"]);
+        assert!(stage_library_copy(&legacy, &target).unwrap());
+        assert!(migration_complete(&legacy, &target));
+        // A cópia sozinha não remove o legado; o swap deve ocorrer antes.
+        assert!(legacy.exists());
+        std::fs::remove_dir_all(&legacy).unwrap();
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn writes_are_rejected_while_migrating() {
+        assert!(ensure_not_migrating(false).is_ok());
+        let err = ensure_not_migrating(true).unwrap_err();
+        assert_eq!(err.code, "migration");
+        assert!(err.message.contains("migrando"));
+    }
+
+    #[test]
+    fn quota_is_finite_positive_and_capped() {
+        assert_eq!(clamp_quota(0.0), Some(0));
+        assert_eq!(clamp_quota(1.9), Some(1));
+        assert_eq!(clamp_quota(1024.0), Some(1024));
+        assert_eq!(clamp_quota(1025.0), Some(1024));
+        assert_eq!(clamp_quota(-0.1), None);
+        assert_eq!(clamp_quota(f64::NAN), None);
+        assert_eq!(clamp_quota(f64::INFINITY), None);
+    }
 }

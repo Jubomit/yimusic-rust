@@ -59,8 +59,12 @@ inherits = "dev"
 [profile.android-dev]
 inherits = "dev"
 
-# scrypt do PIN leva ~1 s sem otimização: no debug o desbloqueio ficaria lento
+# scrypt/Argon2id do PIN: no debug o desbloqueio ficaria lento
 [profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
 opt-level = 3
 [profile.dev.package.salsa20]
 opt-level = 3

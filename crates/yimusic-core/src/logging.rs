@@ -8,7 +8,7 @@ use regex::Regex;
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_CHARS: usize = 64 * 1024;
 const COOKIES: &str = r"SAPISID|APISID|SSID|HSID|SIDCC|SID|OSID|LSID|NID|LOGIN_INFO|__Secure-[13]PAPISID|__Secure-[13]PSID(?:CC|TS|RTS)?|__Secure-ENID|__Secure-YEC|__Host-[\w-]+|VISITOR_INFO1_LIVE|VISITOR_PRIVACY_METADATA|YSC|PREF|SOCS|__Secure-ROLLOUT_TOKEN|ROLLOUT_TOKEN";
-const KEYS: &str = r"access_token|accessToken|refresh_token|refreshToken|id_token|idToken|token|authorization|password|passwd|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret";
+const KEYS: &str = r"access_token|accessToken|refresh_token|refreshToken|id_token|idToken|token|authorization|password|passwd|passcode|pwd|pin|currentPin|newPin|current_pin|new_pin|otp|secret|api[_-]?key|key|sig|signature|lsig|pot|cookie|client_secret|code";
 const KEY_PREFIX: &str = r"(?:[\w-]{0,40}[_-])?";
 
 fn rules() -> &'static [(Regex, &'static str)] {
@@ -98,6 +98,20 @@ mod tests {
         }
         assert!(s.contains("https://rr1.googlevideo.com/videoplayback?[REDACTED]"));
         assert_eq!(redact("Falha ao baixar a faixa"), "Falha ao baixar a faixa");
+    }
+
+    #[test]
+    fn redacts_form_secrets_and_codes() {
+        let s = redact(
+            "pin=123456 passcode=987654 otp=112233 pwd=segredo1 code=445566 \
+             currentPin=778899 \"pin\":\"135790\" \"code\":\"246810\"",
+        );
+        for secret in [
+            "123456", "987654", "112233", "segredo1", "445566", "778899", "135790", "246810",
+        ] {
+            assert!(!s.contains(secret), "vazou {secret}: {s}");
+        }
+        assert!(s.contains("pin=[REDACTED]"));
     }
 
     #[test]

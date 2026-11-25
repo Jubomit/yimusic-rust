@@ -21,6 +21,10 @@ pub fn limit_for(command: &str) -> (usize, Duration) {
         "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library" => {
             (6, s(60))
         }
+        "security_unlock"
+        | "security_set_pin"
+        | "security_remove_pin"
+        | "security_set_auto_lock" => (5, s(60)),
         "sync_set_url"
         | "sync_login_google"
         | "sync_login_password"
@@ -78,5 +82,28 @@ mod tests {
         assert!(r.allow_at("ytm_playlist_dedupe", t0 + Duration::from_secs(61)));
         assert_eq!(limit_for("ytm_qualquer").0, 40);
         assert_eq!(limit_for("window_minimize").0, 200);
+    }
+
+    #[test]
+    fn security_commands_have_strict_limits() {
+        for command in [
+            "security_unlock",
+            "security_set_pin",
+            "security_remove_pin",
+            "security_set_auto_lock",
+        ] {
+            assert_eq!(
+                limit_for(command),
+                (5, Duration::from_secs(60)),
+                "{command}"
+            );
+        }
+        let r = RateLimiter::default();
+        let t0 = Instant::now();
+        for _ in 0..5 {
+            assert!(r.allow_at("security_unlock", t0));
+        }
+        assert!(!r.allow_at("security_unlock", t0));
+        assert!(r.allow_at("security_unlock", t0 + Duration::from_secs(61)));
     }
 }

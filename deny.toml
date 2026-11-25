@@ -1,7 +1,18 @@
-# cargo deny check licenses bans sources (scripts\release.ps1)
+# cargo deny check advisories licenses bans sources
+# Usado no CI (PR/push), no MSRV e em scripts\release.ps1.
 [graph]
 targets = ["x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 all-features = false
+
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Crates removidos do crates.io nao podem entrar em release.
+yanked = "deny"
+# Nenhum advisory ignorado hoje. Se for inevitavel, use
+# { id = "RUSTSEC-0000-0000", reason = "...", expiry = "..." } para a
+# excecao expirar sozinha e aparecer na revisao.
+ignore = []
 
 [licenses]
 # Licenças permissivas usadas pelo ecossistema Tauri/Dioxus/RustCrypto
@@ -27,7 +38,12 @@ confidence-threshold = 0.8
 ignore = true
 
 [bans]
-multiple-versions = "allow"
+# Duplicatas ficam visiveis no log do CI mas nao bloqueiam o release. As
+# familias conhecidas vem do lock do Tauri 2 e do Dioxus 0.7, que fixam
+# majors diferentes: reqwest 0.12/0.13, tungstenite 0.27/0.28/0.30,
+# base64 0.21/0.22/0.23, bitflags 1/2, windows-sys 0.59/0.60/0.61.
+# Revisar a cada upgrade; `deny` exigiria skip-tree de quase toda a arvore.
+multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 

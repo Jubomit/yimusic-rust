@@ -19,6 +19,8 @@ pub enum StoreError {
     InvalidValue,
     #[error("valor grande demais")]
     TooLarge,
+    #[error("estado não carregado; gravação bloqueada")]
+    ReadOnly,
 }
 
 pub struct Store {
@@ -29,30 +31,50 @@ pub struct Store {
 struct Inner {
     data: Map<String, Value>,
     dirty: bool,
+    read_only: bool,
 }
 
 impl Store {
     pub fn open(dir: &Path) -> Self {
         let path = dir.join(STATE_FILE);
-        let data = match fs::read(&path) {
+        let (data, read_only) = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(Value::Object(map)) => sanitize_loaded(map),
+                Ok(Value::Object(map)) => (sanitize_loaded(map), false),
                 _ => {
                     tracing::warn!("state.json ilegível; preservado como .corrupt");
-                    let _ = fs::rename(&path, dir.join(format!("{STATE_FILE}.corrupt")));
-                    Map::new()
+                    let corrupt = dir.join(format!("{STATE_FILE}.corrupt"));
+                    let _ = fs::remove_file(&corrupt);
+                    match fs::rename(&path, &corrupt) {
+                        Ok(()) => (Map::new(), false),
+                        Err(e) => {
+                            tracing::warn!("state.json não pôde ser preservado: {e}");
+                            (Map::new(), true)
+                        }
+                    }
                 }
             },
-            Err(_) => Map::new(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Map::new(), false),
+            Err(e) => {
+                tracing::warn!("state.json não pôde ser lido; gravando em somente leitura: {e}");
+                (Map::new(), true)
+            }
         };
         Self {
             path,
-            inner: Mutex::new(Inner { data, dirty: false }),
+            inner: Mutex::new(Inner {
+                data,
+                dirty: false,
+                read_only,
+            }),
         }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.lock().read_only
     }
 
     pub fn get_all(&self) -> Value {
@@ -66,6 +88,9 @@ impl Store {
     pub fn set(&self, key: &str, value: Value) -> Result<(), StoreError> {
         validate(key, &value)?;
         let mut inner = self.lock();
+        if inner.read_only {
+            return Err(StoreError::ReadOnly);
+        }
         if inner.data.get(key) != Some(&value) {
             inner.data.insert(key.to_owned(), value);
             inner.dirty = true;
@@ -78,6 +103,9 @@ impl Store {
             return Err(StoreError::UnknownKey);
         }
         let mut inner = self.lock();
+        if inner.read_only {
+            return Err(StoreError::ReadOnly);
+        }
         if inner.data.remove(key).is_some() {
             inner.dirty = true;
         }
@@ -86,6 +114,9 @@ impl Store {
 
     pub fn remove_all_except(&self, keep: &[&str]) {
         let mut inner = self.lock();
+        if inner.read_only {
+            return;
+        }
         let before = inner.data.len();
         inner.data.retain(|k, _| keep.contains(&k.as_str()));
         if inner.data.len() != before {
@@ -95,10 +126,39 @@ impl Store {
 
     pub fn wipe(&self) -> bool {
         let mut inner = self.lock();
-        inner.data.clear();
-        inner.dirty = false;
-        let corrupt = self.path.with_extension("json.corrupt");
-        crate::vault::shred_file(&self.path).is_ok() & crate::vault::shred_file(&corrupt).is_ok()
+        if inner.read_only {
+            return false;
+        }
+        let mut removed = true;
+        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
+        match fs::read_dir(parent) {
+            Ok(entries) => {
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        removed = false;
+                        continue;
+                    };
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    if !name.starts_with(STATE_FILE) {
+                        continue;
+                    }
+                    if crate::vault::shred_file(&entry.path()).is_err() {
+                        removed = false;
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!("wipe: estado não pôde ser listado: {e}");
+                removed = false;
+            }
+        }
+        if removed {
+            inner.data.clear();
+            inner.dirty = false;
+        }
+        removed
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -108,6 +168,12 @@ impl Store {
     pub fn flush(&self) -> std::io::Result<()> {
         let snapshot = {
             let mut inner = self.lock();
+            if inner.read_only {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "estado não carregado; gravação bloqueada",
+                ));
+            }
             if !inner.dirty {
                 return Ok(());
             }
@@ -247,5 +313,66 @@ mod tests {
         s.set("liked", json!(["a"])).unwrap();
         s.remove_all_except(&["theme"]);
         assert_eq!(s.get_all(), json!({ "theme": "light" }));
+    }
+
+    #[test]
+    fn read_error_opens_read_only_and_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(STATE_FILE)).unwrap();
+        let s = Store::open(dir.path());
+        assert!(s.is_read_only());
+        assert_eq!(s.set("theme", json!("dark")), Err(StoreError::ReadOnly));
+        assert_eq!(s.remove("theme"), Err(StoreError::ReadOnly));
+        assert_eq!(
+            s.flush().unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        assert!(dir.path().join(STATE_FILE).is_dir());
+        assert!(!s.wipe());
+        assert!(dir.path().join(STATE_FILE).is_dir());
+    }
+
+    #[test]
+    fn missing_state_file_is_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path());
+        assert!(!s.is_read_only());
+        s.set("theme", json!("dark")).unwrap();
+        assert!(s.flush().is_ok());
+    }
+
+    #[test]
+    fn wipe_removes_state_temporaries_and_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(STATE_FILE), br#"{"theme":"dark"}"#).unwrap();
+        fs::write(dir.path().join("state.json.corrupt"), b"lixo").unwrap();
+        fs::write(
+            dir.path().join("state.json.123.abc.7.tmp"),
+            b"snapshot completo",
+        )
+        .unwrap();
+        fs::write(dir.path().join("unrelated.json"), b"keep").unwrap();
+        let s = Store::open(dir.path());
+        s.set("theme", json!("light")).unwrap();
+        assert!(s.is_dirty());
+        assert!(s.wipe());
+        assert!(!s.is_dirty());
+        assert!(!dir.path().join(STATE_FILE).exists());
+        assert!(!dir.path().join("state.json.corrupt").exists());
+        assert!(!dir.path().join("state.json.123.abc.7.tmp").exists());
+        assert!(dir.path().join("unrelated.json").exists());
+    }
+
+    #[test]
+    fn wipe_failure_keeps_memory_and_dirty() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(STATE_FILE), br#"{"theme":"dark"}"#).unwrap();
+        fs::create_dir(dir.path().join("state.json.blocked")).unwrap();
+        let s = Store::open(dir.path());
+        s.set("theme", json!("light")).unwrap();
+        assert!(!s.wipe());
+        assert!(s.is_dirty());
+        assert_eq!(s.get("theme"), Some(json!("light")));
+        assert!(dir.path().join("state.json.blocked").is_dir());
     }
 }

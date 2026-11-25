@@ -5,6 +5,11 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+if (process.env.YIMUSIC_E2E_LIVE !== "1") {
+  console.error("m3-ui-live escreve na conta real; rode com YIMUSIC_E2E_LIVE=1 e dados temporários.");
+  process.exit(2);
+}
+
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
 const PORT = 9351;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

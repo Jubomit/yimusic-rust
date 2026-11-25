@@ -2,6 +2,7 @@ mod auth;
 mod commands;
 mod desktop;
 mod downloads;
+pub mod manifest;
 mod player;
 mod state;
 mod sync_commands;
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use tauri::window::Color;
 use tauri::{
-    Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use yimusic_core::{paths, service::Ytm, storage::Store};
 use yimusic_types::events;
@@ -23,6 +24,75 @@ use state::AppState;
 pub const MAIN_WINDOW: &str = "main";
 const STORE_FLUSH_EVERY: Duration = Duration::from_millis(500);
 const SHOW_FALLBACK_AFTER: Duration = Duration::from_secs(4);
+
+/// A janela principal só pode navegar para os assets empacotados (ou o dev
+/// server). Qualquer outro HTTP(S) abre no navegador do sistema.
+pub(crate) fn is_main_app_url(url: &Url) -> bool {
+    match (url.scheme(), url.host_str().unwrap_or("")) {
+        ("tauri", "localhost") => true,
+        ("http" | "https", "tauri.localhost") => true,
+        ("http", "localhost" | "127.0.0.1") => cfg!(debug_assertions) && url.port() == Some(1420),
+        _ => false,
+    }
+}
+
+fn is_external_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
+}
+
+/// TAU-06: com `withGlobalTauri` desligado, a ponte empacotada usa
+/// `__TAURI_INTERNALS__` e `__yimusicBridge__` (apenas na janela local).
+/// Também desvia `setAttribute("style")` para a CSSOM, permitindo CSP
+/// `style-src 'self'` sem `'unsafe-inline'` (a UI Dioxus define estilos
+/// dinamicamente).
+const MAIN_SHIM: &str = r#"(function () {
+  var internals = function () { return window.__TAURI_INTERNALS__; };
+  if (!window.__TAURI__) {
+    var listen = function (event, handler) {
+      var i = internals();
+      return i.invoke("plugin:event|listen", {
+        event: event,
+        target: { kind: "Any" },
+        handler: i.transformCallback(function (raw) { handler(raw); })
+      }).then(function (id) {
+        return function () {
+          return internals().invoke("plugin:event|unlisten", { event: event, eventId: id });
+        };
+      });
+    };
+    var bridge = {
+      core: { invoke: function () {
+        var i = internals();
+        return i.invoke.apply(i, arguments);
+      } },
+      event: { listen: listen }
+    };
+    Object.defineProperty(window, "__TAURI__", {
+      value: bridge,
+      configurable: false,
+      writable: false
+    });
+    // Ponte empacotada usada pelo wasm:
+    // wasm-bindgen não aceita namespace com ponto/nome composto.
+    Object.defineProperty(window, "__yimusicBridge__", {
+      value: { listen: listen },
+      configurable: false,
+      writable: false
+    });
+  }
+  var proto = window.Element && Element.prototype;
+  var orig = proto && proto.setAttribute;
+  if (proto && typeof orig === "function" && !proto.__yimusicStyleShim) {
+    Object.defineProperty(proto, "__yimusicStyleShim", { value: true, configurable: false });
+    proto.setAttribute = function (name, value) {
+      if (String(name).toLowerCase() === "style") {
+        this.style.cssText = String(value);
+        return;
+      }
+      return orig.call(this, name, value);
+    };
+  }
+})();"#;
 
 pub(crate) fn show_main(window: &WebviewWindow) {
     if !window.is_visible().unwrap_or(false) {
@@ -45,10 +115,26 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         .visible(false)
         .background_color(Color(3, 3, 5, 255))
         .data_directory(paths::local_dir().join("webview-main"))
+        .initialization_script(MAIN_SHIM)
+        .on_navigation(|url| {
+            if is_main_app_url(url) {
+                return true;
+            }
+            if is_external_web(url) {
+                yimusic_core::security::open_external(url.as_str());
+            }
+            false
+        })
+        .on_new_window(|url, _| {
+            if is_external_web(&url) {
+                yimusic_core::security::open_external(url.as_str());
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
         .build()
 }
 
-fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+pub(crate) fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
     if cfg!(debug_assertions) {
         std::env::var_os("YIMUSIC_LEGACY_DIR").map(Into::into)
     } else {
@@ -56,12 +142,12 @@ fn legacy_dir(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
     }
 }
 
-fn migrate_local_storage(data_dir: &std::path::Path) {
+fn migrate_local_storage(data_dir: &std::path::Path, legacy: Option<&std::path::Path>) {
     let state = data_dir.join(yimusic_core::storage::STATE_FILE);
-    let Some(legacy) = legacy_dir(data_dir).filter(|_| !state.exists()) else {
+    let Some(legacy) = legacy.filter(|_| !state.exists()) else {
         return;
     };
-    let map = yimusic_core::migration::read_local_storage(&legacy);
+    let map = yimusic_core::migration::read_local_storage(legacy);
     if !map.is_empty() {
         let body = serde_json::Value::Object(map).to_string();
         let _ = yimusic_core::util::write_atomic(&state, body.as_bytes());
@@ -70,14 +156,50 @@ fn migrate_local_storage(data_dir: &std::path::Path) {
 
 pub fn run() {
     let data_dir = paths::data_dir();
-    migrate_local_storage(&data_dir);
+    // Um perfil do WebView já existente indica que o app novo já rodou; não
+    // reimportar credenciais antigas nem depois de uma purga pré-marcador.
+    let fresh_install = !paths::local_dir().join("webview-main").exists()
+        && yimusic_core::migration::should_migrate(&data_dir);
+    let legacy_candidate = legacy_dir(&data_dir);
+    let legacy = legacy_candidate.as_deref().filter(|_| fresh_install);
+    migrate_local_storage(&data_dir, legacy);
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
-    let ytm = Arc::new(Ytm::open(&data_dir, legacy_dir(&data_dir).as_deref()));
+    let security = yimusic_core::security::Lock::open(&data_dir, legacy);
+    let pin_active = security.has_pin();
+    // Com PIN no primeiro boot, o cofre do Electron só pode ser importado
+    // depois do unlock (a chave ainda não existe). Não marca a migração como
+    // concluída para não perder essa importação.
+    let deferred_legacy = pin_active
+        && !yimusic_core::vault::Vault::new(&data_dir).exists()
+        && !yimusic_core::migration::done(&data_dir);
+    let legacy_for_vault = legacy_candidate
+        .as_deref()
+        .filter(|_| fresh_install || deferred_legacy);
+    let ytm = match Ytm::open(&data_dir, legacy_for_vault, pin_active) {
+        Ok(ytm) => Arc::new(ytm),
+        Err(e) => {
+            let message = format!("falha ao criar clientes HTTP na inicialização: {e}");
+            tracing::error!("{message}");
+            yimusic_core::logging::write(&data_dir, "backend", "startup", &message, "");
+            std::process::exit(1);
+        }
+    };
+    let downloads = match downloads::Downloads::new() {
+        Ok(downloads) => downloads,
+        Err(e) => {
+            let message = format!("falha ao criar cliente HTTP de downloads: {e}");
+            tracing::error!("{message}");
+            yimusic_core::logging::write(&data_dir, "backend", "startup", &message, "");
+            std::process::exit(1);
+        }
+    };
     let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
     let bg_sync = Arc::clone(&sync);
     let bg_sync_store = Arc::clone(&store);
-    let security = yimusic_core::security::Lock::open(&data_dir, legacy_dir(&data_dir).as_deref());
+    if !deferred_legacy {
+        yimusic_core::migration::mark_done(&data_dir);
+    }
 
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) || std::env::var_os("YIMUSIC_SINGLE_INSTANCE").is_some() {
@@ -97,14 +219,15 @@ pub fn run() {
         })
         .manage(player::Player::new())
         .manage(auth::AuthFlows::default())
-        .manage(downloads::Downloads::new())
+        .manage(downloads)
         .manage(desktop::Desktop::default())
         .register_asynchronous_uri_scheme_protocol("yimusic-media", |ctx, req, responder| {
-            let app = ctx.app_handle().clone();
-            let label = ctx.webview_label().to_owned();
-            std::thread::spawn(move || {
-                responder.respond(downloads::handle_media(&app, &label, &req));
-            });
+            downloads::queue_media(
+                ctx.app_handle().clone(),
+                ctx.webview_label().to_owned(),
+                req,
+                responder,
+            );
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -203,6 +326,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            yimusic_core::browser_login::cleanup_abandoned_profiles();
             let main = create_main_window(app)?;
             player::Player::start_rotation(app.handle().clone());
             auth::start_auto_lock(app.handle().clone());
@@ -251,4 +375,48 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn main_navigation_is_allowlisted() {
+        assert!(is_main_app_url(&url("http://tauri.localhost/index.html")));
+        assert!(is_main_app_url(&url("https://tauri.localhost/")));
+        assert!(is_main_app_url(&url("tauri://localhost/index.html")));
+        assert!(!is_main_app_url(&url("https://music.youtube.com/")));
+        assert!(!is_main_app_url(&url("https://tauri.localhost.evil.com/")));
+        assert!(!is_main_app_url(&url(
+            "file:///C:/Windows/System32/calc.exe"
+        )));
+        #[cfg(debug_assertions)]
+        {
+            assert!(is_main_app_url(&url("http://localhost:1420/")));
+            assert!(!is_main_app_url(&url("http://localhost:3000/")));
+        }
+        #[cfg(not(debug_assertions))]
+        assert!(!is_main_app_url(&url("http://localhost:1420/")));
+    }
+
+    #[test]
+    fn external_links_are_limited_to_web_schemes() {
+        assert!(is_external_web(&url("https://example.com/a")));
+        assert!(is_external_web(&url("http://example.com")));
+        assert!(!is_external_web(&url("file:///C:/x")));
+        assert!(!is_external_web(&url("javascript:alert(1)")));
+    }
+
+    #[test]
+    fn main_shim_exposes_internals_without_unsafe_inline() {
+        assert!(MAIN_SHIM.contains("__TAURI_INTERNALS__"));
+        assert!(MAIN_SHIM.contains("__TAURI__"));
+        assert!(MAIN_SHIM.contains("cssText"));
+        assert!(!MAIN_SHIM.contains("unsafe-inline"));
+    }
 }

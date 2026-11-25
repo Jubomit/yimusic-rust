@@ -4,6 +4,52 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use yimusic_types::store_keys;
 
+/// Marcador de migração concluída. Impede que o cofre/PIN/preferências do app
+/// Electron sejam reimportados depois de logout ou purga.
+pub const DONE_FILE: &str = "migration.done";
+
+pub fn done(dir: &Path) -> bool {
+    dir.join(DONE_FILE).is_file()
+}
+
+/// Só importa do app Electron quando ainda não existe nenhum artefato do app novo.
+/// Isso evita ressuscitar a sessão de quem já usou o 2.x e deslogou antes do marcador existir.
+pub fn should_migrate(dir: &Path) -> bool {
+    !done(dir)
+        && !dir.join(crate::vault::VAULT_FILE).exists()
+        && !dir.join(crate::security::SECURITY_FILE).exists()
+        && !dir.join(crate::storage::STATE_FILE).exists()
+}
+pub fn mark_done(dir: &Path) {
+    if let Err(e) = crate::util::write_atomic(&dir.join(DONE_FILE), b"1\n") {
+        tracing::warn!("não foi possível gravar o marcador de migração: {e}");
+    }
+}
+
+/// Apaga as credenciais do app Electron que possam sobreviver a logout/purga.
+pub fn shred_legacy_credentials(dir: &Path) {
+    for name in [
+        crate::vault::ELECTRON_VAULT_FILE,
+        crate::security::ELECTRON_SECURITY_FILE,
+        crate::vault::ELECTRON_LOCAL_STATE,
+    ] {
+        if let Err(e) = crate::vault::shred_file(&dir.join(name)) {
+            tracing::warn!("falha ao apagar credencial legada {name}: {e}");
+        }
+    }
+}
+
+/// Purga completa: remove também o LevelDB do `localStorage` do app Electron.
+pub fn remove_legacy_storage(dir: &Path) {
+    let storage = dir.join("Local Storage");
+    if let Err(e) = fs::remove_dir_all(&storage) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!("falha ao apagar local storage legado: {e}");
+        }
+    }
+    let _ = crate::vault::shred_file(&dir.join(crate::vault::ELECTRON_LOCAL_STATE));
+}
+
 pub const KEY_MAP: [(&str, &str); 14] = [
     ("ytm_player_prefs", store_keys::PREFS),
     ("ytm_player_session", store_keys::SESSION),
@@ -159,5 +205,24 @@ mod tests {
         assert_eq!(m["auto_download"], true);
         assert!(!m.contains_key("history"), "tipo errado fica de fora");
         assert_eq!(m.len(), 5);
+    }
+
+    #[test]
+    fn migration_marker_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!done(dir.path()));
+        mark_done(dir.path());
+        assert!(done(dir.path()));
+    }
+
+    #[test]
+    fn existing_app_data_blocks_legacy_import() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(should_migrate(dir.path()));
+        fs::write(dir.path().join(crate::vault::VAULT_FILE), b"x").unwrap();
+        assert!(!should_migrate(dir.path()));
+        let dir2 = tempfile::tempdir().unwrap();
+        fs::write(dir2.path().join(crate::storage::STATE_FILE), b"{}").unwrap();
+        assert!(!should_migrate(dir2.path()));
     }
 }

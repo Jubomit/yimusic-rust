@@ -28,6 +28,12 @@ use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
 use crate::views::ActiveView;
 
+fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
+    matches!(tag.to_ascii_lowercase().as_str(), "button" | "a" | "input")
+        || role.eq_ignore_ascii_case("button")
+        || role.eq_ignore_ascii_case("menuitem")
+}
+
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
     dom::on_window_keydown(move |e| {
         if e.repeat() || !session.valid() || session.locked() {
@@ -40,8 +46,12 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             if dom::is_text_field(t) {
                 return;
             }
-            let ty = t.get_attribute("type").unwrap_or_default();
-            if e.code() == "Space" && t.tag_name() == "INPUT" && (ty == "checkbox" || ty == "radio")
+            let role = t.get_attribute("role").unwrap_or_default();
+            if is_interactive_shortcut_target(&t.tag_name(), &role)
+                || t.closest("button, a, [role='button'], [role='menuitem']")
+                    .ok()
+                    .flatten()
+                    .is_some()
             {
                 return;
             }
@@ -108,7 +118,7 @@ fn LikesSync() -> Element {
 pub fn App() -> Element {
     let theme_ctx = use_context_provider(theme::new_ctx);
     let toasts = use_context_provider(Toasts::new);
-    let data = use_context_provider(|| UserData::new(toasts));
+    let mut data = use_context_provider(|| UserData::new(toasts));
     let player = use_context_provider(|| Player::new(data, toasts));
     use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
@@ -129,6 +139,13 @@ pub fn App() -> Element {
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let mut maximized = use_signal(|| false);
+
+    use_effect(move || {
+        if *data.reconnect.read() {
+            data.reconnect.set(false);
+            session.disconnect();
+        }
+    });
 
     use_hook(move || {
         install_shortcuts(player, nav, session);
@@ -291,5 +308,21 @@ pub fn App() -> Element {
         if locked {
             LockScreen {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn space_shortcut_ignores_interactive_targets() {
+        assert!(is_interactive_shortcut_target("BUTTON", ""));
+        assert!(is_interactive_shortcut_target("button", ""));
+        assert!(is_interactive_shortcut_target("A", ""));
+        assert!(is_interactive_shortcut_target("DIV", "button"));
+        assert!(is_interactive_shortcut_target("DIV", "MENUITEM"));
+        assert!(!is_interactive_shortcut_target("DIV", ""));
+        assert!(!is_interactive_shortcut_target("BODY", "presentation"));
     }
 }

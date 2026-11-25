@@ -42,6 +42,7 @@ pub struct UserData {
     pub private: Signal<Vec<String>>,
     pub saved: Signal<Vec<SavedPlaylist>>,
     pub search_history: Signal<Vec<String>>,
+    pub reconnect: Signal<bool>,
     toasts: Toasts,
 }
 
@@ -123,6 +124,7 @@ impl UserData {
             private: Signal::new(Vec::new()),
             saved: Signal::new(Vec::new()),
             search_history: Signal::new(Vec::new()),
+            reconnect: Signal::new(false),
             toasts,
         }
     }
@@ -156,6 +158,11 @@ impl UserData {
         self.private.set(Vec::new());
         self.saved.set(Vec::new());
         self.search_history.set(Vec::new());
+        self.reconnect.set(false);
+    }
+
+    pub fn request_reconnect(mut self) {
+        self.reconnect.set(true);
     }
 
     pub fn is_liked(&self, id: &str) -> bool {
@@ -217,21 +224,29 @@ impl UserData {
             let res =
                 bridge::invoke::<_, ()>("ytm_like", &json!({ "id": id, "like": will_like })).await;
             let Err(e) = res else { return };
-            if e.needs_cookie {
-                return;
-            }
             if !will_like {
                 self.unliked.write().remove(&id);
             }
             self.set_liked(&id, !will_like, Some(&known));
-            self.toasts.show(
-                if e.offline {
-                    "Sem conexão: não foi possível sincronizar a curtida"
-                } else {
-                    "Não foi possível sincronizar a curtida"
-                },
-                Kind::Error,
-            );
+            cache::drop_cache("liked");
+            if e.needs_cookie {
+                let data = self;
+                self.toasts.show_action(
+                    "Sua sessão do Google expirou: a curtida não foi salva. Reconecte e tente de novo.",
+                    Kind::Error,
+                    "Reconectar",
+                    move || data.request_reconnect(),
+                );
+            } else {
+                self.toasts.show(
+                    if e.offline {
+                        "Sem conexão: não foi possível sincronizar a curtida"
+                    } else {
+                        "Não foi possível sincronizar a curtida"
+                    },
+                    Kind::Error,
+                );
+            }
         });
     }
 
