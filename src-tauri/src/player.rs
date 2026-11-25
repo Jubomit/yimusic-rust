@@ -521,10 +521,7 @@ impl Player {
         let rotated: Vec<(String, String)> = live
             .iter()
             .filter(|c| is_rotating_cookie_name(c.name()))
-            .filter(|c| {
-                c.domain()
-                    .is_some_and(|d| d.trim_start_matches('.').ends_with("youtube.com"))
-            })
+            .filter(|c| c.domain().is_some_and(is_youtube_cookie_domain))
             .map(|c| (c.name().to_owned(), c.value().to_owned()))
             .collect();
         if let Some(merged) = apply_rotated_cookies(&vault, &rotated) {
@@ -875,9 +872,27 @@ pub(crate) mod native {
     }
 }
 
+/// Host exato `youtube.com` ou subdomínio; `ends_with("youtube.com")` aceitaria
+/// `notyoutube.com`.
+fn is_youtube_cookie_domain(domain: &str) -> bool {
+    let host = domain.trim_start_matches('.').to_ascii_lowercase();
+    host == "youtube.com" || host.ends_with(".youtube.com")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn youtube_cookie_domain_rejects_lookalikes() {
+        assert!(is_youtube_cookie_domain("youtube.com"));
+        assert!(is_youtube_cookie_domain(".youtube.com"));
+        assert!(is_youtube_cookie_domain("music.youtube.com"));
+        assert!(is_youtube_cookie_domain(".Music.YouTube.com"));
+        assert!(!is_youtube_cookie_domain("notyoutube.com"));
+        assert!(!is_youtube_cookie_domain("evil-youtube.com"));
+        assert!(!is_youtube_cookie_domain("youtube.com.evil.net"));
+    }
 
     fn state_body() -> Vec<u8> {
         serde_json::to_vec(&PlayerState {
