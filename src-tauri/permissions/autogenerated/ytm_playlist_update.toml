@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ytm-playlist-update"
+description = "Enables the ytm_playlist_update command without any pre-configured scope."
+commands.allow = ["ytm_playlist_update"]
+
+[[permission]]
+identifier = "deny-ytm-playlist-update"
+description = "Denies the ytm_playlist_update command without any pre-configured scope."
+commands.deny = ["ytm_playlist_update"]

@@ -1,0 +1,11 @@
+[package]
+name = "yimusic-types"
+description = "Modelos e contrato IPC compartilhados entre o backend (nativo) e a UI (WASM)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true

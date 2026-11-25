@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-remove-pin"
+description = "Enables the security_remove_pin command without any pre-configured scope."
+commands.allow = ["security_remove_pin"]
+
+[[permission]]
+identifier = "deny-security-remove-pin"
+description = "Denies the security_remove_pin command without any pre-configured scope."
+commands.deny = ["security_remove_pin"]

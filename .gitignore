@@ -1,44 +1,11 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-*.local
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# Saída do electron-builder
-release
-
-# Segredos e credenciais (nunca versionar)
+target/
+dist/
+release/
+logs/
+*.enc
+*.tmp
 .env
 .env.*
-*.pfx
-*.p12
-*.pem
-*.key
-vault.enc
-security.enc
-*.enc
-
-# Notas internas de dev/IA (não versionar)
-CLAUDE.md
-AGENTS.md
-react/.jules/
-PLANO_PERFORMANCE.md
+# Gerados pelo tauri build
+src-tauri/gen/
+sbom.json
