@@ -107,7 +107,7 @@
   align-items: center;
   gap: 8px;
   background: var(--accent-red);
-  color: white;
+  color: var(--text-on-accent);
   border: none;
   padding: 12px 24px;
   border-radius: var(--radius-full);
@@ -331,6 +331,7 @@
 
 .qp-fav-btn,
 .qp-details .artist-link,
+.quick-pick-item .track-more-btn,
 .card-save-btn,
 .card-remove-btn {
   position: relative;

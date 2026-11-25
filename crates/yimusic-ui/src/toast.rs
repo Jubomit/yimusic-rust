@@ -52,6 +52,16 @@ impl Item {
     }
 }
 
+/// Abre espaço sem expulsar toasts fixos; se todos forem fixos, mantém todos.
+fn make_room(list: &mut Vec<Item>, cap: usize) {
+    while list.len() >= cap {
+        let Some(at) = list.iter().position(|t| !t.pinned()) else {
+            break;
+        };
+        list.remove(at);
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Toasts {
     list: Signal<Vec<Item>>,
@@ -90,10 +100,7 @@ impl Toasts {
         this.next_id.set(id);
         {
             let mut list = this.list.write();
-            while list.len() >= MAX_TOASTS {
-                let at = list.iter().position(|t| !t.pinned()).unwrap_or(0);
-                list.remove(at);
-            }
+            make_room(&mut list, MAX_TOASTS);
             list.push(Item {
                 id,
                 message,
@@ -224,5 +231,38 @@ mod tests {
         assert_eq!(autoclose_ms(Kind::Info, true), None);
         assert_eq!(autoclose_ms(Kind::Success, false), Some(DURATION));
         assert_eq!(autoclose_ms(Kind::Info, false), Some(DURATION));
+    }
+
+    fn item(id: u32, kind: Kind, action: Option<(String, Action)>) -> Item {
+        Item {
+            id,
+            message: "x".into(),
+            kind,
+            action,
+            armed: 0,
+        }
+    }
+
+    #[test]
+    fn pinned_toasts_are_not_evicted() {
+        let undo: Action = Rc::new(RefCell::new(|| {}));
+        let mut list: Vec<Item> = (0..MAX_TOASTS)
+            .map(|i| {
+                item(
+                    i as u32,
+                    Kind::Info,
+                    Some(("Desfazer".into(), undo.clone())),
+                )
+            })
+            .collect();
+        make_room(&mut list, MAX_TOASTS);
+        assert_eq!(list.len(), MAX_TOASTS, "todos fixos: nenhum é removido");
+        list.push(item(99, Kind::Info, None));
+        make_room(&mut list, MAX_TOASTS);
+        assert_eq!(list.len(), MAX_TOASTS);
+        assert!(
+            list.iter().all(|t| t.pinned()),
+            "o novo toast simples sai antes de um Desfazer"
+        );
     }
 }

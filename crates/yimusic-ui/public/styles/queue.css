@@ -377,8 +377,8 @@
     pointer-events: auto;
   }
 
-  .queue-item:hover:not(.current) .queue-item-time,
-  .queue-item:focus-within:not(.current) .queue-item-time {
+  /* Ações sempre visíveis ocupam o canto direito: o tempo sai de baixo. */
+  .queue-item:not(.current) .queue-item-time {
     opacity: 0;
   }
 }

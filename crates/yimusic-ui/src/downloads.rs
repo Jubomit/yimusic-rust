@@ -16,6 +16,11 @@ const AUTO_AFTER_MS: i32 = 20_000;
 /// Cada IPC `downloads_add` leva no máximo este lote; listas grandes são
 /// fatiadas e o resultado final informa “X de Y”.
 pub const DOWNLOAD_BATCH: usize = 50;
+/// O comando é limitado a 10 chamadas por 10 s no backend; espaçamos antes de
+/// estourar a janela e repetimos com backoff se outra chamada consumir a cota.
+const RATE_LIMIT_MAX: usize = 10;
+const RATE_WINDOW_MS: i32 = 10_100;
+const RATE_RETRY_MAX: u32 = 8;
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -210,6 +215,118 @@ pub fn download_many_feedback(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BatchOutcome {
+    Added(usize),
+    RateLimited,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BatchStep {
+    Send { start: usize, len: usize },
+    Sleep(i32),
+    Done,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BatchReport {
+    added: usize,
+    skipped: usize,
+    failed: usize,
+    retries: u32,
+}
+
+/// Backoff exponencial para `rate_limited`: 500 ms, 1 s, 2 s, 4 s, 8 s…
+fn retry_delay_ms(attempt: u32) -> i32 {
+    let exp = attempt.saturating_sub(1).min(4);
+    500_i32.saturating_mul(1 << exp).min(8_000)
+}
+
+/// Máquina de estados síncrona do envio em lotes. O chamador assíncrono só
+/// executa `Send`/`Sleep`, o que deixa o espaçamento e o retry testáveis.
+struct BatchDriver {
+    total: usize,
+    cursor: usize,
+    attempt: u32,
+    sent_in_window: usize,
+    in_flight: Option<(usize, usize)>,
+    pending_sleep: Option<i32>,
+    report: BatchReport,
+}
+
+impl BatchDriver {
+    fn new(total: usize) -> Self {
+        Self {
+            total,
+            cursor: 0,
+            attempt: 0,
+            sent_in_window: 0,
+            in_flight: None,
+            pending_sleep: None,
+            report: BatchReport::default(),
+        }
+    }
+
+    fn next(&mut self) -> BatchStep {
+        if let Some(ms) = self.pending_sleep.take() {
+            return BatchStep::Sleep(ms);
+        }
+        if self.cursor >= self.total {
+            return BatchStep::Done;
+        }
+        if self.sent_in_window >= RATE_LIMIT_MAX {
+            self.sent_in_window = 0;
+            return BatchStep::Sleep(RATE_WINDOW_MS);
+        }
+        let len = DOWNLOAD_BATCH.min(self.total - self.cursor);
+        self.in_flight = Some((self.cursor, len));
+        BatchStep::Send {
+            start: self.cursor,
+            len,
+        }
+    }
+
+    fn record(&mut self, outcome: BatchOutcome) {
+        let Some((start, len)) = self.in_flight.take() else {
+            return;
+        };
+        debug_assert_eq!(start, self.cursor);
+        match outcome {
+            BatchOutcome::Added(n) => {
+                let n = n.min(len);
+                self.report.added += n;
+                self.report.skipped += len - n;
+                self.cursor += len;
+                self.attempt = 0;
+                self.sent_in_window += 1;
+            }
+            BatchOutcome::RateLimited => {
+                self.report.retries += 1;
+                self.attempt += 1;
+                self.sent_in_window = 0;
+                if self.attempt > RATE_RETRY_MAX {
+                    self.report.failed += len;
+                    self.cursor += len;
+                    self.attempt = 0;
+                } else {
+                    self.pending_sleep = Some(retry_delay_ms(self.attempt));
+                }
+            }
+            BatchOutcome::Failed => {
+                self.report.failed += len;
+                self.cursor += len;
+                self.attempt = 0;
+                self.sent_in_window += 1;
+            }
+        }
+    }
+
+    fn report(&self) -> &BatchReport {
+        &self.report
+    }
+}
+
 impl Downloads {
     pub fn new(toasts: Toasts) -> Self {
         Self {
@@ -401,22 +518,37 @@ impl Downloads {
                     Kind::Info,
                 );
             }
-            let mut added = 0usize;
-            let mut skipped = 0usize;
-            let mut failed = 0usize;
-            for batch in tracks.chunks(DOWNLOAD_BATCH) {
-                match bridge::invoke::<_, AddResult>("downloads_add", &json!({ "tracks": batch }))
-                    .await
-                {
-                    Ok(r) => {
-                        added += r.added;
-                        skipped += batch.len().saturating_sub(r.added);
-                        self.commit(r.state);
+            let mut driver = BatchDriver::new(total);
+            let mut last_state = None;
+            loop {
+                match driver.next() {
+                    BatchStep::Sleep(ms) => crate::dom::sleep_ms(ms).await,
+                    BatchStep::Send { start, len, .. } => {
+                        let batch = &tracks[start..start + len];
+                        let outcome = match bridge::invoke::<_, AddResult>(
+                            "downloads_add",
+                            &json!({ "tracks": batch }),
+                        )
+                        .await
+                        {
+                            Ok(r) => {
+                                last_state = Some(r.state);
+                                BatchOutcome::Added(r.added)
+                            }
+                            Err(e) if e.code == "rate_limited" => BatchOutcome::RateLimited,
+                            Err(_) => BatchOutcome::Failed,
+                        };
+                        driver.record(outcome);
                     }
-                    Err(_) => failed += batch.len(),
+                    BatchStep::Done => break,
                 }
             }
-            let (message, kind) = download_many_feedback(added, total, skipped, failed, &label);
+            if let Some(state) = last_state {
+                self.commit(state);
+            }
+            let report = driver.report();
+            let (message, kind) =
+                download_many_feedback(report.added, total, report.skipped, report.failed, &label);
             self.toasts.show(message, kind);
         });
     }
@@ -612,5 +744,81 @@ mod tests {
         let (queued, kind) = download_many_feedback(0, 10, 10, 0, "“Mix”");
         assert_eq!(kind, Kind::Info);
         assert!(queued.contains("já estão baixadas"));
+    }
+
+    #[test]
+    fn retry_backoff_grows_and_caps() {
+        assert_eq!(retry_delay_ms(1), 500);
+        assert_eq!(retry_delay_ms(2), 1_000);
+        assert_eq!(retry_delay_ms(3), 2_000);
+        assert_eq!(retry_delay_ms(4), 4_000);
+        assert_eq!(retry_delay_ms(5), 8_000);
+        assert_eq!(retry_delay_ms(99), 8_000);
+    }
+
+    /// 600 faixas = 12 lotes: o driver espaça a janela e nada se perde.
+    #[test]
+    fn six_hundred_tracks_are_paced_without_loss() {
+        let total = 600;
+        let mut driver = BatchDriver::new(total);
+        let mut clock = 0i32;
+        let mut sent = 0;
+        let mut sleeps = 0;
+        loop {
+            match driver.next() {
+                BatchStep::Sleep(ms) => {
+                    assert!(ms > 0);
+                    clock += ms;
+                    sleeps += 1;
+                }
+                BatchStep::Send { len, .. } => {
+                    assert!(len <= DOWNLOAD_BATCH);
+                    sent += len;
+                    driver.record(BatchOutcome::Added(len));
+                }
+                BatchStep::Done => break,
+            }
+        }
+        assert_eq!(sent, total);
+        assert_eq!(driver.report().added, total);
+        assert_eq!(driver.report().failed, 0);
+        assert!(sleeps >= 1, "12 lotes precisam de uma pausa de janela");
+        assert!(clock >= RATE_WINDOW_MS);
+    }
+
+    /// Servidor já cheio: o primeiro lote recebe 429, o backoff libera e os
+    /// 600 itens seguem até o fim sem perder lote.
+    #[test]
+    fn rate_limited_batches_are_retried_without_loss() {
+        let total = 600;
+        let mut clock = 0i32;
+        // Janela cheia em t=0 (10 chamadas feitas por outra ação).
+        let mut hits: Vec<i32> = vec![0; RATE_LIMIT_MAX];
+        let mut driver = BatchDriver::new(total);
+        let mut accepted = 0;
+        let mut rate_limited = 0;
+        loop {
+            match driver.next() {
+                BatchStep::Sleep(ms) => clock += ms,
+                BatchStep::Send { len, .. } => {
+                    hits.retain(|t| clock - *t <= 10_000);
+                    if hits.len() >= RATE_LIMIT_MAX {
+                        rate_limited += 1;
+                        driver.record(BatchOutcome::RateLimited);
+                    } else {
+                        hits.push(clock);
+                        accepted += len;
+                        driver.record(BatchOutcome::Added(len));
+                    }
+                }
+                BatchStep::Done => break,
+            }
+        }
+        let report = driver.report();
+        assert!(rate_limited >= 1, "o mock precisa exercitar rate_limited");
+        assert_eq!(accepted, total);
+        assert_eq!(report.added, total);
+        assert_eq!(report.failed, 0);
+        assert!(report.retries >= 1);
     }
 }

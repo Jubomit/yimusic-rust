@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Value};
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use yimusic_types::{PlaylistCard, PlaylistData, Track};
 
@@ -123,6 +124,25 @@ pub fn safe_file_name(title: &str, ext: &str) -> String {
     format!("{stem}.{ext}")
 }
 
+/// O objeto URL precisa sobreviver ao clique: revogar no mesmo tick pode
+/// cancelar o download no WebView. 1,5 s dá tempo de o Chromium iniciar.
+const REVOKE_DELAY_MS: i32 = 1_500;
+
+fn revoke_later(url: String) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    let Ok(func) = callback.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+    // Se o timer não for agendado, o objeto URL fica vivo até o documento
+    // fechar; é preferível a arriscar cortar o download.
+    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&func, REVOKE_DELAY_MS);
+}
+
 pub fn download_text(filename: &str, text: &str, mime: &str) -> Result<(), &'static str> {
     let parts = js_sys::Array::of1(&text.into());
     let opts = web_sys::BlobPropertyBag::new();
@@ -147,7 +167,7 @@ pub fn download_text(filename: &str, text: &str, mime: &str) -> Result<(), &'sta
         anchor.remove();
         Ok(())
     })();
-    let _ = web_sys::Url::revoke_object_url(&url);
+    revoke_later(url);
     result
 }
 

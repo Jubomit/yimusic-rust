@@ -110,7 +110,7 @@
 
 .cookie-submit-btn {
   background: var(--accent-red);
-  color: white;
+  color: var(--text-on-accent);
   border: none;
   padding: 10px 20px;
   border-radius: var(--radius-sm);
