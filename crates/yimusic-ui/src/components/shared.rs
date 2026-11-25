@@ -8,7 +8,7 @@ use yimusic_types::{AppError, PlaylistCard, Track};
 use crate::bridge;
 use crate::dom::{self, sleep_ms, Listener};
 use crate::icons::{self, Icon};
-use crate::state::{Nav, Player};
+use crate::state::{is_hex_color, Nav, Player};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
@@ -303,6 +303,12 @@ pub fn TrackCard(track: Track, queue: Rc<Vec<Track>>) -> Element {
 #[derive(Clone, PartialEq)]
 pub struct RowCtx {
     pub playlist_id: String,
+}
+
+/// Faixas repetidas na mesma playlist precisam de chave única: o id do vídeo
+/// sozinho faz o diff keyed trocar/hover no item errado.
+fn track_row_key(track: &Track, index: usize) -> String {
+    format!("{}-{index}", track.id)
 }
 
 #[component]
@@ -701,7 +707,12 @@ pub fn VirtualTrackList(
         return rsx! {
             div { class: "tracks-list", role: "list", "aria-label": "{label}",
                 for (i, t) in tracks.iter().enumerate() {
-                    TrackRow { key: "{t.id}", track: t.clone(), queue: queue.clone(), index: i, total, row_ctx: row_ctx.clone() }
+                    {
+                        let key = track_row_key(t, i);
+                        rsx! {
+                            TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: i, total, row_ctx: row_ctx.clone() }
+                        }
+                    }
                 }
             }
         };
@@ -722,7 +733,13 @@ pub fn VirtualTrackList(
                 wrap.set(Some(e.as_web_event()));
             },
             for (i, t) in tracks[start..end].iter().enumerate() {
-                TrackRow { key: "{t.id}", track: t.clone(), queue: queue.clone(), index: start + i, total, row_ctx: row_ctx.clone() }
+                {
+                    let at = start + i;
+                    let key = track_row_key(t, at);
+                    rsx! {
+                        TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: at, total, row_ctx: row_ctx.clone() }
+                    }
+                }
             }
         }
     }
@@ -1002,11 +1019,21 @@ struct CoverColor {
     color: String,
 }
 
-pub fn use_hero_accent(cover: String) -> String {
-    let mut accent = use_signal(String::new);
+pub fn use_hero_accent(cover: String, color: String) -> String {
+    let mut accent = use_signal(|| {
+        if is_hex_color(&color) {
+            color.clone()
+        } else {
+            String::new()
+        }
+    });
     let mut asked = use_signal(String::new);
-    use_effect(use_reactive!(|cover| {
+    use_effect(use_reactive!(|(cover, color)| {
         asked.set(cover.clone());
+        if is_hex_color(&color) {
+            accent.set(color.clone());
+            return;
+        }
         if cover.is_empty() {
             return;
         }
@@ -1024,4 +1051,24 @@ pub fn use_hero_accent(cover: String) -> String {
         });
     }));
     accent()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_tracks_get_distinct_row_keys() {
+        let track = Track {
+            id: "abc".into(),
+            ..Track::empty()
+        };
+        assert_eq!(track_row_key(&track, 0), "abc-0");
+        assert_eq!(track_row_key(&track, 1), "abc-1");
+        assert_ne!(
+            track_row_key(&track, 0),
+            track_row_key(&track, 1),
+            "mesma faixa repetida não pode compartilhar a chave"
+        );
+    }
 }

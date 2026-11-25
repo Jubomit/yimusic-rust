@@ -28,6 +28,15 @@ pub struct Refs {
     restored: Option<(String, f64)>,
     radio_busy: bool,
     prefs: Map<String, Value>,
+    pub(crate) last_eq_send: f64,
+    pub(crate) last_eq_gains: [f64; 5],
+    pub(crate) last_eq_preamp: f64,
+    pub(crate) eq_sent: bool,
+    pub(crate) eq_pending: bool,
+    pub(crate) eq_timer: bool,
+    last_volume_send: f64,
+    volume_pending: bool,
+    volume_timer: bool,
 }
 
 fn now() -> f64 {
@@ -125,12 +134,14 @@ fn parse_session(v: &Value) -> Option<(Vec<Track>, usize, f64)> {
 }
 
 impl Player {
-    fn refs(&self) -> impl std::ops::DerefMut<Target = Refs> {
+    pub(crate) fn refs(&self) -> impl std::ops::DerefMut<Target = Refs> {
         self.refs.write_unchecked()
     }
 
     fn set_time(&mut self, t: f64) {
-        self.current_time.set(t);
+        if (*self.current_time.peek() - t).abs() > f64::EPSILON {
+            self.current_time.set(t);
+        }
     }
 
     pub fn load(mut self, state: &Map<String, Value>) {
@@ -262,6 +273,56 @@ impl Player {
             *self.volume.peek()
         };
         cmd("volume", json!(v * v));
+        let mut r = self.refs();
+        r.last_volume_send = now();
+        r.volume_pending = false;
+    }
+
+    /// Volume do slider: atualiza a UI na hora e manda no máximo 10 IPC/s.
+    pub fn preview_volume(&mut self, v: f64) {
+        let v = if v.is_finite() {
+            v.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.volume.set(v);
+        if v > 0.0 && *self.muted.peek() {
+            self.muted.set(false);
+        }
+        self.send_volume_throttled();
+    }
+
+    /// Fim do gesto (`onchange`): entrega o valor final e persiste uma vez.
+    pub fn commit_volume(&mut self) {
+        self.send_volume();
+        self.save_prefs();
+    }
+
+    fn send_volume_throttled(&self) {
+        if now() - self.refs.peek().last_volume_send >= 100.0 {
+            self.send_volume();
+            return;
+        }
+        {
+            let mut r = self.refs();
+            r.volume_pending = true;
+            if r.volume_timer {
+                return;
+            }
+            r.volume_timer = true;
+        }
+        let this = *self;
+        spawn_forever(async move {
+            crate::dom::sleep_ms(100).await;
+            let pending = {
+                let mut r = this.refs();
+                r.volume_timer = false;
+                std::mem::take(&mut r.volume_pending)
+            };
+            if pending {
+                this.send_volume();
+            }
+        });
     }
 
     pub fn save_prefs(&self) {
@@ -329,9 +390,14 @@ impl Player {
             .await;
         });
         spawn_forever(async move {
-            let _ = bridge::listen_forever("player:spectrum", move |d: Vec<u8>| {
-                let mut s = self.spectrum;
-                s.set(d);
+            let _ = bridge::listen_raw("player:spectrum", move |payload| {
+                if !*self.show_visualizer.peek() {
+                    return;
+                }
+                if let Ok(d) = serde_wasm_bindgen::from_value::<Vec<u8>>(payload) {
+                    let mut s = self.spectrum;
+                    s.set(d);
+                }
             })
             .await;
         });
@@ -400,8 +466,12 @@ impl Player {
         if !s.video_id.is_empty() && s.video_id != track_id {
             return;
         }
-        self.is_ad.set(s.ad);
-        self.buffering.set(s.buffering);
+        if *self.is_ad.peek() != s.ad {
+            self.is_ad.set(s.ad);
+        }
+        if *self.buffering.peek() != s.buffering {
+            self.buffering.set(s.buffering);
+        }
         if !s.error.is_empty() {
             {
                 let mut r = self.refs();
@@ -453,7 +523,7 @@ impl Player {
                 return;
             }
         }
-        if s.duration > 0.0 {
+        if s.duration > 0.0 && (*self.duration.peek() - s.duration).abs() > f64::EPSILON {
             self.duration.set(s.duration);
         }
         self.set_time(s.current_time);
@@ -838,16 +908,7 @@ impl Player {
     }
 
     pub fn change_volume(&mut self, v: f64) {
-        let v = if v.is_finite() {
-            v.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        self.volume.set(v);
-        if v > 0.0 && *self.muted.peek() {
-            self.muted.set(false);
-        }
-        self.send_volume();
+        self.preview_volume(v);
         self.save_prefs();
     }
 

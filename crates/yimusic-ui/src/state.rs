@@ -158,6 +158,13 @@ pub enum QueueResult {
     Exists,
 }
 
+pub fn is_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    matches!(bytes.len(), 4 | 7 | 9)
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
 pub fn format_time(secs: f64) -> String {
     if !secs.is_finite() || secs < 0.0 {
         return "0:00".into();
@@ -174,6 +181,17 @@ pub fn format_time(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_colors_are_validated() {
+        assert!(is_hex_color("#ff0033"));
+        assert!(is_hex_color("#fff"));
+        assert!(is_hex_color("#ff0033cc"));
+        assert!(!is_hex_color(""));
+        assert!(!is_hex_color("ff0033"));
+        assert!(!is_hex_color("#gg0033"));
+        assert!(!is_hex_color("#ff00"));
+    }
 
     #[test]
     fn formats_like_the_react_app() {

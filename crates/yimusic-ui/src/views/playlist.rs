@@ -113,6 +113,79 @@ async fn import_file(title: String, toasts: Toasts) {
     }
 }
 
+/// Formulário filho: o estado de digitação fica aqui, então cada tecla não
+/// re-renderiza a playlist inteira nem refaz filtro/ordenação.
+#[component]
+fn PlaylistEditForm(
+    playlist_id: String,
+    initial_title: String,
+    initial_desc: String,
+    on_close: EventHandler<()>,
+    on_saved: EventHandler<String>,
+) -> Element {
+    let toasts = use_context::<Toasts>();
+    let mut edit_title = use_signal(|| initial_title);
+    let mut edit_desc = use_signal(|| initial_desc);
+    let mut edit_saving = use_signal(|| false);
+    rsx! {
+        form {
+            class: "playlist-edit-form",
+            "data-no-media-keys": "true",
+            onsubmit: move |e| {
+                e.prevent_default();
+                let next_title = edit_title.peek().trim().to_owned();
+                let next_desc = edit_desc.peek().trim().to_owned();
+                if next_title.is_empty() || *edit_saving.peek() {
+                    return;
+                }
+                edit_saving.set(true);
+                let pid = playlist_id.clone();
+                spawn(async move {
+                    let args = json!({ "playlistId": pid.clone(), "title": next_title.clone(), "description": next_desc });
+                    match bridge::invoke::<_, ()>("ytm_playlist_update", &args).await {
+                        Ok(()) => {
+                            cache::invalidate(&format!("playlist:{pid}"));
+                            cache::invalidate("library");
+                            on_saved.call(next_title);
+                            on_close.call(());
+                            toasts.show("Playlist atualizada", Kind::Success);
+                        }
+                        Err(e) => toasts.show(
+                            edit_error(&e, "Reconecte pela janela do Google para editar playlists", "Não foi possível atualizar a playlist"),
+                            Kind::Error,
+                        ),
+                    }
+                    edit_saving.set(false);
+                });
+            },
+            input {
+                r#type: "text",
+                value: "{edit_title}",
+                oninput: move |e| edit_title.set(e.value()),
+                placeholder: "Nome da playlist",
+                "aria-label": "Nome da playlist",
+                maxlength: "150",
+                autofocus: true,
+            }
+            textarea {
+                rows: "2",
+                value: "{edit_desc}",
+                oninput: move |e| edit_desc.set(e.value()),
+                placeholder: "Descrição da playlist (opcional)",
+                "aria-label": "Descrição da playlist",
+                maxlength: "1000",
+            }
+            div { class: "playlist-edit-actions",
+                button { r#type: "button", class: "am-btn", disabled: edit_saving(), onclick: move |_| on_close.call(()), "Cancelar" }
+                button { r#type: "submit", class: "am-btn am-btn-primary", disabled: edit_title().trim().is_empty() || edit_saving(),
+                    if edit_saving() { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }
+                    span { "Salvar alterações" }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
     let mut nav = use_context::<Nav>();
@@ -140,17 +213,27 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
     let mut dedupe = use_signal(|| Step::Idle);
     let mut delete = use_signal(|| Step::Idle);
     let mut edit_open = use_signal(|| false);
-    let mut edit_title = use_signal(String::new);
-    let mut edit_desc = use_signal(String::new);
-    let mut edit_saving = use_signal(|| false);
     let mut importing = use_signal(|| false);
 
     let pd = q.data.clone();
-    let tracks: Rc<Vec<Track>> = Rc::new(pd.as_ref().map(|d| d.tracks.clone()).unwrap_or_default());
-    let visible = Rc::new(tracklist::sort_tracks(
-        tracklist::filter_tracks(&tracks, &query()),
-        &sort(),
-    ));
+    let pd_for_tracks = pd.clone();
+    let tracks_memo = use_memo(use_reactive!(|pd_for_tracks| {
+        Rc::new(
+            pd_for_tracks
+                .as_ref()
+                .map(|d| d.tracks.clone())
+                .unwrap_or_default(),
+        )
+    }));
+    let visible_memo = use_memo(move || {
+        let tracks = tracks_memo();
+        Rc::new(tracklist::sort_tracks(
+            tracklist::filter_tracks(&tracks, &query()),
+            &sort(),
+        ))
+    });
+    let tracks = tracks_memo();
+    let visible = visible_memo();
     let playlist_id = pd
         .as_ref()
         .map(|d| d.id.clone())
@@ -181,7 +264,10 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
     } else {
         0
     };
-    let accent = use_hero_accent(cover.clone());
+    let accent = use_hero_accent(
+        cover.clone(),
+        tracks.first().map(|t| t.color.clone()).unwrap_or_default(),
+    );
     let album_artists: Vec<ArtistRef> = if is_album {
         tracks
             .iter()
@@ -212,7 +298,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
         playlist_id.clone(),
         playlist_id.clone(),
     );
-    let (title1, title2, title3) = (title.clone(), title.clone(), title.clone());
+    let (title2, title3) = (title.clone(), title.clone());
     let pl_for_save = PlaylistCard {
         id: playlist.id.clone(),
         kind: "playlist".into(),
@@ -222,8 +308,6 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
         ..PlaylistCard::default()
     };
     let card_id = playlist.id.clone();
-    let card_id2 = playlist.id.clone();
-    let raw_desc2 = raw_desc.clone();
     let dedupe_step = dedupe();
     let delete_step = delete();
     let stats = if tracks.is_empty() {
@@ -309,8 +393,6 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                                 "aria-expanded": "{edit_open()}",
                                 onclick: move |_| {
                                     delete.set(Step::Idle);
-                                    edit_title.set(title1.clone());
-                                    edit_desc.set(raw_desc2.clone());
                                     edit_open.toggle();
                                 },
                                 Icon { svg: icons::PENCIL, size: 16 }
@@ -365,62 +447,16 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         }
                     }
                     if editable && edit_open() {
-                        form {
-                            class: "playlist-edit-form",
-                            "data-no-media-keys": "true",
-                            onsubmit: move |e| {
-                                e.prevent_default();
-                                let next_title = edit_title.peek().trim().to_owned();
-                                let next_desc = edit_desc.peek().trim().to_owned();
-                                if next_title.is_empty() || *edit_saving.peek() {
-                                    return;
+                        PlaylistEditForm {
+                            playlist_id: pid1.clone(),
+                            initial_title: title.clone(),
+                            initial_desc: raw_desc.clone(),
+                            on_close: move |_| edit_open.set(false),
+                            on_saved: move |next_title| {
+                                if let Some(p) = nav.playlist.write().as_mut() {
+                                    p.title = next_title;
                                 }
-                                edit_saving.set(true);
-                                let (pid, card_id) = (pid1.clone(), card_id2.clone());
-                                spawn(async move {
-                                    let args = json!({ "playlistId": pid, "title": next_title, "description": next_desc });
-                                    match bridge::invoke::<_, ()>("ytm_playlist_update", &args).await {
-                                        Ok(()) => {
-                                            cache::invalidate(&format!("playlist:{card_id}"));
-                                            cache::invalidate("library");
-                                            if let Some(p) = nav.playlist.write().as_mut() {
-                                                p.title = next_title;
-                                            }
-                                            edit_open.set(false);
-                                            toasts.show("Playlist atualizada", Kind::Success);
-                                        }
-                                        Err(e) => toasts.show(
-                                            edit_error(&e, "Reconecte pela janela do Google para editar playlists", "Não foi possível atualizar a playlist"),
-                                            Kind::Error,
-                                        ),
-                                    }
-                                    edit_saving.set(false);
-                                });
                             },
-                            input {
-                                r#type: "text",
-                                value: "{edit_title}",
-                                oninput: move |e| edit_title.set(e.value()),
-                                placeholder: "Nome da playlist",
-                                "aria-label": "Nome da playlist",
-                                maxlength: "150",
-                                autofocus: true,
-                            }
-                            textarea {
-                                rows: "2",
-                                value: "{edit_desc}",
-                                oninput: move |e| edit_desc.set(e.value()),
-                                placeholder: "Descrição da playlist (opcional)",
-                                "aria-label": "Descrição da playlist",
-                                maxlength: "1000",
-                            }
-                            div { class: "playlist-edit-actions",
-                                button { r#type: "button", class: "am-btn", disabled: edit_saving(), onclick: move |_| edit_open.set(false), "Cancelar" }
-                                button { r#type: "submit", class: "am-btn am-btn-primary", disabled: edit_title().trim().is_empty() || edit_saving(),
-                                    if edit_saving() { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }
-                                    span { "Salvar alterações" }
-                                }
-                            }
                         }
                     }
                     if editable && delete_step != Step::Idle {

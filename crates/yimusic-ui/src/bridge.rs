@@ -49,19 +49,29 @@ pub async fn invoke0<R: DeserializeOwned>(cmd: &str) -> Result<R, AppError> {
     from_js(value)
 }
 
+pub async fn listen_raw<F>(event: &str, mut handler: F) -> Result<(), AppError>
+where
+    F: FnMut(JsValue) + 'static,
+{
+    let closure = Closure::<dyn FnMut(JsValue)>::new(move |raw: JsValue| {
+        let payload =
+            js_sys::Reflect::get(&raw, &JsValue::from_str("payload")).unwrap_or(JsValue::NULL);
+        handler(payload);
+    });
+    tauri_listen(event, &closure).await.map_err(to_app_error)?;
+    closure.forget();
+    Ok(())
+}
+
 pub async fn listen_forever<T, F>(event: &str, mut handler: F) -> Result<(), AppError>
 where
     T: DeserializeOwned,
     F: FnMut(T) + 'static,
 {
-    let closure = Closure::<dyn FnMut(JsValue)>::new(move |raw: JsValue| {
-        let payload =
-            js_sys::Reflect::get(&raw, &JsValue::from_str("payload")).unwrap_or(JsValue::NULL);
+    listen_raw(event, move |payload| {
         if let Ok(value) = serde_wasm_bindgen::from_value::<T>(payload) {
             handler(value);
         }
-    });
-    tauri_listen(event, &closure).await.map_err(to_app_error)?;
-    closure.forget();
-    Ok(())
+    })
+    .await
 }
