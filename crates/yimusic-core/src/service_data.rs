@@ -43,9 +43,9 @@ fn msg(code: &str, message: &str) -> AppError {
 }
 
 /// SYN-13: só pula a leitura da playlist quando o `setVideoId` veio da UI e
-/// existe cache fresco de membros; caso contrário valida a playlist.
-fn needs_playlist_read(set_video_id: Option<&str>, has_cached_members: bool) -> bool {
-    set_video_id.is_none() || !has_cached_members
+/// existe cache **não vazio** de membros; cache vazio/expirado lê e valida.
+fn needs_playlist_read(set_video_id: Option<&str>, cached_members: Option<&[Track]>) -> bool {
+    set_video_id.is_none() || !cached_members.is_some_and(|members| !members.is_empty())
 }
 
 /// SYN-13: deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
@@ -392,7 +392,7 @@ impl Ytm {
         // SYN-13: com `oldSetVideoId` da UI só pulamos a leitura inteira se o
         // cache de membros ainda estiver fresco; sem cache, lemos para validar
         // `editable`/duplicata em vez de confiar cegamente no id.
-        let need_read = needs_playlist_read(old_set_video_id, cached.is_some());
+        let need_read = needs_playlist_read(old_set_video_id, cached.as_deref());
         let pl = if need_read {
             let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
             if !pl.editable {
@@ -721,9 +721,15 @@ mod tests {
 
     #[test]
     fn playlist_read_only_skipped_with_set_id_and_cache() {
-        assert!(needs_playlist_read(None, true));
-        assert!(needs_playlist_read(Some("set"), false));
-        assert!(!needs_playlist_read(Some("set"), true));
+        let one = [Track {
+            id: "dQw4w9WgXcQ".into(),
+            ..Track::default()
+        }];
+        assert!(needs_playlist_read(None, None));
+        assert!(needs_playlist_read(None, Some(one.as_slice())));
+        assert!(needs_playlist_read(Some("set"), None));
+        assert!(needs_playlist_read(Some("set"), Some(&[])));
+        assert!(!needs_playlist_read(Some("set"), Some(one.as_slice())));
     }
 
     #[test]

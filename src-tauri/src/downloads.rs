@@ -842,6 +842,9 @@ impl Downloads {
                     idle_since = Instant::now();
                     continue;
                 }
+                // PFN-01: fila esvaziou (ou só restam retries); fecha o lote
+                // agora, sem esperar os 15 s de WORKER_IDLE.
+                let _ = d.flush_library_debounced(true);
                 let retry_wait = d
                     .jobs()
                     .iter()
@@ -867,7 +870,6 @@ impl Downloads {
                     }
                     None => d.wake.notified().await,
                 }
-                let _ = d.flush_library_debounced(true);
                 d.emit_progress(&app);
             }
         });
