@@ -15,6 +15,72 @@ const FALLBACK_CLIENT_VERSION: &str = "1.20250101.01.00";
 pub const FALLBACK_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// SYN-10: cap duro para JSON/HTML do Innertube antes do serde.
+const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
+const MAX_RETRIES: u32 = 2;
+
+fn retryable(status: u16) -> bool {
+    status == 429 || (500..=599).contains(&status)
+}
+
+fn read_only_endpoint(endpoint: &str) -> bool {
+    [
+        "browse",
+        "search",
+        "next",
+        "account/",
+        "player",
+        "music/",
+        "playlist/get_",
+    ]
+    .iter()
+    .any(|prefix| endpoint.starts_with(prefix))
+}
+
+/// 429 é seguro em qualquer endpoint (a requisição não foi aplicada); 5xx só
+/// é repetido em leituras, para não duplicar uma edição de playlist.
+fn retryable_request(endpoint: &str, status: u16) -> bool {
+    status == 429 || (retryable(status) && read_only_endpoint(endpoint))
+}
+
+fn parse_retry_after(value: &str) -> Option<Duration> {
+    let secs = value.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs.min(30)))
+}
+
+fn jitter() -> u64 {
+    let mut buf = [0u8; 2];
+    getrandom::getrandom(&mut buf).ok();
+    u64::from(u16::from_le_bytes(buf)) % 250
+}
+
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_millis(300 * u64::from(attempt + 1) + jitter())
+}
+
+fn wait_for_retry(headers: &reqwest::header::HeaderMap, attempt: u32) -> Duration {
+    headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_retry_after)
+        .unwrap_or_else(|| backoff(attempt))
+}
+
+async fn read_limited(res: reqwest::Response, max: usize) -> Result<Vec<u8>, InnertubeError> {
+    if res.content_length().is_some_and(|len| len > max as u64) {
+        return Err(InnertubeError::Other("resposta grande demais".into()));
+    }
+    let mut res = res;
+    let mut buf = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(InnertubeError::from_reqwest)? {
+        if buf.len().saturating_add(chunk.len()) > max {
+            return Err(InnertubeError::Other("resposta grande demais".into()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Ytcfg {
@@ -91,13 +157,27 @@ impl Client {
     pub async fn ytcfg(&self) -> Result<&Ytcfg, InnertubeError> {
         self.cfg
             .get_or_try_init(|| async {
-                let res = self
-                    .base(self.http.get(format!("{ORIGIN}/")))
-                    .send()
-                    .await
-                    .map_err(InnertubeError::from_reqwest)?;
-                let html = res.text().await.map_err(InnertubeError::from_reqwest)?;
-                Ok(parse_ytcfg(&html))
+                let mut attempt = 0;
+                loop {
+                    let res = self
+                        .base(self.http.get(format!("{ORIGIN}/")))
+                        .send()
+                        .await
+                        .map_err(InnertubeError::from_reqwest)?;
+                    let status = res.status().as_u16();
+                    if retryable(status) && attempt < MAX_RETRIES {
+                        let wait = wait_for_retry(res.headers(), attempt);
+                        tokio::time::sleep(wait).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    if !(200..300).contains(&status) {
+                        return Err(InnertubeError::Status(status));
+                    }
+                    let bytes = read_limited(res, MAX_HTML_BYTES).await?;
+                    let html = String::from_utf8_lossy(&bytes);
+                    return Ok(parse_ytcfg(&html));
+                }
             })
             .await
     }
@@ -143,43 +223,59 @@ impl Client {
             "user": {}
         });
         let sep = if endpoint.contains('?') { '&' } else { '?' };
-        let mut req = self
-            .base(self.http.post(format!(
-                "{}/youtubei/v1/{endpoint}{sep}prettyPrint=false",
-                t.origin
-            )))
-            .header("Content-Type", "application/json")
-            .header("Origin", t.origin)
-            .header("X-Origin", t.origin)
-            .header("Referer", format!("{}/", t.origin))
-            .header("X-Goog-Visitor-Id", t.visitor_data)
-            .header("X-Youtube-Client-Name", t.client_name_id)
-            .header("X-Youtube-Client-Version", t.client_version);
-        if let Some(cookie) = &self.cookie {
-            let sapisid = cookie_value(cookie, "SAPISID")
-                .or_else(|| cookie_value(cookie, "__Secure-3PAPISID"));
-            if let Some(sapisid) = sapisid {
-                let ts = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                req = req
-                    .header("Authorization", sapisid_hash(sapisid, ts, t.origin))
-                    .header("X-Goog-AuthUser", "0");
+        let endpoint_url = format!("{}/youtubei/v1/{endpoint}{sep}prettyPrint=false", t.origin);
+        let mut attempt = 0;
+        loop {
+            let mut req = self
+                .base(self.http.post(endpoint_url.clone()))
+                .header("Content-Type", "application/json")
+                .header("Origin", t.origin)
+                .header("X-Origin", t.origin)
+                .header("Referer", format!("{}/", t.origin))
+                .header("X-Goog-Visitor-Id", t.visitor_data)
+                .header("X-Youtube-Client-Name", t.client_name_id)
+                .header("X-Youtube-Client-Version", t.client_version);
+            if let Some(cookie) = &self.cookie {
+                let sapisid = cookie_value(cookie, "SAPISID")
+                    .or_else(|| cookie_value(cookie, "__Secure-3PAPISID"));
+                if let Some(sapisid) = sapisid {
+                    let ts = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    req = req
+                        .header("Authorization", sapisid_hash(sapisid, ts, t.origin))
+                        .header("X-Goog-AuthUser", "0");
+                }
+            }
+            let res = req.json(&body).send().await;
+            match res {
+                Ok(r) => {
+                    let status = r.status().as_u16();
+                    if retryable_request(endpoint, status) && attempt < MAX_RETRIES {
+                        let wait = wait_for_retry(r.headers(), attempt);
+                        tokio::time::sleep(wait).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    if !(200..300).contains(&status) {
+                        return Err(InnertubeError::Status(status));
+                    }
+                    let bytes = read_limited(r, MAX_JSON_BYTES).await?;
+                    return serde_json::from_slice(&bytes).map_err(|_| InnertubeError::Parse);
+                }
+                Err(e)
+                    if attempt < MAX_RETRIES
+                        && read_only_endpoint(endpoint)
+                        && (e.is_timeout() || e.is_connect()) =>
+                {
+                    let wait = backoff(attempt);
+                    tokio::time::sleep(wait).await;
+                    attempt += 1;
+                }
+                Err(e) => return Err(InnertubeError::from_reqwest(e)),
             }
         }
-        let res = req
-            .json(&body)
-            .send()
-            .await
-            .map_err(InnertubeError::from_reqwest)?;
-        let status = res.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(InnertubeError::Status(status));
-        }
-        res.json::<Value>()
-            .await
-            .map_err(InnertubeError::from_reqwest)
     }
 }
 
@@ -220,5 +316,22 @@ mod tests {
         assert_eq!(cookie_value(c, "SAPISID"), Some("a"));
         assert_eq!(cookie_value(c, "__Secure-3PAPISID"), Some("b"));
         assert_eq!(cookie_value(c, "HSID"), None);
+    }
+
+    #[test]
+    fn retry_policy_honors_retry_after_and_caps_backoff() {
+        assert!(retryable(429) && retryable(503) && !retryable(401) && !retryable(200));
+        assert!(retryable_request("browse", 503));
+        assert!(!retryable_request("playlist/edit", 503));
+        assert!(retryable_request("playlist/edit", 429));
+        assert_eq!(parse_retry_after("2"), Some(Duration::from_secs(2)));
+        assert_eq!(parse_retry_after("999"), Some(Duration::from_secs(30)));
+        assert_eq!(parse_retry_after("-1"), None);
+        assert_eq!(parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("retry-after", "3".parse().unwrap());
+        assert_eq!(wait_for_retry(&headers, 0), Duration::from_secs(3));
+        let wait = wait_for_retry(&reqwest::header::HeaderMap::new(), 1);
+        assert!((600..=850).contains(&wait.as_millis()));
     }
 }
