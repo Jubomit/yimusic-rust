@@ -644,7 +644,6 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
         crate::downloads::remove_dir_soon(
             yimusic_core::paths::local_dir().join("webview-downloader"),
         );
-        notify_lock(app, false);
     } else {
         downloads.stop_worker(app);
         let keep: Vec<&str> = store_keys::ALL
@@ -678,6 +677,12 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     } else {
         report.vault && report.app_session && report.browser_profiles
     };
+    // SEC-14 (review #20): a tela de bloqueio só sai depois do resultado. Com
+    // purga incompleta o app continua travado e mostra o que falhou, em vez
+    // de desbloquear com dados que sobraram.
+    if full && report.success {
+        notify_lock(app, false);
+    }
     if let Some(s) = to_revoke {
         report.remote_revoked = Ytm::revoke_remote(&s).await;
     }
