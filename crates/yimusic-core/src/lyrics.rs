@@ -9,6 +9,8 @@ const LRC_MAX_CHARS: usize = 512 * 1024;
 const LRC_MAX_LINES: usize = 5000;
 const LRCLIB_MAX_BYTES: usize = 512 * 1024;
 const LRCLIB_TIMEOUT: Duration = Duration::from_secs(8);
+/// CORE-07: teto da busca inteira (get exato, get limpo e search).
+pub const LRCLIB_TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 
 static PAREN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*[(\[]([^)\]]*)[)\]]").unwrap());
 static NOISE: LazyLock<Regex> = LazyLock::new(|| {
