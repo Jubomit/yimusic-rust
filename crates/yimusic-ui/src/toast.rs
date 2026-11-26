@@ -169,7 +169,15 @@ pub fn ToastHost() -> Element {
         .iter()
         .rev()
         .find(|t| t.kind != Kind::Error)
-        .map(|t| t.message.clone())
+        // Mensagem repetida ("Removida da fila" duas vezes) não muda o texto
+        // e não seria anunciada: o id alterna um espaço não separável no fim.
+        .map(|t| {
+            if t.id % 2 == 1 {
+                format!("{}\u{a0}", t.message)
+            } else {
+                t.message.clone()
+            }
+        })
         .unwrap_or_default();
     rsx! {
         div { class: "sr-only", role: "status", "aria-live": "polite", "{latest_status}" }
