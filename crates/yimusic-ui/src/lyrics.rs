@@ -42,7 +42,13 @@ pub fn parse_offsets(v: Option<&Value>) -> Vec<(String, f64)> {
         .and_then(Value::as_object)
         .map(|o| {
             o.iter()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_f64()?)))
+                // CORE-04: versões antigas gravavam o offset como string.
+                .filter_map(|(k, v)| {
+                    let n = v
+                        .as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))?;
+                    Some((k.clone(), n))
+                })
                 .filter(|(k, v)| {
                     is_video_id(k) && v.is_finite() && *v != 0.0 && v.abs() <= OFFSET_LIMIT
                 })
@@ -219,6 +225,17 @@ mod tests {
             &json!({ "aaaaaaaaaaa": 0.5, "bad": 1, "bbbbbbbbbbb": 0, "ccccccccccc": 11, "ddddddddddd": -2 }),
         ));
         assert_eq!(parsed.len(), 2);
+        // CORE-04: string numérica (versão antiga) é aceita; lixo não.
+        let legacy = parse_offsets(Some(
+            &json!({ "aaaaaaaaaaa": "0.5", "bbbbbbbbbbb": " -1.25 ", "ccccccccccc": "abc" }),
+        ));
+        assert_eq!(
+            legacy,
+            vec![
+                ("aaaaaaaaaaa".to_owned(), 0.5),
+                ("bbbbbbbbbbb".to_owned(), -1.25)
+            ]
+        );
         let mut list = parsed;
         set_offset(&mut list, "aaaaaaaaaaa", 0.7549);
         assert_eq!(list.last(), Some(&("aaaaaaaaaaa".to_owned(), 0.75)));

@@ -26,7 +26,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, path)
+        rename_durable(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -34,9 +34,57 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+/// DAT-25-07: `rename` que já está no disco quando retorna. No Windows usa
+/// `MoveFileExW` com `MOVEFILE_WRITE_THROUGH` (`File::open` em pasta falha sem
+/// `FILE_FLAG_BACKUP_SEMANTICS`, então não há fsync de diretório no estilo
+/// POSIX); nos outros sistemas, `rename` + fsync da pasta de destino.
+pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let (src, dst) = (wide(from), wide(to));
+        // SAFETY: UTF-16 terminado em zero, vivo durante toda a chamada.
+        let ok = unsafe {
+            MoveFileExW(
+                src.as_ptr(),
+                dst.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(from, to)?;
+        if let Some(dir) = to.parent() {
+            fs::File::open(dir)?.sync_all()?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_durable_replaces_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.part"), dir.path().join("b.webm"));
+        fs::write(&a, b"novo").unwrap();
+        fs::write(&b, b"velho").unwrap();
+        rename_durable(&a, &b).unwrap();
+        assert!(!a.exists());
+        assert_eq!(fs::read(&b).unwrap(), b"novo");
+        assert!(rename_durable(&a, &b).is_err());
+    }
 
     #[test]
     fn writes_and_replaces_without_leftovers() {

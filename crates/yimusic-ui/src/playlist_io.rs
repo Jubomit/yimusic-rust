@@ -26,8 +26,19 @@ fn id_from_line(line: &str) -> Option<&str> {
     is_video_id(line).then_some(line)
 }
 
+/// DAT-25-12: quebra de linha ou controle dentro de um campo abriria uma
+/// linha nova no M3U (e um `#` no início viraria diretiva).
+fn m3u_field(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 pub fn to_m3u(tracks: &[Track], title: &str) -> String {
     let mut lines = vec!["#EXTM3U".to_owned()];
+    let title = m3u_field(title);
     if !title.is_empty() {
         lines.push(format!("#PLAYLIST:{title}"));
     }
@@ -37,8 +48,9 @@ pub fn to_m3u(tracks: &[Track], title: &str) -> String {
         } else {
             -1
         };
-        let parts: Vec<&str> = [t.artist.as_str(), t.title.as_str()]
+        let parts: Vec<String> = [t.artist.as_str(), t.title.as_str()]
             .into_iter()
+            .map(m3u_field)
             .filter(|s| !s.is_empty())
             .collect();
         let label = if parts.is_empty() {
@@ -235,6 +247,14 @@ mod tests {
         let text = to_m3u(&tracks, "Mix");
         assert!(text.starts_with("#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:62,Band - Song\n"));
         assert!(text.contains("#EXTINF:-1,Desconhecida\n"));
+        // DAT-25-12: quebra de linha e `#` não viram linha nem diretiva.
+        let hostile = vec![t("ccccccccccc", "a\n#EXTINF:0,x", "b\r\nc", 1.0)];
+        let text2 = to_m3u(&hostile, "T\n#PLAYLIST:outra");
+        assert_eq!(text2.lines().count(), 4);
+        assert_eq!(
+            parse_m3u(&text2),
+            ("T #PLAYLIST:outra".into(), vec!["ccccccccccc".into()])
+        );
         assert_eq!(
             parse_m3u(&text),
             (

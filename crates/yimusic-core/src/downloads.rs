@@ -201,16 +201,24 @@ pub struct Library {
 /// `Vec<String>` com `format!` uma vez por entrada.
 struct Listing {
     audio_names: HashSet<String>,
+    /// DAT-25-08: nome em minúsculas -> nome real no disco. O NTFS não
+    /// diferencia caixa, então o arquivo de um id existe mesmo com caixa
+    /// diferente; o id em si nunca é normalizado.
+    audio_lower: HashMap<String, String>,
     cover_ids: HashSet<String>,
     lyric_ids: HashSet<String>,
 }
 
 impl Listing {
     fn build(lists: &[Vec<String>]) -> Self {
-        let audio_names = lists[1]
+        let audio_names: HashSet<String> = lists[1]
             .iter()
             .filter(|n| track_file_id(n, &["webm", "m4a"]).is_some())
             .cloned()
+            .collect();
+        let audio_lower = audio_names
+            .iter()
+            .map(|n| (n.to_lowercase(), n.clone()))
             .collect();
         let ids = |list: &[String], exts: &[&str]| -> HashSet<String> {
             list.iter()
@@ -219,6 +227,7 @@ impl Listing {
         };
         Self {
             audio_names,
+            audio_lower,
             cover_ids: ids(&lists[2], &["jpg"]),
             lyric_ids: ids(&lists[3], &["json"]),
         }
@@ -316,9 +325,11 @@ impl Library {
         }
 
         if rebuilt {
-            lib.rebuild_entries(&listed, &listing);
+            lib.rebuild_entries(&listed, &listing, &HashSet::new());
             dirty = !lib.entries.is_empty();
         } else if let Some(index) = parsed {
+            // Nomes de áudio (minúsculas) já atribuídos a uma entrada.
+            let mut claimed: HashSet<String> = HashSet::new();
             for raw in index.tracks {
                 let Ok(mut e) = serde_json::from_value::<Entry>(raw) else {
                     dirty = true;
@@ -329,20 +340,41 @@ impl Library {
                     continue;
                 }
                 e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
-                if !listing.audio_names.contains(&format!("{}.{}", e.id, e.ext)) {
+                let name = format!("{}.{}", e.id, e.ext);
+                let lower = name.to_lowercase();
+                if !listing.audio_names.contains(&name) && !listing.audio_lower.contains_key(&lower)
+                {
                     dirty = true;
                     continue;
+                }
+                if !claimed.insert(lower) {
+                    // Dois ids que só diferem na caixa apontam para o mesmo
+                    // arquivo no NTFS. Nada é apagado; fica registrado.
+                    tracing::warn!(
+                        "downloads: ids que diferem só na caixa disputam {name}; mantidos"
+                    );
                 }
                 e.has_cover = listing.cover_ids.contains(&e.id);
                 e.has_lyrics = listing.lyric_ids.contains(&e.id);
                 lib.entries.insert(e.id.clone(), e);
             }
-            let sweeps: [(usize, &[&str]); 3] =
-                [(1, &["webm", "m4a"]), (2, &["jpg"]), (3, &["json"])];
+            // DAT-25-02: áudio válido fora do índice (flush perdido no
+            // fechamento) é reconstruído, não apagado.
+            let before = lib.entries.len();
+            lib.rebuild_entries(&listed, &listing, &claimed);
+            let recovered = lib.entries.len() - before;
+            if recovered > 0 {
+                tracing::warn!("downloads: {recovered} faixa(s) fora do índice reconstruída(s)");
+                dirty = true;
+            }
+            // Capa e letra órfãs só saem se nenhum id casar, sem diferenciar caixa.
+            let ids_lower: HashSet<String> = lib.entries.keys().map(|k| k.to_lowercase()).collect();
+            let sweeps: [(usize, &[&str]); 2] = [(2, &["jpg"]), (3, &["json"])];
             for (i, exts) in sweeps {
-                let list = &listed[i];
-                for n in list {
-                    if track_file_id(n, exts).is_some_and(|id| !lib.entries.contains_key(id)) {
+                for n in &listed[i] {
+                    if track_file_id(n, exts)
+                        .is_some_and(|id| !ids_lower.contains(&id.to_lowercase()))
+                    {
                         let _ = fs::remove_file(dirs[i].join(n));
                     }
                 }
@@ -368,12 +400,17 @@ impl Library {
         }
     }
 
-    fn rebuild_entries(&mut self, listed: &[Vec<String>], listing: &Listing) {
+    fn rebuild_entries(
+        &mut self,
+        listed: &[Vec<String>],
+        listing: &Listing,
+        claimed: &HashSet<String>,
+    ) {
         for name in &listed[1] {
             let Some(id) = track_file_id(name, &["webm", "m4a"]) else {
                 continue;
             };
-            if self.entries.contains_key(id) {
+            if self.entries.contains_key(id) || claimed.contains(&name.to_lowercase()) {
                 continue;
             }
             let Ok(meta) = fs::metadata(self.audio_dir().join(name)) else {
@@ -753,9 +790,8 @@ pub async fn download_audio(
                     let _ = tokio::fs::remove_file(other).await;
                 }
             }
-            tokio::fs::rename(part, dest)
-                .await
-                .map_err(|e| DlError::Failed(e.to_string()))?;
+            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
+            crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
             Ok(bytes)
         }
         Err(e) => {
@@ -1421,7 +1457,9 @@ mod tests {
             .get("aaaaaaaaaaa")
             .is_some_and(|e| e.has_lyrics && e.lkfs == Some(-9.5)));
         assert!(lib.get("zzzzzzzzzzz").is_none());
-        assert!(!lib.audio_path("ooooooooooo", "m4a").exists());
+        // DAT-25-02: áudio fora do índice volta como entrada, não é apagado.
+        assert!(lib.get("ooooooooooo").is_some_and(|e| e.ext == "m4a"));
+        assert!(lib.audio_path("ooooooooooo", "m4a").exists());
         assert!(!lib.part_path("bbbbbbbbbbb").exists());
         assert_eq!(lib.read_lyrics("aaaaaaaaaaa").unwrap().lines[0].text, "oi");
         assert_eq!(lib.public_tracks()[0].cover, "");
@@ -1430,6 +1468,32 @@ mod tests {
         assert!(lib2.get("aaaaaaaaaaa").is_some());
         assert!(lib2.audio_path("aaaaaaaaaaa", "webm").exists());
         assert!(root.join("index.json.corrupt").exists());
+    }
+
+    #[test]
+    fn open_keeps_entry_when_disk_name_differs_only_in_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        {
+            let mut lib = Library::open(&root);
+            fs::create_dir_all(lib.audio_dir()).unwrap();
+            fs::write(lib.audio_path("AbCdEfGhIjK", "webm"), b"x").unwrap();
+            lib.insert(entry("AbCdEfGhIjK", 1, 5)).unwrap();
+            lib.flush().unwrap();
+        }
+        // Arquivo renomeado por fora só na caixa (NTFS aceita os dois nomes).
+        let audio = root.join("audio");
+        fs::rename(
+            audio.join("AbCdEfGhIjK.webm"),
+            audio.join("abcdefghijk.webm"),
+        )
+        .unwrap();
+        let lib = Library::open(&root);
+        // DAT-25-08: o id do índice é mantido exatamente; nada vira duplicata
+        // em minúsculas e o áudio não é apagado.
+        assert!(lib.get("AbCdEfGhIjK").is_some());
+        assert!(lib.get("abcdefghijk").is_none());
+        assert!(audio.join("abcdefghijk.webm").exists());
     }
 
     #[test]
