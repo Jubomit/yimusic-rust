@@ -48,6 +48,7 @@ pub fn LyricsModal() -> Element {
     let export_track = track.clone();
     let body_lines = lines.clone();
     let body_track = track.id.clone();
+    let bg_image = crate::components::shared::css_image_url(&track.cover);
     rsx! {
         div {
             id: DIALOG_ID,
@@ -57,7 +58,7 @@ pub fn LyricsModal() -> Element {
             class: "lyrics-modal-backdrop animate-fade-in",
             style: "--lyrics-font-size: {font}px;",
             onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_lyrics.set(false)))),
-            div { class: "lyrics-ambient-bg", style: "background-image: url({track.cover}); --ambient-color: {color};" }
+            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image}; --ambient-color: {color};" }
             div { class: "lyrics-ambient-overlay" }
             header { class: "lyrics-header",
                 div { class: "lyrics-track-info",
@@ -150,7 +151,7 @@ pub fn LyricsModal() -> Element {
                             }
                         }
                     }
-                    button { class: "lyrics-close-btn", title: "Fechar Letras", onclick: move |_| player.show_lyrics.set(false),
+                    button { class: "lyrics-close-btn", title: "Fechar Letras", "aria-label": "Fechar letras", onclick: move |_| player.show_lyrics.set(false),
                         Icon { svg: icons::X, size: 20 }
                     }
                 }

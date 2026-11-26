@@ -26,6 +26,10 @@ pub const SYNC_META_FILE: &str = "sync-meta.json";
 const MAGIC: &[u8; 4] = b"YMS1";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
+/// SYN-2: uma mutação sem snapshot (playlist grande demais para leitura
+/// completa, por exemplo) não pode forçar o relógio local para sempre. Depois
+/// deste prazo a próxima leitura entra como leitura pura.
+const NEEDS_SNAPSHOT_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 /// Resposta do sync limitada por bytes e por quantidade de itens: um servidor
 /// comprometido não pode esgotar memória nem CPU do app.
 pub const MAX_SYNC_BODY_BYTES: usize = 4 * 1024 * 1024;
@@ -133,7 +137,8 @@ pub struct SyncClient {
     /// Serializa snapshot+gravação entre o worker e `flush_meta`/Drop.
     meta_io: Arc<Mutex<()>>,
     pending: Mutex<PendingSnapshots>,
-    needs_snapshot: Mutex<HashSet<String>>,
+    /// Playlist -> instante (ms) em que a mutação sem snapshot foi marcada.
+    needs_snapshot: Mutex<HashMap<String, i64>>,
     playlist_epochs: Mutex<HashMap<String, u64>>,
     mutations: AtomicU64,
     synced: AtomicU64,
@@ -333,7 +338,7 @@ impl SyncClient {
             meta_schedule: Arc::new(Mutex::new(false)),
             meta_io: Arc::new(Mutex::new(())),
             pending: Mutex::new(PendingSnapshots::default()),
-            needs_snapshot: Mutex::new(HashSet::new()),
+            needs_snapshot: Mutex::new(HashMap::new()),
             playlist_epochs: Mutex::new(HashMap::new()),
             mutations: AtomicU64::new(0),
             synced: AtomicU64::new(0),
@@ -630,12 +635,13 @@ impl SyncClient {
             );
             return false;
         }
+        let now = now_ms();
         let forced = self
             .needs_snapshot
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .remove(playlist_key(&pl.id));
-        let now = now_ms();
+            .remove(playlist_key(&pl.id))
+            .is_some_and(|queued| now - queued <= NEEDS_SNAPSHOT_TTL_MS);
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let previous = p.playlists.get(playlist_key(&pl.id)).cloned();
         // Leitura pura preserva updatedAt. Uma mutação sem snapshot anterior
@@ -740,12 +746,18 @@ impl SyncClient {
         }
     }
 
+    /// SYN-2: só marca a playlist para o próximo snapshot. Não chama
+    /// `mark_mutated`: sem snapshot não há o que enviar, e um sync vazio
+    /// seguido de `mark_synced` declarava a mutação sincronizada. O snapshot
+    /// forçado (`record_playlist_snapshot_at`) marca a mutação quando existir.
     fn queue_snapshot(&self, playlist_id: &str) {
-        self.needs_snapshot
+        let now = now_ms();
+        let mut marks = self
+            .needs_snapshot
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(playlist_key(playlist_id).to_owned());
-        self.mark_mutated();
+            .unwrap_or_else(|e| e.into_inner());
+        marks.retain(|_, queued| now - *queued <= NEEDS_SNAPSHOT_TTL_MS);
+        marks.insert(playlist_key(playlist_id).to_owned(), now);
     }
 
     /// Invalida leituras em voo e agenda uma nova leitura completa, sem tocar
@@ -2117,8 +2129,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let client = connected_client(dir.path());
         client.record_playlist_mutation("PLnova");
-        assert!(client.is_dirty());
-        assert!(client.needs_snapshot.lock().unwrap().contains("PLnova"));
+        // SYN-2: sem snapshot nada sai; não pode marcar sujo e depois "sincronizado".
+        assert!(!client.is_dirty());
+        assert!(client.needs_snapshot.lock().unwrap().contains_key("PLnova"));
         assert!(!client
             .pending
             .lock()
@@ -2142,8 +2155,41 @@ mod tests {
         assert_eq!(pending["tracks"][0]["id"], "dQw4w9WgXcQ");
         assert!(pending["updatedAt"].as_i64().unwrap() > 0);
         assert!(pending["tracks"][0]["updatedAt"].as_i64().unwrap() > 0);
-        assert!(!client.needs_snapshot.lock().unwrap().contains("PLnova"));
+        assert!(!client.needs_snapshot.lock().unwrap().contains_key("PLnova"));
         assert!(client.is_dirty());
+    }
+
+    #[test]
+    fn expired_snapshot_mark_is_a_plain_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        client.record_playlist_mutation("PLvelha");
+        // Marca antiga (playlist que nunca leu completa): passou do prazo.
+        client
+            .needs_snapshot
+            .lock()
+            .unwrap()
+            .insert("PLvelha".into(), now_ms() - NEEDS_SNAPSHOT_TTL_MS - 1);
+        let playlist = PlaylistData {
+            id: "PLvelha".into(),
+            name: "Velha".into(),
+            tracks: vec![Track {
+                id: "dQw4w9WgXcQ".into(),
+                ..Track::default()
+            }],
+            complete: true,
+            ..PlaylistData::default()
+        };
+        client.record_playlist_snapshot(&playlist, "playlist");
+        let pending = client.pending.lock().unwrap().playlists["PLvelha"].clone();
+        // Leitura pura: não força o relógio local nem marca mutação.
+        assert_eq!(pending["updatedAt"].as_i64().unwrap(), 0);
+        assert!(!client.is_dirty());
+        assert!(!client
+            .needs_snapshot
+            .lock()
+            .unwrap()
+            .contains_key("PLvelha"));
     }
 
     #[test]
@@ -2161,7 +2207,7 @@ mod tests {
             ..PlaylistData::default()
         };
         client.record_playlist_snapshot(&playlist, "playlist");
-        assert!(client.needs_snapshot.lock().unwrap().contains("PL123"));
+        assert!(client.needs_snapshot.lock().unwrap().contains_key("PL123"));
         assert!(!client
             .pending
             .lock()
@@ -2173,7 +2219,7 @@ mod tests {
         client.record_playlist_snapshot(&playlist, "playlist");
         let pending = client.pending.lock().unwrap().playlists["PL123"].clone();
         assert!(pending["updatedAt"].as_i64().unwrap() > 0);
-        assert!(!client.needs_snapshot.lock().unwrap().contains("PL123"));
+        assert!(!client.needs_snapshot.lock().unwrap().contains_key("PL123"));
     }
 
     #[test]
@@ -2203,7 +2249,7 @@ mod tests {
             before["tracks"][0]["updatedAt"]
         );
         assert_eq!(after["tracks"][0]["id"], "dQw4w9WgXcQ");
-        assert!(client.needs_snapshot.lock().unwrap().contains("PL123"));
+        assert!(client.needs_snapshot.lock().unwrap().contains_key("PL123"));
         assert!(client.is_dirty());
     }
 

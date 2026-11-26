@@ -33,6 +33,9 @@ pub const STATE_EVENT: &str = "downloads:state";
 /// PFN-02: evento leve de progresso consumido pela UI do Lote 3B.
 /// Shape: `{ queue, totalBytes, downloadedCount }` — sem `tracks`.
 pub const PROGRESS_EVENT: &str = "downloads:progress";
+/// DAT-25-03: faixas apagadas pela cota (`{ ids, quotaGb }`), para a UI
+/// avisar e não re-baixar automaticamente.
+pub const EVICTED_EVENT: &str = "downloads:evicted";
 const WORKER_LABEL: &str = "downloader";
 const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
 const WORKER_IDLE: Duration = Duration::from_secs(15);
@@ -630,6 +633,12 @@ impl Downloads {
         };
         if !removed.is_empty() {
             self.library_changed();
+            tracing::info!("downloads: cota removeu {} faixa(s)", removed.len());
+            let _ = app.emit_to(
+                MAIN_WINDOW,
+                EVICTED_EVENT,
+                json!({ "ids": removed, "quotaGb": self.quota_gb.load(Ordering::Relaxed) }),
+            );
         }
     }
 
@@ -941,7 +950,10 @@ impl Downloads {
                         );
                     } else {
                         self.apply_quota(app);
-                        let flushed = self.flush_library_debounced(false);
+                        // DAT-25-02: o job só sai da fila com o índice gravado.
+                        // O debounce devolvia Ok sem gravar e o sweep do boot
+                        // seguinte apagava o áudio se o Drop falhasse.
+                        let flushed = self.flush_library_debounced(true);
                         self.library_changed();
                         if let Err(e) = flushed {
                             tracing::warn!("downloads: falha ao gravar index.json: {e}");
