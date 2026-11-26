@@ -381,7 +381,12 @@ fn security_backend(kind: Option<VaultKind>, pinned: bool) -> (&'static str, &'s
             "Windows DPAPI",
             "DPAPI (CryptProtectData, escopo do usuário)",
         ),
-        Some(VaultKind::Missing) | None => ("Sem cofre", "Nenhuma sessão salva"),
+        Some(VaultKind::Missing) => ("Sem cofre", "Nenhuma sessão salva"),
+        // Review #30: falha ao inspecionar não é "sem cofre".
+        None => (
+            "Cofre ilegível",
+            "Não foi possível verificar o formato do cofre",
+        ),
     }
 }
 
@@ -396,7 +401,7 @@ pub fn auth_security_status(
     let (backend, cipher) = security_backend(kind, pinned);
     Ok(SecurityStatus {
         encryption_available: cfg!(windows),
-        vault_present: !matches!(kind, None | Some(VaultKind::Missing)),
+        vault_present: !matches!(kind, Some(VaultKind::Missing)),
         backend,
         cipher,
         auth_partition: "Perfil temporário apagado após o login",
@@ -843,7 +848,7 @@ mod tests {
             security_backend(Some(VaultKind::Legacy), false).0,
             "Windows DPAPI"
         );
-        assert_eq!(security_backend(None, true).0, "Sem cofre");
+        assert_eq!(security_backend(None, true).0, "Cofre ilegível");
         assert_eq!(
             security_backend(Some(VaultKind::Missing), false).0,
             "Sem cofre"

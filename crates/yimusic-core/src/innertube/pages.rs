@@ -283,22 +283,26 @@ fn playlist_shelf(res: &Value) -> Option<&Value> {
 fn checked_playlist_shelf(res: &Value) -> Result<Option<&Value>, InnertubeError> {
     match playlist_shelf(res) {
         Some(shelf) => {
-            let items = shelf.get("contents").and_then(Value::as_array);
-            let has_tracks = items.is_some_and(|items| {
-                items
-                    .iter()
-                    .any(|i| i.get("musicResponsiveListItemRenderer").is_some())
-            });
-            if items.is_some_and(|items| !items.is_empty()) && !has_tracks {
+            // `contents` tem de ser lista; cada item, faixa ou marcador de
+            // continuação. Renderer desconhecido no meio também é erro.
+            let items = shelf
+                .get("contents")
+                .and_then(Value::as_array)
+                .ok_or(InnertubeError::Parse)?;
+            let known = |i: &Value| {
+                i.get("musicResponsiveListItemRenderer").is_some()
+                    || i.get("continuationItemRenderer").is_some()
+            };
+            if !items.iter().all(known) {
                 return Err(InnertubeError::Parse);
             }
             Ok(Some(shelf))
         }
         None if res
             .pointer(
-                "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer",
+                "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents",
             )
-            .is_some() =>
+            .is_some_and(Value::is_array) =>
         {
             Ok(None)
         }
@@ -634,6 +638,28 @@ mod tests {
             checked_playlist_shelf(&unknown),
             Err(InnertubeError::Parse)
         ));
+        // Review #29: contents ausente/nulo, item desconhecido misturado com
+        // faixa e sectionListRenderer nulo também são erro.
+        for bad in [
+            base(json!({ "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": {} }
+            ] } })),
+            base(json!({ "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": { "contents": null } }
+            ] } })),
+            base(json!({ "sectionListRenderer": { "contents": [
+                { "musicPlaylistShelfRenderer": { "contents": [
+                    { "musicResponsiveListItemRenderer": {} },
+                    { "novoRenderer": {} }
+                ] } }
+            ] } })),
+            base(json!({ "sectionListRenderer": null })),
+        ] {
+            assert!(
+                matches!(checked_playlist_shelf(&bad), Err(InnertubeError::Parse)),
+                "{bad}"
+            );
+        }
         // Página sem a estrutura esperada: erro.
         assert!(matches!(
             checked_playlist_shelf(&json!({})),
