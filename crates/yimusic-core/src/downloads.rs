@@ -361,12 +361,12 @@ impl Library {
                 let name = format!("{}.{}", e.id, e.ext);
                 let lower = name.to_lowercase();
                 if listing.audio_names.contains(&name) {
-                    claimed.insert(lower);
+                    claimed.insert(e.id.to_lowercase());
                     e.has_cover = listing.has_cover(&e.id);
                     e.has_lyrics = listing.has_lyrics(&e.id);
                     lib.entries.insert(e.id.clone(), e);
                 } else if listing.audio_lower.contains_key(&lower) {
-                    fuzzy.push((lower, e));
+                    fuzzy.push((e.id.to_lowercase(), e));
                 } else {
                     dirty = true;
                 }
@@ -442,7 +442,13 @@ impl Library {
             let Some(id) = track_file_id(name, &["webm", "m4a"]) else {
                 continue;
             };
-            if self.entries.contains_key(id) || claimed.contains(&name.to_lowercase()) {
+            // Um id (sem diferenciar caixa) tem um só dono, entre extensões
+            // e entre arquivos reconstruídos.
+            let lower = id.to_lowercase();
+            if self.entries.contains_key(id)
+                || claimed.contains(&lower)
+                || self.entries.keys().any(|k| k.to_lowercase() == lower)
+            {
                 continue;
             }
             let Ok(meta) = fs::metadata(self.audio_dir().join(name)) else {
@@ -583,6 +589,17 @@ impl Library {
     }
 
     fn remove_files(&self, id: &str) {
+        // No NTFS `AbC…` e `abc…` são o mesmo arquivo: se outra entrada ainda
+        // tem o mesmo id sem diferenciar caixa, os arquivos são dela.
+        let lower = id.to_lowercase();
+        if self
+            .entries
+            .keys()
+            .any(|k| k != id && k.to_lowercase() == lower)
+        {
+            tracing::warn!("downloads: arquivos de {id} pertencem a outra entrada; mantidos");
+            return;
+        }
         for ext in ["webm", "m4a", "part"] {
             let _ = fs::remove_file(self.audio_path(id, ext));
         }
@@ -1554,6 +1571,21 @@ mod tests {
         let index = fs::read_to_string(root.join("index.json")).unwrap();
         assert!(index.contains("rrrrrrrrrrr"));
         assert!(!index.contains("AbCdEfGhIjK"));
+    }
+
+    #[test]
+    fn removing_case_twin_keeps_other_entry_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let mut lib = Library::open(&root);
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        fs::write(lib.audio_path("abcdefghijk", "webm"), b"x").unwrap();
+        lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
+        // Id descartado (só difere na caixa) não apaga o áudio da entrada que ficou.
+        lib.remove("AbCdEfGhIjK");
+        assert!(lib.audio_path("abcdefghijk", "webm").exists());
+        lib.remove("abcdefghijk");
+        assert!(!lib.audio_path("abcdefghijk", "webm").exists());
     }
 
     #[test]
