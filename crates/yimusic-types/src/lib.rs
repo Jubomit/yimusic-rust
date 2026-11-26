@@ -292,6 +292,15 @@ pub const SYNC_STATE_KEYS: [&str; 8] = [
     store_keys::THEME,
 ];
 
+/// CORE-10: regra única de "cor hex válida" para core, app e UI: `#RGB`,
+/// `#RRGGBB` ou `#RRGGBBAA`, só dígitos hexadecimais (seguro em CSS inline).
+pub fn is_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    matches!(bytes.len(), 4 | 7 | 9)
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
 /// Nome de arquivo seguro para exportação no Windows (também usado no WASM).
 pub fn safe_file_stem(title: &str, fallback: &str) -> String {
     fn reserved(stem: &str) -> bool {
@@ -344,5 +353,15 @@ mod tests {
         assert_eq!(safe_file_stem("", "a/b:c"), "a b c");
         assert_eq!(safe_file_stem("CON", "NUL"), "yimusic");
         assert_eq!(safe_file_stem("", ""), "yimusic");
+    }
+
+    #[test]
+    fn hex_color_rule_is_single() {
+        for ok in ["#abc", "#A1B2C3", "#a1b2c3d4"] {
+            assert!(is_hex_color(ok), "{ok}");
+        }
+        for bad in ["", "#", "abc", "#abcd", "#ggg", "#123456;x", "#ççç", "red"] {
+            assert!(!is_hex_color(bad), "{bad}");
+        }
     }
 }
