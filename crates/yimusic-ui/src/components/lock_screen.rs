@@ -147,13 +147,18 @@ pub fn LockScreen() -> Element {
     }
 
     let waiting = wait_ms() > 0.0;
-    let message = if waiting {
-        format!(
+    // O erro (por exemplo, purga incompleta) não some durante a espera.
+    let message = match (waiting, error().is_empty()) {
+        (true, true) => format!(
             "Muitas tentativas. Aguarde {} s.",
             (wait_ms() / 1000.0).ceil()
-        )
-    } else {
-        error()
+        ),
+        (true, false) => format!(
+            "{} Muitas tentativas. Aguarde {} s.",
+            error(),
+            (wait_ms() / 1000.0).ceil()
+        ),
+        (false, _) => error(),
     };
     rsx! {
         div { class: "lock-screen", role: "dialog", "aria-modal": "true", "aria-label": "App bloqueado",
