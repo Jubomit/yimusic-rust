@@ -161,9 +161,18 @@ impl Toasts {
 pub fn ToastHost() -> Element {
     let toasts = use_context::<Toasts>();
     let list = toasts.list.read().clone();
+    // Telas-6: a região `status` fica montada o tempo todo (ARIA22: o papel
+    // tem de existir antes da mensagem) e recebe só o texto do último toast
+    // que não é erro. Erro continua em `role="alert"` próprio, fora dela,
+    // para não ser anunciado duas vezes.
+    let latest_status = list
+        .iter()
+        .rev()
+        .find(|t| t.kind != Kind::Error)
+        .map(|t| t.message.clone())
+        .unwrap_or_default();
     rsx! {
-        // Telas-6: um papel por toast (status ou alert). O host com
-        // role="status" em volta de um alert fazia o leitor anunciar duas vezes.
+        div { class: "sr-only", role: "status", "aria-live": "polite", "{latest_status}" }
         div { class: "app-toast-host",
             for t in list {
                 {
@@ -177,7 +186,7 @@ pub fn ToastHost() -> Element {
                         div {
                             key: "{id}",
                             class,
-                            role: if t.kind == Kind::Error { "alert" } else { "status" },
+                            role: if t.kind == Kind::Error { "alert" },
                             onmouseenter: move |_| toasts.pause(id),
                             onmouseleave: move |e| {
                                 use dioxus::web::WebEventExt;
