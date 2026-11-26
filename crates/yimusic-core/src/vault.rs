@@ -354,8 +354,15 @@ impl Vault {
         // SEC-22: cópia do cofre esquecida por crash no meio de um save. Tenta
         // tudo e devolve a primeira falha (o cofre principal também é tentado).
         let mut first_err = None;
-        for tmp in crate::util::temp_siblings(&self.path) {
-            if let Err(e) = shred_file(&tmp) {
+        match crate::util::temp_siblings(&self.path) {
+            Ok(temps) => {
+                for tmp in temps {
+                    if let Err(e) = shred_file(&tmp) {
+                        first_err.get_or_insert(e);
+                    }
+                }
+            }
+            Err(e) => {
                 first_err.get_or_insert(e);
             }
         }

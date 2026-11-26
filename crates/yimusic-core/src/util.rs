@@ -42,23 +42,31 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// SEC-22: temporários que o `write_atomic` deixa ao lado de `path` quando o
 /// processo cai entre o `create` e o `rename` (`<nome>.<pid>.<nanos>.<seq>.tmp`).
 /// Guardam uma cópia completa do arquivo (cofre, segurança, estado).
-pub fn temp_siblings(path: &Path) -> Vec<std::path::PathBuf> {
+///
+/// Erro ao listar a pasta ou uma entrada volta como `Err` (review #30): quem
+/// limpa credenciais não pode declarar sucesso sem ter visto tudo. Pasta
+/// inexistente é lista vazia.
+pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let prefix = format!("{name}.");
-    fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".tmp"))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in rd {
+        let p = entry?.path();
+        if p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".tmp"))
+        {
+            out.push(p);
+        }
+    }
+    Ok(out)
 }
 
 /// Boot: apaga `*.tmp` de `write_atomic` com mais de `max_age` na pasta de
@@ -140,7 +148,7 @@ mod tests {
         fs::write(dir.path().join("vault.rs.enc.123.abc.0.tmp"), b"copia").unwrap();
         fs::write(dir.path().join("state.json.1.2.3.tmp"), b"outro").unwrap();
         fs::write(dir.path().join("vault.rs.enc.bak"), b"nao").unwrap();
-        let found = temp_siblings(&vault);
+        let found = temp_siblings(&vault).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("vault.rs.enc.123.abc.0.tmp"));
         // Só arquivos velhos saem na varredura do boot.
