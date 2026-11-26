@@ -367,3 +367,27 @@
   font-weight: 700;
   vertical-align: middle;
 }
+
+/* Telas-2: a grade de faixas encolhe por largura em vez de espremer título
+   e artista; colunas secundárias somem antes. */
+@media (max-width: 900px) {
+  .top-tracks-table {
+    --track-cols: 24px 36px minmax(0, 1fr) 48px 52px;
+  }
+  .track-row-album,
+  .th-album {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .top-tracks-table {
+    --track-cols: 36px minmax(0, 1fr) 44px;
+  }
+  .rank-num,
+  .th-num,
+  .track-row-plays,
+  .th-time {
+    display: none;
+  }
+}

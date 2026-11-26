@@ -1,6 +1,7 @@
 .settings-view { max-width: 880px; margin-inline: auto; }
 
-.st-card > .sp-panel {
+/* Telas-4: o painel fica dentro do card (depois do h2); sem borda dupla. */
+.st-card .sp-panel {
   padding: 0;
   border: none;
   border-radius: 0;

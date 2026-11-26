@@ -68,7 +68,7 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
         }
     };
     rsx! {
-        img { key: "{attempt}", src: "{src}", alt: "{alt}", class: "{class}", loading: "lazy", onerror: on_error }
+        img { key: "{attempt}", src: "{src}", alt: "{alt}", class: "{class}", loading: "lazy", decoding: "async", onerror: on_error }
     }
 }
 
@@ -397,7 +397,8 @@ pub fn TrackRow(
                         "{index + 1}"
                     }
                 }
-                CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: "track-row-thumb" }
+                // Telas-10: o botão da linha já diz "Reproduzir <título>"; a capa é decorativa.
+                CoverImage { src: track.cover.clone(), alt: "", class: "track-row-thumb" }
                 div { class: "track-row-meta",
                     span {
                         class: "track-row-title",
