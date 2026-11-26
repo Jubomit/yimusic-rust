@@ -43,11 +43,15 @@ pub struct Refs {
     last_volume_send: f64,
     volume_pending: bool,
     volume_timer: bool,
+    /// UI-25-07: geração do salvamento adiado das preferências de volume.
+    volume_save_gen: u64,
 }
 
 fn now() -> f64 {
     js_sys::Date::now()
 }
+
+const VOLUME_SAVE_DEBOUNCE_MS: i32 = 500;
 
 pub(crate) fn cmd(kind: &'static str, value: Value) {
     spawn_forever(async move {
@@ -977,9 +981,23 @@ impl Player {
         self.save_prefs();
     }
 
+    /// Atalho de teclado (`Ctrl+↑/↓`, `Shift+Arrow`): aplica já e grava as
+    /// preferências 500 ms depois da última tecla (UI-25-07), em vez de
+    /// serializar e gravar o `PREFS` inteiro a cada repetição.
     pub fn change_volume(&mut self, v: f64) {
         self.preview_volume(v);
-        self.save_prefs();
+        let gen = {
+            let mut r = self.refs();
+            r.volume_save_gen = r.volume_save_gen.wrapping_add(1);
+            r.volume_save_gen
+        };
+        let mut this = *self;
+        spawn_forever(async move {
+            crate::dom::sleep_ms(VOLUME_SAVE_DEBOUNCE_MS).await;
+            if this.refs.peek().volume_save_gen == gen {
+                this.commit_volume();
+            }
+        });
     }
 
     pub fn set_rate(&mut self, v: f64) {

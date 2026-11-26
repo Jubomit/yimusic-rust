@@ -46,6 +46,10 @@ pub struct UserData {
     toasts: Toasts,
 }
 
+thread_local! {
+    static HISTORY_SAVE_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 fn persist(key: &'static str, value: Value) {
     spawn_forever(async move {
         let args = StoreSetArgs {
@@ -337,7 +341,18 @@ impl UserData {
             );
             h.truncate(MAX_HISTORY);
         }
-        persist(store_keys::HISTORY, json!(*self.history.peek()));
+        // UI-25-04: pulos seguidos geravam uma gravação do histórico inteiro
+        // por faixa; agora só a última, 2 s depois da última troca.
+        let gen = HISTORY_SAVE_GEN.with(|g| {
+            g.set(g.get().wrapping_add(1));
+            g.get()
+        });
+        spawn_forever(async move {
+            crate::dom::sleep_ms(2000).await;
+            if HISTORY_SAVE_GEN.with(|g| g.get()) == gen {
+                persist(store_keys::HISTORY, json!(*self.history.peek()));
+            }
+        });
     }
 
     pub fn remove_from_history(mut self, id: &str) {
