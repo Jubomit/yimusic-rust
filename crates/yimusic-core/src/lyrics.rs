@@ -368,7 +368,16 @@ impl Lrclib {
             )
             .await
         {
-            Ok(Some(list)) => pick_lyrics_result(&list, duration),
+            // A busca também passa pela conferência do CORE-05.
+            Ok(Some(Value::Array(list))) => pick_lyrics_result(
+                &Value::Array(
+                    list.into_iter()
+                        .filter(|r| lyrics_record_matches(r, title, artist, duration))
+                        .collect(),
+                ),
+                duration,
+            ),
+            Ok(Some(_)) => None,
             Ok(None) => None,
             Err(LrclibError::RateLimited) => return Err(LrclibError::RateLimited),
             Err(e) => {
