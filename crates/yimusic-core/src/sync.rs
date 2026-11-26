@@ -1804,13 +1804,17 @@ impl SyncClient {
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.forget_pending_likes();
         self.reset_dirty();
+        // Review #30: temporários do cofre, da metadata e das curtidas
+        // pendentes; falha em qualquer um torna o wipe incompleto.
+        let mut temps_ok = true;
         for tmp in crate::util::temp_siblings(&self.vault_path)
             .into_iter()
             .chain(crate::util::temp_siblings(&self.meta_path))
+            .chain(crate::util::temp_siblings(&self.pending_path()))
         {
-            let _ = shred_file(&tmp);
+            temps_ok &= shred_file(&tmp).is_ok();
         }
-        shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
+        temps_ok & shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
 }
 
