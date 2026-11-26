@@ -162,7 +162,9 @@ pub fn ToastHost() -> Element {
     let toasts = use_context::<Toasts>();
     let list = toasts.list.read().clone();
     rsx! {
-        div { class: "app-toast-host", role: "status", "aria-live": "polite",
+        // Telas-6: um papel por toast (status ou alert). O host com
+        // role="status" em volta de um alert fazia o leitor anunciar duas vezes.
+        div { class: "app-toast-host",
             for t in list {
                 {
                     let id = t.id;
@@ -175,7 +177,7 @@ pub fn ToastHost() -> Element {
                         div {
                             key: "{id}",
                             class,
-                            role: if t.kind == Kind::Error { "alert" },
+                            role: if t.kind == Kind::Error { "alert" } else { "status" },
                             onmouseenter: move |_| toasts.pause(id),
                             onmouseleave: move |e| {
                                 use dioxus::web::WebEventExt;
