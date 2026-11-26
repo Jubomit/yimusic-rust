@@ -33,6 +33,9 @@ pub struct Refs {
     /// PLAYER-A4: "próxima" clicada enquanto o rádio busca faixas; é aplicada
     /// quando a busca termina, em vez de ser descartada.
     pending_next: bool,
+    /// A busca do rádio em andamento é a continuação automática do fim da
+    /// fila (e não um "Iniciar rádio" a partir de uma faixa).
+    radio_auto: bool,
     prefs: Map<String, Value>,
     pub(crate) last_eq_send: f64,
     pub(crate) last_eq_gains: [f64; 5],
@@ -885,6 +888,16 @@ impl Player {
             candidates = Some(c);
         }
         let reached_end = candidates.as_ref().map_or(i + 1 >= len, Vec::is_empty);
+        // PLAYER-A4 (review #28): "próxima" manual no fim da fila enquanto a
+        // continuação automática do rádio carrega fica pendente, em vez de
+        // voltar ao início da fila e fazer o rádio descartar a resposta.
+        if !auto && reached_end {
+            let mut r = self.refs();
+            if r.radio_busy && r.radio_auto {
+                r.pending_next = true;
+                return;
+            }
+        }
         if auto && repeat == Repeat::Off && reached_end {
             if *self.auto_radio.peek() && !current_id.is_empty() {
                 self.continue_with_radio();
@@ -1121,7 +1134,11 @@ impl Player {
         if seed.is_empty() {
             return;
         }
-        self.refs().radio_busy = true;
+        {
+            let mut r = self.refs();
+            r.radio_busy = true;
+            r.radio_auto = seed_track.is_none();
+        }
         let mut this = *self;
         spawn_forever(async move {
             let res = bridge::invoke::<_, RelatedData>("ytm_related", &json!({ "id": seed })).await;
