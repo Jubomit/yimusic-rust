@@ -303,7 +303,7 @@ pub fn SettingsView() -> Element {
                             if let Some(err) = sync_st.last_error.as_ref() {
                                 span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
                             } else if sync_st.pending_changes > 0 {
-                                span { role: "status", "{sync_st.pending_changes} alteração(ões) aguardando envio." }
+                                span { role: "status", "Há alterações aguardando envio." }
                             }
                         }
                     }
