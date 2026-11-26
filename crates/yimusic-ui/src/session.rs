@@ -409,8 +409,12 @@ impl Session {
     }
 
     pub async fn refresh_cloud_sync(mut self) {
+        // Resposta que chega depois de um `disconnect` é da conta anterior.
+        let epoch = *self.epoch.peek();
         if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_get_status").await {
-            self.cloud_sync.set(st);
+            if *self.epoch.peek() == epoch {
+                self.cloud_sync.set(st);
+            }
         }
     }
 
