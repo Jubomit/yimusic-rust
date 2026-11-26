@@ -154,10 +154,11 @@ impl Store {
                 removed = false;
             }
         }
-        if removed {
-            inner.data.clear();
-            inner.dirty = false;
-        }
+        // Purga (SEC-14): a memória sai sempre, mesmo que algum arquivo não
+        // tenha sido apagado, para o app desbloqueado não ver os dados antigos.
+        // Se sobrou arquivo, `dirty` faz o próximo flush sobrescrevê-lo vazio.
+        inner.data.clear();
+        inner.dirty = !removed;
         removed
     }
 
@@ -364,15 +365,17 @@ mod tests {
     }
 
     #[test]
-    fn wipe_failure_keeps_memory_and_dirty() {
+    fn wipe_failure_clears_memory_and_stays_dirty() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(STATE_FILE), br#"{"theme":"dark"}"#).unwrap();
         fs::create_dir(dir.path().join("state.json.blocked")).unwrap();
         let s = Store::open(dir.path());
         s.set("theme", json!("light")).unwrap();
         assert!(!s.wipe());
+        // Purga parcial: nada antigo fica visível em memória depois do
+        // desbloqueio, e o flush seguinte regrava o arquivo vazio.
         assert!(s.is_dirty());
-        assert_eq!(s.get("theme"), Some(json!("light")));
+        assert_eq!(s.get("theme"), None);
         assert!(dir.path().join("state.json.blocked").is_dir());
     }
 }
