@@ -1756,7 +1756,8 @@ impl SyncClient {
         self.mark_synced(generation);
         // PR19-R5: lote cortado por MAX_PLAYLISTS deixa playlists pendentes;
         // sem isto `is_dirty()` ficava falso e o laço não enviava o resto.
-        if self.has_pending_playlists() {
+        // Também curtidas além do lote (MAX_LIKED): o resto sai no próximo ciclo.
+        if self.has_pending() {
             self.mark_mutated();
         }
         self.save_last_sync();
