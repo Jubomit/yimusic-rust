@@ -269,7 +269,8 @@ pub struct SyncStatus {
     /// não pode dizer "sincronizado" quando o sync está falhando.
     pub last_attempt_at: Option<f64>,
     pub last_error: Option<String>,
-    /// Mutações locais ainda não confirmadas pelo servidor.
+    /// Maior que zero quando há mutação local não confirmada. É a diferença
+    /// de gerações, não uma contagem exata de itens: use só como indicador.
     pub pending_changes: u64,
 }
 
