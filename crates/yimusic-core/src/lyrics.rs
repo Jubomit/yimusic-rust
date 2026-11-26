@@ -88,6 +88,35 @@ pub fn pick_lyrics_result(results: &Value, duration: f64) -> Option<Value> {
     best("syncedLyrics").or_else(|| best("plainLyrics"))
 }
 
+fn norm(s: &str) -> String {
+    s.to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// CORE-05: o `/api/get` devolve o primeiro registro com letra; sem esta
+/// conferência, "Intro" ou "Home" de outro artista aparecia sincronizada.
+/// Título e artista principal normalizados têm de bater (um contém o outro)
+/// e a duração, quando as duas são conhecidas, diferir no máximo 5 s.
+pub fn lyrics_record_matches(rec: &Value, title: &str, artist: &str, duration: f64) -> bool {
+    let field = |k: &str| rec.get(k).and_then(Value::as_str).unwrap_or("");
+    let close =
+        |a: &str, b: &str| !a.is_empty() && !b.is_empty() && (a.contains(b) || b.contains(a));
+    let want_title = norm(&clean_title(title));
+    let got_title = norm(&clean_title(field("trackName")));
+    if !close(&want_title, &got_title) {
+        return false;
+    }
+    let want_artist = norm(&primary_artist(artist));
+    if !want_artist.is_empty() && !close(&want_artist, &norm(&primary_artist(field("artistName"))))
+    {
+        return false;
+    }
+    let got = rec.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+    !(duration > 0.0 && got > 0.0 && (got - duration).abs() > 5.0)
+}
+
 pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
     let text: String = lrc.chars().take(LRC_MAX_CHARS).collect();
     let offset = OFFSET
@@ -138,12 +167,19 @@ pub fn serialize_lrc(lines: &[LyricLine], title: &str, artist: &str, offset: f64
             safe(artist).chars().take(200).collect::<String>()
         ));
     }
+    // CORE-03: ordena antes de cortar; o corte fica com o início da letra.
     let mut sorted: Vec<(f64, String)> = lines
         .iter()
-        .take(LRC_MAX_LINES)
         .map(|l| (if l.time.is_finite() { l.time } else { 0.0 }, safe(&l.text)))
         .collect();
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if sorted.len() > LRC_MAX_LINES {
+        tracing::warn!(
+            "letras: export cortado em {LRC_MAX_LINES} de {} linhas",
+            sorted.len()
+        );
+        sorted.truncate(LRC_MAX_LINES);
+    }
     for (time, text) in sorted {
         let cs = ((time - shift) * 100.0).round().max(0.0) as u64;
         out.push(format!(
@@ -313,6 +349,7 @@ impl Lrclib {
             seen.push(params.clone());
             match self.call("get", &params).await {
                 Ok(rec) => {
+                    let rec = rec.filter(|r| lyrics_record_matches(r, title, artist, duration));
                     if let Some(hit) = consider(rec, &mut plain) {
                         return Ok(Some(hit));
                     }
@@ -469,6 +506,33 @@ mod tests {
             "[00:10.00]a b c\r\n"
         );
         assert_eq!(serialize_lrc(&[], "", "", 0.0), "");
+        // CORE-03: entrada fora de ordem acima do teto mantém as primeiras.
+        let mut many: Vec<LyricLine> = (0..LRC_MAX_LINES + 10).map(|i| l(i as f64, "x")).collect();
+        many.reverse();
+        let out = serialize_lrc(&many, "", "", 0.0);
+        assert_eq!(out.lines().count(), LRC_MAX_LINES);
+        assert!(out.starts_with("[00:00.00]x"));
+    }
+
+    #[test]
+    fn get_record_must_match_requested_track() {
+        let rec = json!({"trackName": "Intro", "artistName": "Banda A", "duration": 90.0});
+        assert!(lyrics_record_matches(&rec, "Intro", "Banda A", 91.0));
+        assert!(lyrics_record_matches(
+            &rec,
+            "Intro (Remastered 2011)",
+            "Banda A, Outro",
+            0.0
+        ));
+        assert!(!lyrics_record_matches(&rec, "Intro", "Banda B", 90.0));
+        assert!(!lyrics_record_matches(&rec, "Home", "Banda A", 90.0));
+        assert!(!lyrics_record_matches(&rec, "Intro", "Banda A", 120.0));
+        assert!(!lyrics_record_matches(
+            &json!({"syncedLyrics": "[00:01.00]x"}),
+            "Intro",
+            "",
+            0.0
+        ));
     }
 
     /// CORE-01: a tela ativa a linha em `tempo + offset` (positivo = linha
