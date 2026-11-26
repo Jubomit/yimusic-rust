@@ -650,6 +650,11 @@ impl Downloads {
         if self.queue_frozen.load(Ordering::Acquire) {
             return;
         }
+        self.write_queue_file();
+    }
+
+    /// Só com `queue_io` travado.
+    fn write_queue_file(&self) {
         // O job ativo com cancelamento pedido não volta no próximo boot.
         let cancelled = self
             .active
@@ -775,6 +780,8 @@ impl Downloads {
                 continue;
             }
             let mut jobs = self.jobs();
+            // Teto da fila inteira = o que o boot restaura.
+            let full = jobs.len() >= MAX_PERSISTED_QUEUE;
             match jobs.iter_mut().find(|j| j.track.id == track.id) {
                 Some(j) if j.status == "error" => {
                     j.status = "queued";
@@ -786,6 +793,7 @@ impl Downloads {
                     added += 1;
                 }
                 Some(_) => skipped += 1,
+                None if full => skipped += 1,
                 None => {
                     jobs.push(Job {
                         track,
@@ -887,13 +895,21 @@ impl Downloads {
     /// Fechamento do app: grava a fila como está e impede que o worker
     /// cancelado a apague depois (`stop_worker` esvazia os jobs).
     pub fn freeze_queue(&self) {
-        self.persist_queue();
+        // Gravar e congelar sob a mesma trava: um `persist_queue` do worker que
+        // chegue depois vê o congelamento e não apaga o arquivo.
+        let _io = self.queue_io.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.queue_frozen.load(Ordering::Acquire) {
+            self.write_queue_file();
+        }
         self.queue_frozen.store(true, Ordering::Release);
     }
 
     pub fn stop_worker(&self, app: &AppHandle) {
         self.epoch.fetch_add(1, Ordering::Relaxed);
         self.jobs().clear();
+        // Logout: a fila da conta sai do disco já (no fechamento do app ela
+        // está congelada e este persist não faz nada).
+        self.persist_queue();
         if let Some((_, flag)) = self
             .active
             .lock()
