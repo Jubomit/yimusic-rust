@@ -265,6 +265,12 @@ pub struct SyncStatus {
     pub server_url: String,
     pub user: Option<SyncUser>,
     pub last_sync_at: Option<f64>,
+    /// SYN-4: a última tentativa (sucesso ou falha) e o erro dela; o status
+    /// não pode dizer "sincronizado" quando o sync está falhando.
+    pub last_attempt_at: Option<f64>,
+    pub last_error: Option<String>,
+    /// Mutações locais ainda não confirmadas pelo servidor.
+    pub pending_changes: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

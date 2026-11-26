@@ -221,6 +221,10 @@ impl Session {
         nav.playlist.set(None);
         nav.artist.set(None);
         nav.artist_return.set(None);
+        // UI-25-12: o status e o "última sincronização" da conta anterior
+        // não podem aparecer para a próxima.
+        self.cloud_sync.set(SyncStatus::default());
+        self.last_sync.set(String::new());
         spawn_forever(async {
             for key in [store_keys::ACCOUNT, store_keys::SESSION] {
                 let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": key })).await;
