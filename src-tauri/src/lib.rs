@@ -307,6 +307,14 @@ pub fn run() {
             sync_commands::sync_now,
         ])
         .on_window_event(|window, event| {
+            if window.label().starts_with(player::LABEL_PREFIX) {
+                if let WindowEvent::Destroyed = event {
+                    window
+                        .state::<player::Player>()
+                        .forget_window(window.label());
+                }
+                return;
+            }
             if window.label() != MAIN_WINDOW {
                 return;
             }

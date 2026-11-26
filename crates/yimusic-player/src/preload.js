@@ -162,6 +162,26 @@
     }
   }
 
+  // PLAYER-A12: valor não finito (NaN, string, Infinity) mantém o anterior em
+  // vez de virar 0 (volume mudo, EQ zerado); finito é limitado à faixa.
+  function finite(value, previous, min, max) {
+    const n = typeof value === "number" ? value : Number(value);
+    if (!Number.isFinite(n)) return previous;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  // Segunda barreira (a primeira é o `player.rs`): `activate` e `player_ready`
+  // trazem o objeto inteiro de configurações.
+  function sanitizeSettings(prev, next) {
+    const out = { ...prev, ...next };
+    out.volume = finite(out.volume, prev.volume, 0, 1);
+    out.preamp = finite(out.preamp, prev.preamp, -12, 12);
+    out.rate = finite(out.rate, prev.rate, 0.5, 2);
+    const eq = Array.isArray(out.eq) ? out.eq : prev.eq;
+    out.eq = [0, 1, 2, 3, 4].map((i) => finite(eq[i], prev.eq[i] ?? 0, -12, 12));
+    return out;
+  }
+
   function applySettings() {
     applyVolume();
     if (graphOk()) scheduleEndMute(true);
@@ -169,11 +189,11 @@
       video.playbackRate = settings.rate;
     }
     if (ctx && preampNode) {
-      const db = Math.max(-12, Math.min(12, Number(settings.preamp) || 0));
+      const db = finite(settings.preamp, 0, -12, 12);
       preampNode.gain.setTargetAtTime(10 ** (db / 20), ctx.currentTime, 0.04);
     }
     filters.forEach((f, i) => {
-      f.gain.value = Number(settings.eq[i]) || 0;
+      f.gain.value = finite(settings.eq[i], f.gain.value, -12, 12);
     });
     applyNormalize();
     applyCompressor();
@@ -464,15 +484,17 @@
         }
         break;
       case "volume":
-        settings.volume = Number(cmd.value) || 0;
+        settings.volume = finite(cmd.value, settings.volume, 0, 1);
         applyVolume();
         break;
       case "eq":
-        if (Array.isArray(cmd.value)) settings.eq = cmd.value.slice(0, 5).map(Number);
+        if (Array.isArray(cmd.value)) {
+          settings.eq = cmd.value.slice(0, 5).map((v, i) => finite(v, settings.eq[i] ?? 0, -12, 12));
+        }
         applySettings();
         break;
       case "preamp":
-        settings.preamp = Number(cmd.value) || 0;
+        settings.preamp = finite(cmd.value, settings.preamp, -12, 12);
         applySettings();
         break;
       case "normalize":
@@ -480,7 +502,7 @@
         applyNormalize();
         break;
       case "rate":
-        settings.rate = Math.min(2, Math.max(0.5, Number(cmd.value) || 1));
+        settings.rate = finite(cmd.value, settings.rate, 0.5, 2);
         applySettings();
         break;
       case "compressor":
@@ -492,7 +514,7 @@
         break;
       case "activate": {
         const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};
-        settings = { ...settings, ...next };
+        settings = sanitizeSettings(settings, next);
         preloaded = false;
         silenced = false;
         endedSent = false;
@@ -543,7 +565,7 @@
     try {
       const initial = await invoke("player_ready");
       if (initial) {
-        settings = { ...settings, ...initial };
+        settings = sanitizeSettings(settings, initial);
         preloaded = initial.preloaded === true;
       }
     } catch {
