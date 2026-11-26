@@ -112,7 +112,20 @@ pub(crate) fn show_main(window: &WebviewWindow) {
 }
 
 fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()));
+    // F8 (só debug): porta CDP explícita para o smoke E2E. O WebView2 158 deixou
+    // de abrir a porta só com WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+    let builder = match std::env::var("YIMUSIC_MAIN_DEBUG_PORT")
+        .ok()
+        .filter(|p| cfg!(debug_assertions) && p.parse::<u16>().is_ok())
+    {
+        Some(port) => builder.additional_browser_args(&format!(
+            "{} --remote-debugging-port={port}",
+            player::BROWSER_ARGS
+        )),
+        None => builder,
+    };
+    builder
         .title("YiMusic")
         .inner_size(1380.0, 880.0)
         .min_inner_size(1024.0, 680.0)
