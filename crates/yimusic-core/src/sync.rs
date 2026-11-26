@@ -1763,6 +1763,12 @@ impl SyncClient {
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.forget_pending_likes();
         self.reset_dirty();
+        for tmp in crate::util::temp_siblings(&self.vault_path)
+            .into_iter()
+            .chain(crate::util::temp_siblings(&self.meta_path))
+        {
+            let _ = shred_file(&tmp);
+        }
         shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
 }
