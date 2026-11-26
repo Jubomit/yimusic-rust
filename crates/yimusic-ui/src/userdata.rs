@@ -154,6 +154,10 @@ impl UserData {
     }
 
     pub fn reset(mut self) {
+        // Grava o histórico atual e cancela o salvamento adiado antes de
+        // limpar a memória; senão o timer gravaria a lista vazia por cima.
+        HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+        persist(store_keys::HISTORY, json!(*self.history.peek()));
         self.liked.set(Vec::new());
         self.liked_tracks.set(Default::default());
         self.unliked.set(Default::default());
