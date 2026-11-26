@@ -105,6 +105,15 @@ fn session_snapshot(queue: &[Track], index: usize, time: f64) -> Value {
     })
 }
 
+/// PLAYER-A2 (review #22): com faixa repetida, a ocorrência certa é a de mesmo
+/// `set_video_ids`; só sem ela vale a primeira com o mesmo id.
+fn occurrence_index(queue: &[Track], track: &Track) -> Option<usize> {
+    queue
+        .iter()
+        .position(|t| t.id == track.id && t.set_video_ids == track.set_video_ids)
+        .or_else(|| queue.iter().position(|t| t.id == track.id))
+}
+
 fn media_action_allowed(has_track: bool, has_queue: bool) -> bool {
     has_track && has_queue
 }
@@ -766,9 +775,9 @@ impl Player {
         let idx = if !queue.is_empty() {
             self.refs().played.clear();
             self.queue.set(queue.to_vec());
-            queue.iter().position(|t| t.id == track.id).unwrap_or(0)
+            occurrence_index(queue, track).unwrap_or(0)
         } else {
-            let found = self.queue.peek().iter().position(|t| t.id == track.id);
+            let found = occurrence_index(&self.queue.peek(), track);
             found.unwrap_or_else(|| {
                 self.queue.write().insert(0, track.clone());
                 0
@@ -1149,6 +1158,19 @@ fn tracing_warn(msg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn occurrence_index_prefers_same_set_video_id() {
+        let occ = |svid: &str| Track {
+            id: "aaaaaaaaaaa".into(),
+            set_video_ids: vec![svid.into()],
+            ..Track::default()
+        };
+        let q = vec![occ("SV1"), occ("SV2")];
+        assert_eq!(occurrence_index(&q, &q[1]), Some(1));
+        assert_eq!(occurrence_index(&q, &occ("SV9")), Some(0));
+        assert_eq!(occurrence_index(&q, &Track::default()), None);
+    }
 
     #[test]
     fn media_keys_need_track_and_queue() {
