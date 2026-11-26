@@ -317,6 +317,11 @@ impl Ytm {
         self.vault.exists()
     }
 
+    /// SEC-24: formato real do arquivo do cofre (para o status de segurança).
+    pub fn vault_kind(&self) -> Option<crate::vault::VaultKind> {
+        self.vault.kind().ok()
+    }
+
     /// Abre o cofre com a chave derivada do PIN. Migra explicitamente o
     /// formato legado (DPAPI puro) para o envelope AES-256-GCM.
     pub fn unlock_vault(&self, key: &[u8; 32]) -> Result<(), VaultError> {
