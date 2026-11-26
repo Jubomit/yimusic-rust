@@ -53,6 +53,28 @@ pub fn LockScreen() -> Element {
         }
     });
 
+    // SEC-14: disponível também no bloqueio normal, sem PIN, com confirmação.
+    let purge = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match bridge::invoke0::<serde_json::Value>("auth_panic_purge").await {
+                Ok(_) => {
+                    if let Some(w) = web_sys::window() {
+                        let _ = w.location().reload();
+                    }
+                }
+                Err(e) => {
+                    busy.set(false);
+                    error.set(if e.message.is_empty() {
+                        "A purga não terminou. Feche o app e tente de novo.".into()
+                    } else {
+                        e.message
+                    });
+                }
+            }
+        });
+    };
+
     if unreadable {
         let retry = move |_| {
             busy.set(true);
@@ -64,26 +86,6 @@ pub fn LockScreen() -> Element {
                         r.error
                             .unwrap_or_else(|| "Ainda não foi possível ler.".into()),
                     );
-                }
-            });
-        };
-        let purge = move |_| {
-            busy.set(true);
-            spawn(async move {
-                match bridge::invoke0::<serde_json::Value>("auth_panic_purge").await {
-                    Ok(_) => {
-                        if let Some(w) = web_sys::window() {
-                            let _ = w.location().reload();
-                        }
-                    }
-                    Err(e) => {
-                        busy.set(false);
-                        error.set(if e.message.is_empty() {
-                            "A purga não terminou. Feche o app e tente de novo.".into()
-                        } else {
-                            e.message
-                        });
-                    }
                 }
             });
         };
@@ -180,6 +182,19 @@ pub fn LockScreen() -> Element {
                 button { r#type: "submit", class: "lock-btn", disabled: pin().is_empty() || busy() || waiting,
                     Icon { svg: icons::UNLOCK, size: 16 }
                     span { if busy() { "Verificando..." } else { "Desbloquear" } }
+                }
+                if confirm_purge() {
+                    p { "A purga apaga a sessão salva, o PIN e os dados locais sem pedir o PIN. Você vai precisar entrar de novo." }
+                    button { r#type: "button", class: "lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
+                        span { if busy() { "Apagando..." } else { "Apagar tudo e recomeçar" } }
+                    }
+                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
+                        span { "Voltar" }
+                    }
+                } else {
+                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
+                        span { "Purga de pânico" }
+                    }
                 }
             }
             LockWindowBar {}

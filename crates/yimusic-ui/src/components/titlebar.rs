@@ -59,7 +59,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                             },
                         }
                         if !search.is_empty() {
-                            button { class: "search-clear-btn", onclick: move |_| nav.search.set(String::new()),
+                            button { class: "search-clear-btn", r#type: "button", "aria-label": "Limpar busca", onclick: move |_| nav.search.set(String::new()),
                                 Icon { svg: icons::X, size: 14 }
                             }
                         }
@@ -77,22 +77,24 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                     button {
                         class: "titlebar-tool-btn",
                         title: "Abrir Equalizador de Áudio",
+                        "aria-label": "Abrir equalizador de áudio",
                         onclick: move |_| player.show_equalizer.set(true),
                         Icon { svg: icons::SLIDERS_HORIZONTAL, size: 16 }
                     }
                 }
                 div { class: "window-controls-divider" }
                 div { class: "window-controls",
-                    button { class: "win-btn win-minimize", title: "Minimizar", onclick: move |_| window_cmd("window_minimize"),
+                    button { class: "win-btn win-minimize", title: "Minimizar", "aria-label": "Minimizar", onclick: move |_| window_cmd("window_minimize"),
                         Icon { svg: icons::MINUS, size: 14 }
                     }
                     button {
                         class: "win-btn win-maximize",
                         title: if maximized() { "Restaurar" } else { "Maximizar" },
+                        "aria-label": if maximized() { "Restaurar" } else { "Maximizar" },
                         onclick: move |_| window_cmd("window_maximize"),
                         Icon { svg: icons::SQUARE, size: 12 }
                     }
-                    button { class: "win-btn win-close", title: "Fechar", onclick: move |_| window_cmd("window_close"),
+                    button { class: "win-btn win-close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| window_cmd("window_close"),
                         Icon { svg: icons::X, size: 15 }
                     }
                 }

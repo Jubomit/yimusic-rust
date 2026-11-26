@@ -16,6 +16,27 @@ use crate::userdata::UserData;
 
 const COVER_RETRY_DELAYS: [i32; 5] = [1500, 4000, 8000, 15000, 30000];
 
+/// C-10: valor seguro para `background-image` em CSS inline. Só capa remota
+/// `https://` ou servida pelo protocolo local de mídia; aspas, parênteses,
+/// `;`, barra invertida e espaços fechariam o `url()` e injetariam CSS.
+pub fn css_image_url(raw: &str) -> String {
+    let s = raw.trim();
+    let scheme_ok = s.starts_with("https://") || s.starts_with("http://yimusic-media.localhost/");
+    let chars_ok = !s.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '(' | ')' | '\\' | ';' | '<' | '>' | '{' | '}'
+            )
+    });
+    if scheme_ok && chars_ok && s.len() <= 2048 {
+        format!("url(\"{s}\")")
+    } else {
+        "none".to_owned()
+    }
+}
+
 #[component]
 pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> Element {
     let mut state = use_signal(|| (src.clone(), 0usize, false, false));
@@ -1076,6 +1097,31 @@ pub fn use_hero_accent(cover: String, color: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn css_image_url_blocks_css_injection() {
+        assert_eq!(
+            css_image_url("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj"),
+            "url(\"https://lh3.googleusercontent.com/abc=w544-h544-l90-rj\")"
+        );
+        assert_eq!(
+            css_image_url("http://yimusic-media.localhost/cover/BSTsnWoslP4"),
+            "url(\"http://yimusic-media.localhost/cover/BSTsnWoslP4\")"
+        );
+        for bad in [
+            "",
+            "http://example.com/a.jpg",
+            "javascript:alert(1)",
+            "https://x.com/a.jpg); background: red",
+            "https://x.com/a\".jpg",
+            "https://x.com/a'.jpg",
+            "https://x.com/a\\29.jpg",
+            "https://x.com/a b.jpg",
+            "https://x.com/a\n.jpg",
+        ] {
+            assert_eq!(css_image_url(bad), "none", "{bad:?}");
+        }
+    }
 
     #[test]
     fn repeated_tracks_get_distinct_row_keys() {

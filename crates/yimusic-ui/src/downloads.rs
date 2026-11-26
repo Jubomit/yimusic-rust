@@ -124,9 +124,28 @@ pub struct Downloads {
     pub error: Signal<Option<AppError>>,
     pub auto: Signal<bool>,
     pub quota_gb: Signal<u64>,
+    /// DAT-25-03: apagadas pela cota nesta sessão; o download automático não
+    /// as busca de novo (o manual continua livre).
+    pub evicted: Signal<HashSet<String>>,
     pending: Signal<Option<DlState>>,
     flush_scheduled: Signal<bool>,
     toasts: Toasts,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Evicted {
+    ids: Vec<String>,
+    quota_gb: u64,
+}
+
+fn evicted_message(count: usize, quota_gb: u64) -> String {
+    let what = if count == 1 {
+        "1 faixa baixada foi removida".to_owned()
+    } else {
+        format!("{count} faixas baixadas foram removidas")
+    };
+    format!("{what} para caber no limite de {quota_gb} GB")
 }
 
 fn persist(key: &'static str, value: Value) {
@@ -340,6 +359,7 @@ impl Downloads {
             error: Signal::new(None),
             auto: Signal::new(false),
             quota_gb: Signal::new(DEFAULT_QUOTA_GB),
+            evicted: Signal::new(HashSet::new()),
             pending: Signal::new(None),
             flush_scheduled: Signal::new(false),
             toasts,
@@ -370,6 +390,21 @@ impl Downloads {
             })
             .await;
         });
+        spawn_forever(async move {
+            let _ = bridge::listen_forever("downloads:evicted", move |e: Evicted| {
+                self.receive_evicted(e)
+            })
+            .await;
+        });
+    }
+
+    fn receive_evicted(mut self, e: Evicted) {
+        if e.ids.is_empty() {
+            return;
+        }
+        self.evicted.write().extend(e.ids.iter().cloned());
+        self.toasts
+            .show(evicted_message(e.ids.len(), e.quota_gb), Kind::Info);
     }
 
     pub fn refresh(mut self) {
@@ -626,7 +661,9 @@ pub fn DownloadsSync(locked: bool) -> Element {
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();
     let ad = *player.is_ad.read();
-    let known = dl.is_downloaded(&id) || dl.is_queued(&id);
+    // DAT-25-03: faixa apagada pela cota não volta pelo automático (loop
+    // baixa → cota apaga → baixa).
+    let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
     use_effect(use_reactive!(|(auto, id, playing, ad, known, locked)| {
         if !auto || locked || !playing || ad || id.is_empty() || known {
             return;
@@ -645,6 +682,22 @@ pub fn DownloadsSync(locked: bool) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evicted_event_and_message() {
+        let e: Evicted =
+            serde_json::from_str(r#"{"ids":["aaaaaaaaaaa","bbbbbbbbbbb"],"quotaGb":10}"#).unwrap();
+        assert_eq!(e.ids.len(), 2);
+        assert_eq!(e.quota_gb, 10);
+        assert_eq!(
+            evicted_message(2, 10),
+            "2 faixas baixadas foram removidas para caber no limite de 10 GB"
+        );
+        assert_eq!(
+            evicted_message(1, 5),
+            "1 faixa baixada foi removida para caber no limite de 5 GB"
+        );
+    }
 
     #[test]
     fn migration_state_is_deserialized_and_affects_structure() {

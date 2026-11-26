@@ -703,12 +703,10 @@ pub async fn auth_panic_purge(
     state: State<'_, AppState>,
 ) -> CmdResult<PurgeReport> {
     main_only(&window)?;
-    {
-        let lock = state.lock();
-        if lock.is_locked() && !lock.state().unreadable {
-            return Err(locked_error());
-        }
-    }
+    // SEC-14: a purga de pânico existe para o app travado (acesso físico de
+    // terceiro). Ela só destrói dados (cofre, chave, PIN, downloads, store),
+    // nunca revela nada, então não exige o PIN; o rate limit e a confirmação
+    // em dois passos na tela de bloqueio seguram o disparo acidental.
     rate(&state, "auth_panic_purge")?;
     Ok(purge(&app, true, true).await)
 }

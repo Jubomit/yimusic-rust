@@ -108,3 +108,56 @@ select:focus-visible {
 .main-scroll-area:focus-visible {
   outline: none !important;
 }
+
+/* Telas-1: utilitarios usados nos componentes (spinner, alerta que entra,
+   pulso de carregamento). Sem eles os ~20 indicadores de progresso ficavam
+   estaticos. */
+@keyframes yimusic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes yimusic-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes yimusic-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.animate-spin {
+  animation: yimusic-spin 0.9s linear infinite;
+  transform-origin: center;
+}
+
+.animate-slide-down {
+  animation: yimusic-slide-down 0.2s ease-out both;
+}
+
+.animate-pulse {
+  animation: yimusic-pulse 1.6s ease-in-out infinite;
+}
+
+[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* Com movimento reduzido o spinner continua girando (e o unico sinal de
+   progresso), mais devagar; os demais efeitos ficam desligados pela regra
+   global acima. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
