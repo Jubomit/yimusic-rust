@@ -24,6 +24,12 @@ use state::AppState;
 pub const MAIN_WINDOW: &str = "main";
 const STORE_FLUSH_EVERY: Duration = Duration::from_millis(500);
 const SHOW_FALLBACK_AFTER: Duration = Duration::from_secs(4);
+const SYNC_LOOP_MIN: Duration = Duration::from_secs(2);
+const SYNC_LOOP_MAX: Duration = Duration::from_secs(300);
+
+fn next_sync_wait(current: Duration) -> Duration {
+    (current * 2).min(SYNC_LOOP_MAX)
+}
 
 /// A janela principal só pode navegar para os assets empacotados (ou o dev
 /// server). Qualquer outro HTTP(S) abre no navegador do sistema.
@@ -355,15 +361,29 @@ pub fn run() {
             });
             let sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                // SYN-5: falha (422, 5xx, rede) dobra a espera até 5 min, em
+                // vez de reenviar o mesmo lote a cada 2 s.
+                let mut wait = SYNC_LOOP_MIN;
                 loop {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    tokio::time::sleep(wait).await;
                     if bg_sync.is_dirty()
                         && bg_sync.is_connected()
                         && auth::ensure_unlocked(&sync_handle.state::<AppState>()).is_ok()
                     {
-                        if let Ok(out) = bg_sync.sync_now(&bg_sync_store).await {
-                            if !out.changed_keys.is_empty() {
-                                let _ = bg_sync_store.flush();
+                        match bg_sync.sync_now(&bg_sync_store).await {
+                            Ok(out) => {
+                                wait = SYNC_LOOP_MIN;
+                                if !out.changed_keys.is_empty() {
+                                    let _ = bg_sync_store.flush();
+                                }
+                            }
+                            Err(e) => {
+                                wait = next_sync_wait(wait);
+                                tracing::warn!(
+                                    "sync em segundo plano falhou ({}); nova tentativa em {} s",
+                                    e.message,
+                                    wait.as_secs()
+                                );
                             }
                         }
                     }
@@ -387,6 +407,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sync_backoff_doubles_up_to_five_minutes() {
+        assert_eq!(next_sync_wait(SYNC_LOOP_MIN), Duration::from_secs(4));
+        assert_eq!(next_sync_wait(Duration::from_secs(200)), SYNC_LOOP_MAX);
+        assert_eq!(next_sync_wait(SYNC_LOOP_MAX), SYNC_LOOP_MAX);
+    }
+
     use super::*;
 
     fn url(s: &str) -> Url {
