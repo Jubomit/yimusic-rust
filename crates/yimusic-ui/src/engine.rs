@@ -26,6 +26,9 @@ pub struct Refs {
     preloaded_id: String,
     last_played: Option<(String, f64)>,
     restored: Option<(String, f64)>,
+    /// PLAYER-A8: última sessão gravada; igual à nova, não grava (sem fsync
+    /// a cada 5 s com o player pausado).
+    last_session: Option<Value>,
     radio_busy: bool,
     prefs: Map<String, Value>,
     pub(crate) last_eq_send: f64,
@@ -410,7 +413,13 @@ impl Player {
             .restored
             .as_ref()
             .map_or(*self.current_time.peek(), |r| r.1);
-        store_set(store_keys::SESSION, session_snapshot(&queue, index, time));
+        let snapshot = session_snapshot(&queue, index, time);
+        drop(queue);
+        if self.refs.peek().last_session.as_ref() == Some(&snapshot) {
+            return;
+        }
+        self.refs().last_session = Some(snapshot.clone());
+        store_set(store_keys::SESSION, snapshot);
     }
 
     pub fn install(self) {
@@ -1158,6 +1167,19 @@ fn tracing_warn(msg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_state_gives_same_session_snapshot() {
+        // PLAYER-A8: o `save_session` pula a gravação quando o snapshot não
+        // muda; isso depende de o snapshot ser determinístico.
+        let q = vec![Track {
+            id: "aaaaaaaaaaa".into(),
+            duration: 100.0,
+            ..Track::default()
+        }];
+        assert_eq!(session_snapshot(&q, 0, 12.4), session_snapshot(&q, 0, 12.9));
+        assert_ne!(session_snapshot(&q, 0, 12.4), session_snapshot(&q, 0, 13.0));
+    }
 
     #[test]
     fn occurrence_index_prefers_same_set_video_id() {
