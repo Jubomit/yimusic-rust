@@ -541,6 +541,7 @@ impl SyncClient {
         self.mutations.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
     fn has_pending_playlists(&self) -> bool {
         !self
             .pending
@@ -1756,7 +1757,8 @@ impl SyncClient {
         self.mark_synced(generation);
         // PR19-R5: lote cortado por MAX_PLAYLISTS deixa playlists pendentes;
         // sem isto `is_dirty()` ficava falso e o laço não enviava o resto.
-        if self.has_pending_playlists() {
+        // Também curtidas além do lote (MAX_LIKED): o resto sai no próximo ciclo.
+        if self.has_pending() {
             self.mark_mutated();
         }
         self.save_last_sync();
@@ -1807,12 +1809,20 @@ impl SyncClient {
         // Review #30: temporários do cofre, da metadata e das curtidas
         // pendentes; falha em qualquer um torna o wipe incompleto.
         let mut temps_ok = true;
-        for tmp in crate::util::temp_siblings(&self.vault_path)
-            .into_iter()
-            .chain(crate::util::temp_siblings(&self.meta_path))
-            .chain(crate::util::temp_siblings(&self.pending_path()))
-        {
-            temps_ok &= shred_file(&tmp).is_ok();
+        for base in [
+            self.vault_path.clone(),
+            self.meta_path.clone(),
+            self.pending_path(),
+        ] {
+            match crate::util::temp_siblings(&base) {
+                Ok(temps) => {
+                    for tmp in temps {
+                        temps_ok &= shred_file(&tmp).is_ok();
+                    }
+                }
+                // Sem listar a pasta não dá para garantir que nada sobrou.
+                Err(_) => temps_ok = false,
+            }
         }
         temps_ok & shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
