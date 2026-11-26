@@ -64,6 +64,11 @@ pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     {
         fs::rename(from, to)?;
         if let Some(dir) = to.parent() {
+            let dir = if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            };
             fs::File::open(dir)?.sync_all()?;
         }
         Ok(())

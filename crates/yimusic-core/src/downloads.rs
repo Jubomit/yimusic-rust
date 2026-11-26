@@ -207,6 +207,9 @@ struct Listing {
     audio_lower: HashMap<String, String>,
     cover_ids: HashSet<String>,
     lyric_ids: HashSet<String>,
+    /// Capas e letras em minúsculas, para casar sem diferenciar caixa.
+    cover_lower: HashSet<String>,
+    lyric_lower: HashSet<String>,
 }
 
 impl Listing {
@@ -225,12 +228,25 @@ impl Listing {
                 .filter_map(|n| track_file_id(n, exts).map(str::to_owned))
                 .collect()
         };
+        let cover_ids = ids(&lists[2], &["jpg"]);
+        let lyric_ids = ids(&lists[3], &["json"]);
+        let lower = |set: &HashSet<String>| set.iter().map(|s| s.to_lowercase()).collect();
         Self {
             audio_names,
             audio_lower,
-            cover_ids: ids(&lists[2], &["jpg"]),
-            lyric_ids: ids(&lists[3], &["json"]),
+            cover_lower: lower(&cover_ids),
+            lyric_lower: lower(&lyric_ids),
+            cover_ids,
+            lyric_ids,
         }
+    }
+
+    fn has_cover(&self, id: &str) -> bool {
+        self.cover_ids.contains(id) || self.cover_lower.contains(&id.to_lowercase())
+    }
+
+    fn has_lyrics(&self, id: &str) -> bool {
+        self.lyric_ids.contains(id) || self.lyric_lower.contains(&id.to_lowercase())
     }
 }
 
@@ -328,8 +344,10 @@ impl Library {
             lib.rebuild_entries(&listed, &listing, &HashSet::new());
             dirty = !lib.entries.is_empty();
         } else if let Some(index) = parsed {
-            // Nomes de áudio (minúsculas) já atribuídos a uma entrada.
+            // Nomes de áudio (minúsculas) já atribuídos a uma entrada. Quem
+            // casa exatamente com o nome no disco tem prioridade.
             let mut claimed: HashSet<String> = HashSet::new();
+            let mut fuzzy: Vec<(String, Entry)> = Vec::new();
             for raw in index.tracks {
                 let Ok(mut e) = serde_json::from_value::<Entry>(raw) else {
                     dirty = true;
@@ -342,20 +360,31 @@ impl Library {
                 e.ext = if e.ext == "m4a" { "m4a" } else { "webm" }.into();
                 let name = format!("{}.{}", e.id, e.ext);
                 let lower = name.to_lowercase();
-                if !listing.audio_names.contains(&name) && !listing.audio_lower.contains_key(&lower)
-                {
+                if listing.audio_names.contains(&name) {
+                    claimed.insert(lower);
+                    e.has_cover = listing.has_cover(&e.id);
+                    e.has_lyrics = listing.has_lyrics(&e.id);
+                    lib.entries.insert(e.id.clone(), e);
+                } else if listing.audio_lower.contains_key(&lower) {
+                    fuzzy.push((lower, e));
+                } else {
+                    dirty = true;
+                }
+            }
+            for (lower, mut e) in fuzzy {
+                // Um arquivo, um dono: dois ids que só diferem na caixa não
+                // podem apontar para o mesmo áudio (remover um apagaria o do
+                // outro). A entrada extra sai do índice; o arquivo fica.
+                if !claimed.insert(lower) {
+                    tracing::warn!(
+                        "downloads: {} disputa o áudio de outro id (só difere na caixa); entrada descartada, arquivo mantido",
+                        e.id
+                    );
                     dirty = true;
                     continue;
                 }
-                if !claimed.insert(lower) {
-                    // Dois ids que só diferem na caixa apontam para o mesmo
-                    // arquivo no NTFS. Nada é apagado; fica registrado.
-                    tracing::warn!(
-                        "downloads: ids que diferem só na caixa disputam {name}; mantidos"
-                    );
-                }
-                e.has_cover = listing.cover_ids.contains(&e.id);
-                e.has_lyrics = listing.lyric_ids.contains(&e.id);
+                e.has_cover = listing.has_cover(&e.id);
+                e.has_lyrics = listing.has_lyrics(&e.id);
                 lib.entries.insert(e.id.clone(), e);
             }
             // DAT-25-02: áudio válido fora do índice (flush perdido no
@@ -381,6 +410,9 @@ impl Library {
             }
         }
         if dirty {
+            // `flush` só grava com `self.dirty`; sem isto a reconstrução
+            // ficava só em memória e o `Drop` também pulava a gravação.
+            lib.dirty = true;
             if let Err(e) = lib.flush() {
                 tracing::warn!("downloads: falha ao regravar index.json: {e}");
             }
@@ -423,8 +455,8 @@ impl Library {
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_millis() as u64);
-            let has_cover = listing.cover_ids.contains(id);
-            let has_lyrics = listing.lyric_ids.contains(id);
+            let has_cover = listing.has_cover(id);
+            let has_lyrics = listing.has_lyrics(id);
             self.entries.insert(
                 id.to_owned(),
                 Entry {
@@ -1494,6 +1526,34 @@ mod tests {
         assert!(lib.get("AbCdEfGhIjK").is_some());
         assert!(lib.get("abcdefghijk").is_none());
         assert!(audio.join("abcdefghijk.webm").exists());
+    }
+
+    #[test]
+    fn recovered_audio_is_written_to_index_and_owner_is_unique() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        {
+            let mut lib = Library::open(&root);
+            fs::create_dir_all(lib.audio_dir()).unwrap();
+            fs::create_dir_all(lib.covers_dir()).unwrap();
+            fs::write(lib.audio_path("abcdefghijk", "webm"), b"x").unwrap();
+            lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
+            lib.insert(entry("AbCdEfGhIjK", 1, 6)).unwrap();
+            lib.flush().unwrap();
+            // Áudio novo, fora do índice, com capa em caixa diferente.
+            fs::write(lib.audio_path("rrrrrrrrrrr", "webm"), b"y").unwrap();
+            fs::write(lib.covers_dir().join("RRRRRRRRRRR.jpg"), b"c").unwrap();
+        }
+        let lib = Library::open(&root);
+        // Um arquivo, um dono: fica quem casa exatamente com o nome no disco.
+        assert!(lib.get("abcdefghijk").is_some());
+        assert!(lib.get("AbCdEfGhIjK").is_none());
+        assert!(lib.get("rrrrrrrrrrr").is_some_and(|e| e.has_cover));
+        drop(lib);
+        // A reconstrução foi gravada no índice, não só em memória.
+        let index = fs::read_to_string(root.join("index.json")).unwrap();
+        assert!(index.contains("rrrrrrrrrrr"));
+        assert!(!index.contains("AbCdEfGhIjK"));
     }
 
     #[test]
