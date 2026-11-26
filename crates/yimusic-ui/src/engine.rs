@@ -316,9 +316,15 @@ impl Player {
         self.current.set(Track::empty());
         self.current_time.set(0.0);
         self.duration.set(0.0);
-        let prefs = self.refs.peek().prefs.clone();
+        let (prefs, volume_save_gen) = {
+            let r = self.refs.peek();
+            (r.prefs.clone(), r.volume_save_gen)
+        };
+        // A geração do salvamento de volume sobrevive ao reset: um timer
+        // pendente continua casando só com o próprio ajuste.
         *self.refs() = Refs {
             prefs,
+            volume_save_gen,
             ..Refs::default()
         };
         self.show_lyrics.set(false);

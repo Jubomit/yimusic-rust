@@ -630,15 +630,9 @@ impl Ytm {
         let mut lrclib_failed = false;
         let mut plain_from_lrclib = None;
         if external {
-            // CORE-07: teto global para as até 3 etapas do LRCLIB (8 s cada
-            // davam até 24 s com a tela de letras em "carregando").
-            let found = tokio::time::timeout(
-                crate::lyrics::LRCLIB_TOTAL_TIMEOUT,
-                self.lrclib.find(title, artist, album, duration),
-            )
-            .await
-            .unwrap_or_else(|_| Err(LrclibError::Other("tempo esgotado".into())));
-            match found {
+            // CORE-07: o prazo total fica dentro do `find`, que preserva a letra
+            // simples já achada se a busca estourar.
+            match self.lrclib.find(title, artist, album, duration).await {
                 Ok(Some(d)) if d.synced => return self.remember_lyrics(valid_id, key, d, false),
                 Ok(other) => plain_from_lrclib = other,
                 Err(LrclibError::RateLimited) | Err(LrclibError::Other(_)) => lrclib_failed = true,
