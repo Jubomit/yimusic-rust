@@ -541,6 +541,7 @@ impl SyncClient {
         self.mutations.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[cfg(test)]
     fn has_pending_playlists(&self) -> bool {
         !self
             .pending
