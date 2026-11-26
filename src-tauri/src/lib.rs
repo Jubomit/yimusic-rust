@@ -411,7 +411,9 @@ pub fn run() {
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
             app.state::<player::Player>().destroy(app);
-            app.state::<downloads::Downloads>().stop_worker(app);
+            let downloads = app.state::<downloads::Downloads>();
+            downloads.freeze_queue();
+            downloads.stop_worker(app);
             if let Err(e) = store.flush() {
                 tracing::warn!("falha ao gravar state.json no fechamento: {e}");
             }
