@@ -14,9 +14,7 @@ const MAX_PIXELS: u64 = MAX_SIDE as u64 * MAX_SIDE as u64;
 const CACHE_MAX: usize = 200;
 const NEUTRAL: (&str, &str) = ("#a0a0a0", "#707070");
 
-pub fn is_hex_color(value: &str) -> bool {
-    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit())
-}
+pub use yimusic_types::is_hex_color;
 
 #[derive(Debug, Error, Clone)]
 pub enum CoverError {
