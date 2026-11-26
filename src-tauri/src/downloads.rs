@@ -40,11 +40,13 @@ pub const EVICTED_EVENT: &str = "downloads:evicted";
 const SERVED_PROTECT: Duration = Duration::from_secs(600);
 
 const QUEUE_FILE: &str = "queue.json";
+/// Teto da fila restaurada (soma de vários `enqueue`, não um lote só).
+const MAX_PERSISTED_QUEUE: usize = 2_000;
 
 fn restorable_tracks(raw: &[Value], downloaded: impl Fn(&str) -> bool) -> Vec<DownloadTrack> {
     let mut seen = std::collections::HashSet::new();
     raw.iter()
-        .take(MAX_ENQUEUE)
+        .take(MAX_PERSISTED_QUEUE)
         .filter_map(sanitize_track)
         .filter(|t| !downloaded(&t.id) && seen.insert(t.id.clone()))
         .collect()
@@ -325,6 +327,12 @@ pub struct Downloads {
     /// DAT-25-09: ids servidos pelo protocolo de mídia (instante do último
     /// pedido). Áudio aberto há pouco não sai pela cota.
     served: Mutex<std::collections::HashMap<String, Instant>>,
+    /// Serializa "foto da fila + gravação do queue.json": uma foto antiga não
+    /// sobrescreve uma mais nova.
+    queue_io: Mutex<()>,
+    /// No fechamento do app a fila já foi gravada; o worker cancelado não pode
+    /// apagar o arquivo depois.
+    queue_frozen: AtomicBool,
     wake: tokio::sync::Notify,
     http: reqwest::Client,
     cover_http: reqwest::Client,
@@ -442,6 +450,8 @@ impl Downloads {
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
             served: Mutex::new(std::collections::HashMap::new()),
+            queue_io: Mutex::new(()),
+            queue_frozen: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
             http: build(60)?,
             cover_http: build(8)?,
@@ -636,7 +646,24 @@ impl Downloads {
     /// DAT-25-11: a fila (o que ainda não terminou) vai para `queue.json`, para
     /// sobreviver ao fechamento do app. Fila vazia apaga o arquivo.
     fn persist_queue(&self) {
-        let tracks: Vec<DownloadTrack> = self.jobs().iter().map(|j| j.track.clone()).collect();
+        let _io = self.queue_io.lock().unwrap_or_else(|e| e.into_inner());
+        if self.queue_frozen.load(Ordering::Acquire) {
+            return;
+        }
+        // O job ativo com cancelamento pedido não volta no próximo boot.
+        let cancelled = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(_, flag)| flag.load(Ordering::Relaxed))
+            .map(|(id, _)| id.clone());
+        let tracks: Vec<DownloadTrack> = self
+            .jobs()
+            .iter()
+            .filter(|j| cancelled.as_deref() != Some(j.track.id.as_str()))
+            .map(|j| j.track.clone())
+            .collect();
         let path = self.lib().dir().join(QUEUE_FILE);
         if tracks.is_empty() {
             let _ = std::fs::remove_file(&path);
@@ -704,13 +731,15 @@ impl Downloads {
     fn apply_quota(&self, app: &AppHandle) {
         let playing = app.state::<Player>().now_playing();
         let active = self.active_id().unwrap_or_default();
-        let recent = self.recently_served();
-        let mut protected: Vec<&str> = vec![playing.as_str(), active.as_str()];
-        protected.extend(recent.iter().map(String::as_str));
-        protected.retain(|s| !s.is_empty());
         let quota = self.quota_bytes();
         let removed = {
             let mut lib = self.lib();
+            // Foto dos servidos sob a trava da biblioteca: o `handle_media`
+            // registra o servido na mesma seção crítica do lookup.
+            let recent = self.recently_served();
+            let mut protected: Vec<&str> = vec![playing.as_str(), active.as_str()];
+            protected.extend(recent.iter().map(String::as_str));
+            protected.retain(|s| !s.is_empty());
             let removed = lib.apply_quota(quota, &protected);
             // PFN-01: cota sem remoção não pode gerar escrita/fsync; o lote do
             // worker grava o insert pendente no momento certo.
@@ -808,6 +837,7 @@ impl Downloads {
     pub fn remove(&self, app: &AppHandle, id: &str) {
         self.cancel_active_if(id);
         self.jobs().retain(|j| j.track.id != id);
+        self.persist_queue();
         {
             let mut lib = self.lib();
             lib.remove(id);
@@ -821,6 +851,7 @@ impl Downloads {
 
     pub fn clear(&self, app: &AppHandle) {
         self.jobs().clear();
+        self.persist_queue();
         if let Some((_, flag)) = self
             .active
             .lock()
@@ -851,6 +882,13 @@ impl Downloads {
                 flag.store(true, Ordering::Relaxed);
             }
         }
+    }
+
+    /// Fechamento do app: grava a fila como está e impede que o worker
+    /// cancelado a apague depois (`stop_worker` esvazia os jobs).
+    pub fn freeze_queue(&self) {
+        self.persist_queue();
+        self.queue_frozen.store(true, Ordering::Release);
     }
 
     pub fn stop_worker(&self, app: &AppHandle) {
@@ -1530,10 +1568,17 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let Some(id) = path.strip_prefix("/audio/").filter(|id| is_video_id(id)) else {
         return plain(StatusCode::NOT_FOUND);
     };
-    let Some((file, mime)) = d.lib().audio_file(id).map(|(p, e)| (p, e.mime())) else {
+    let found = {
+        let lib = d.lib();
+        let found = lib.audio_file(id).map(|(p, e)| (p, e.mime()));
+        if found.is_some() {
+            d.note_served(id);
+        }
+        found
+    };
+    let Some((file, mime)) = found else {
         return plain(StatusCode::NOT_FOUND);
     };
-    d.note_served(id);
     let total = std::fs::metadata(&file).map_or(0, |m| m.len());
     if total == 0 {
         return plain(StatusCode::NOT_FOUND);
