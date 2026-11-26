@@ -351,12 +351,21 @@ impl Vault {
             // O cofre legado (app Electron) pode estar na mesma pasta no release.
             let _ = shred_file(&dir.join(ELECTRON_VAULT_FILE));
         }
-        // SEC-22: cópia do cofre esquecida por crash no meio de um save.
+        // SEC-22: cópia do cofre esquecida por crash no meio de um save. Tenta
+        // tudo e devolve a primeira falha (o cofre principal também é tentado).
+        let mut first_err = None;
         for tmp in crate::util::temp_siblings(&self.path) {
-            let _ = shred_file(&tmp);
+            if let Err(e) = shred_file(&tmp) {
+                first_err.get_or_insert(e);
+            }
         }
-        shred_file(&self.path)?;
-        Ok(())
+        if let Err(e) = shred_file(&self.path) {
+            first_err.get_or_insert(e);
+        }
+        match first_err {
+            Some(e) => Err(e.into()),
+            None => Ok(()),
+        }
     }
 
     /// Migração explícita do cofre legado para o envelope com PIN.
