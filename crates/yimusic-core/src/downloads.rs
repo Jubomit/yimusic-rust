@@ -361,7 +361,16 @@ impl Library {
                 let name = format!("{}.{}", e.id, e.ext);
                 let lower = name.to_lowercase();
                 if listing.audio_names.contains(&name) {
-                    claimed.insert(e.id.to_lowercase());
+                    // Mesmo id sem diferenciar caixa com outra extensão: a
+                    // segunda reivindicação também é recusada (arquivo fica).
+                    if !claimed.insert(e.id.to_lowercase()) {
+                        tracing::warn!(
+                            "downloads: {} disputa o id de outra entrada (só difere na caixa); entrada descartada, arquivo mantido",
+                            e.id
+                        );
+                        dirty = true;
+                        continue;
+                    }
                     e.has_cover = listing.has_cover(&e.id);
                     e.has_lyrics = listing.has_lyrics(&e.id);
                     lib.entries.insert(e.id.clone(), e);
@@ -1571,6 +1580,32 @@ mod tests {
         let index = fs::read_to_string(root.join("index.json")).unwrap();
         assert!(index.contains("rrrrrrrrrrr"));
         assert!(!index.contains("AbCdEfGhIjK"));
+    }
+
+    #[test]
+    fn exact_case_twins_with_different_extensions_keep_one_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        {
+            let mut lib = Library::open(&root);
+            fs::create_dir_all(lib.audio_dir()).unwrap();
+            fs::write(lib.audio_path("AbCdEfGhIjK", "webm"), b"x").unwrap();
+            fs::write(lib.audio_path("abcdefghijk", "m4a"), b"y").unwrap();
+            let mut m4a = entry("abcdefghijk", 1, 6);
+            m4a.ext = "m4a".into();
+            lib.insert(entry("AbCdEfGhIjK", 1, 5)).unwrap();
+            lib.insert(m4a).unwrap();
+            lib.flush().unwrap();
+        }
+        let lib = Library::open(&root);
+        let owners = ["AbCdEfGhIjK", "abcdefghijk"]
+            .iter()
+            .filter(|id| lib.get(id).is_some())
+            .count();
+        assert_eq!(owners, 1);
+        // Nenhum arquivo é apagado na disputa.
+        assert!(lib.audio_path("AbCdEfGhIjK", "webm").exists());
+        assert!(lib.audio_path("abcdefghijk", "m4a").exists());
     }
 
     #[test]
