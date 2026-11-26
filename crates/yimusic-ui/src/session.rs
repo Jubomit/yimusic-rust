@@ -197,6 +197,14 @@ impl Session {
             player.reset_playback();
             self.data.reset();
             cache::invalidate_all();
+            // A navegação (busca, aba, playlist, artista) também é da conta.
+            let mut nav = self.nav;
+            nav.tab.set(Tab::Home);
+            nav.mood.set("all".into());
+            nav.search.set(String::new());
+            nav.playlist.set(None);
+            nav.artist.set(None);
+            nav.artist_return.set(None);
         }
         persist_account(&acc);
         self.account.set(Some(acc));
