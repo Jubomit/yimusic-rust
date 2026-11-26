@@ -23,6 +23,17 @@ use crate::vault::{dpapi, shred_file};
 
 pub const SYNC_VAULT_FILE: &str = "sync.rs.enc";
 pub const SYNC_META_FILE: &str = "sync-meta.json";
+/// SYN-1: chave na metadata que marca um "limpar histórico" ainda não enviado.
+const HISTORY_CLEAR_KEY: &str = "__history_clear_pending";
+
+/// O histórico tinha itens e passou a vazio (ou foi removido).
+fn history_cleared(old: Option<&Value>, new: Option<&Value>) -> bool {
+    let len = |v: Option<&Value>| v.and_then(Value::as_array).map_or(0, Vec::len);
+    len(old) > 0 && len(new) == 0
+}
+
+/// PR19-R1: curtidas/tombstones ainda não confirmados pelo servidor.
+pub const SYNC_PENDING_FILE: &str = "sync-pending.json";
 const MAGIC: &[u8; 4] = b"YMS1";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
@@ -144,6 +155,10 @@ pub struct SyncClient {
     synced: AtomicU64,
     /// SYN-4: (instante da última tentativa, erro dela).
     attempt: Mutex<(Option<f64>, Option<String>)>,
+    /// PR19-R4: serializa "ler valor anterior → gravar no store → registrar a
+    /// mudança" (comandos `store_*`) contra o merge remoto. Sem isso o merge
+    /// podia cair no meio e o diff usava um valor anterior velho.
+    local_write: Mutex<()>,
     /// `serverTime - relógio local` medido na última resposta. O servidor recusa
     /// datas mais de 5 min no futuro; um relógio adiantado travaria o sync.
     clock_skew_ms: AtomicI64,
@@ -330,7 +345,7 @@ impl SyncClient {
             .timeout(HTTP_TIMEOUT)
             .build()
             .unwrap_or_default();
-        Self {
+        let client = Self {
             vault_path,
             meta_path,
             http,
@@ -345,10 +360,94 @@ impl SyncClient {
             mutations: AtomicU64::new(0),
             synced: AtomicU64::new(0),
             attempt: Mutex::new((None, None)),
+            local_write: Mutex::new(()),
             clock_skew_ms: AtomicI64::new(0),
             sync_gate: tokio::sync::Mutex::new(()),
             oauth_cancel: Mutex::new(None),
+        };
+        client.restore_pending_likes();
+        client
+    }
+
+    fn history_clear_pending(&self) -> bool {
+        self.meta
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(HISTORY_CLEAR_KEY)
+    }
+
+    fn set_history_clear_pending(&self, pending: bool) {
+        {
+            let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if pending {
+                meta.insert(HISTORY_CLEAR_KEY.to_owned(), now_ms());
+            } else {
+                meta.remove(HISTORY_CLEAR_KEY);
+            }
         }
+        self.schedule_meta_save();
+        if pending && self.is_connected() {
+            self.mark_mutated();
+        }
+    }
+
+    fn pending_path(&self) -> PathBuf {
+        self.meta_path.with_file_name(SYNC_PENDING_FILE)
+    }
+
+    /// PR19-R1: curtidas e tombstones ainda não confirmados vão para o disco a
+    /// cada mudança e saem só depois do 2xx (`ack_pending`). Antes ficavam só
+    /// em memória e se perdiam ao fechar o app antes do sync.
+    fn save_pending_likes(&self) {
+        let likes = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .liked_tracks
+            .clone();
+        let path = self.pending_path();
+        if likes.is_empty() {
+            let _ = fs::remove_file(&path);
+            return;
+        }
+        match serde_json::to_vec(&likes) {
+            Ok(body) => {
+                if let Err(e) = write_atomic(&path, &body) {
+                    tracing::warn!("sync: curtidas pendentes não foram gravadas: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("sync: curtidas pendentes não serializaram: {e}"),
+        }
+    }
+
+    fn restore_pending_likes(&self) {
+        let Ok(bytes) = fs::read(self.pending_path()) else {
+            return;
+        };
+        let saved: HashMap<String, Value> = serde_json::from_slice(&bytes).unwrap_or_default();
+        let valid: HashMap<String, Value> = saved
+            .into_iter()
+            .filter(|(id, v)| is_video_id(id) && v.is_object())
+            .take(MAX_SYNC_LIKED_ITEMS)
+            .collect();
+        if valid.is_empty() {
+            return;
+        }
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .liked_tracks
+            .extend(valid);
+        self.mark_mutated();
+    }
+
+    fn forget_pending_likes(&self) {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .liked_tracks
+            .clear();
+        let _ = fs::remove_file(self.pending_path());
     }
 
     fn effective_url(&self, stored: &StoredSyncSecret) -> String {
@@ -432,6 +531,11 @@ impl SyncClient {
     fn server_clamp(&self, ts: i64) -> i64 {
         let server_now = now_ms() + self.clock_skew_ms.load(Ordering::Relaxed);
         ts.clamp(1, server_now.max(1))
+    }
+
+    /// Agora no relógio do servidor (limitado como `server_clamp`).
+    fn server_now(&self) -> i64 {
+        self.server_clamp(now_ms())
     }
 
     fn has_pending(&self) -> bool {
@@ -518,7 +622,16 @@ impl SyncClient {
     /// inteira com uma data nova (isso ressuscitava curtidas removidas em
     /// outro aparelho).
     pub fn record_local_change(&self, key: &str, old: Option<&Value>, new: Option<&Value>) {
-        let now = now_ms();
+        // SYN-1: limpar o histórico vira um DELETE /v2/history no próximo
+        // sync (marca persistida na metadata), para o outro aparelho não
+        // ressuscitar o que foi apagado.
+        if key == store_keys::HISTORY && history_cleared(old, new) {
+            self.set_history_clear_pending(true);
+        }
+        // PR19-R2: metadata local e mudança enviada usam o mesmo relógio (o do
+        // servidor, limitado). Com o relógio local adiantado, a metadata
+        // guardava uma data futura e rejeitava deleções remotas mais novas.
+        let now = self.server_now();
         if key == store_keys::LIKED && self.is_connected() {
             let before = liked_ids(old);
             let after = liked_ids(new);
@@ -538,6 +651,9 @@ impl SyncClient {
                     json!({ "id": id, "updatedAt": now, "deleted": true }),
                 );
             }
+            drop(p);
+            drop(meta);
+            self.save_pending_likes();
         }
         self.mark_local_key_updated(key, now);
     }
@@ -546,7 +662,7 @@ impl SyncClient {
     /// nuvem nunca viu entram na fila (pull-first, sem perder o que era só local).
     fn enqueue_unknown_local_likes(&self, store: &Store) {
         let local = liked_ids(store.get(store_keys::LIKED).as_ref());
-        let now = now_ms();
+        let now = self.server_now();
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let mut queued = false;
@@ -563,6 +679,7 @@ impl SyncClient {
         drop(p);
         drop(meta);
         if queued {
+            self.save_pending_likes();
             self.mark_mutated();
         }
     }
@@ -571,12 +688,20 @@ impl SyncClient {
         if !self.is_connected() {
             return;
         }
-        let now = now_ms();
+        let now = self.server_now();
+        // SYN-10: só o que o servidor ainda não conhece. Antes cada visita a
+        // "Músicas curtidas" renovava a data de até 2.000 curtidas e reenviava.
+        let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queued = false;
         for t in tracks.iter().take(2000) {
-            if t.id.is_empty() {
+            if t.id.is_empty()
+                || meta.contains_key(&format!("liked:{}", t.id))
+                || p.liked_tracks.contains_key(&t.id)
+            {
                 continue;
             }
+            queued = true;
             p.liked_tracks.insert(
                 t.id.clone(),
                 json!({
@@ -587,14 +712,19 @@ impl SyncClient {
                 }),
             );
         }
-        self.mark_mutated();
+        drop(p);
+        drop(meta);
+        if queued {
+            self.save_pending_likes();
+            self.mark_mutated();
+        }
     }
 
     pub fn record_like_toggle(&self, id: &str, like: bool) {
         if !self.is_connected() || id.is_empty() {
             return;
         }
-        let now = now_ms();
+        let now = self.server_now();
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         p.liked_tracks.insert(
             id.to_owned(),
@@ -604,6 +734,8 @@ impl SyncClient {
                 "updatedAt": now
             }),
         );
+        drop(p);
+        self.save_pending_likes();
         self.mark_mutated();
     }
 
@@ -1028,9 +1160,18 @@ impl SyncClient {
                 p.playlists.remove(id);
             }
         }
+        drop(p);
+        self.save_pending_likes();
+    }
+
+    /// Trava de escrita local (ver `local_write`). Os comandos `store_set` e
+    /// `store_remove` seguram esta guarda do `get` até o `record_local_change`.
+    pub fn local_write_guard(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.local_write.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn apply_bundle_to_store(&self, store: &Store, bundle: &Value) -> Vec<String> {
+        let _local = self.local_write_guard();
         let changed = {
             let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
             let mut changed = Vec::new();
@@ -1458,6 +1599,33 @@ impl SyncClient {
         let _gate = self.sync_gate.lock().await;
         let generation = self.generation();
 
+        if self.history_clear_pending() {
+            let res = self
+                .http
+                .delete(format!("{server_url}/v2/history"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
+            if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.clear_token();
+                return Err(AppError::new(
+                    "sync_auth",
+                    "Sessão de sincronização expirada. Conecte novamente.",
+                ));
+            }
+            if !res.status().is_success() {
+                return Err(AppError::new(
+                    "sync",
+                    format!(
+                        "Servidor recusou limpar o histórico (HTTP {}).",
+                        res.status()
+                    ),
+                ));
+            }
+            self.set_history_clear_pending(false);
+        }
+
         if first {
             let res = self
                 .http
@@ -1584,6 +1752,7 @@ impl SyncClient {
             save_secret(&self.vault_path, &guard)?;
         }
         drop(guard);
+        self.forget_pending_likes();
         self.reset_dirty();
         Ok(self.status())
     }
@@ -1592,6 +1761,7 @@ impl SyncClient {
         self.cancel_login();
         *self.secret.lock().unwrap_or_else(|e| e.into_inner()) = StoredSyncSecret::default();
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.forget_pending_likes();
         self.reset_dirty();
         shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
@@ -2219,6 +2389,124 @@ mod tests {
         assert!(pending["tracks"][0]["updatedAt"].as_i64().unwrap() > 0);
         assert!(!client.needs_snapshot.lock().unwrap().contains_key("PLnova"));
         assert!(client.is_dirty());
+    }
+
+    #[test]
+    fn clearing_history_marks_a_persistent_remote_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let client = connected_client(dir.path());
+            client.record_local_change(
+                store_keys::HISTORY,
+                Some(&json!([{ "id": "dQw4w9WgXcQ" }])),
+                Some(&json!([])),
+            );
+            assert!(client.history_clear_pending());
+            assert!(client.is_dirty());
+            client.flush_meta();
+        }
+        // Sobrevive ao reinício até o DELETE ser aceito.
+        let client = connected_client(dir.path());
+        assert!(client.history_clear_pending());
+        client.set_history_clear_pending(false);
+        assert!(!client.history_clear_pending());
+        assert!(!history_cleared(Some(&json!([])), None));
+        assert!(history_cleared(Some(&json!([1])), None));
+    }
+
+    #[test]
+    fn remote_merge_waits_for_local_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path()));
+        let client = Arc::new(connected_client(dir.path()));
+        let guard = client.local_write_guard();
+        let (c2, s2) = (client.clone(), store.clone());
+        let worker = std::thread::spawn(move || {
+            c2.apply_bundle_to_store(
+                &s2,
+                &json!({ "theme": "light", "themeUpdatedAt": now_ms() }),
+            );
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        // PR19-R4: enquanto a escrita local segura a trava, o merge espera.
+        assert_eq!(store.get(store_keys::THEME), None);
+        drop(guard);
+        worker.join().unwrap();
+        assert_eq!(store.get(store_keys::THEME), Some(json!("light")));
+    }
+
+    #[test]
+    fn pending_likes_survive_restart_until_acknowledged() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let client = connected_client(dir.path());
+            client.record_like_toggle("dQw4w9WgXcQ", true);
+            client.record_like_toggle("9bZkp7q19f0", false);
+        }
+        // "Reinício": novo cliente na mesma pasta.
+        let client = connected_client(dir.path());
+        {
+            let p = client.pending.lock().unwrap();
+            assert_eq!(p.liked_tracks["dQw4w9WgXcQ"]["deleted"], false);
+            assert_eq!(p.liked_tracks["9bZkp7q19f0"]["deleted"], true);
+        }
+        assert!(client.is_dirty());
+        // Confirmado pelo servidor: some do disco.
+        let sent = client.pending.lock().unwrap().clone();
+        client.ack_pending(&sent);
+        assert!(!dir.path().join(SYNC_PENDING_FILE).exists());
+        let again = connected_client(dir.path());
+        assert!(again.pending.lock().unwrap().liked_tracks.is_empty());
+    }
+
+    #[test]
+    fn local_like_metadata_uses_server_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        // Servidor 10 min atrás do relógio local.
+        client.note_server_time(&json!({ "serverTime": now_ms() - 600_000 }));
+        client.record_local_change(
+            store_keys::LIKED,
+            Some(&json!([])),
+            Some(&json!(["dQw4w9WgXcQ"])),
+        );
+        let meta_ts = client.meta.lock().unwrap()["liked:dQw4w9WgXcQ"];
+        let sent_ts = client.pending.lock().unwrap().liked_tracks["dQw4w9WgXcQ"]["updatedAt"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(meta_ts, sent_ts);
+        assert!(
+            meta_ts <= now_ms() - 590_000,
+            "metadata não pode ficar no futuro do servidor"
+        );
+    }
+
+    #[test]
+    fn liked_snapshot_queues_only_unknown_likes() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        client
+            .meta
+            .lock()
+            .unwrap()
+            .insert("liked:dQw4w9WgXcQ".into(), 1);
+        let t = |id: &str| Track {
+            id: id.into(),
+            ..Track::default()
+        };
+        client.record_liked_snapshot(&[t("dQw4w9WgXcQ"), t("9bZkp7q19f0")]);
+        let pending = client.pending.lock().unwrap().liked_tracks.clone();
+        assert!(!pending.contains_key("dQw4w9WgXcQ"));
+        let first_at = pending["9bZkp7q19f0"]["likedAt"].clone();
+        assert!(client.is_dirty());
+        // Segunda visita: nada novo, nada renovado.
+        let gen = client.generation();
+        client.record_liked_snapshot(&[t("dQw4w9WgXcQ"), t("9bZkp7q19f0")]);
+        assert_eq!(client.generation(), gen);
+        assert_eq!(
+            client.pending.lock().unwrap().liked_tracks["9bZkp7q19f0"]["likedAt"],
+            first_at
+        );
     }
 
     #[test]
