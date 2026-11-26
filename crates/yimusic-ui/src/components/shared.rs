@@ -47,7 +47,12 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
 
     if src.is_empty() || failed || waiting {
         return rsx! {
-            div { class: "cover-fallback {class}", role: "img", "aria-label": "{alt}",
+            // Capa decorativa (alt vazio): o fallback também some do leitor de tela.
+            div {
+                class: "cover-fallback {class}",
+                role: (!alt.is_empty()).then_some("img"),
+                "aria-label": (!alt.is_empty()).then_some(alt.as_str()),
+                "aria-hidden": alt.is_empty().then_some("true"),
                 Icon { svg: icons::MUSIC, size: 24 }
             }
         };
