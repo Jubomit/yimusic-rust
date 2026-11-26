@@ -159,6 +159,8 @@ pub struct SyncClient {
     /// mudança" (comandos `store_*`) contra o merge remoto. Sem isso o merge
     /// podia cair no meio e o diff usava um valor anterior velho.
     local_write: Mutex<()>,
+    /// Serializa foto + gravação/remoção do `sync-pending.json`.
+    pending_io: Mutex<()>,
     /// `serverTime - relógio local` medido na última resposta. O servidor recusa
     /// datas mais de 5 min no futuro; um relógio adiantado travaria o sync.
     clock_skew_ms: AtomicI64,
@@ -361,11 +363,17 @@ impl SyncClient {
             synced: AtomicU64::new(0),
             attempt: Mutex::new((None, None)),
             local_write: Mutex::new(()),
+            pending_io: Mutex::new(()),
             clock_skew_ms: AtomicI64::new(0),
             sync_gate: tokio::sync::Mutex::new(()),
             oauth_cancel: Mutex::new(None),
         };
         client.restore_pending_likes();
+        // Marca de "limpar histórico" que sobreviveu ao reinício também
+        // precisa acordar o laço de fundo.
+        if client.history_clear_pending() {
+            client.mark_mutated();
+        }
         client
     }
 
@@ -376,11 +384,41 @@ impl SyncClient {
             .contains_key(HISTORY_CLEAR_KEY)
     }
 
+    /// Valor atual da marca (muda a cada novo "limpar histórico").
+    fn history_clear_marker(&self) -> Option<i64> {
+        self.meta
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(HISTORY_CLEAR_KEY)
+            .copied()
+    }
+
+    /// Tira a marca só se ela ainda é a do pedido que o servidor aceitou: um
+    /// novo "limpar" durante o DELETE mantém a própria marca.
+    fn ack_history_clear(&self, sent: i64) {
+        let removed = {
+            let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+            if meta.get(HISTORY_CLEAR_KEY) == Some(&sent) {
+                meta.remove(HISTORY_CLEAR_KEY);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.schedule_meta_save();
+        }
+    }
+
     fn set_history_clear_pending(&self, pending: bool) {
         {
             let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
             if pending {
-                meta.insert(HISTORY_CLEAR_KEY.to_owned(), now_ms());
+                // Monótono: `now_ms()` pode repetir dentro do mesmo ms.
+                let next = meta
+                    .get(HISTORY_CLEAR_KEY)
+                    .map_or(now_ms(), |v| (v + 1).max(now_ms()));
+                meta.insert(HISTORY_CLEAR_KEY.to_owned(), next);
             } else {
                 meta.remove(HISTORY_CLEAR_KEY);
             }
@@ -399,6 +437,7 @@ impl SyncClient {
     /// cada mudança e saem só depois do 2xx (`ack_pending`). Antes ficavam só
     /// em memória e se perdiam ao fechar o app antes do sync.
     fn save_pending_likes(&self) {
+        let _io = self.pending_io.lock().unwrap_or_else(|e| e.into_inner());
         let likes = self
             .pending
             .lock()
@@ -427,8 +466,9 @@ impl SyncClient {
         let saved: HashMap<String, Value> = serde_json::from_slice(&bytes).unwrap_or_default();
         let valid: HashMap<String, Value> = saved
             .into_iter()
+            // Sem teto aqui: o limite vale por lote no envio; descartar na
+            // restauração perderia tombstones ainda não confirmados.
             .filter(|(id, v)| is_video_id(id) && v.is_object())
-            .take(MAX_SYNC_LIKED_ITEMS)
             .collect();
         if valid.is_empty() {
             return;
@@ -442,6 +482,7 @@ impl SyncClient {
     }
 
     fn forget_pending_likes(&self) {
+        let _io = self.pending_io.lock().unwrap_or_else(|e| e.into_inner());
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1599,7 +1640,7 @@ impl SyncClient {
         let _gate = self.sync_gate.lock().await;
         let generation = self.generation();
 
-        if self.history_clear_pending() {
+        if let Some(marker) = self.history_clear_marker() {
             let res = self
                 .http
                 .delete(format!("{server_url}/v2/history"))
@@ -1623,7 +1664,7 @@ impl SyncClient {
                     ),
                 ));
             }
-            self.set_history_clear_pending(false);
+            self.ack_history_clear(marker);
         }
 
         if first {
