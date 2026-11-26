@@ -29,9 +29,15 @@ use crate::userdata::UserData;
 use crate::views::ActiveView;
 
 fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
-    matches!(tag.to_ascii_lowercase().as_str(), "button" | "a" | "input")
-        || role.eq_ignore_ascii_case("button")
-        || role.eq_ignore_ascii_case("menuitem")
+    // C-07/UX-01: Space em link/aba/opção/chave pertence ao elemento, não ao
+    // atalho global de play/pause (ex.: `ArtistLink` é `role="link"`).
+    const ROLES: [&str; 8] = [
+        "button", "menuitem", "link", "tab", "option", "switch", "checkbox", "slider",
+    ];
+    matches!(
+        tag.to_ascii_lowercase().as_str(),
+        "button" | "a" | "input" | "select" | "summary"
+    ) || ROLES.iter().any(|r| role.eq_ignore_ascii_case(r))
 }
 
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
@@ -48,7 +54,7 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             }
             let role = t.get_attribute("role").unwrap_or_default();
             if is_interactive_shortcut_target(&t.tag_name(), &role)
-                || t.closest("button, a, [role='button'], [role='menuitem']")
+                || t.closest("button, a, select, summary, [role='button'], [role='menuitem'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']")
                     .ok()
                     .flatten()
                     .is_some()
@@ -323,6 +329,10 @@ mod tests {
         assert!(is_interactive_shortcut_target("DIV", "button"));
         assert!(is_interactive_shortcut_target("DIV", "MENUITEM"));
         assert!(!is_interactive_shortcut_target("DIV", ""));
+        // C-07: `ArtistLink` (span role=link) e abas não disparam play/pause.
+        assert!(is_interactive_shortcut_target("SPAN", "link"));
+        assert!(is_interactive_shortcut_target("DIV", "tab"));
+        assert!(is_interactive_shortcut_target("SELECT", ""));
         assert!(!is_interactive_shortcut_target("BODY", "presentation"));
     }
 }

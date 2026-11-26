@@ -113,7 +113,11 @@ pub fn LibraryView() -> Element {
     let liked_label = if likes_loading {
         "Carregando…".to_owned()
     } else {
-        format!("{liked_count} faixas salvas")
+        // UX-07: plural correto.
+        match liked_count {
+            1 => "1 faixa salva".to_owned(),
+            n => format!("{n} faixas salvas"),
+        }
     };
     let q_text = query();
 

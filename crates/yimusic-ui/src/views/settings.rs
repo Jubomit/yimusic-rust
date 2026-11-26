@@ -248,7 +248,11 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
-            section { class: "st-card glass-panel", SecurityPanel {} }
+            // Telas-4: título de seção como os outros cards (navegação por cabeçalhos).
+            section { class: "st-card glass-panel",
+                h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Bloqueio e privacidade" }
+                SecurityPanel {}
+            }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::CLOUD, size: 16 } "Sincronização em Nuvem (PostgreSQL)" }
                 form {
