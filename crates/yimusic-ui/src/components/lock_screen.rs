@@ -26,6 +26,28 @@ fn LockWindowBar() -> Element {
     }
 }
 
+/// Etapas da purga que falharam, para o usuário saber o que apagar à mão.
+fn incomplete_purge_message(report: &serde_json::Value) -> String {
+    let steps = [
+        ("vault", "sessão salva"),
+        ("appSession", "dados do app"),
+        ("lockSettings", "PIN"),
+        ("downloads", "downloads"),
+        ("syncData", "dados de sincronização"),
+        ("logs", "logs"),
+        ("browserProfiles", "perfis de login"),
+    ];
+    let failed: Vec<&str> = steps
+        .iter()
+        .filter(|(k, _)| report.get(*k) == Some(&serde_json::Value::Bool(false)))
+        .map(|(_, label)| *label)
+        .collect();
+    format!(
+        "A purga não apagou tudo ({}). Feche o app e tente de novo; se persistir, apague a pasta de dados do YiMusic.",
+        if failed.is_empty() { "etapa desconhecida".to_owned() } else { failed.join(", ") }
+    )
+}
+
 #[component]
 pub fn LockScreen() -> Element {
     let session = use_context::<Session>();
@@ -58,6 +80,11 @@ pub fn LockScreen() -> Element {
         busy.set(true);
         spawn(async move {
             match bridge::invoke0::<serde_json::Value>("auth_panic_purge").await {
+                // Purga incompleta não recarrega: avisa o que sobrou.
+                Ok(report) if report.get("success") == Some(&serde_json::Value::Bool(false)) => {
+                    busy.set(false);
+                    error.set(incomplete_purge_message(&report));
+                }
                 Ok(_) => {
                     if let Some(w) = web_sys::window() {
                         let _ = w.location().reload();
@@ -199,5 +226,21 @@ pub fn LockScreen() -> Element {
             }
             LockWindowBar {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_purge_lists_failed_steps() {
+        let report =
+            json!({ "success": false, "vault": true, "appSession": false, "lockSettings": false });
+        let msg = incomplete_purge_message(&report);
+        assert!(msg.contains("dados do app, PIN"), "{msg}");
+        assert!(
+            incomplete_purge_message(&json!({ "success": false })).contains("etapa desconhecida")
+        );
     }
 }
