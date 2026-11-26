@@ -126,11 +126,7 @@ impl Player {
             return;
         }
         let cur = self.current.peek().id.clone();
-        let index = s
-            .queue
-            .iter()
-            .position(|t| !cur.is_empty() && t.id == cur)
-            .unwrap_or_else(|| s.index.min(s.queue.len() - 1));
+        let index = restore_index(&s.queue, s.index, &cur);
         self.set_queue(s.queue, index);
     }
 
@@ -223,5 +219,39 @@ mod tests {
         rest.sort();
         assert_eq!(rest.join(""), "cde");
         assert!(shuffle_from(&[], 0, |_| 0).is_empty());
+    }
+}
+
+/// C-05: desfazer "Limpar fila" volta à posição salva quando ela ainda é a
+/// faixa atual (com faixa repetida, a primeira ocorrência do id ficava no
+/// lugar errado); só procura pelo id se a atual mudou.
+fn restore_index(queue: &[Track], saved: usize, current_id: &str) -> usize {
+    let saved = saved.min(queue.len().saturating_sub(1));
+    if current_id.is_empty() || queue.get(saved).is_some_and(|t| t.id == current_id) {
+        return saved;
+    }
+    queue
+        .iter()
+        .position(|t| t.id == current_id)
+        .unwrap_or(saved)
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    fn t(id: &str) -> Track {
+        Track {
+            id: id.into(),
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn undo_clear_keeps_saved_occurrence() {
+        let q = vec![t("aaaaaaaaaaa"), t("bbbbbbbbbbb"), t("aaaaaaaaaaa")];
+        assert_eq!(restore_index(&q, 2, "aaaaaaaaaaa"), 2);
+        assert_eq!(restore_index(&q, 2, "bbbbbbbbbbb"), 1);
+        assert_eq!(restore_index(&q, 9, ""), 2);
     }
 }
