@@ -15,20 +15,9 @@ Invoke-Step "fmt" { cargo fmt --all --check }
 Invoke-Step "clippy" { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
 Invoke-Step "testes" { cargo test --workspace --locked }
-# Avisos conhecidos, todos fora do grafo x86_64-pc-windows-msvc:
-# chrono/RUSTSEC-2026-0543 e proc-macro-error/RUSTSEC-2024-0370 (unmaintained),
-# zbus_names/RUSTSEC-2026-0371, zvariant/RUSTSEC-2026-0370,
-# zvariant_derive/RUSTSEC-2026-0372 e glib/RUSTSEC-2024-0429 (unsound).
-# --deny warnings falha em qualquer aviso novo; vulnerabilidade real sempre falha.
-Invoke-Step "cargo audit" {
-    cargo audit --file Cargo.lock --deny warnings `
-        --ignore RUSTSEC-2026-0543 `
-        --ignore RUSTSEC-2024-0370 `
-        --ignore RUSTSEC-2026-0371 `
-        --ignore RUSTSEC-2026-0370 `
-        --ignore RUSTSEC-2026-0372 `
-        --ignore RUSTSEC-2024-0429
-}
+# A-01: ignores do cargo audit so valem fora do grafo Windows/WASM e dentro
+# da data de revisao (ver scripts\audit-ignores.ps1).
+Invoke-Step "cargo audit" { powershell -NoProfile -ExecutionPolicy Bypass -File scripts\audit-ignores.ps1 }
 Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }
 Invoke-Step "security-check" { powershell -NoProfile -File scripts\security-check.ps1 -Strict }
 
