@@ -126,7 +126,7 @@ pub fn App() -> Element {
     let toasts = use_context_provider(Toasts::new);
     let mut data = use_context_provider(|| UserData::new(toasts));
     let player = use_context_provider(|| Player::new(data, toasts));
-    use_context_provider(TrackMenuCtx::new);
+    let menu = use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
         tab: Signal::new(Tab::Home),
         mood: Signal::new("all".to_owned()),
@@ -141,7 +141,7 @@ pub fn App() -> Element {
         artist: Signal::new(None),
         artist_return: Signal::new(None),
     });
-    let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
+    let session = use_context_provider(|| Session::new(player, data, nav, menu, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let mut maximized = use_signal(|| false);
