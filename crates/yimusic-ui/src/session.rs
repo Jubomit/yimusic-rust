@@ -6,6 +6,7 @@ use yimusic_types::{store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcom
 
 use crate::bridge;
 use crate::cache;
+use crate::components::trackmenu::TrackMenuCtx;
 use crate::state::{Nav, Player, Tab};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
@@ -99,6 +100,7 @@ pub struct Session {
     player: Player,
     data: UserData,
     nav: Nav,
+    menu: TrackMenuCtx,
     theme: ThemeCtx,
     toasts: Toasts,
 }
@@ -125,7 +127,14 @@ fn persist_account(a: &Account) {
 }
 
 impl Session {
-    pub fn new(player: Player, data: UserData, nav: Nav, theme: ThemeCtx, toasts: Toasts) -> Self {
+    pub fn new(
+        player: Player,
+        data: UserData,
+        nav: Nav,
+        menu: TrackMenuCtx,
+        theme: ThemeCtx,
+        toasts: Toasts,
+    ) -> Self {
         Self {
             account: Signal::new(None),
             notice: Signal::new(String::new()),
@@ -138,6 +147,7 @@ impl Session {
             player,
             data,
             nav,
+            menu,
             theme,
             toasts,
         }
@@ -340,6 +350,10 @@ impl Session {
         p.show_now_playing.set(false);
         p.mini.set(false);
         p.show_account_modal.set(false);
+        let mut n = self.nav;
+        n.show_shortcuts.set(false);
+        let mut m = self.menu;
+        m.close_all();
     }
 
     pub async fn security(mut self, cmd: &str, args: Value) -> LockResult {
