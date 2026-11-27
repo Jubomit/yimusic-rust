@@ -3,18 +3,10 @@ use tauri::{AppHandle, State, WebviewWindow};
 use yimusic_core::storage::StoreError;
 use yimusic_types::AppError;
 
+use crate::main_only;
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
 
 type CmdResult<T> = Result<T, AppError>;
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
-    }
-}
 
 fn window_err(e: tauri::Error) -> AppError {
     AppError::new("window", e.to_string())
@@ -262,18 +254,4 @@ pub fn store_remove(
     state.store.remove(&key).map_err(store_err)?;
     state.sync.record_local_change(&key, old.as_ref(), None);
     Ok(())
-}
-
-#[tauri::command]
-pub async fn ytm_search(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    query: String,
-) -> CmdResult<yimusic_types::SearchResult> {
-    main_only(&window)?;
-    crate::auth::ensure_unlocked(&state)?;
-    if yimusic_core::service::clean_text(&query, 200).is_empty() {
-        return Err(AppError::invalid());
-    }
-    state.ytm.search(&query).await.map_err(Into::into)
 }

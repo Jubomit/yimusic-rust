@@ -1692,9 +1692,7 @@ pub fn queue_media(
 }
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
-    if window.label() != MAIN_WINDOW {
-        return Err(AppError::new("forbidden", "Janela não autorizada."));
-    }
+    crate::main_only(window)?;
     crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(

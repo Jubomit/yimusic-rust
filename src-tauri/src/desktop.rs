@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_types::AppError;
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
+use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -204,14 +204,6 @@ impl Desktop {
         self.close_to_tray.load(Ordering::Relaxed)
             && self.tray.load(Ordering::Relaxed)
             && !self.quitting.load(Ordering::Relaxed)
-    }
-}
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
     }
 }
 

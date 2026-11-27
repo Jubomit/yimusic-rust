@@ -12,7 +12,7 @@ use yimusic_types::{store_keys, Account, AppError};
 use zeroize::Zeroizing;
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
+use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -63,14 +63,6 @@ fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_millis() as f64)
-}
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
-    }
 }
 
 fn rate(state: &AppState, command: &'static str) -> CmdResult<()> {
