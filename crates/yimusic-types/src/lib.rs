@@ -248,6 +248,58 @@ pub struct StoreSetArgs<V> {
     pub value: V,
 }
 
+/// Valida um ID de vídeo de 11 caracteres ASCII URL-safe do YouTube.
+pub fn is_video_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Valida um ID de canal do YouTube (`UC` + 22 caracteres URL-safe).
+pub fn is_channel_id(id: &str) -> bool {
+    id.len() == 24
+        && id.starts_with("UC")
+        && id[2..]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Nome de cookie RFC 6265 (token ASCII, 1 a 128 bytes).
+pub fn is_cookie_name(name: &str) -> bool {
+    (1..=128).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.!#$%&'*+^`|~-".contains(&b))
+}
+
+/// Verifica se um valor de cookie contém apenas octetos permitidos pela RFC 6265 (até 4096 bytes).
+pub fn is_cookie_value(value: &str) -> bool {
+    value.len() <= 4096
+        && value
+            .bytes()
+            .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
+}
+
+/// Faz o parsing de um cabeçalho `Cookie` em pares `(nome, valor)` válidos, até 80 entradas.
+pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for part in cookie.split(';').map(str::trim_start) {
+        let Some(eq) = part.find('=').filter(|e| *e > 0) else {
+            continue;
+        };
+        let (name, value) = (&part[..eq], &part[eq + 1..]);
+        if !is_cookie_name(name) || !is_cookie_value(value) {
+            continue;
+        }
+        out.push((name.to_owned(), value.to_owned()));
+        if out.len() >= 80 {
+            break;
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SyncUser {
@@ -341,6 +393,29 @@ pub fn safe_file_stem(title: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validators_accept_and_reject_ids_and_cookies() {
+        assert!(is_video_id("mrTQ0Buu2Us"));
+        assert!(!is_video_id("mrTQ0Buu2U"));
+        assert!(!is_video_id("mrTQ0Buu2U/"));
+        assert!(is_channel_id("UCaaaaaaaaaaaaaaaaaaaaaa"));
+        assert!(!is_channel_id("UCaaaaaaaaaaaaaaaaaaaaa"));
+        assert!(!is_channel_id("MPREb_aaaaaaaaaaaaaaaaaaa"));
+
+        let parsed =
+            parse_cookie_string("SID=abc; bad name=x; HSID=1; X=a;Path=/; Y=\"q\"; =v; Z=ok");
+        assert_eq!(
+            parsed,
+            vec![
+                ("SID".into(), "abc".into()),
+                ("HSID".into(), "1".into()),
+                ("X".into(), "a".into()),
+                ("Path".into(), "/".into()),
+                ("Z".into(), "ok".into()),
+            ]
+        );
+    }
 
     #[test]
     fn safe_export_names() {

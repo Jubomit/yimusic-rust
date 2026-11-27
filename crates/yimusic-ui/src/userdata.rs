@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{store_keys, PlaylistCard, StoreSetArgs, Track};
+use yimusic_types::{is_video_id, store_keys, PlaylistCard, StoreSetArgs, Track};
 
 use crate::bridge;
 use crate::cache;
@@ -58,13 +58,6 @@ fn persist(key: &'static str, value: Value) {
         };
         let _ = bridge::invoke::<_, ()>("store_set", &args).await;
     });
-}
-
-fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 fn strings(state: &Map<String, Value>, key: &str) -> Vec<String> {

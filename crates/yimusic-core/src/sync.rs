@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use yimusic_types::{
-    store_keys, AppError, PlaylistCard, PlaylistData, SyncOutcome, SyncStatus, SyncUser, Track,
-    SYNC_STATE_KEYS,
+    is_video_id, store_keys, AppError, PlaylistCard, PlaylistData, SyncOutcome, SyncStatus,
+    SyncUser, Track, SYNC_STATE_KEYS,
 };
 
 use crate::security::open_external;
@@ -57,13 +57,6 @@ const MAX_HISTORY: usize = 100;
 const MAX_PLAYLISTS: usize = 200;
 const MAX_TRACKS: usize = 2_000;
 const SYNC_THEMES: [&str; 5] = ["light", "dark", "auto", "oled", "sunset"];
-
-fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
 
 fn is_playlist_id(id: &str) -> bool {
     (2..=80).contains(&id.len())
