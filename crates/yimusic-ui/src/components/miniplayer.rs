@@ -119,11 +119,12 @@ pub fn MiniPlayer() -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "mini-play-btn",
+                                class: if playing { "mini-play-btn is-playing" } else { "mini-play-btn" },
                                 title: if playing { "Pausar" } else { "Reproduzir" },
                                 "aria-label": if playing { "Pausar" } else { "Reproduzir" },
                                 onclick: move |_| player.toggle_play(),
-                                Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 15, fill: "currentColor" }
+                                Icon { svg: icons::PLAY, size: 15, fill: "currentColor", class: "pp-icon play-icon" }
+                                Icon { svg: icons::PAUSE, size: 15, fill: "currentColor", class: "pp-icon pause-icon" }
                             }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
                                 Icon { svg: icons::SKIP_FORWARD, size: 15 }

@@ -219,15 +219,20 @@
   background: white;
   color: black;
   border: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-grid;
+  place-items: center;
   cursor: pointer;
   transition: transform var(--transition-fast);
 }
 
-.mini-play-btn:hover {
-  transform: scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .mini-play-btn:hover {
+    transform: scale(1.06);
+  }
+}
+
+.mini-play-btn:active {
+  transform: scale(0.95);
 }
 
 .mini-progress-bar {
