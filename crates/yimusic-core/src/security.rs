@@ -44,6 +44,24 @@ fn starts_with_segment(path: &str, names: &[&str]) -> bool {
     names.iter().any(|n| first.eq_ignore_ascii_case(n))
 }
 
+/// SEC-17: path já decodificado (`%2F`, `%5C` e `%2E` viram `/`, `\` e `.`)
+/// normalizado antes da checagem de redirecionadores: `\` vira `/`, barras
+/// repetidas e segmentos `.` somem e `..` volta um nível.
+fn normalize_path(decoded: &str) -> String {
+    let unified = decoded.replace('\\', "/");
+    let mut segments: Vec<&str> = Vec::new();
+    for seg in unified.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            s => segments.push(s),
+        }
+    }
+    format!("/{}", segments.join("/"))
+}
+
 pub fn is_external_open_allowed(raw: &str) -> bool {
     if raw.len() > 2048 {
         return false;
@@ -61,12 +79,7 @@ pub fn is_external_open_allowed(raw: &str) -> bool {
     let Some(decoded) = percent_decode(u.path()) else {
         return false;
     };
-    let mut path = String::with_capacity(decoded.len());
-    for c in decoded.chars() {
-        if !(c == '/' && path.ends_with('/')) {
-            path.push(c);
-        }
-    }
+    let path = normalize_path(&decoded);
     if host.ends_with("google.com")
         && starts_with_segment(&path, &["url", "amp", "translate", "search"])
     {
@@ -856,6 +869,20 @@ mod tests {
 
     #[test]
     fn blocks_redirectors_even_encoded() {
+        // SEC-17: ponto, `..`, barra invertida e barra codificada.
+        for url in [
+            "https://www.youtube.com/%2E/redirect?q=x",
+            "https://www.youtube.com/watch/%2E%2E/redirect?q=x",
+            "https://www.youtube.com/%2E%2Fredirect?q=x",
+            "https://www.youtube.com/%5Credirect?q=x",
+            "https://www.youtube.com/attribution_link/?u=x",
+        ] {
+            assert!(!is_external_open_allowed(url), "{url}");
+        }
+        assert!(is_external_open_allowed(
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+        ));
+        assert_eq!(normalize_path("/a//./b/../c\\d"), "/a/c/d");
         assert!(!is_external_open_allowed(
             "https://www.youtube.com/redirect?q=https://evil.com"
         ));
