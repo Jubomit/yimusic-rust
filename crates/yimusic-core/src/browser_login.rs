@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use yimusic_types::{is_cookie_name, is_cookie_value, parse_cookie_string};
 use zeroize::{Zeroize, Zeroizing};
 
 const PROFILE_PREFIX: &str = "yimusic-browser-profile-";
@@ -138,7 +139,7 @@ pub fn build_cookie_string(cookies: &[CdpCookie], now_s: f64) -> Zeroizing<Strin
     let mut usable: Vec<&CdpCookie> = cookies
         .iter()
         .filter(|c| is_usable(c, now_s))
-        .filter(|c| yimusic_player_free::is_safe_pair(&c.name, &c.value))
+        .filter(|c| is_cookie_name(&c.name) && is_cookie_value(&c.value))
         .collect();
     usable.sort_by_key(|c| std::cmp::Reverse(c.domain.len()));
     let mut seen = std::collections::HashSet::new();
@@ -154,7 +155,7 @@ pub fn build_cookie_string(cookies: &[CdpCookie], now_s: f64) -> Zeroizing<Strin
         line.push('=');
         line.push_str(&c.value);
     }
-    let mut parsed = yimusic_player_free::parse_cookie_string(&line);
+    let mut parsed = parse_cookie_string(&line);
     let mut out = Zeroizing::new(String::new());
     for (name, value) in &parsed {
         if !out.is_empty() {
@@ -175,40 +176,6 @@ pub fn has_strong_cookies(cookies: &[CdpCookie], now_s: f64) -> bool {
     cookies
         .iter()
         .any(|c| is_usable(c, now_s) && STRONG_COOKIE_NAMES.contains(&c.name.as_str()))
-}
-
-mod yimusic_player_free {
-    fn is_cookie_name(name: &str) -> bool {
-        (1..=128).contains(&name.len())
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_.!#$%&'*+^`|~-".contains(&b))
-    }
-    fn is_cookie_value(value: &str) -> bool {
-        value.len() <= 4096
-            && value
-                .bytes()
-                .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
-    }
-    pub fn is_safe_pair(name: &str, value: &str) -> bool {
-        is_cookie_name(name) && is_cookie_value(value)
-    }
-    pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        for part in cookie.split(';').map(str::trim_start) {
-            let Some(eq) = part.find('=').filter(|e| *e > 0) else {
-                continue;
-            };
-            let (n, v) = (&part[..eq], &part[eq + 1..]);
-            if is_cookie_name(n) && is_cookie_value(v) {
-                out.push((n.to_owned(), v.to_owned()));
-                if out.len() >= 80 {
-                    break;
-                }
-            }
-        }
-        out
-    }
 }
 
 fn env_path(var: &str, parts: &[&str]) -> Option<PathBuf> {
