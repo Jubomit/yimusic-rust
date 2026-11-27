@@ -294,7 +294,12 @@ impl ModalA11y {
             if top != Some(id) {
                 return;
             }
-            if element_by_id("main").is_some_and(|m| m.inert()) {
+            // O `inert` do bloqueio fica no `.app-container`, não na raiz `#main`
+            // do Dioxus; com o app travado o modal de baixo não reage a teclas.
+            if document()
+                .and_then(|d| d.query_selector(".app-container[inert]").ok().flatten())
+                .is_some()
+            {
                 return;
             }
             if e.key() == "Escape" {
