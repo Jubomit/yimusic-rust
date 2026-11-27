@@ -72,7 +72,7 @@ try {
   await js(`(() => { const i = document.querySelector(".desktop-search-box input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "daft punk get lucky"); i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await waitFor(`document.querySelectorAll(".search-view .top-tracks-table .top-track-row").length > 3`);
   const first = await js(`document.querySelector(".search-view .top-tracks-table .track-row-title-text").textContent`);
-  await js(`document.querySelector(".search-view .top-tracks-table .top-track-row").click()`);
+  await js(`document.querySelector(".search-view .top-tracks-table .top-track-row .track-row-hit").click()`);
   const playing = await waitFor(`window.__st && window.__st.playing && window.__st.currentTime > 2 ? window.__st : null`, 40000);
   check("toca de verdade (estado do player oculto)", !!playing, playing ? `${playing.videoId} ${playing.currentTime.toFixed(1)}s de ${playing.duration.toFixed(0)}s` : JSON.stringify(await st()));
   check("barra: título e botão Pausar", (await title()) === first && (await playBtn()) === "Pausar", `${await title()}`);
