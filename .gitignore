@@ -9,3 +9,8 @@ logs/
 # Gerados pelo tauri build
 src-tauri/gen/
 sbom.json
+
+# Auditorias e planos internos: nunca versionar
+docs/AUDITORIA*
+docs/auditoria*/
+docs/PLANO-CORRECAO*
