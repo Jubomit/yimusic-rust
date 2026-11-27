@@ -158,12 +158,7 @@ pub enum QueueResult {
     Exists,
 }
 
-pub fn is_hex_color(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    matches!(bytes.len(), 4 | 7 | 9)
-        && bytes[0] == b'#'
-        && bytes[1..].iter().all(u8::is_ascii_hexdigit)
-}
+pub use yimusic_types::is_hex_color;
 
 pub fn format_time(secs: f64) -> String {
     if !secs.is_finite() || secs < 0.0 {
