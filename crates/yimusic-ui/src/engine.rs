@@ -30,6 +30,12 @@ pub struct Refs {
     /// a cada 5 s com o player pausado).
     last_session: Option<Value>,
     radio_busy: bool,
+    /// PLAYER-A4: "próxima" clicada enquanto o rádio busca faixas; é aplicada
+    /// quando a busca termina, em vez de ser descartada.
+    pending_next: bool,
+    /// A busca do rádio em andamento é a continuação automática do fim da
+    /// fila (e não um "Iniciar rádio" a partir de uma faixa).
+    radio_auto: bool,
     prefs: Map<String, Value>,
     pub(crate) last_eq_send: f64,
     pub(crate) last_eq_gains: [f64; 5],
@@ -115,6 +121,23 @@ fn occurrence_index(queue: &[Track], track: &Track) -> Option<usize> {
         .iter()
         .position(|t| t.id == track.id && t.set_video_ids == track.set_video_ids)
         .or_else(|| queue.iter().position(|t| t.id == track.id))
+}
+
+/// Mensagem do erro de mídia com o motivo do player (curto, sem quebra).
+fn media_error_message(detail: &str) -> String {
+    let reason: String = detail
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(80)
+        .collect();
+    if reason.is_empty() {
+        "Erro ao tocar esta faixa.".to_owned()
+    } else {
+        format!("Erro ao tocar esta faixa ({reason}).")
+    }
 }
 
 fn media_action_allowed(has_track: bool, has_queue: bool) -> bool {
@@ -534,9 +557,18 @@ impl Player {
                 return;
             }
             self.playing.set(false);
-            self.toasts.show(
-                "Erro ao tocar esta faixa. Toque em Play para tentar de novo.",
+            // IDEIAS-A10: o erro traz o motivo e uma ação de tentar de novo,
+            // em vez de só um aviso de 3 s.
+            let mut p = *self;
+            self.toasts.show_action(
+                media_error_message(&s.error),
                 Kind::Error,
+                "Tentar de novo",
+                move || {
+                    p.refs().last_cmd = now();
+                    p.reload_at_current_time();
+                    p.playing.set(true);
+                },
             );
             return;
         }
@@ -856,6 +888,16 @@ impl Player {
             candidates = Some(c);
         }
         let reached_end = candidates.as_ref().map_or(i + 1 >= len, Vec::is_empty);
+        // PLAYER-A4 (review #28): "próxima" manual no fim da fila enquanto a
+        // continuação automática do rádio carrega fica pendente, em vez de
+        // voltar ao início da fila e fazer o rádio descartar a resposta.
+        if !auto && reached_end {
+            let mut r = self.refs();
+            if r.radio_busy && r.radio_auto {
+                r.pending_next = true;
+                return;
+            }
+        }
         if auto && repeat == Repeat::Off && reached_end {
             if *self.auto_radio.peek() && !current_id.is_empty() {
                 self.continue_with_radio();
@@ -1081,6 +1123,9 @@ impl Player {
 
     fn radio(&mut self, seed_track: Option<Track>) {
         if self.refs.peek().radio_busy {
+            if seed_track.is_none() {
+                self.refs().pending_next = true;
+            }
             return;
         }
         let seed = seed_track
@@ -1089,11 +1134,16 @@ impl Player {
         if seed.is_empty() {
             return;
         }
-        self.refs().radio_busy = true;
+        {
+            let mut r = self.refs();
+            r.radio_busy = true;
+            r.radio_auto = seed_track.is_none();
+        }
         let mut this = *self;
         spawn_forever(async move {
             let res = bridge::invoke::<_, RelatedData>("ytm_related", &json!({ "id": seed })).await;
             this.refs().radio_busy = false;
+            let skip_again = std::mem::take(&mut this.refs().pending_next);
             if seed_track.is_none() && this.current.peek().id != seed {
                 return;
             }
@@ -1148,6 +1198,9 @@ impl Player {
                     this.go_to(at);
                     this.toasts
                         .show("Fila acabou: tocando músicas parecidas", Kind::Info);
+                    if skip_again {
+                        this.next_track(false);
+                    }
                 }
             }
         });
@@ -1192,6 +1245,19 @@ mod tests {
         assert_eq!(occurrence_index(&q, &q[1]), Some(1));
         assert_eq!(occurrence_index(&q, &occ("SV9")), Some(0));
         assert_eq!(occurrence_index(&q, &Track::default()), None);
+    }
+
+    #[test]
+    fn media_error_message_is_short_and_clean() {
+        assert_eq!(media_error_message(""), "Erro ao tocar esta faixa.");
+        assert_eq!(
+            media_error_message(
+                " MEDIA_ERR_NETWORK
+"
+            ),
+            "Erro ao tocar esta faixa (MEDIA_ERR_NETWORK)."
+        );
+        assert!(media_error_message(&"x".repeat(500)).chars().count() < 120);
     }
 
     #[test]
