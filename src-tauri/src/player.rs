@@ -87,7 +87,17 @@ pub struct Player {
     cookie_lock: tauri::async_runtime::Mutex<()>,
 }
 
+/// PLAYER-A9: o token do canal `window.__yimusic_<token>` vem do CSPRNG do
+/// sistema; o `RandomState` (PID + relógio) fica só como último recurso.
 pub(crate) fn random_token() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::getrandom(&mut bytes).is_ok() {
+        return bytes.iter().map(|b| format!("{b:02x}")).collect();
+    }
+    fallback_token()
+}
+
+fn fallback_token() -> String {
     use std::hash::BuildHasher;
     let (a, b) = (
         std::collections::hash_map::RandomState::new(),
@@ -104,7 +114,7 @@ pub(crate) fn random_token() -> String {
 pub(crate) fn random_media_token() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::getrandom(&mut bytes).is_err() {
-        return random_token();
+        return fallback_token();
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
