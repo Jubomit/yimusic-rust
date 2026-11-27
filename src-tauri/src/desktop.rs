@@ -372,12 +372,9 @@ mod login_item {
     }
 
     pub fn get() -> LoginItem {
+        let exe = std::env::current_exe().ok();
         match read() {
-            Some(cmd) => LoginItem {
-                supported: true,
-                enabled: true,
-                minimized: cmd.contains(START_MINIMIZED_ARG),
-            },
+            Some(cmd) => super::login_item_from_cmd(&cmd, exe.as_deref()),
             None => LoginItem {
                 supported: true,
                 enabled: false,
@@ -643,4 +640,39 @@ mod thumbar {
 #[cfg(not(windows))]
 mod thumbar {
     pub fn update(_: &tauri::AppHandle, _: bool, _: bool) {}
+}
+
+#[cfg(windows)]
+fn login_item_from_cmd(cmd: &str, current_exe: Option<&std::path::Path>) -> LoginItem {
+    let parsed = yimusic_core::browser_login::parse_browser_command(cmd);
+    let enabled = current_exe
+        .and_then(|p| p.to_str())
+        .is_some_and(|exe| !parsed.is_empty() && parsed.eq_ignore_ascii_case(exe));
+    LoginItem {
+        supported: true,
+        enabled,
+        minimized: enabled && cmd.contains(START_MINIMIZED_ARG),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::login_item_from_cmd;
+    use std::path::Path;
+
+    #[test]
+    fn login_item_checks_current_exe_and_minimized_flag() {
+        let exe = Path::new(r"C:\Program Files\YiMusic\yimusic.exe");
+        let matching = login_item_from_cmd(
+            r#""C:\Program Files\YiMusic\yimusic.exe" --start-minimized"#,
+            Some(exe),
+        );
+        assert!(matching.supported && matching.enabled && matching.minimized);
+
+        let legacy = login_item_from_cmd(
+            r#""C:\Users\old\AppData\Local\YiMusic\YiMusic.exe" --start-minimized"#,
+            Some(exe),
+        );
+        assert!(legacy.supported && !legacy.enabled && !legacy.minimized);
+    }
 }
