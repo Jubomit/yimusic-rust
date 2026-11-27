@@ -607,7 +607,7 @@ fn launch_pipe(executable: &Path, profile: &Path) -> io::Result<(Child, CdpPipe)
         CdpPipe {
             reader,
             writer,
-            pending: Vec::new(),
+            pending: Zeroizing::new(Vec::new()),
             next: 1,
         },
     ))
@@ -743,10 +743,15 @@ fn take_message(pending: &mut Vec<u8>) -> Option<Value> {
 }
 
 #[cfg(windows)]
+const CDP_PENDING_MAX: usize = 8 * 1024 * 1024;
+
+#[cfg(windows)]
 struct CdpPipe {
     reader: File,
     writer: File,
-    pending: Vec<u8>,
+    /// SEC-21: cookies em trânsito; zerado ao sair e limitado a
+    /// `CDP_PENDING_MAX` (um perfil hostil não faz o buffer crescer sem fim).
+    pending: Zeroizing<Vec<u8>>,
     next: u64,
 }
 
@@ -788,7 +793,16 @@ impl CdpPipe {
             if n == 0 {
                 return None;
             }
+            if self.pending.len() + n > CDP_PENDING_MAX {
+                tracing::warn!(
+                    "login: resposta do CDP acima de {CDP_PENDING_MAX} bytes; descartada"
+                );
+                self.pending.zeroize();
+                buf.zeroize();
+                return None;
+            }
             self.pending.extend_from_slice(&buf[..n]);
+            buf.zeroize();
         }
     }
 
