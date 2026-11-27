@@ -74,7 +74,7 @@ try {
   await js(`(async () => { window.__st = null; await window.__TAURI__.event.listen("player:state", (e) => { window.__st = e.payload; }); })()`);
   await js(`(() => { const i = document.querySelector(".desktop-search-box input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "daft punk get lucky"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await waitFor(`document.querySelectorAll(".search-view .top-tracks-table .top-track-row").length > 3`);
-  await js(`document.querySelector(".search-view .top-tracks-table .top-track-row").click()`);
+  await js(`document.querySelector(".search-view .top-tracks-table .top-track-row .track-row-hit").click()`);
   check("tocando", !!(await waitFor(`window.__st && window.__st.playing && window.__st.currentTime > 3`, 40000)));
 
   await js(`document.querySelector('button[title="Equalizador DSP"]').click()`);

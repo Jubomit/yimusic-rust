@@ -67,7 +67,7 @@ try {
   await js(`(async () => { window.__st = null; await window.__TAURI__.event.listen("player:state", (e) => { window.__st = e.payload; }); })()`);
   await js(`(() => { const i = document.querySelector(".desktop-search-box input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "daft punk get lucky"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await waitFor(`document.querySelectorAll(".search-view .top-tracks-table .top-track-row").length > 8`);
-  await js(`[...document.querySelectorAll(".search-view .top-tracks-table .top-track-row")].find(r => /Daft Punk/.test(r.querySelector(".track-row-artist")?.textContent) && /^Get Lucky/.test(r.querySelector(".track-row-title-text")?.textContent)).click()`);
+  await js(`[...document.querySelectorAll(".search-view .top-tracks-table .top-track-row")].find(r => /Daft Punk/.test(r.querySelector(".track-row-artist")?.textContent) && /^Get Lucky/.test(r.querySelector(".track-row-title-text")?.textContent)).querySelector(".track-row-hit").click()`);
   check("tocando", !!(await waitFor(`window.__st && window.__st.playing && window.__st.currentTime > 2`, 40000)));
 
   await click('button[title="Fila de Reprodução"]');
