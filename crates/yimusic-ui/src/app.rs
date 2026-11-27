@@ -52,6 +52,14 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             if dom::is_text_field(t) {
                 return;
             }
+        }
+        // Espaço num botão focado é ativado pelo próprio botão (clique nativo),
+        // mas a troca continua vindo do teclado. Marca a janela antes do clique
+        // disparar para play/pause e miniplayer trocarem sem animação.
+        if e.code().as_str() == "Space" {
+            dom::flash_keyboard_input();
+        }
+        if let Some(t) = &target {
             let role = t.get_attribute("role").unwrap_or_default();
             if is_interactive_shortcut_target(&t.tag_name(), &role)
                 || t.closest("button, a, select, summary, [role='button'], [role='menuitem'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']")
@@ -100,6 +108,14 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
                 nav.show_shortcuts.set(true);
             }
             _ => {}
+        }
+    });
+
+    // O clique nativo do Espaço em botão focado dispara no keyup; renovar a
+    // janela cobre esse caminho sem animar a troca.
+    dom::on_window_keyup(|e| {
+        if e.code().as_str() == "Space" {
+            dom::flash_keyboard_input();
         }
     });
 }
