@@ -19,8 +19,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# ENG-05: o smoke E2E de UI (WebView2/CDP) ainda e manual. A pendencia esta
-# registrada em docs/TESTING.md; nao ha job de interface neste workflow.
+# O smoke E2E de UI (WebView2/CDP) ainda e manual; nao ha job de interface
+# neste workflow.
 jobs:
   check:
     name: check

@@ -51,8 +51,6 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 | `node tests/e2e/<fase>.mjs <exe> <tmp> <pasta do app atual>` | E2E via CDP do WebView2 (dados em pasta temporária) |
 | `node tests/visual/compare.mjs <react> <exe> <saída> <fase>` + `python -I tests/visual/sidebyside.py <saída>` | mesmas telas no app atual e no Rust, com a diferença por região |
 
-Registro de testes por fase: [docs/TESTING.md](docs/TESTING.md).
-
 ## Arquitetura
 
 ```
