@@ -781,12 +781,11 @@ pub fn VirtualTrackList(
 }
 
 pub fn playlist_url(pl: &PlaylistCard) -> String {
-    let id = if pl.kind == "album" && !pl.browse_id.is_empty() {
-        &pl.browse_id
-    } else {
-        &pl.id
-    };
-    let encoded: String = js_sys::encode_uri_component(id).into();
+    if pl.kind == "album" && !pl.browse_id.is_empty() {
+        let encoded: String = js_sys::encode_uri_component(&pl.browse_id).into();
+        return format!("https://music.youtube.com/browse/{encoded}");
+    }
+    let encoded: String = js_sys::encode_uri_component(&pl.id).into();
     format!("https://music.youtube.com/playlist?list={encoded}")
 }
 
