@@ -238,6 +238,7 @@ pub fn store_set(
     value: Value,
 ) -> CmdResult<()> {
     main_only(&window)?;
+    let _local = state.sync.local_write_guard();
     let old = state.store.get(&key);
     if old.as_ref() == Some(&value) {
         return Ok(());
@@ -256,6 +257,7 @@ pub fn store_remove(
     key: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
+    let _local = state.sync.local_write_guard();
     let old = state.store.get(&key);
     state.store.remove(&key).map_err(store_err)?;
     state.sync.record_local_change(&key, old.as_ref(), None);

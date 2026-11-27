@@ -481,6 +481,8 @@ fn AddToPlaylistModal(track: Track) -> Element {
             match bridge::invoke::<_, ()>("ytm_playlist_add", &args).await {
                 Ok(()) => {
                     cache::invalidate(&format!("playlist:{}", pl.id));
+                    // IDEIAS-A5: contagem e ordem da biblioteca/sidebar mudaram.
+                    cache::invalidate("library");
                     toasts.show(format!("Adicionada a \"{}\"", pl.title), Kind::Success);
                     busy.set(None);
                     ctx.add_to.set(None);
