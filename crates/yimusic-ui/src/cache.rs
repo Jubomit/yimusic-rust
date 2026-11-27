@@ -54,14 +54,39 @@ fn store(key: &str, value: Rc<dyn Any>) {
     });
 }
 
+/// Apaga as entradas com o prefixo. Prefixo vazio é recusado: limpar tudo é
+/// `clear_all`, explícito (UI-25-01).
+///
+/// Não mexe em `INFLIGHT`: a requisição em voo termina, mas o `EPOCH` novo
+/// impede que o resultado antigo entre no cache. Remover a chave em voo fazia
+/// todos os que esperavam por ela dispararem a mesma requisição de uma vez.
 pub fn drop_cache(prefix: &str) {
+    if prefix.is_empty() {
+        debug_assert!(false, "drop_cache(\"\"): use clear_all()");
+        return;
+    }
     EPOCH.set(EPOCH.get() + 1);
     CACHE.with_borrow_mut(|c| c.retain(|k, _| !k.starts_with(prefix)));
-    INFLIGHT.with_borrow_mut(|s| s.retain(|k| !k.starts_with(prefix)));
+}
+
+/// Esvazia o cache inteiro (troca de conta, bloqueio, sync da biblioteca).
+pub fn clear_all() {
+    EPOCH.set(EPOCH.get() + 1);
+    CACHE.with_borrow_mut(|c| c.clear());
 }
 
 pub fn invalidate(prefix: &str) {
+    if prefix.is_empty() {
+        debug_assert!(false, "invalidate(\"\"): use invalidate_all()");
+        return;
+    }
     drop_cache(prefix);
+    *INVALIDATIONS.write() += 1;
+}
+
+/// `clear_all` + recarrega as telas que usam `use_ytm`.
+pub fn invalidate_all() {
+    clear_all();
     *INVALIDATIONS.write() += 1;
 }
 
@@ -173,5 +198,63 @@ pub fn use_ytm<T: DeserializeOwned + 'static>(
                 reload,
             },
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seed(keys: &[&str]) {
+        CACHE.with_borrow_mut(|c| {
+            c.clear();
+            for k in keys {
+                c.insert((*k).to_owned(), (0.0, Rc::new(()) as Rc<dyn Any>));
+            }
+        });
+        INFLIGHT.with_borrow_mut(|s| {
+            s.clear();
+            s.insert("playlist:PL1".to_owned());
+        });
+    }
+
+    fn keys() -> Vec<String> {
+        let mut k: Vec<String> = CACHE.with_borrow(|c| c.keys().cloned().collect());
+        k.sort();
+        k
+    }
+
+    #[test]
+    fn drop_cache_keeps_inflight_and_bumps_epoch() {
+        seed(&["playlist:PL1", "playlist:PL2", "library"]);
+        let before = EPOCH.get();
+        drop_cache("playlist:");
+        assert_eq!(keys(), vec!["library".to_owned()]);
+        // UI-25-01: quem espera a requisição em voo continua esperando por ela.
+        assert!(INFLIGHT.with_borrow(|s| s.contains("playlist:PL1")));
+        assert_eq!(EPOCH.get(), before + 1);
+    }
+
+    #[test]
+    fn clear_all_empties_cache_but_not_inflight() {
+        seed(&["playlist:PL1", "library"]);
+        clear_all();
+        assert!(keys().is_empty());
+        assert!(INFLIGHT.with_borrow(|s| s.contains("playlist:PL1")));
+    }
+
+    #[test]
+    #[cfg(not(debug_assertions))]
+    fn empty_prefix_is_a_no_op_in_release() {
+        seed(&["library"]);
+        drop_cache("");
+        assert_eq!(keys(), vec!["library".to_owned()]);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "clear_all")]
+    fn empty_prefix_is_rejected_in_debug() {
+        drop_cache("");
     }
 }

@@ -548,7 +548,7 @@ fn AddToPlaylistModal(track: Track) -> Element {
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                         h3 { "Adicionar à playlist" }
                     }
-                    button { class: "queue-close-btn", title: "Fechar", onclick: move |_| close(),
+                    button { class: "queue-close-btn", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
@@ -781,7 +781,7 @@ fn ReplaceTrackModal(track: Track, row: RowCtx) -> Element {
                         Icon { svg: icons::ARROW_LEFT_RIGHT, size: 18 }
                         h3 { "Substituir música" }
                     }
-                    button { class: "queue-close-btn", title: "Fechar", onclick: move |_| close(),
+                    button { class: "queue-close-btn", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
