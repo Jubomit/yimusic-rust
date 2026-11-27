@@ -147,7 +147,10 @@ pub fn set_mini(window: &WebviewWindow, enable: bool) -> CmdResult<bool> {
                 let a = m.work_area();
                 let (ax, ay) = (a.position.x, a.position.y);
                 let (aw, ah) = (a.size.width as i32, a.size.height as i32);
-                tauri::PhysicalPosition::new(p.x.clamp(ax, ax + aw - w), p.y.clamp(ay, ay + ah - h))
+                tauri::PhysicalPosition::new(
+                    p.x.clamp(ax, (ax + aw - w).max(ax)),
+                    p.y.clamp(ay, (ay + ah - h).max(ay)),
+                )
             }
             (None, Some(m)) => {
                 let a = m.work_area();
