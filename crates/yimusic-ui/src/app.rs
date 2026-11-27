@@ -42,9 +42,6 @@ fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
 
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
     dom::on_window_keydown(move |e| {
-        if e.repeat() || !session.valid() || session.locked() {
-            return;
-        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -53,11 +50,15 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
                 return;
             }
         }
-        // Espaço num botão focado é ativado pelo próprio botão (clique nativo),
-        // mas a troca continua vindo do teclado. Marca a janela antes do clique
-        // disparar para play/pause e miniplayer trocarem sem animação.
-        if e.code().as_str() == "Space" {
+        // Espaço/Enter num botão focado são ativados pelo próprio botão (clique
+        // nativo), mas a troca continua vindo do teclado. Marca a janela antes
+        // do clique disparar, inclusive na repetição do Enter, para play/pause
+        // e miniplayer trocarem sem animação.
+        if matches!(e.code().as_str(), "Space" | "Enter") {
             dom::flash_keyboard_input();
+        }
+        if e.repeat() || !session.valid() || session.locked() {
+            return;
         }
         if let Some(t) = &target {
             let role = t.get_attribute("role").unwrap_or_default();
