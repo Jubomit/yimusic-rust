@@ -188,7 +188,13 @@ pub fn SecurityPanel() -> Element {
                         button { r#type: "submit", class: "am-btn am-btn-danger-solid",
                             match m {
                                 Mode::Remove => "Remover",
-                                Mode::AutoLockOff => "Desligar",
+                                Mode::AutoLockOff => {
+                                    if pending() == 0 {
+                                        "Desligar"
+                                    } else {
+                                        "Salvar"
+                                    }
+                                }
                                 _ => "Salvar PIN",
                             }
                         }
@@ -220,7 +226,7 @@ pub fn SecurityPanel() -> Element {
                 }
             }
             p { class: "sp-hint",
-                "O YiMusic não tem telemetria nem analytics. O login principal abre seu navegador e captura a sessão localmente, num perfil temporário apagado em seguida. O login por código é oficial, mas não libera biblioteca nem curtidas."
+                "O YiMusic não tem telemetria nem analytics. O login principal abre seu navegador e captura a sessão localmente, num perfil temporário apagado em seguida."
             }
         }
     }
