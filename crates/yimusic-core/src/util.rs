@@ -22,7 +22,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        let mut f = fs::File::create(&tmp)?;
+        // SYN-12: `create_new` nunca reaproveita um arquivo que já exista com
+        // esse nome (ataque de pré-criação/link no diretório).
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -32,6 +37,62 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// SEC-22: temporários que o `write_atomic` deixa ao lado de `path` quando o
+/// processo cai entre o `create` e o `rename` (`<nome>.<pid>.<nanos>.<seq>.tmp`).
+/// Guardam uma cópia completa do arquivo (cofre, segurança, estado).
+///
+/// Erro ao listar a pasta ou uma entrada volta como `Err` (review #30): quem
+/// limpa credenciais não pode declarar sucesso sem ter visto tudo. Pasta
+/// inexistente é lista vazia.
+pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Ok(Vec::new());
+    };
+    let prefix = format!("{name}.");
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in rd {
+        let p = entry?.path();
+        if p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".tmp"))
+        {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+/// Boot: apaga `*.tmp` de `write_atomic` com mais de `max_age` na pasta de
+/// dados (sobras de crash). Devolve quantos saíram.
+pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in rd.filter_map(Result::ok) {
+        let path = entry.path();
+        let is_tmp = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".tmp"));
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= max_age);
+        if is_tmp && old && crate::vault::shred_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// DAT-25-07: `rename` que já está no disco quando retorna. No Windows usa
@@ -78,6 +139,26 @@ pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temp_siblings_finds_only_write_atomic_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("vault.rs.enc");
+        fs::write(&vault, b"v").unwrap();
+        fs::write(dir.path().join("vault.rs.enc.123.abc.0.tmp"), b"copia").unwrap();
+        fs::write(dir.path().join("state.json.1.2.3.tmp"), b"outro").unwrap();
+        fs::write(dir.path().join("vault.rs.enc.bak"), b"nao").unwrap();
+        let found = temp_siblings(&vault).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ends_with("vault.rs.enc.123.abc.0.tmp"));
+        // Só arquivos velhos saem na varredura do boot.
+        assert_eq!(
+            sweep_stale_temps(dir.path(), std::time::Duration::from_secs(3600)),
+            0
+        );
+        assert_eq!(sweep_stale_temps(dir.path(), std::time::Duration::ZERO), 2);
+        assert!(vault.exists());
+    }
 
     #[test]
     fn rename_durable_replaces_existing() {

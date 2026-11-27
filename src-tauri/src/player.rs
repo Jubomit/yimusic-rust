@@ -4,7 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::ipc::InvokeBody;
 use tauri::webview::NewWindowResponse;
@@ -702,13 +702,37 @@ fn state_from_body(body: &InvokeBody) -> Option<PlayerState> {
         }
         InvokeBody::Json(value) => {
             let state = value.get("state").unwrap_or(value);
-            if state.to_string().len() > MAX_STATE_BODY {
+            // PLAYER-A5: mede escrevendo num contador que para no limite, sem
+            // montar a string inteira; desserializa por referência, sem clone.
+            if !json_within(state, MAX_STATE_BODY) {
                 return None;
             }
-            serde_json::from_value(state.clone()).ok()
+            PlayerState::deserialize(state).ok()
         }
         _ => None,
     }
+}
+
+/// `true` se a serialização de `v` cabe em `max` bytes. Para de escrever assim
+/// que passa do limite.
+fn json_within(v: &Value, max: usize) -> bool {
+    struct Limit {
+        written: usize,
+        max: usize,
+    }
+    impl std::io::Write for Limit {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.written += buf.len();
+            if self.written > self.max {
+                return Err(std::io::Error::other("limite"));
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    serde_json::to_writer(&mut Limit { written: 0, max }, v).is_ok()
 }
 
 fn spectrum_from_body(body: &InvokeBody) -> Option<Vec<u8>> {
@@ -978,6 +1002,15 @@ mod tests {
             now + PRELOAD_DEBOUNCE
         ));
         assert!(!preload_debounced(None, "dQw4w9WgXcQ", now));
+    }
+
+    #[test]
+    fn json_size_check_stops_at_limit() {
+        let small = serde_json::json!({ "videoId": "dQw4w9WgXcQ" });
+        assert!(json_within(&small, 64));
+        let big = serde_json::json!({ "x": "a".repeat(10_000) });
+        assert!(!json_within(&big, 1024));
+        assert!(json_within(&big, 20_000));
     }
 
     #[test]

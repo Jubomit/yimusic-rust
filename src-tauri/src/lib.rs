@@ -341,6 +341,20 @@ pub fn run() {
         })
         .setup(move |app| {
             yimusic_core::browser_login::cleanup_abandoned_profiles();
+            // SEC-22: temporários de credencial/estado esquecidos por crash.
+            let swept = yimusic_core::util::sweep_stale_temps(
+                &yimusic_core::paths::data_dir(),
+                Duration::from_secs(3600),
+            );
+            if swept > 0 {
+                tracing::info!("{swept} temporário(s) antigo(s) removido(s) da pasta de dados");
+            }
+            // SEC-18: perfis de login esquecidos também saem durante o uso,
+            // não só no próximo boot ou login.
+            std::thread::spawn(|| loop {
+                std::thread::sleep(Duration::from_secs(3600));
+                yimusic_core::browser_login::cleanup_stale_profiles();
+            });
             let main = create_main_window(app)?;
             player::Player::start_rotation(app.handle().clone());
             auth::start_auto_lock(app.handle().clone());
