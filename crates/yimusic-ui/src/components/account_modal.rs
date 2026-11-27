@@ -1,3 +1,4 @@
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -32,8 +33,10 @@ pub fn AccountModal() -> Element {
     let syncing = *session.syncing.read();
     let mut close = move || player.show_account_modal.set(false);
 
+    // `spawn_forever`: fechar o modal no meio da chamada não pode cancelar a
+    // atualização da UI depois que o backend já apagou a sessão.
     let logout = move |_| {
-        spawn(async move {
+        spawn_forever(async move {
             match bridge::invoke0::<PurgeReport>("auth_logout").await {
                 Ok(r) if r.success => session.disconnect(),
                 Ok(_) => toasts.show(
@@ -52,13 +55,20 @@ pub fn AccountModal() -> Element {
     };
     let panic = move |_| {
         purging.set(true);
-        spawn(async move {
+        spawn_forever(async move {
             let ok = bridge::invoke0::<PurgeReport>("auth_panic_purge")
                 .await
                 .is_ok_and(|r| r.success);
-            session.disconnect();
-            session.refresh_lock().await;
-            if !ok {
+            if ok {
+                // Como na tela de bloqueio: a purga apagou cofre, store e
+                // downloads; recarregar descarta todo o estado da UI.
+                if let Some(w) = web_sys::window() {
+                    let _ = w.location().reload();
+                }
+            } else {
+                purging.set(false);
+                session.disconnect();
+                session.refresh_lock().await;
                 toasts.show("A purga não conseguiu apagar o cofre. Feche o app e apague vault.rs.enc manualmente.", Kind::Error);
             }
         });
