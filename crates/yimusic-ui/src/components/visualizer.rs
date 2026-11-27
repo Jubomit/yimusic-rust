@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
@@ -80,7 +83,19 @@ fn fullscreen_element() -> bool {
 pub fn VisualizerOverlay() -> Element {
     let mut player = use_context::<Player>();
     let mut a11y = use_signal(|| None::<ModalA11y>);
-    let mut full = use_signal(|| false);
+    let mut full = use_signal(fullscreen_element);
+    // Sair da tela cheia por Esc/F11 não passa por `toggle_full`; sem ouvir
+    // `fullscreenchange` o ícone ficava preso em "sair da tela cheia".
+    let fs_listener = use_hook(|| {
+        Rc::new(RefCell::new(dom::Listener::document(
+            "fullscreenchange",
+            false,
+            move |_| full.set(fullscreen_element()),
+        )))
+    });
+    use_drop(move || {
+        fs_listener.borrow_mut().take();
+    });
     use_effect(move || crate::engine::cmd("visualizer", serde_json::json!(true)));
     use_drop(move || crate::engine::cmd("visualizer", serde_json::json!(false)));
     let track = player.current.read().clone();
