@@ -77,3 +77,8 @@
 @media (max-width: 640px) {
   .st-row { flex-direction: column; align-items: flex-start; }
 }
+
+/* SYN-4: erro do sync em Configurações */
+.st-sync-error {
+  color: var(--accent-red);
+}

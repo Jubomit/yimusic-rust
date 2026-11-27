@@ -229,6 +229,10 @@ impl Session {
         nav.playlist.set(None);
         nav.artist.set(None);
         nav.artist_return.set(None);
+        // UI-25-12: o status e o "última sincronização" da conta anterior
+        // não podem aparecer para a próxima.
+        self.cloud_sync.set(SyncStatus::default());
+        self.last_sync.set(String::new());
         spawn_forever(async {
             for key in [store_keys::ACCOUNT, store_keys::SESSION] {
                 let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": key })).await;
@@ -405,8 +409,12 @@ impl Session {
     }
 
     pub async fn refresh_cloud_sync(mut self) {
+        // Resposta que chega depois de um `disconnect` é da conta anterior.
+        let epoch = *self.epoch.peek();
         if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_get_status").await {
-            self.cloud_sync.set(st);
+            if *self.epoch.peek() == epoch {
+                self.cloud_sync.set(st);
+            }
         }
     }
 

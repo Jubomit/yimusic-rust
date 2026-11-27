@@ -142,6 +142,8 @@ pub struct SyncClient {
     playlist_epochs: Mutex<HashMap<String, u64>>,
     mutations: AtomicU64,
     synced: AtomicU64,
+    /// SYN-4: (instante da última tentativa, erro dela).
+    attempt: Mutex<(Option<f64>, Option<String>)>,
     /// `serverTime - relógio local` medido na última resposta. O servidor recusa
     /// datas mais de 5 min no futuro; um relógio adiantado travaria o sync.
     clock_skew_ms: AtomicI64,
@@ -342,6 +344,7 @@ impl SyncClient {
             playlist_epochs: Mutex::new(HashMap::new()),
             mutations: AtomicU64::new(0),
             synced: AtomicU64::new(0),
+            attempt: Mutex::new((None, None)),
             clock_skew_ms: AtomicI64::new(0),
             sync_gate: tokio::sync::Mutex::new(()),
             oauth_cancel: Mutex::new(None),
@@ -362,11 +365,22 @@ impl SyncClient {
         let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         let server_url = self.effective_url(&guard);
         let connected = !server_url.is_empty() && !guard.token.is_empty();
+        let (last_attempt_at, last_error) = self
+            .attempt
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         SyncStatus {
             connected,
             server_url,
             user: if connected { guard.user.clone() } else { None },
             last_sync_at: guard.last_sync_at,
+            last_attempt_at,
+            last_error,
+            pending_changes: self
+                .mutations
+                .load(Ordering::Relaxed)
+                .saturating_sub(self.synced.load(Ordering::Relaxed)),
         }
     }
 
@@ -385,6 +399,15 @@ impl SyncClient {
 
     fn mark_mutated(&self) {
         self.mutations.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn has_pending_playlists(&self) -> bool {
+        !self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .playlists
+            .is_empty()
     }
 
     fn mark_synced(&self, generation: u64) {
@@ -1399,7 +1422,24 @@ impl SyncClient {
         self.logout()
     }
 
+    /// Uma rodada de sync que registra a tentativa e o erro no status (SYN-4).
     pub async fn sync_now(&self, store: &Store) -> Result<SyncOutcome, AppError> {
+        let result = self.sync_once(store).await;
+        let mut attempt = self.attempt.lock().unwrap_or_else(|e| e.into_inner());
+        attempt.0 = Some(now_ms() as f64);
+        attempt.1 = result.as_ref().err().map(|e| e.message.clone());
+        drop(attempt);
+        match result {
+            // O status devolvido já inclui esta tentativa.
+            Ok(mut out) => {
+                out.status = self.status();
+                Ok(out)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn sync_once(&self, store: &Store) -> Result<SyncOutcome, AppError> {
         let (server_url, token, first) = {
             let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -1489,9 +1529,9 @@ impl SyncClient {
                 .ok()
                 .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
                 .unwrap_or_default();
+            // SYN-4: só 2xx confirma. O lote fica pendente (nada se perde) e o
+            // erro aparece no status; o laço de fundo aplica backoff.
             tracing::warn!("sync: servidor recusou o lote (422) {detail}");
-            self.ack_pending(&sent);
-            self.mark_synced(generation);
             return Err(AppError::new(
                 "sync_invalid",
                 format!("Servidor recusou os dados de sincronização. {detail}")
@@ -1505,6 +1545,11 @@ impl SyncClient {
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.ack_pending(&sent);
         self.mark_synced(generation);
+        // PR19-R5: lote cortado por MAX_PLAYLISTS deixa playlists pendentes;
+        // sem isto `is_dirty()` ficava falso e o laço não enviava o resto.
+        if self.has_pending_playlists() {
+            self.mark_mutated();
+        }
         self.save_last_sync();
 
         Ok(SyncOutcome {
@@ -1875,6 +1920,23 @@ mod tests {
         );
         client.ack_pending(&sent);
         assert_eq!(client.pending.lock().unwrap().playlists.len(), 5);
+        // PR19-R5: o resto continua pendente e o estado fica sujo.
+        assert!(client.has_pending_playlists());
+    }
+
+    #[test]
+    fn status_reports_attempt_error_and_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        client.record_playlist_mutation("PL123");
+        client.mark_mutated();
+        let st = client.status();
+        assert_eq!(st.pending_changes, 1);
+        assert!(st.last_error.is_none());
+        *client.attempt.lock().unwrap() = (Some(1.0), Some("HTTP 500".into()));
+        let st = client.status();
+        assert_eq!(st.last_attempt_at, Some(1.0));
+        assert_eq!(st.last_error.as_deref(), Some("HTTP 500"));
     }
 
     #[test]
