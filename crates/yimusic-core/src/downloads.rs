@@ -722,6 +722,21 @@ pub fn is_valid_audio_header(buf: &[u8]) -> bool {
     buf.len() >= 12 && (buf[..4] == [0x1a, 0x45, 0xdf, 0xa3] || &buf[4..8] == b"ftyp")
 }
 
+/// Acumula até 12 bytes iniciais de stream e valida quando completos.
+/// Retorna `Some(false)` assim que os 12 bytes forem recebidos e não baterem com WebM/MP4.
+fn probe_audio_header(probe: &mut Vec<u8>, chunk: &[u8]) -> Option<bool> {
+    if probe.len() >= 12 {
+        return Some(true);
+    }
+    let need = 12 - probe.len();
+    let take = chunk.len().min(need);
+    probe.extend_from_slice(&chunk[..take]);
+    if probe.len() < 12 {
+        return None;
+    }
+    Some(is_valid_audio_header(probe))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub url: String,
@@ -887,6 +902,10 @@ async fn stream_audio(
     let mut attempts: u32 = 0;
     let mut resets: u32 = 0;
     let mut last = String::from("Falha ao baixar áudio.");
+    // O cabeçalho pode chegar picado em vários chunks (ou em respostas
+    // `Range` seguidas); acumula os 12 primeiros bytes antes de julgar.
+    let mut header_probe: Vec<u8> = Vec::with_capacity(12);
+    let mut header_ok = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(DlError::Cancelled);
@@ -946,6 +965,8 @@ async fn stream_audio(
                 .await
                 .map_err(|e| DlError::Failed(e.to_string()))?;
             offset = 0;
+            header_probe.clear();
+            header_ok = false;
             attempts += 1;
             if attempts > 3 {
                 return Err(DlError::Failed(last));
@@ -964,8 +985,12 @@ async fn stream_audio(
                     break;
                 }
             };
-            if offset == 0 && got == 0 && !is_valid_audio_header(&chunk) {
-                return Err(fail("Formato de mídia inválido recebido."));
+            if !header_ok {
+                match probe_audio_header(&mut header_probe, &chunk) {
+                    Some(true) => header_ok = true,
+                    Some(false) => return Err(fail("Formato de mídia inválido recebido.")),
+                    None => {}
+                }
             }
             if offset.saturating_add(chunk.len() as u64) > MAX_AUDIO_BYTES {
                 return Err(fail("Download excedeu o tamanho máximo permitido."));
@@ -1972,5 +1997,20 @@ mod tests {
         assert_eq!(bytes, body.len() as u64);
         assert_eq!(fs::read(&part).unwrap(), body);
         assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+    }
+
+    #[test]
+    fn header_probe_handles_fragmented_chunks() {
+        let mut probe = Vec::new();
+        assert_eq!(probe_audio_header(&mut probe, &[0x1a, 0x45]), None);
+        assert_eq!(probe_audio_header(&mut probe, &[0xdf, 0xa3, 0, 0]), None);
+        assert_eq!(
+            probe_audio_header(&mut probe, &[0, 0, 0, 0, 0, 0, 1, 2]),
+            Some(true)
+        );
+
+        let mut bad = Vec::new();
+        assert_eq!(probe_audio_header(&mut bad, b"<html>"), None);
+        assert_eq!(probe_audio_header(&mut bad, b"<body!"), Some(false));
     }
 }
