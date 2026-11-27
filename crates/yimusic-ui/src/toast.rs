@@ -161,8 +161,27 @@ impl Toasts {
 pub fn ToastHost() -> Element {
     let toasts = use_context::<Toasts>();
     let list = toasts.list.read().clone();
+    // Telas-6: a região `status` fica montada o tempo todo (ARIA22: o papel
+    // tem de existir antes da mensagem) e recebe só o texto do último toast
+    // que não é erro. Erro continua em `role="alert"` próprio, fora dela,
+    // para não ser anunciado duas vezes.
+    let latest_status = list
+        .iter()
+        .rev()
+        .find(|t| t.kind != Kind::Error)
+        // Mensagem repetida ("Removida da fila" duas vezes) não muda o texto
+        // e não seria anunciada: o id alterna um espaço não separável no fim.
+        .map(|t| {
+            if t.id % 2 == 1 {
+                format!("{}\u{a0}", t.message)
+            } else {
+                t.message.clone()
+            }
+        })
+        .unwrap_or_default();
     rsx! {
-        div { class: "app-toast-host", role: "status", "aria-live": "polite",
+        div { class: "sr-only", role: "status", "aria-live": "polite", "{latest_status}" }
+        div { class: "app-toast-host",
             for t in list {
                 {
                     let id = t.id;
