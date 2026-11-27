@@ -1653,7 +1653,11 @@ pub fn downloads_set_quota(
     guard(&window, &state, "downloads_set_quota")?;
     let _write = d.begin_write()?;
     let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
-    d.quota_gb.store(gb, Ordering::Relaxed);
+    // DAT-25-04: o `refresh` da UI manda a cota a cada desbloqueio; sem
+    // mudança não há o que aplicar nem varrer.
+    if d.quota_gb.swap(gb, Ordering::Relaxed) == gb {
+        return Ok(json!({ "applied": false }));
+    }
     d.apply_quota(&app);
     d.emit_state(&app);
     Ok(json!({ "applied": true }))
