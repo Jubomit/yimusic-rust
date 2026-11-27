@@ -125,13 +125,18 @@ pub fn on_window_keyup(handler: impl FnMut(KeyboardEvent) + 'static) {
 const KEYBOARD_FLASH_ATTR: &str = "data-kbd-instant";
 const KEYBOARD_FLASH_MS: i32 = 250;
 
+type KeyboardFlashTimer = Closure<dyn FnMut(JsValue)>;
+
 thread_local! {
     static KEYBOARD_FLASH: Cell<u32> = const { Cell::new(0) };
+    // Reutilizado entre teclas: recriar por Espaço vazaria uma Closure por
+    // toque, o dia inteiro.
+    static KEYBOARD_FLASH_TIMER: RefCell<Option<KeyboardFlashTimer>> = const { RefCell::new(None) };
 }
 
-/// Trocas vindas do teclado (Espaço) não animam: o atalho é repetido o dia
-/// inteiro e a transição faria o app parecer atrasado. Marca o `<html>` por
-/// uma janela curta, até o próximo frame pintar o estado novo.
+/// Trocas vindas do teclado (Espaço/Enter) não animam: o atalho é repetido o
+/// dia inteiro e a transição faria o app parecer atrasado. Marca o `<html>`
+/// por uma janela curta, até o próximo frame pintar o estado novo.
 pub fn flash_keyboard_input() {
     let Some(root) = document().and_then(|d| d.document_element()) else {
         return;
@@ -145,20 +150,27 @@ pub fn flash_keyboard_input() {
     let Some(w) = web_sys::window() else {
         return;
     };
-    let clear = Closure::<dyn FnMut()>::new(move || {
-        // Um flash mais novo já assumiu a janela; não apaga o atributo dele.
-        if KEYBOARD_FLASH.with(|s| s.get()) != stamp {
-            return;
-        }
-        if let Some(root) = document().and_then(|d| d.document_element()) {
-            let _ = root.remove_attribute(KEYBOARD_FLASH_ATTR);
-        }
+    KEYBOARD_FLASH_TIMER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let clear = slot.get_or_insert_with(|| {
+            Closure::<dyn FnMut(JsValue)>::new(|stamp: JsValue| {
+                // Um flash mais novo já assumiu a janela; não apaga o dele.
+                if KEYBOARD_FLASH.with(|s| s.get()) != stamp.as_f64().unwrap_or(-1.0) as u32 {
+                    return;
+                }
+                if let Some(root) = document().and_then(|d| d.document_element()) {
+                    let _ = root.remove_attribute(KEYBOARD_FLASH_ATTR);
+                }
+            })
+        });
+        let args = js_sys::Array::new();
+        args.push(&JsValue::from(stamp));
+        let _ = w.set_timeout_with_callback_and_timeout_and_arguments(
+            clear.as_ref().unchecked_ref(),
+            KEYBOARD_FLASH_MS,
+            &args,
+        );
     });
-    let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(
-        clear.as_ref().unchecked_ref(),
-        KEYBOARD_FLASH_MS,
-    );
-    clear.forget();
 }
 
 pub struct Listener {
