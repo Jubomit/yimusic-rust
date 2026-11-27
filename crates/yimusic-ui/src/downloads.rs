@@ -44,10 +44,6 @@ impl QueueItem {
     pub fn percent(&self) -> u32 {
         (self.progress * 100.0).round().clamp(0.0, 100.0) as u32
     }
-
-    pub fn active(&self) -> bool {
-        self.status == "downloading" || self.status == "preparing"
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -496,10 +492,6 @@ impl Downloads {
 
     pub fn is_queued(&self, id: &str) -> bool {
         !id.is_empty() && self.queued.read().contains(id)
-    }
-
-    pub fn job(&self, id: &str) -> Option<QueueItem> {
-        self.progress.read().iter().find(|q| q.id == id).cloned()
     }
 
     pub fn download(self, track: Track, silent: bool) {
