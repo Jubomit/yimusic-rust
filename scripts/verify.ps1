@@ -33,6 +33,11 @@ try {
     Invoke-Step "clippy (host)" { cargo clippy --workspace --all-targets --locked -- -D warnings }
     Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
     Invoke-Step "testes" { cargo test --workspace --locked }
+    if (Test-Tool "node") {
+        Invoke-Step "testes JS (preload)" { node tests/unit/preload-settings.mjs }
+    } else {
+        Write-Host "(node ausente: testes JS do preload nao rodaram)"
+    }
 
     $auditArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\audit-ignores.ps1")
     if ($Offline) { $auditArgs += "-Offline" }

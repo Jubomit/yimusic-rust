@@ -83,6 +83,9 @@ jobs:
       - name: testes
         run: cargo test --workspace --locked
 
+      - name: testes JS (preload do player)
+        run: node tests/unit/preload-settings.mjs
+
       - name: security-check
         shell: pwsh
         run: ./scripts/security-check.ps1 -Strict

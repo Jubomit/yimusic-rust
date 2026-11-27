@@ -285,6 +285,23 @@ impl Player {
         }
     }
 
+    /// PLAYER-A10: janela `player-*` destruída por fora (WebView2 caiu,
+    /// processo filho morreu) não passa por `destroy`/`destroy_warm`; sem isto
+    /// o token de mídia e o rótulo ativo/aquecido ficavam órfãos.
+    pub fn forget_window(&self, label: &str) {
+        self.media_tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(label);
+        let mut inner = self.lock();
+        if inner.active.as_deref() == Some(label) {
+            inner.active = None;
+        }
+        if inner.warm.as_ref().is_some_and(|(l, _)| l == label) {
+            inner.warm = None;
+        }
+    }
+
     fn activate_payload(&self) -> Value {
         let inner = self.lock();
         let mut v = serde_json::to_value(&inner.settings).unwrap_or_default();
@@ -901,6 +918,24 @@ mod tests {
             ..PlayerState::default()
         })
         .unwrap()
+    }
+
+    #[test]
+    fn destroyed_window_forgets_token_and_labels() {
+        let p = Player::new();
+        p.media_tokens.lock().unwrap().extend([
+            ("player-1".into(), "t1".into()),
+            ("player-2".into(), "t2".into()),
+        ]);
+        p.lock().active = Some("player-1".into());
+        p.lock().warm = Some(("player-2".into(), "dQw4w9WgXcQ".into()));
+        p.forget_window("player-2");
+        assert!(p.lock().warm.is_none());
+        assert_eq!(p.lock().active.as_deref(), Some("player-1"));
+        assert!(!p.media_tokens.lock().unwrap().contains_key("player-2"));
+        p.forget_window("player-1");
+        assert!(p.lock().active.is_none());
+        assert!(p.media_tokens.lock().unwrap().is_empty());
     }
 
     #[test]

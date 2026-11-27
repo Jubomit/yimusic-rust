@@ -77,6 +77,47 @@ struct EngineState {
     error: String,
 }
 
+/// PLAYER-A2: a sessão guarda `set_video_ids`/`copies` (identidade da
+/// ocorrência na playlist) e o `setVideoId` da faixa atual, para restaurar a
+/// ocorrência exata e "remover" mirar a linha certa.
+fn session_snapshot(queue: &[Track], index: usize, time: f64) -> Value {
+    let index = index.min(queue.len().saturating_sub(1));
+    let start = index
+        .saturating_sub(MAX_SAVED_QUEUE / 2)
+        .min(queue.len().saturating_sub(MAX_SAVED_QUEUE));
+    let slice: Vec<Value> = queue[start..(start + MAX_SAVED_QUEUE).min(queue.len())]
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id, "title": t.title, "artist": t.artist, "artists": t.artists, "album": t.album,
+                "duration": t.duration, "cover": t.cover, "color": t.color, "secondary_color": t.secondary_color,
+                "kind": t.kind, "set_video_ids": t.set_video_ids, "copies": t.copies,
+            })
+        })
+        .collect();
+    let current = queue.get(index);
+    json!({
+        "queue": slice,
+        "index": index - start,
+        "currentId": current.map(|t| t.id.as_str()),
+        "currentSetVideoId": current.and_then(|t| t.set_video_ids.first()),
+        "time": time.floor(),
+    })
+}
+
+/// PLAYER-A2 (review #22): com faixa repetida, a ocorrência certa é a de mesmo
+/// `set_video_ids`; só sem ela vale a primeira com o mesmo id.
+fn occurrence_index(queue: &[Track], track: &Track) -> Option<usize> {
+    queue
+        .iter()
+        .position(|t| t.id == track.id && t.set_video_ids == track.set_video_ids)
+        .or_else(|| queue.iter().position(|t| t.id == track.id))
+}
+
+fn media_action_allowed(has_track: bool, has_queue: bool) -> bool {
+    has_track && has_queue
+}
+
 fn parse_session(v: &Value) -> Option<(Vec<Track>, usize, f64)> {
     let queue: Vec<Track> = v
         .get("queue")?
@@ -118,8 +159,15 @@ fn parse_session(v: &Value) -> Option<(Vec<Track>, usize, f64)> {
         })
         .and_then(Value::as_str)
     {
-        if queue[index].id != id {
-            if let Some(found) = queue.iter().position(|t| t.id == id) {
+        let svid = v.get("currentSetVideoId").and_then(Value::as_str);
+        let same =
+            |t: &Track| t.id == id && svid.is_none_or(|s| t.set_video_ids.iter().any(|x| x == s));
+        if !same(&queue[index]) {
+            if let Some(found) = queue
+                .iter()
+                .position(same)
+                .or_else(|| queue.iter().position(|t| t.id == id))
+            {
                 index = found;
             }
         }
@@ -355,30 +403,14 @@ impl Player {
         if queue.is_empty() {
             return;
         }
-        let index = (*self.index.peek()).min(queue.len() - 1);
-        let start = index
-            .saturating_sub(MAX_SAVED_QUEUE / 2)
-            .min(queue.len().saturating_sub(MAX_SAVED_QUEUE));
-        let slice: Vec<Value> = queue[start..(start + MAX_SAVED_QUEUE).min(queue.len())]
-            .iter()
-            .map(|t| {
-                json!({
-                    "id": t.id, "title": t.title, "artist": t.artist, "artists": t.artists, "album": t.album,
-                    "duration": t.duration, "cover": t.cover, "color": t.color, "secondary_color": t.secondary_color,
-                    "kind": t.kind,
-                })
-            })
-            .collect();
+        let index = *self.index.peek();
         let time = self
             .refs
             .peek()
             .restored
             .as_ref()
             .map_or(*self.current_time.peek(), |r| r.1);
-        store_set(
-            store_keys::SESSION,
-            json!({ "queue": slice, "index": index - start, "currentId": queue[index].id, "time": time.floor() }),
-        );
+        store_set(store_keys::SESSION, session_snapshot(&queue, index, time));
     }
 
     pub fn install(self) {
@@ -743,9 +775,9 @@ impl Player {
         let idx = if !queue.is_empty() {
             self.refs().played.clear();
             self.queue.set(queue.to_vec());
-            queue.iter().position(|t| t.id == track.id).unwrap_or(0)
+            occurrence_index(queue, track).unwrap_or(0)
         } else {
-            let found = self.queue.peek().iter().position(|t| t.id == track.id);
+            let found = occurrence_index(&self.queue.peek(), track);
             found.unwrap_or_else(|| {
                 self.queue.write().insert(0, track.clone());
                 0
@@ -967,6 +999,14 @@ impl Player {
     }
 
     fn on_media_action(&mut self, action: &str) {
+        // PLAYER-A7: tecla de mídia sem faixa ou sem fila não mexe em
+        // `playing` (antes virava "tocando" sem nada tocar).
+        if !media_action_allowed(
+            !self.current.peek().id.is_empty(),
+            !self.queue.peek().is_empty(),
+        ) {
+            return;
+        }
         let playing = *self.playing.peek();
         match action {
             "toggle" => self.toggle_play(),
@@ -1118,6 +1158,55 @@ fn tracing_warn(msg: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn occurrence_index_prefers_same_set_video_id() {
+        let occ = |svid: &str| Track {
+            id: "aaaaaaaaaaa".into(),
+            set_video_ids: vec![svid.into()],
+            ..Track::default()
+        };
+        let q = vec![occ("SV1"), occ("SV2")];
+        assert_eq!(occurrence_index(&q, &q[1]), Some(1));
+        assert_eq!(occurrence_index(&q, &occ("SV9")), Some(0));
+        assert_eq!(occurrence_index(&q, &Track::default()), None);
+    }
+
+    #[test]
+    fn media_keys_need_track_and_queue() {
+        assert!(media_action_allowed(true, true));
+        assert!(!media_action_allowed(false, true));
+        assert!(!media_action_allowed(true, false));
+    }
+
+    #[test]
+    fn session_keeps_exact_duplicate_occurrence() {
+        let occ = |svid: &str| Track {
+            id: "aaaaaaaaaaa".into(),
+            title: "Repetida".into(),
+            duration: 100.0,
+            set_video_ids: vec![svid.into()],
+            copies: Some(2),
+            ..Track::default()
+        };
+        let queue = vec![occ("SV1"), occ("SV2")];
+        // PLAYER-A2: a segunda ocorrência volta como segunda, com o setVideoId.
+        let (q, i, t) = parse_session(&session_snapshot(&queue, 1, 42.7)).unwrap();
+        assert_eq!(i, 1);
+        assert_eq!(t, 42.0);
+        assert_eq!(q[1].set_video_ids, vec!["SV2".to_owned()]);
+        assert_eq!(q[1].copies, Some(2));
+        // Índice salvo desalinhado: o setVideoId acha a ocorrência certa.
+        let mut v = session_snapshot(&queue, 1, 0.0);
+        v["index"] = json!(0);
+        v["queue"] = json!([
+            v["queue"][0].clone(),
+            json!({"id": "bbbbbbbbbbb"}),
+            v["queue"][1].clone()
+        ]);
+        let (_, i, _) = parse_session(&v).unwrap();
+        assert_eq!(i, 2);
+    }
 
     #[test]
     fn session_restore_checks_ids_index_and_time() {
