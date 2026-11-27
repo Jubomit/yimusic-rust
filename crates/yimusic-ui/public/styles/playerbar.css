@@ -258,6 +258,14 @@
     filter var(--transition-fast);
 }
 
+/* Trocas vindas do teclado (Espaço) não animam: o atalho é repetido o dia
+   inteiro e a transição faria o app parecer atrasado. `dom::flash_keyboard_input`
+   mantém o atributo no <html> pelo frame da troca. */
+html[data-kbd-instant] .pp-icon,
+html[data-kbd-instant] .main-play-btn::before {
+  transition: none !important;
+}
+
 /* Nudge óptico só no triângulo; o pause fica centrado e não deriva no crossfade. */
 .main-play-btn { --pp-nudge: 2px; }
 .mini-play-btn { --pp-nudge: 1px; }
