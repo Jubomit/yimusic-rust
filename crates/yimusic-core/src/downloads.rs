@@ -598,6 +598,10 @@ impl Library {
     }
 
     fn remove_files(&self, id: &str) {
+        // DAT-25-10: o id vira nome de arquivo; só ids válidos chegam ao disco.
+        if !is_video_id(id) {
+            return;
+        }
         // No NTFS `AbC…` e `abc…` são o mesmo arquivo: se outra entrada ainda
         // tem o mesmo id sem diferenciar caixa, os arquivos são dela.
         let lower = id.to_lowercase();

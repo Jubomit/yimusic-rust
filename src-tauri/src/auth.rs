@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_core::browser_login::{self, LoginError};
 use yimusic_core::security::{Lock, LockResult, LockState};
 use yimusic_core::service::Ytm;
+use yimusic_core::vault::VaultKind;
 use yimusic_types::{store_keys, Account, AppError};
 use zeroize::Zeroizing;
 
@@ -364,6 +365,31 @@ pub struct SecurityStatus {
     dev_tools_enabled: bool,
 }
 
+/// SEC-24: o status vem do formato real do arquivo, não só de "tem PIN".
+/// Com PIN e cofre ainda legado, diz que a migração está pendente.
+fn security_backend(kind: Option<VaultKind>, pinned: bool) -> (&'static str, &'static str) {
+    match kind {
+        Some(VaultKind::PinProtected) => (
+            "Windows DPAPI + AES-256-GCM",
+            "AES-256-GCM com chave mestra embrulhada por Argon2id(PIN); DPAPI por cima",
+        ),
+        Some(VaultKind::Legacy) if pinned => (
+            "Windows DPAPI (migração para AES-256-GCM pendente)",
+            "DPAPI até o próximo desbloqueio com PIN, que regrava em AES-256-GCM",
+        ),
+        Some(VaultKind::Legacy) => (
+            "Windows DPAPI",
+            "DPAPI (CryptProtectData, escopo do usuário)",
+        ),
+        Some(VaultKind::Missing) => ("Sem cofre", "Nenhuma sessão salva"),
+        // Review #30: falha ao inspecionar não é "sem cofre".
+        None => (
+            "Cofre ilegível",
+            "Não foi possível verificar o formato do cofre",
+        ),
+    }
+}
+
 #[tauri::command]
 pub fn auth_security_status(
     window: WebviewWindow,
@@ -371,19 +397,13 @@ pub fn auth_security_status(
 ) -> CmdResult<SecurityStatus> {
     main_only(&window)?;
     let pinned = state.lock().has_pin();
+    let kind = state.ytm.vault_kind();
+    let (backend, cipher) = security_backend(kind, pinned);
     Ok(SecurityStatus {
         encryption_available: cfg!(windows),
-        vault_present: state.ytm.vault_present(),
-        backend: if pinned {
-            "Windows DPAPI + AES-256-GCM"
-        } else {
-            "Windows DPAPI"
-        },
-        cipher: if pinned {
-            "AES-256-GCM com chave mestra embrulhada por Argon2id(PIN); DPAPI por cima"
-        } else {
-            "DPAPI (CryptProtectData, escopo do usuário)"
-        },
+        vault_present: !matches!(kind, Some(VaultKind::Missing)),
+        backend,
+        cipher,
         auth_partition: "Perfil temporário apagado após o login",
         renderer_has_cookies: false,
         dev_tools_enabled: cfg!(debug_assertions),
@@ -646,6 +666,11 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
         );
     } else {
         downloads.stop_worker(app);
+        // DAT-25-05: o cache de quadros do WebView2 do downloader guarda mídia
+        // da sessão; sai também no logout, não só na purga completa.
+        crate::downloads::remove_dir_soon(
+            yimusic_core::paths::local_dir().join("webview-downloader"),
+        );
         let keep: Vec<&str> = store_keys::ALL
             .iter()
             .copied()
@@ -804,4 +829,29 @@ pub fn start_auto_lock(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_status_follows_real_vault_kind() {
+        assert_eq!(
+            security_backend(Some(VaultKind::PinProtected), true).0,
+            "Windows DPAPI + AES-256-GCM"
+        );
+        assert!(security_backend(Some(VaultKind::Legacy), true)
+            .0
+            .contains("pendente"));
+        assert_eq!(
+            security_backend(Some(VaultKind::Legacy), false).0,
+            "Windows DPAPI"
+        );
+        assert_eq!(security_backend(None, true).0, "Cofre ilegível");
+        assert_eq!(
+            security_backend(Some(VaultKind::Missing), false).0,
+            "Sem cofre"
+        );
+    }
 }

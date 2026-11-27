@@ -1822,7 +1822,25 @@ impl SyncClient {
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.forget_pending_likes();
         self.reset_dirty();
-        shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
+        // Review #30: temporários do cofre, da metadata e das curtidas
+        // pendentes; falha em qualquer um torna o wipe incompleto.
+        let mut temps_ok = true;
+        for base in [
+            self.vault_path.clone(),
+            self.meta_path.clone(),
+            self.pending_path(),
+        ] {
+            match crate::util::temp_siblings(&base) {
+                Ok(temps) => {
+                    for tmp in temps {
+                        temps_ok &= shred_file(&tmp).is_ok();
+                    }
+                }
+                // Sem listar a pasta não dá para garantir que nada sobrou.
+                Err(_) => temps_ok = false,
+            }
+        }
+        temps_ok & shred_file(&self.vault_path).is_ok() & shred_file(&self.meta_path).is_ok()
     }
 }
 
