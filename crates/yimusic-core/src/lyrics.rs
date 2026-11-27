@@ -470,4 +470,28 @@ mod tests {
         );
         assert_eq!(serialize_lrc(&[], "", "", 0.0), "");
     }
+
+    /// CORE-01: a tela ativa a linha em `tempo + offset` (positivo = linha
+    /// antes; `yimusic-ui` `active_index` com `current_time + offset`). O
+    /// arquivo exportado com esse offset, lido de volta sem ajuste, tem de
+    /// ativar a mesma linha no mesmo instante do player.
+    #[test]
+    fn export_round_trip_matches_screen_offset() {
+        let lines = [l(5.0, "a"), l(10.0, "b"), l(20.0, "c"), l(31.25, "d")];
+        let active = |ls: &[LyricLine], t: f64| ls.iter().rposition(|x| t >= x.time);
+        for off in [-10.0, -2.5, -0.25, 0.0, 0.25, 1.0, 3.0, 10.0] {
+            let back = parse_lrc(&serialize_lrc(&lines, "", "", off));
+            assert_eq!(back.len(), lines.len(), "offset {off}");
+            // Passo fora da grade de 0,01 s para nao cair exatamente na borda.
+            let mut t = 0.013;
+            while t < 45.0 {
+                assert_eq!(
+                    active(&back, t),
+                    active(&lines, t + off),
+                    "offset {off}, t {t}"
+                );
+                t += 0.05;
+            }
+        }
+    }
 }

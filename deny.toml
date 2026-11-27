@@ -9,9 +9,11 @@ version = 2
 db-urls = ["https://github.com/rustsec/advisory-db"]
 # Crates removidos do crates.io nao podem entrar em release.
 yanked = "deny"
-# Nenhum advisory ignorado hoje. Se for inevitavel, use
-# { id = "RUSTSEC-0000-0000", reason = "...", expiry = "..." } para a
-# excecao expirar sozinha e aparecer na revisao.
+# Nenhum advisory ignorado: o grafo acima (Windows + WASM) nao contem os 6
+# avisos que o cargo audit ve no lock inteiro (A-01). Esses 6 ficam em
+# scripts/audit-ignores.ps1, que falha se o crate entrar no grafo dos alvos
+# ou se a data de revisao vencer. Nao adicionar ignore aqui sem o mesmo
+# controle: a versao fixada do cargo-deny nao garante falha por `expiry`.
 ignore = []
 
 [licenses]
@@ -46,6 +48,18 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# A-04: familias antigas so podem entrar pela migracao do LevelDB do app
+# Electron 1.2.5 (rusty-leveldb). Qualquer outro caminho falha o gate.
+# A-05: aws-lc-rs (C via CMake/NASM) e o provider TLS padrao do rustls 0.23
+# usado pelo reqwest 0.13. Decisao: manter (mantido, sem advisory aberto),
+# mas so atraves do rustls; outro crate puxando aws-lc-* falha o gate.
+deny = [
+  { crate = "rand@0.8.8", wrappers = ["rusty-leveldb"], reason = "rand 0.8 so pela migracao do LevelDB (A-04)" },
+  { crate = "errno@0.2.8", wrappers = ["rusty-leveldb"], reason = "errno 0.2 sem manutencao; so pela migracao do LevelDB (A-04)" },
+  { crate = "fs2", wrappers = ["rusty-leveldb"], reason = "fs2 sem manutencao; so pela migracao do LevelDB (A-04)" },
+  { crate = "aws-lc-rs", wrappers = ["rustls", "rustls-webpki"], reason = "provider TLS do rustls; nenhum uso direto (A-05)" },
+  { crate = "aws-lc-sys", wrappers = ["aws-lc-rs"], reason = "codigo C do aws-lc-rs (A-05)" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -24,7 +24,8 @@ concurrency:
 jobs:
   check:
     name: check
-    runs-on: windows-latest
+    # A-06: imagem fixa; windows-latest muda SDK/NSIS/WebView2 sem aviso.
+    runs-on: windows-2025
     timeout-minutes: 60
     permissions:
       contents: read
@@ -34,21 +35,32 @@ jobs:
         with:
           persist-credentials: false
 
+      # A-06: instala o canal, os componentes e o alvo wasm32 do
+      # rust-toolchain.toml (rustup show so consulta).
       - name: Toolchain (rust-toolchain.toml)
-        run: rustup show
+        run: rustup toolchain install
 
       - name: Cache do Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
           cache-on-failure: true
-          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
-          # precisa compilar o binario, nao reutilizar um cache sem hash.
           cache-bin: false
 
-      # CLI sem cache de executavel: versao exata e compilada a cada job.
+      # A-08: CLIs num diretorio proprio, com chave pela versao exata. So o
+      # CI (token de leitura) usa este cache; o release.yml continua
+      # compilando os CLIs do zero porque roda com token de escrita.
+      - name: Cache dos CLIs (versao exata)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo-cli
+          key: cli-${{ runner.os }}-rust-1.99.1-dioxus-cli-0.7.10-v1
+
+      # Sem --force: com a mesma versao no cache, o cargo install nao recompila.
       - name: Instalar dx (versao exata)
-        run: cargo install --force dioxus-cli --version =0.7.10 --locked
+        run: |
+          cargo install --root "$HOME/.cargo-cli" dioxus-cli --version =0.7.10 --locked
+          "$HOME/.cargo-cli/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: fmt
         run: cargo fmt --all --check
@@ -59,6 +71,11 @@ jobs:
 
       - name: clippy (host)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # A-02: mesma spec do `cargo tauri build` (release + custom-protocol,
+      # panic = "abort"); pega codigo que so compila no bundle.
+      - name: clippy (spec do cargo tauri build)
+        run: cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings
 
       - name: clippy (WASM)
         run: cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings
@@ -72,7 +89,7 @@ jobs:
 
   supply-chain:
     name: supply-chain
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -83,45 +100,43 @@ jobs:
           persist-credentials: false
 
       - name: Toolchain (rust-toolchain.toml)
-        run: rustup show
+        run: rustup toolchain install
 
       - name: Cache do Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
           cache-on-failure: true
-          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
-          # precisa compilar o binario, nao reutilizar um cache sem hash.
           cache-bin: false
 
-      # Sem cache de binarios: cargo install com versao exata e --locked.
+      # A-08: ver o job check. Token de leitura; chave pela versao exata.
+      - name: Cache dos CLIs (versao exata)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo-cli
+          key: cli-${{ runner.os }}-rust-1.99.1-cargo-audit-0.23.0-cargo-deny-0.22.1-v1
+
       - name: Instalar ferramentas de auditoria (versoes exatas)
         run: |
-          cargo install --force cargo-audit --version =0.23.0 --locked
-          cargo install --force cargo-deny --version =0.22.1 --locked
+          cargo install --root "$HOME/.cargo-cli" cargo-audit --version =0.23.0 --locked
+          cargo install --root "$HOME/.cargo-cli" cargo-deny --version =0.22.1 --locked
+          echo "$HOME/.cargo-cli/bin" >> "$GITHUB_PATH"
 
-      # Avisos conhecidos, todos fora do grafo x86_64-pc-windows-msvc:
-      # chrono/RUSTSEC-2026-0543 e proc-macro-error/RUSTSEC-2024-0370
-      # (unmaintained), zbus_names/RUSTSEC-2026-0371,
-      # zvariant/RUSTSEC-2026-0370, zvariant_derive/RUSTSEC-2026-0372 e
-      # glib/RUSTSEC-2024-0429 (unsound). --deny warnings falha em qualquer
-      # aviso novo; vulnerabilidade real sempre falha.
-      - name: cargo audit
-        run: >
-          cargo audit --file Cargo.lock --deny warnings
-          --ignore RUSTSEC-2026-0543
-          --ignore RUSTSEC-2024-0370
-          --ignore RUSTSEC-2026-0371
-          --ignore RUSTSEC-2026-0370
-          --ignore RUSTSEC-2026-0372
-          --ignore RUSTSEC-2024-0429
+      # A-01: o cargo audit le o lock inteiro (sem filtro de alvo). Os 6
+      # ignores so valem enquanto o crate estiver fora do grafo Windows/WASM
+      # e dentro da data de revisao; o script falha nos dois casos.
+      - name: cargo audit (ignores condicionais)
+        shell: pwsh
+        run: ./scripts/audit-ignores.ps1
 
+      # Gate principal de advisories: grafo filtrado pelos alvos do deny.toml,
+      # sem nenhum ignore.
       - name: cargo deny
         run: cargo deny check advisories licenses bans sources
 
   msrv:
     name: msrv 1.90
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 60
     permissions:
       contents: read
