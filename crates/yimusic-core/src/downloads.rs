@@ -1122,6 +1122,23 @@ pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String
 
 pub use yimusic_types::safe_file_stem;
 
+fn escape_html_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Página do player offline. Título, artista e álbum vão em `data-*` para o
+/// preload preencher o `MediaSession` (controles de mídia do Windows); a capa
+/// fica de fora porque a rota `/cover/` é só da janela principal (TAU-03).
 pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
         .lkfs
@@ -1135,9 +1152,12 @@ pub fn offline_player_html(e: &Entry, token: &str) -> String {
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
          <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
-         data-duration=\"{dur}\" preload=\"auto\"></video></body></html>",
+         data-duration=\"{dur}\" data-title=\"{title}\" data-artist=\"{artist}\"          data-album=\"{album}\" preload=\"auto\"></video></body></html>",
         id = e.id,
-        token = token
+        token = token,
+        title = escape_html_attr(&e.title),
+        artist = escape_html_attr(&e.artist),
+        album = escape_html_attr(&e.album),
     )
 }
 
@@ -1675,6 +1695,20 @@ mod tests {
         let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap(), "tok123");
         assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
         assert!(html.contains("/audio/BSTsnWoslP4?t=tok123"));
+    }
+
+    #[test]
+    fn offline_html_escapes_metadata() {
+        let mut e = entry("aaaaaaaaaaa", 100, 1);
+        e.title = "Track \"A\" & <B>".into();
+        e.artist = "Artista".into();
+        e.album = "Álbum".into();
+        e.has_cover = true;
+        let html = offline_player_html(&e, "tok");
+        assert!(html.contains("data-title=\"Track &quot;A&quot; &amp; &lt;B&gt;\""));
+        assert!(html.contains("data-artist=\"Artista\""));
+        assert!(html.contains("data-album=\"Álbum\""));
+        assert!(!html.contains("/cover/"));
     }
 
     #[test]

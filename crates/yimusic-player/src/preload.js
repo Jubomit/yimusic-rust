@@ -548,7 +548,18 @@
       return origSetHandler.call(this, type, handler);
     };
   }
+  // Página offline não tem metadados do YouTube: usa os data-* que o
+  // `offline_player_html` grava no <video> para os controles de mídia do SO.
+  function syncOfflineMetadata() {
+    if (!IS_LOCAL_MEDIA || preloaded || !video || !navigator.mediaSession || typeof MediaMetadata === "undefined") return;
+    const { title, artist, album } = video.dataset;
+    if (!title && !artist) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: title || "", artist: artist || "", album: album || "" });
+    } catch {}
+  }
   function installMediaSession() {
+    syncOfflineMetadata();
     if (mediaSessionInstalled || !origSetHandler || !navigator.mediaSession) return;
     mediaSessionInstalled = true;
     for (const [type, action] of Object.entries(ourActions)) {
@@ -577,6 +588,7 @@
       if (el) {
         clearInterval(timer);
         attach(el);
+        syncOfflineMetadata();
         if (IS_LOCAL_MEDIA && settings.autoplay && !preloaded) {
           if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
           el.play().catch(() => {});
