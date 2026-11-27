@@ -30,6 +30,10 @@
   min-width: 0;
 }
 
+.player-track-info.has-track {
+  cursor: pointer;
+}
+
 .player-thumb-wrapper {
   position: relative;
   width: 54px;
@@ -130,7 +134,7 @@
   margin-left: 6px;
 }
 
-.like-btn, .quick-pip-btn, .download-btn {
+.like-btn, .quick-pip-btn {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -143,32 +147,13 @@
   transition: var(--transition-ui);
 }
 
-.like-btn:hover, .quick-pip-btn:hover, .download-btn:hover {
+.like-btn:hover, .quick-pip-btn:hover {
   color: var(--c-white);
   background: var(--ov-06);
 }
 
 .like-btn.liked {
   color: var(--accent-red);
-}
-
-.download-btn.downloaded {
-  color: var(--success);
-}
-
-.download-btn:disabled {
-  cursor: default;
-}
-
-.download-btn:disabled:hover {
-  background: none;
-  color: inherit;
-}
-
-.download-pct {
-  font-size: 10px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 @keyframes track-swap {
