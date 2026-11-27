@@ -88,10 +88,15 @@ pub fn DownloadsView() -> Element {
     let failed = error.is_some();
     let auto = *dl.auto.read();
     let total = state.tracks.len();
-    let visible = Rc::new(tracklist::sort_tracks(
-        tracklist::filter_tracks(&state.tracks, &query()),
-        &sort(),
-    ));
+    // Filtrar e ordenar só quando a lista, a busca ou a ordenação mudam,
+    // não a cada render da view.
+    let visible = use_memo(move || {
+        let s = dl.state.read();
+        Rc::new(tracklist::sort_tracks(
+            tracklist::filter_tracks(&s.tracks, &query()),
+            &sort(),
+        ))
+    })();
     let (v1, v2) = (visible.clone(), visible.clone());
     let q_text = query();
     let size = format_bytes(state.total_bytes);
