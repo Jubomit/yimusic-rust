@@ -10,7 +10,6 @@ logs/
 src-tauri/gen/
 sbom.json
 
-# Auditorias e planos internos: nunca versionar
-docs/AUDITORIA*
-docs/auditoria*/
-docs/PLANO-CORRECAO*
+# Documentação interna (funcionalidades, segurança, auditorias): nunca versionar
+docs/
+SECURITY.md
