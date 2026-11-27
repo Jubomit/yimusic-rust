@@ -57,6 +57,13 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                                 }
                                 nav.search.set(v);
                             },
+                            // C-09: Esc limpa a busca (o foco fica no campo).
+                            onkeydown: move |e| {
+                                if e.key() == Key::Escape && !nav.search.peek().is_empty() {
+                                    e.prevent_default();
+                                    nav.search.set(String::new());
+                                }
+                            },
                         }
                         if !search.is_empty() {
                             button { class: "search-clear-btn", r#type: "button", "aria-label": "Limpar busca", onclick: move |_| nav.search.set(String::new()),

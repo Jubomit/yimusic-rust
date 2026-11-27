@@ -40,7 +40,13 @@ fn ListenChart(played: Rc<Vec<f64>>) -> Element {
                     }
                 }
             }
-            div { class: "history-chart-bars", role: "img", "aria-label": "Faixas ouvidas por dia nos últimos {range} dias: total de {total}.",
+            // Telas-8: leitor de tela recebe a lista por dia; as barras são só visuais.
+            ul { class: "sr-only", "aria-label": "Faixas ouvidas por dia nos últimos {range} dias, total de {total}",
+                for (i, d) in series.iter().enumerate() {
+                    li { key: "sr-{i}", "{d.label}: {d.count}" }
+                }
+            }
+            div { class: "history-chart-bars", "aria-hidden": "true",
                 for (i, d) in series.into_iter().enumerate() {
                     {
                         let height = (d.count as f64 / max as f64 * 100.0).round();
