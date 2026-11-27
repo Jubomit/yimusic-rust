@@ -298,6 +298,14 @@ pub fn SettingsView() -> Element {
                                 "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
                             }
                         }
+                        // SYN-4: erro da última tentativa e mudanças ainda não enviadas.
+                        if sync_st.connected {
+                            if let Some(err) = sync_st.last_error.as_ref() {
+                                span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
+                            } else if sync_st.pending_changes > 0 {
+                                span { role: "status", "Há alterações aguardando envio." }
+                            }
+                        }
                     }
                     div { class: "st-row-control", style: "display:flex;gap:8px;flex-wrap:wrap;",
                         if sync_st.connected {
