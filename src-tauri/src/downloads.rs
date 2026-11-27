@@ -36,6 +36,33 @@ pub const PROGRESS_EVENT: &str = "downloads:progress";
 /// DAT-25-03: faixas apagadas pela cota (`{ ids, quotaGb }`), para a UI
 /// avisar e não re-baixar automaticamente.
 pub const EVICTED_EVENT: &str = "downloads:evicted";
+/// DAT-25-09: quanto tempo um áudio servido ao player fica protegido da cota.
+const SERVED_PROTECT: Duration = Duration::from_secs(600);
+
+const QUEUE_FILE: &str = "queue.json";
+/// Teto da fila restaurada (soma de vários `enqueue`, não um lote só).
+const MAX_PERSISTED_QUEUE: usize = 2_000;
+
+fn restorable_tracks(raw: &[Value], downloaded: impl Fn(&str) -> bool) -> Vec<DownloadTrack> {
+    let mut seen = std::collections::HashSet::new();
+    raw.iter()
+        .take(MAX_PERSISTED_QUEUE)
+        .filter_map(sanitize_track)
+        .filter(|t| !downloaded(&t.id) && seen.insert(t.id.clone()))
+        .collect()
+}
+
+fn recent_ids(
+    served: &std::collections::HashMap<String, Instant>,
+    now: Instant,
+    window: Duration,
+) -> Vec<String> {
+    served
+        .iter()
+        .filter(|(_, at)| now.saturating_duration_since(**at) < window)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
 const WORKER_LABEL: &str = "downloader";
 const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
 const WORKER_IDLE: Duration = Duration::from_secs(15);
@@ -297,6 +324,15 @@ pub struct Downloads {
     queue: Mutex<Vec<Job>>,
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     quota_gb: AtomicU64,
+    /// DAT-25-09: ids servidos pelo protocolo de mídia (instante do último
+    /// pedido). Áudio aberto há pouco não sai pela cota.
+    served: Mutex<std::collections::HashMap<String, Instant>>,
+    /// Serializa "foto da fila + gravação do queue.json": uma foto antiga não
+    /// sobrescreve uma mais nova.
+    queue_io: Mutex<()>,
+    /// No fechamento do app a fila já foi gravada; o worker cancelado não pode
+    /// apagar o arquivo depois.
+    queue_frozen: AtomicBool,
     wake: tokio::sync::Notify,
     http: reqwest::Client,
     cover_http: reqwest::Client,
@@ -413,6 +449,9 @@ impl Downloads {
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
+            served: Mutex::new(std::collections::HashMap::new()),
+            queue_io: Mutex::new(()),
+            queue_frozen: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
             http: build(60)?,
             cover_http: build(8)?,
@@ -604,6 +643,92 @@ impl Downloads {
         }
     }
 
+    /// DAT-25-11: a fila (o que ainda não terminou) vai para `queue.json`, para
+    /// sobreviver ao fechamento do app. Fila vazia apaga o arquivo.
+    fn persist_queue(&self) {
+        let _io = self.queue_io.lock().unwrap_or_else(|e| e.into_inner());
+        if self.queue_frozen.load(Ordering::Acquire) {
+            return;
+        }
+        self.write_queue_file();
+    }
+
+    /// Só com `queue_io` travado.
+    fn write_queue_file(&self) {
+        // O job ativo com cancelamento pedido não volta no próximo boot.
+        let cancelled = self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|(_, flag)| flag.load(Ordering::Relaxed))
+            .map(|(id, _)| id.clone());
+        let tracks: Vec<DownloadTrack> = self
+            .jobs()
+            .iter()
+            .filter(|j| cancelled.as_deref() != Some(j.track.id.as_str()))
+            .map(|j| j.track.clone())
+            .collect();
+        let path = self.lib().dir().join(QUEUE_FILE);
+        if tracks.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        match serde_json::to_vec(&tracks) {
+            Ok(body) => {
+                if let Err(e) = write_atomic(&path, &body) {
+                    tracing::warn!("downloads: fila não foi gravada: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("downloads: fila não serializou: {e}"),
+        }
+    }
+
+    /// Recoloca na fila o que estava pendente no fechamento anterior. Faixa já
+    /// baixada ou repetida é ignorada; o arquivo passa pela mesma validação
+    /// do `enqueue`.
+    fn restore_queue(&self) -> usize {
+        let path = self.lib().dir().join(QUEUE_FILE);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return 0;
+        };
+        let raw: Vec<Value> = serde_json::from_slice(&bytes).unwrap_or_default();
+        let tracks = restorable_tracks(&raw, |id| self.lib().audio_file(id).is_some());
+        let mut jobs = self.jobs();
+        let mut restored = 0;
+        for track in tracks {
+            if jobs.iter().any(|j| j.track.id == track.id) {
+                continue;
+            }
+            jobs.push(Job {
+                track,
+                status: "queued",
+                progress: 0.0,
+                received: 0,
+                expected: 0,
+                error: String::new(),
+                attempts: 0,
+                retry_at: None,
+            });
+            restored += 1;
+        }
+        restored
+    }
+
+    fn note_served(&self, id: &str) {
+        let mut served = self.served.lock().unwrap_or_else(|e| e.into_inner());
+        served.retain(|_, at| at.elapsed() < SERVED_PROTECT);
+        served.insert(id.to_owned(), Instant::now());
+    }
+
+    fn recently_served(&self) -> Vec<String> {
+        recent_ids(
+            &self.served.lock().unwrap_or_else(|e| e.into_inner()),
+            Instant::now(),
+            SERVED_PROTECT,
+        )
+    }
+
     fn quota_bytes(&self) -> u64 {
         self.quota_gb.load(Ordering::Relaxed) * GB_BYTES
     }
@@ -611,11 +736,15 @@ impl Downloads {
     fn apply_quota(&self, app: &AppHandle) {
         let playing = app.state::<Player>().now_playing();
         let active = self.active_id().unwrap_or_default();
-        let protected = [playing.as_str(), active.as_str()];
-        let protected: Vec<&str> = protected.into_iter().filter(|s| !s.is_empty()).collect();
         let quota = self.quota_bytes();
         let removed = {
             let mut lib = self.lib();
+            // Foto dos servidos sob a trava da biblioteca: o `handle_media`
+            // registra o servido na mesma seção crítica do lookup.
+            let recent = self.recently_served();
+            let mut protected: Vec<&str> = vec![playing.as_str(), active.as_str()];
+            protected.extend(recent.iter().map(String::as_str));
+            protected.retain(|s| !s.is_empty());
             let removed = lib.apply_quota(quota, &protected);
             // PFN-01: cota sem remoção não pode gerar escrita/fsync; o lote do
             // worker grava o insert pendente no momento certo.
@@ -651,6 +780,8 @@ impl Downloads {
                 continue;
             }
             let mut jobs = self.jobs();
+            // Teto da fila inteira = o que o boot restaura.
+            let full = jobs.len() >= MAX_PERSISTED_QUEUE;
             match jobs.iter_mut().find(|j| j.track.id == track.id) {
                 Some(j) if j.status == "error" => {
                     j.status = "queued";
@@ -662,6 +793,7 @@ impl Downloads {
                     added += 1;
                 }
                 Some(_) => skipped += 1,
+                None if full => skipped += 1,
                 None => {
                     jobs.push(Job {
                         track,
@@ -678,6 +810,7 @@ impl Downloads {
             }
         }
         if added > 0 {
+            self.persist_queue();
             self.emit_state(app);
             self.wake.notify_one();
         }
@@ -705,12 +838,14 @@ impl Downloads {
         } else {
             self.jobs().retain(|j| j.track.id != id);
         }
+        self.persist_queue();
         self.emit_state(app);
     }
 
     pub fn remove(&self, app: &AppHandle, id: &str) {
         self.cancel_active_if(id);
         self.jobs().retain(|j| j.track.id != id);
+        self.persist_queue();
         {
             let mut lib = self.lib();
             lib.remove(id);
@@ -724,6 +859,7 @@ impl Downloads {
 
     pub fn clear(&self, app: &AppHandle) {
         self.jobs().clear();
+        self.persist_queue();
         if let Some((_, flag)) = self
             .active
             .lock()
@@ -756,9 +892,24 @@ impl Downloads {
         }
     }
 
+    /// Fechamento do app: grava a fila como está e impede que o worker
+    /// cancelado a apague depois (`stop_worker` esvazia os jobs).
+    pub fn freeze_queue(&self) {
+        // Gravar e congelar sob a mesma trava: um `persist_queue` do worker que
+        // chegue depois vê o congelamento e não apaga o arquivo.
+        let _io = self.queue_io.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.queue_frozen.load(Ordering::Acquire) {
+            self.write_queue_file();
+        }
+        self.queue_frozen.store(true, Ordering::Release);
+    }
+
     pub fn stop_worker(&self, app: &AppHandle) {
         self.epoch.fetch_add(1, Ordering::Relaxed);
         self.jobs().clear();
+        // Logout: a fila da conta sai do disco já (no fechamento do app ela
+        // está congelada e este persist não faz nada).
+        self.persist_queue();
         if let Some((_, flag)) = self
             .active
             .lock()
@@ -824,6 +975,14 @@ impl Downloads {
                 });
             }
         }
+        {
+            let d = app.state::<Downloads>();
+            let restored = d.restore_queue();
+            if restored > 0 {
+                tracing::info!("downloads: {restored} item(ns) da fila anterior retomado(s)");
+                d.wake.notify_one();
+            }
+        }
         tauri::async_runtime::spawn(async move {
             let d = app.state::<Downloads>();
             let mut idle_since = Instant::now();
@@ -848,6 +1007,7 @@ impl Downloads {
                 };
                 if let Some(track) = next {
                     d.run_job(&app, track).await;
+                    d.persist_queue();
                     idle_since = Instant::now();
                     continue;
                 }
@@ -1424,7 +1584,15 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let Some(id) = path.strip_prefix("/audio/").filter(|id| is_video_id(id)) else {
         return plain(StatusCode::NOT_FOUND);
     };
-    let Some((file, mime)) = d.lib().audio_file(id).map(|(p, e)| (p, e.mime())) else {
+    let found = {
+        let lib = d.lib();
+        let found = lib.audio_file(id).map(|(p, e)| (p, e.mime()));
+        if found.is_some() {
+            d.note_served(id);
+        }
+        found
+    };
+    let Some((file, mime)) = found else {
         return plain(StatusCode::NOT_FOUND);
     };
     let total = std::fs::metadata(&file).map_or(0, |m| m.len());
@@ -1739,6 +1907,34 @@ pub async fn downloads_export_lyrics(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn queue_restore_skips_downloaded_duplicates_and_junk() {
+        let raw = vec![
+            json!({ "id": "aaaaaaaaaaa", "title": "A" }),
+            json!({ "id": "aaaaaaaaaaa", "title": "A de novo" }),
+            json!({ "id": "bbbbbbbbbbb", "title": "B" }),
+            json!({ "id": "../../etc", "title": "lixo" }),
+            json!("não é objeto"),
+        ];
+        let restored = restorable_tracks(&raw, |id| id == "bbbbbbbbbbb");
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].id, "aaaaaaaaaaa");
+        // O que o persist grava volta pelo mesmo caminho.
+        let saved = serde_json::to_value(&restored).unwrap();
+        let again = restorable_tracks(saved.as_array().unwrap(), |_| false);
+        assert_eq!(again, restored);
+    }
+
+    #[test]
+    fn recently_served_audio_is_protected_for_a_window() {
+        let now = Instant::now();
+        let mut served = std::collections::HashMap::new();
+        served.insert("aaaaaaaaaaa".to_owned(), now);
+        served.insert("bbbbbbbbbbb".to_owned(), now - Duration::from_secs(700));
+        let ids = recent_ids(&served, now, SERVED_PROTECT);
+        assert_eq!(ids, vec!["aaaaaaaaaaa".to_owned()]);
+    }
 
     #[test]
     fn progress_payload_has_no_tracks() {
