@@ -79,7 +79,7 @@ pub fn AccountModal() -> Element {
                         GoogleLogo { size: 18 }
                         span { "Conta do YouTube Music" }
                     }
-                    button { class: "am-close", title: "Fechar", onclick: move |_| close(),
+                    button { class: "am-close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }

@@ -26,6 +26,28 @@ fn LockWindowBar() -> Element {
     }
 }
 
+/// Etapas da purga que falharam, para o usuário saber o que apagar à mão.
+fn incomplete_purge_message(report: &serde_json::Value) -> String {
+    let steps = [
+        ("vault", "sessão salva"),
+        ("appSession", "dados do app"),
+        ("lockSettings", "PIN"),
+        ("downloads", "downloads"),
+        ("syncData", "dados de sincronização"),
+        ("logs", "logs"),
+        ("browserProfiles", "perfis de login"),
+    ];
+    let failed: Vec<&str> = steps
+        .iter()
+        .filter(|(k, _)| report.get(*k) == Some(&serde_json::Value::Bool(false)))
+        .map(|(_, label)| *label)
+        .collect();
+    format!(
+        "A purga não apagou tudo ({}). Feche o app e tente de novo; se persistir, apague a pasta de dados do YiMusic.",
+        if failed.is_empty() { "etapa desconhecida".to_owned() } else { failed.join(", ") }
+    )
+}
+
 #[component]
 pub fn LockScreen() -> Element {
     let session = use_context::<Session>();
@@ -53,6 +75,33 @@ pub fn LockScreen() -> Element {
         }
     });
 
+    // SEC-14: disponível também no bloqueio normal, sem PIN, com confirmação.
+    let purge = move |_| {
+        busy.set(true);
+        spawn(async move {
+            match bridge::invoke0::<serde_json::Value>("auth_panic_purge").await {
+                // Purga incompleta não recarrega: avisa o que sobrou.
+                Ok(report) if report.get("success") == Some(&serde_json::Value::Bool(false)) => {
+                    busy.set(false);
+                    error.set(incomplete_purge_message(&report));
+                }
+                Ok(_) => {
+                    if let Some(w) = web_sys::window() {
+                        let _ = w.location().reload();
+                    }
+                }
+                Err(e) => {
+                    busy.set(false);
+                    error.set(if e.message.is_empty() {
+                        "A purga não terminou. Feche o app e tente de novo.".into()
+                    } else {
+                        e.message
+                    });
+                }
+            }
+        });
+    };
+
     if unreadable {
         let retry = move |_| {
             busy.set(true);
@@ -64,26 +113,6 @@ pub fn LockScreen() -> Element {
                         r.error
                             .unwrap_or_else(|| "Ainda não foi possível ler.".into()),
                     );
-                }
-            });
-        };
-        let purge = move |_| {
-            busy.set(true);
-            spawn(async move {
-                match bridge::invoke0::<serde_json::Value>("auth_panic_purge").await {
-                    Ok(_) => {
-                        if let Some(w) = web_sys::window() {
-                            let _ = w.location().reload();
-                        }
-                    }
-                    Err(e) => {
-                        busy.set(false);
-                        error.set(if e.message.is_empty() {
-                            "A purga não terminou. Feche o app e tente de novo.".into()
-                        } else {
-                            e.message
-                        });
-                    }
                 }
             });
         };
@@ -118,13 +147,18 @@ pub fn LockScreen() -> Element {
     }
 
     let waiting = wait_ms() > 0.0;
-    let message = if waiting {
-        format!(
+    // O erro (por exemplo, purga incompleta) não some durante a espera.
+    let message = match (waiting, error().is_empty()) {
+        (true, true) => format!(
             "Muitas tentativas. Aguarde {} s.",
             (wait_ms() / 1000.0).ceil()
-        )
-    } else {
-        error()
+        ),
+        (true, false) => format!(
+            "{} Muitas tentativas. Aguarde {} s.",
+            error(),
+            (wait_ms() / 1000.0).ceil()
+        ),
+        (false, _) => error(),
     };
     rsx! {
         div { class: "lock-screen", role: "dialog", "aria-modal": "true", "aria-label": "App bloqueado",
@@ -181,8 +215,37 @@ pub fn LockScreen() -> Element {
                     Icon { svg: icons::UNLOCK, size: 16 }
                     span { if busy() { "Verificando..." } else { "Desbloquear" } }
                 }
+                if confirm_purge() {
+                    p { "A purga apaga a sessão salva, o PIN e os dados locais sem pedir o PIN. Você vai precisar entrar de novo." }
+                    button { r#type: "button", class: "lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
+                        span { if busy() { "Apagando..." } else { "Apagar tudo e recomeçar" } }
+                    }
+                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
+                        span { "Voltar" }
+                    }
+                } else {
+                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
+                        span { "Purga de pânico" }
+                    }
+                }
             }
             LockWindowBar {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_purge_lists_failed_steps() {
+        let report =
+            json!({ "success": false, "vault": true, "appSession": false, "lockSettings": false });
+        let msg = incomplete_purge_message(&report);
+        assert!(msg.contains("dados do app, PIN"), "{msg}");
+        assert!(
+            incomplete_purge_message(&json!({ "success": false })).contains("etapa desconhecida")
+        );
     }
 }

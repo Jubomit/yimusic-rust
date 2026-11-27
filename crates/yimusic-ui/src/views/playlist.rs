@@ -303,7 +303,10 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
         style.push_str(&format!("--hero-accent: {accent};"));
     }
     if !cover.is_empty() {
-        style.push_str(&format!("--hero-cover: url(\"{cover}\");"));
+        style.push_str(&format!(
+            "--hero-cover: {};",
+            crate::components::shared::css_image_url(&cover)
+        ));
     }
 
     let (v1, v2) = (visible.clone(), visible.clone());

@@ -19,6 +19,25 @@ pub fn is_account_valid(a: &Account) -> bool {
             || (a.email.contains('@') && a.email.contains('.') && a.email.len() >= 5))
 }
 
+/// Identidade estável da conta: o canal, ou o e-mail quando não há canal.
+fn account_key(a: &Account) -> String {
+    let channel = a.channel_id.trim();
+    if channel.is_empty() {
+        a.email.trim().to_lowercase()
+    } else {
+        channel.to_owned()
+    }
+}
+
+/// UI-25-03: `connect` com outra conta (sem "Sair" no meio) não pode herdar
+/// curtidas, histórico, busca nem a fila da conta anterior. Identidade
+/// conhecida de um lado só conta como troca, para nunca vazar dados; sem
+/// identidade nos dois lados não há como distinguir e nada é limpo (senão
+/// cada `verify` do boot apagaria os dados da própria conta).
+fn is_account_switch(prev: Option<&Account>, next: &Account) -> bool {
+    prev.is_some_and(|p| account_key(p) != account_key(next))
+}
+
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct StoredAccount {
@@ -173,6 +192,20 @@ impl Session {
             },
             ..acc
         };
+        if is_account_switch(self.account.peek().as_ref(), &acc) {
+            let mut player = self.player;
+            player.reset_playback();
+            self.data.reset();
+            cache::invalidate_all();
+            // A navegação (busca, aba, playlist, artista) também é da conta.
+            let mut nav = self.nav;
+            nav.tab.set(Tab::Home);
+            nav.mood.set("all".into());
+            nav.search.set(String::new());
+            nav.playlist.set(None);
+            nav.artist.set(None);
+            nav.artist_return.set(None);
+        }
         persist_account(&acc);
         self.account.set(Some(acc));
         self.notice.set(String::new());
@@ -188,7 +221,7 @@ impl Session {
         self.account.set(None);
         player.show_account_modal.set(false);
         player.account_ok.set(false);
-        cache::invalidate("");
+        cache::invalidate_all();
         let mut nav = self.nav;
         nav.tab.set(Tab::Home);
         nav.mood.set("all".into());
@@ -271,7 +304,7 @@ impl Session {
                 if locked {
                     s.on_locked();
                 } else {
-                    cache::invalidate("");
+                    cache::invalidate_all();
                     spawn_forever(async move {
                         s.verify().await;
                         s.sync_cloud_silent().await;
@@ -345,7 +378,7 @@ impl Session {
                     if let Some(acc) = r.account {
                         s.connect(acc);
                         s.last_sync.set("Agora mesmo".into());
-                        cache::invalidate("");
+                        cache::invalidate_all();
                         s.toasts.show("Biblioteca sincronizada", Kind::Success);
                     }
                 }
@@ -441,6 +474,42 @@ mod tests {
             email: "a@b.co".into(),
             ..ok
         }));
+    }
+
+    #[test]
+    fn account_switch_detection() {
+        let a = Account {
+            is_connected: true,
+            channel_id: "UCaaa".into(),
+            email: "a@b.co".into(),
+            ..Account::default()
+        };
+        // Primeira conexão e reconexão da mesma conta não limpam nada.
+        assert!(!is_account_switch(None, &a));
+        assert!(!is_account_switch(Some(&a), &a));
+        // Mesmo canal com nome/avatar atualizados continua a mesma conta.
+        let renamed = Account {
+            name: "Outro nome".into(),
+            ..a.clone()
+        };
+        assert!(!is_account_switch(Some(&a), &renamed));
+        // Canal diferente é outra conta.
+        let b = Account {
+            channel_id: "UCbbb".into(),
+            ..a.clone()
+        };
+        assert!(is_account_switch(Some(&a), &b));
+        // Sem canal, o e-mail decide (sem diferenciar caixa).
+        let mail = |e: &str| Account {
+            is_connected: true,
+            email: e.into(),
+            ..Account::default()
+        };
+        assert!(!is_account_switch(Some(&mail("A@b.co")), &mail("a@B.co")));
+        assert!(is_account_switch(Some(&mail("a@b.co")), &mail("c@d.co")));
+        // Identidade desconhecida de um lado conta como troca.
+        assert!(is_account_switch(Some(&mail("")), &a));
+        assert!(is_account_switch(Some(&a), &mail("")));
     }
 
     #[test]

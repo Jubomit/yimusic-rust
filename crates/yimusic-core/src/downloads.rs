@@ -588,7 +588,9 @@ impl Drop for Library {
         // PFN-01: último lote pendente não pode se perder no fechamento. Falha
         // aqui é best-effort; o áudio no disco permite reconstruir o índice.
         if self.dirty && !self.unreadable {
-            let _ = self.save();
+            if let Err(e) = self.save() {
+                tracing::error!("downloads: índice não foi gravado no fechamento: {e}");
+            }
         }
     }
 }
