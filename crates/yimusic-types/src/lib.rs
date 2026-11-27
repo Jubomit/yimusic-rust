@@ -300,23 +300,26 @@ pub fn safe_file_stem(title: &str, fallback: &str) -> String {
                     matches!((chars.next(), chars.next()), (Some(c), None) if ('1'..='9').contains(&c))
                 })
     }
-    let clean: String = title
-        .chars()
-        .map(|c| {
-            if "\\/:*?\"<>|".contains(c) || c.is_control() {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-    let mut stem: String = clean.trim().chars().take(80).collect();
-    stem = stem.trim_end_matches([' ', '.']).to_owned();
-    if stem.is_empty() || reserved(&stem) {
-        fallback.to_owned()
-    } else {
-        stem
-    }
+    let sanitize = |raw: &str| -> Option<String> {
+        let clean: String = raw
+            .chars()
+            .map(|c| {
+                if "\\/:*?\"<>|".contains(c) || c.is_control() {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let stem: String = clean.trim().chars().take(80).collect();
+        let stem = stem.trim_end_matches([' ', '.']).to_owned();
+        (!stem.is_empty() && !reserved(&stem)).then_some(stem)
+    };
+    // CORE-11: o fallback passa pela mesma limpeza; se nem ele servir, um
+    // nome fixo seguro.
+    sanitize(title)
+        .or_else(|| sanitize(fallback))
+        .unwrap_or_else(|| "yimusic".to_owned())
 }
 
 #[cfg(test)]
@@ -331,5 +334,9 @@ mod tests {
         assert_eq!(safe_file_stem("aux.txt", "id"), "id");
         assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
         assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
+        // CORE-11: fallback também é limpo; sem nada aproveitável, nome fixo.
+        assert_eq!(safe_file_stem("", "a/b:c"), "a b c");
+        assert_eq!(safe_file_stem("CON", "NUL"), "yimusic");
+        assert_eq!(safe_file_stem("", ""), "yimusic");
     }
 }
