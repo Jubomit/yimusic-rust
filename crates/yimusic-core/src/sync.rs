@@ -26,10 +26,12 @@ pub const SYNC_META_FILE: &str = "sync-meta.json";
 /// SYN-1: chave na metadata que marca um "limpar histórico" ainda não enviado.
 const HISTORY_CLEAR_KEY: &str = "__history_clear_pending";
 
-/// O histórico tinha itens e passou a vazio (ou foi removido).
+/// "Limpar histórico" de verdade: a chave tinha itens e foi removida do store
+/// (`store_remove`). Tirar o último item grava `[]` e não conta: isso não pode
+/// virar um DELETE do histórico inteiro no servidor.
 fn history_cleared(old: Option<&Value>, new: Option<&Value>) -> bool {
     let len = |v: Option<&Value>| v.and_then(Value::as_array).map_or(0, Vec::len);
-    len(old) > 0 && len(new) == 0
+    len(old) > 0 && new.is_none()
 }
 
 /// PR19-R1: curtidas/tombstones ainda não confirmados pelo servidor.
@@ -667,7 +669,10 @@ impl SyncClient {
         // SYN-1: limpar o histórico vira um DELETE /v2/history no próximo
         // sync (marca persistida na metadata), para o outro aparelho não
         // ressuscitar o que foi apagado.
-        if key == store_keys::HISTORY && history_cleared(old, new) {
+        // Só com o sync conectado: uma marca gravada offline sobrevivia ao
+        // login e apagava o histórico da próxima conta (mesmo outra) no
+        // servidor, antes do primeiro pull.
+        if key == store_keys::HISTORY && history_cleared(old, new) && self.is_connected() {
             self.set_history_clear_pending(true);
         }
         // PR19-R2: metadata local e mudança enviada usam o mesmo relógio (o do
@@ -1487,6 +1492,10 @@ impl SyncClient {
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
 
+        // SYN-1: uma marca de "limpar histórico" de antes do login não vale
+        // para a conta que vai entrar. Sai antes do token, para o laço de
+        // fundo nunca ver a conta nova com a marca velha.
+        self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.server_url = server_url;
         guard.token = token;
@@ -1571,6 +1580,10 @@ impl SyncClient {
         let user: Option<SyncUser> = body
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
+        // SYN-1: uma marca de "limpar histórico" de antes do login não vale
+        // para a conta que vai entrar. Sai antes do token, para o laço de
+        // fundo nunca ver a conta nova com a marca velha.
+        self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.server_url = server_url;
         guard.token = token;
@@ -1785,6 +1798,9 @@ impl SyncClient {
 
     pub fn logout(&self) -> Result<SyncStatus, AppError> {
         self.cancel_login();
+        // SYN-1: um "limpar histórico" não enviado não pode sobrar para a
+        // próxima conta, nem quando gravar o cofre falha.
+        self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.token.clear();
         guard.user = None;
@@ -2460,7 +2476,7 @@ mod tests {
             client.record_local_change(
                 store_keys::HISTORY,
                 Some(&json!([{ "id": "dQw4w9WgXcQ" }])),
-                Some(&json!([])),
+                None,
             );
             assert!(client.history_clear_pending());
             assert!(client.is_dirty());
@@ -2473,6 +2489,49 @@ mod tests {
         assert!(!client.history_clear_pending());
         assert!(!history_cleared(Some(&json!([])), None));
         assert!(history_cleared(Some(&json!([1])), None));
+        assert!(!history_cleared(Some(&json!([1])), Some(&json!([]))));
+    }
+
+    #[test]
+    fn history_clear_marker_needs_connection_and_a_real_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        // Desconectado: limpar o histórico não grava marca nenhuma.
+        let offline = SyncClient::open(dir.path());
+        offline.record_local_change(
+            store_keys::HISTORY,
+            Some(&json!([{ "id": "dQw4w9WgXcQ" }])),
+            None,
+        );
+        assert!(!offline.history_clear_pending());
+        drop(offline);
+        // Conectado: tirar só o último item grava `[]` e também não marca.
+        let client = connected_client(dir.path());
+        client.record_local_change(
+            store_keys::HISTORY,
+            Some(&json!([{ "id": "dQw4w9WgXcQ" }])),
+            Some(&json!([])),
+        );
+        assert!(!client.history_clear_pending());
+    }
+
+    #[test]
+    fn logout_drops_unsent_history_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = connected_client(dir.path());
+        client.record_local_change(
+            store_keys::HISTORY,
+            Some(&json!([{ "id": "dQw4w9WgXcQ" }])),
+            None,
+        );
+        assert!(client.history_clear_pending());
+        // Sem DPAPI (fora do Windows) gravar o cofre falha; a marca sai mesmo assim.
+        let _ = client.logout();
+        assert!(!client.history_clear_pending());
+        client.flush_meta();
+        drop(client);
+        // Nem depois de reabrir: a próxima conta não herda o DELETE.
+        let client = connected_client(dir.path());
+        assert!(!client.history_clear_pending());
     }
 
     #[test]
