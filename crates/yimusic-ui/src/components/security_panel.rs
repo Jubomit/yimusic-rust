@@ -105,10 +105,6 @@ pub fn SecurityPanel() -> Element {
     let m = mode();
     rsx! {
         div { class: "sp-panel",
-            div { class: "sp-title",
-                Icon { svg: icons::LOCK, size: 15 }
-                strong { "Bloqueio e privacidade" }
-            }
             label { class: "sp-row",
                 span { "Bloqueio automático" }
                 select { value: "{sec.auto_lock_minutes}", disabled: !sec.has_pin, "aria-label": "Bloqueio automático", onchange: change_auto_lock,

@@ -47,7 +47,12 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
 
     if src.is_empty() || failed || waiting {
         return rsx! {
-            div { class: "cover-fallback {class}", role: "img", "aria-label": "{alt}",
+            // Capa decorativa (alt vazio): o fallback também some do leitor de tela.
+            div {
+                class: "cover-fallback {class}",
+                role: (!alt.is_empty()).then_some("img"),
+                "aria-label": (!alt.is_empty()).then_some(alt.as_str()),
+                "aria-hidden": alt.is_empty().then_some("true"),
                 Icon { svg: icons::MUSIC, size: 24 }
             }
         };
@@ -68,7 +73,7 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
         }
     };
     rsx! {
-        img { key: "{attempt}", src: "{src}", alt: "{alt}", class: "{class}", loading: "lazy", onerror: on_error }
+        img { key: "{attempt}", src: "{src}", alt: "{alt}", class: "{class}", loading: "lazy", decoding: "async", onerror: on_error }
     }
 }
 
@@ -397,7 +402,8 @@ pub fn TrackRow(
                         "{index + 1}"
                     }
                 }
-                CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: "track-row-thumb" }
+                // Telas-10: o botão da linha já diz "Reproduzir <título>"; a capa é decorativa.
+                CoverImage { src: track.cover.clone(), alt: "", class: "track-row-thumb" }
                 div { class: "track-row-meta",
                     span {
                         class: "track-row-title",
