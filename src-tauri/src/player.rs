@@ -19,7 +19,7 @@ use yimusic_player::{
 use yimusic_types::AppError;
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
+use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -579,14 +579,6 @@ impl Player {
         } else {
             None
         }
-    }
-}
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
     }
 }
 
