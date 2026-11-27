@@ -202,6 +202,18 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     if res.content_length().is_some_and(|l| l as usize > MAX_BYTES) {
         return Err(CoverError::TooLarge);
     }
+    // CORE-06: só imagem. Página de erro/portal com 200 não vira "capa".
+    let content_type = res
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !content_type.is_empty() && !content_type.starts_with("image/") {
+        return Err(CoverError::Fetch(format!(
+            "capa não é imagem ({content_type})"
+        )));
+    }
     let mut out = Vec::new();
     while let Some(chunk) = res
         .chunk()
@@ -213,7 +225,22 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
         }
         out.extend_from_slice(&chunk);
     }
+    if !looks_like_image(&out) {
+        return Err(CoverError::Fetch(
+            "capa com conteúdo que não é imagem".into(),
+        ));
+    }
     Ok(out)
+}
+
+/// CORE-06: assinatura de JPEG, PNG, WebP ou GIF (os formatos das capas).
+pub fn looks_like_image(bytes: &[u8]) -> bool {
+    const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(&PNG)
+        || (bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
 }
 
 type CoverPair = (String, String);
@@ -326,6 +353,19 @@ impl CoverColors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_signature_check() {
+        assert!(looks_like_image(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(looks_like_image(&[
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0
+        ]));
+        assert!(looks_like_image(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(looks_like_image(b"GIF89a..."));
+        assert!(!looks_like_image(b"<html>portal</html>"));
+        assert!(!looks_like_image(b""));
+        assert!(!looks_like_image(b"RIFF\0\0\0\0WAVE"));
+    }
 
     #[test]
     fn cover_hosts() {

@@ -9,6 +9,8 @@ const LRC_MAX_CHARS: usize = 512 * 1024;
 const LRC_MAX_LINES: usize = 5000;
 const LRCLIB_MAX_BYTES: usize = 512 * 1024;
 const LRCLIB_TIMEOUT: Duration = Duration::from_secs(8);
+/// CORE-07: teto da busca inteira (get exato, get limpo e search).
+pub const LRCLIB_TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 
 static PAREN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*[(\[]([^)\]]*)[)\]]").unwrap());
 static NOISE: LazyLock<Regex> = LazyLock::new(|| {
@@ -341,13 +343,20 @@ impl Lrclib {
                 ("duration", dur.clone()),
             ],
         ];
+        // CORE-07: um prazo só para as três etapas. Etapa que estoura conta
+        // como falha, mas a letra simples já achada antes continua valendo.
+        let deadline = tokio::time::Instant::now() + LRCLIB_TOTAL_TIMEOUT;
+        let timed_out = || LrclibError::Other("tempo esgotado".into());
         let mut seen = Vec::new();
         for params in steps {
             if seen.contains(&params) {
                 continue;
             }
             seen.push(params.clone());
-            match self.call("get", &params).await {
+            let got = tokio::time::timeout_at(deadline, self.call("get", &params))
+                .await
+                .unwrap_or_else(|_| Err(timed_out()));
+            match got {
                 Ok(rec) => {
                     let rec = rec.filter(|r| lyrics_record_matches(r, title, artist, duration));
                     if let Some(hit) = consider(rec, &mut plain) {
@@ -358,16 +367,19 @@ impl Lrclib {
                 Err(e) => failure = Some(e),
             }
         }
-        let found = match self
-            .call(
+        let search = tokio::time::timeout_at(
+            deadline,
+            self.call(
                 "search",
                 &[
                     ("track_name", cleaned_title),
                     ("artist_name", cleaned_artist),
                 ],
-            )
-            .await
-        {
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err(timed_out()));
+        let found = match search {
             // A busca também passa pela conferência do CORE-05.
             Ok(Some(Value::Array(list))) => pick_lyrics_result(
                 &Value::Array(

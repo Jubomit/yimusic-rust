@@ -630,6 +630,8 @@ impl Ytm {
         let mut lrclib_failed = false;
         let mut plain_from_lrclib = None;
         if external {
+            // CORE-07: o prazo total fica dentro do `find`, que preserva a letra
+            // simples já achada se a busca estourar.
             match self.lrclib.find(title, artist, album, duration).await {
                 Ok(Some(d)) if d.synced => return self.remember_lyrics(valid_id, key, d, false),
                 Ok(other) => plain_from_lrclib = other,
