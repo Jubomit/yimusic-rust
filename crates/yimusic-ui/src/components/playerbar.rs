@@ -130,11 +130,10 @@ pub fn PlayerBar() -> Element {
                         title: if playing { "Pausar (Espaço)" } else { "Reproduzir (Espaço)" },
                         "aria-label": if playing { "Pausar" } else { "Reproduzir" },
                         onclick: move |_| player.toggle_play(),
-                        if playing {
-                            Icon { svg: icons::PAUSE, size: 22, fill: "currentColor", class: "pause-icon" }
-                        } else {
-                            Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "play-icon" }
-                        }
+                        // Os dois ícones ficam no DOM, empilhados; a classe `is-playing`
+                        // faz o crossfade via transition (interrompível em cliques rápidos).
+                        Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "pp-icon play-icon" }
+                        Icon { svg: icons::PAUSE, size: 22, fill: "currentColor", class: "pp-icon pause-icon" }
                     }
                     button { class: "ctrl-btn", title: "Próxima Faixa", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
                         Icon { svg: icons::SKIP_FORWARD, size: 20 }
