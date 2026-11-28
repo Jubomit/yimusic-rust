@@ -7361,7 +7361,7 @@ checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yimusic"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "getrandom 0.2.17",
  "reqwest 0.13.5",
@@ -7385,7 +7385,7 @@ dependencies = [
 
 [[package]]
 name = "yimusic-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -7413,7 +7413,7 @@ dependencies = [
 
 [[package]]
 name = "yimusic-player"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7421,14 +7421,14 @@ dependencies = [
 
 [[package]]
 name = "yimusic-types"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "yimusic-ui"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "dioxus",
  "js-sys",

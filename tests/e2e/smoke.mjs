@@ -86,7 +86,7 @@ check("UI montou (TitleBar, Sidebar, PlayerBar)", (await evaluate(`!!(document.q
 check("lang pt-BR", (await evaluate(`document.documentElement.lang`)) === "pt-BR");
 check("título", (await evaluate(`document.title`)) === "YiMusic", await evaluate(`document.title`));
 check("fonte carregada", await evaluate(`document.fonts.check('16px "Plus Jakarta Sans"')`));
-check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.0.0");
+check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.1.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 
 await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Configurações").click()`);
