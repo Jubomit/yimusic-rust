@@ -240,6 +240,7 @@ pub mod store_keys {
 
 pub mod events {
     pub const WINDOW_MAXIMIZED: &str = "window:maximized";
+    pub const CLOSE_REQUESTED: &str = "desktop:close-requested";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

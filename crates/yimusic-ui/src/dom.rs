@@ -354,7 +354,10 @@ impl ModalA11y {
             if top != Some(id) {
                 return;
             }
-            if element_by_id("main").is_some_and(|m| m.inert()) {
+            let Some(node) = element_by_id(dialog_id) else {
+                return;
+            };
+            if node.closest("[inert]").ok().flatten().is_some() {
                 return;
             }
             if e.key() == "Escape" {
@@ -365,9 +368,6 @@ impl ModalA11y {
             if e.key() != "Tab" {
                 return;
             }
-            let Some(node) = element_by_id(dialog_id) else {
-                return;
-            };
             let items: Vec<HtmlElement> = node
                 .query_selector_all(FOCUSABLE)
                 .map(|list| {

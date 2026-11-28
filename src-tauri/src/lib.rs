@@ -101,13 +101,14 @@ const MAIN_SHIM: &str = r#"(function () {
 })();"#;
 
 pub(crate) fn show_main(window: &WebviewWindow) {
+    let start_minimized = std::env::args().any(|a| a == desktop::START_MINIMIZED_ARG);
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
-        if std::env::args().any(|a| a == desktop::START_MINIMIZED_ARG) {
-            let _ = window.minimize();
-        } else {
-            let _ = window.set_focus();
-        }
+    }
+    if start_minimized {
+        let _ = window.minimize();
+    } else if !window.is_focused().unwrap_or(false) {
+        let _ = window.set_focus();
     }
 }
 
@@ -315,6 +316,8 @@ pub fn run() {
             desktop::desktop_notify_track,
             desktop::desktop_get_login_item,
             desktop::desktop_set_login_item,
+            desktop::window_hide_to_tray,
+            desktop::window_quit,
             sync_commands::sync_get_status,
             sync_commands::sync_set_url,
             sync_commands::sync_login_google,
@@ -338,10 +341,19 @@ pub fn run() {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<desktop::Desktop>().hide_on_close() {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    return;
+                let desktop = window.state::<desktop::Desktop>();
+                match desktop.close_policy() {
+                    desktop::ClosePolicy::Quit => {}
+                    desktop::ClosePolicy::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    desktop::ClosePolicy::Ask => {
+                        api.prevent_close();
+                        if let Err(e) = window.emit_to(MAIN_WINDOW, events::CLOSE_REQUESTED, ()) {
+                            tracing::warn!("falha ao pedir confirmação de fechamento: {e}");
+                        }
+                    }
                 }
             }
             if let WindowEvent::Resized(_) = event {
