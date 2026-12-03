@@ -1893,8 +1893,18 @@ mod tests {
                 } else {
                     slice
                 };
+                // 206 real sempre traz `Content-Range`; o cliente confere o início.
+                let content_range = if status.starts_with("206") {
+                    format!(
+                        "Content-Range: bytes {start}-{}/{}\r\n",
+                        body.len() - 1,
+                        body.len()
+                    )
+                } else {
+                    String::new()
+                };
                 let mut response = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\n{content_range}Accept-Ranges: bytes\r\nConnection: close\r\n\r\n",
                     payload.len()
                 )
                 .into_bytes();
@@ -1909,12 +1919,31 @@ mod tests {
                 response.extend_from_slice(payload);
                 let _ = stream.write_all(&response);
                 let _ = stream.flush();
+                // Fecha só depois do cliente (EOF ou timeout de leitura). Fechar
+                // logo após o `write_all` deixa filtros HTTP de antivírus no
+                // Windows (ESET/Norton) segurarem o fim da resposta no loopback
+                // e derrubarem a conexão com RST ~19 s depois, o que força uma
+                // segunda requisição e quebra a contagem dos testes.
+                let mut sink = [0u8; 1024];
+                while matches!(stream.read(&mut sink), Ok(len) if len > 0) {}
                 if n >= 3 {
                     break;
                 }
             }
         });
         format!("http://{addr}/audio")
+    }
+
+    /// Cliente para os testes que cortam a primeira resposta no meio. Com o
+    /// filtro HTTP de antivírus no Windows, o corte não chega como erro: o
+    /// filtro segura o fim da resposta e só derruba a conexão ~19 s depois.
+    /// O `read_timeout` transforma essa espera em erro rápido de leitura, e o
+    /// cliente retoma como faria após o corte.
+    fn client_for_cut_connection() -> reqwest::Client {
+        reqwest::Client::builder()
+            .read_timeout(std::time::Duration::from_millis(500))
+            .build()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -1945,7 +1974,7 @@ mod tests {
         let url = spawn_audio_server(body.clone(), true, true, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("c.part");
-        let http = reqwest::Client::new();
+        let http = client_for_cut_connection();
         let cancel = AtomicBool::new(false);
         let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
             .await
@@ -1964,7 +1993,7 @@ mod tests {
         let url = spawn_audio_server(body.clone(), true, false, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("b.part");
-        let http = reqwest::Client::new();
+        let http = client_for_cut_connection();
         let cancel = AtomicBool::new(false);
         let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
             .await
