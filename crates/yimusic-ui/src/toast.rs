@@ -16,15 +16,19 @@ fn engaged(e: &web_sys::Event, selector: &str) -> bool {
 }
 
 const DURATION: i32 = 3000;
-const MAX_TOASTS: usize = 4;
+/// Aviso com ação precisa de tempo para reagir, mas fecha sozinho: empilhado
+/// sem prazo, ele entope a tela e esconde o próximo aviso.
+const UNDO_DURATION: i32 = 15000;
+/// "Continuar de onde parou" é sugestão, não decisão sobre dados: fica menos.
+pub const RESUME_DURATION: i32 = 8000;
+const MAX_TOASTS: usize = 2;
 
-/// Erros e toasts com ação ("Desfazer") só fecham pelo botão: o usuário
-/// precisa de tempo para reagir.
-fn autoclose_ms(kind: Kind, has_action: bool) -> Option<i32> {
-    if has_action || kind == Kind::Error {
+/// Só o erro fica aberto até o usuário fechar; todo o resto tem prazo.
+fn autoclose_ms(kind: Kind, ttl: i32) -> Option<i32> {
+    if kind == Kind::Error {
         None
     } else {
-        Some(DURATION)
+        Some(ttl)
     }
 }
 
@@ -43,22 +47,21 @@ struct Item {
     message: String,
     kind: Kind,
     action: Option<(String, Action)>,
+    ttl: Option<i32>,
     armed: u32,
 }
 
-impl Item {
-    fn pinned(&self) -> bool {
-        autoclose_ms(self.kind, self.action.is_some()).is_none()
-    }
-}
-
-/// Abre espaço sem expulsar toasts fixos; se todos forem fixos, mantém todos.
+/// Teto para o que fecha sozinho. Erro nunca é despejado: um aviso de falha
+/// (sessão expirada, erro de mídia) que some sem ser lido engana o usuário, e
+/// ele fica na tela até ser fechado.
 fn make_room(list: &mut Vec<Item>, cap: usize) {
-    while list.len() >= cap {
-        let Some(at) = list.iter().position(|t| !t.pinned()) else {
+    let mut open = list.iter().filter(|t| t.kind != Kind::Error).count();
+    while open >= cap {
+        let Some(at) = list.iter().position(|t| t.kind != Kind::Error) else {
             break;
         };
         list.remove(at);
+        open -= 1;
     }
 }
 
@@ -77,7 +80,7 @@ impl Toasts {
     }
 
     pub fn show(&self, message: impl Into<String>, kind: Kind) {
-        self.push(message.into(), kind, None);
+        self.push(message.into(), kind, None, DURATION);
     }
 
     pub fn show_action(
@@ -87,13 +90,26 @@ impl Toasts {
         label: impl Into<String>,
         action: impl FnMut() + 'static,
     ) {
-        let action: Action = Rc::new(RefCell::new(action));
-        self.push(message.into(), kind, Some((label.into(), action)));
+        self.show_action_for(UNDO_DURATION, message, kind, label, action);
     }
 
-    fn push(&self, message: String, kind: Kind, action: Option<(String, Action)>) {
+    /// Igual a `show_action`, com prazo próprio e devolvendo o id para quem
+    /// precisa substituir este aviso em vez de empilhar outro.
+    pub fn show_action_for(
+        &self,
+        ttl_ms: i32,
+        message: impl Into<String>,
+        kind: Kind,
+        label: impl Into<String>,
+        action: impl FnMut() + 'static,
+    ) -> u32 {
+        let action: Action = Rc::new(RefCell::new(action));
+        self.push(message.into(), kind, Some((label.into(), action)), ttl_ms)
+    }
+
+    fn push(&self, message: String, kind: Kind, action: Option<(String, Action)>, ttl: i32) -> u32 {
         if message.is_empty() {
-            return;
+            return 0;
         }
         let mut this = *self;
         let id = *this.next_id.peek() + 1;
@@ -106,19 +122,20 @@ impl Toasts {
                 message,
                 kind,
                 action,
+                ttl: autoclose_ms(kind, ttl),
                 armed: 0,
             });
         }
         if let Some(ms) = self.delay(id) {
             this.arm(id, ms);
         }
+        id
     }
 
     /// Tempo restante até fechar; `None` quando o toast deve ficar aberto.
     fn delay(&self, id: u32) -> Option<i32> {
         let list = self.list.peek();
-        let item = list.iter().find(|t| t.id == id)?;
-        autoclose_ms(item.kind, item.action.is_some())
+        list.iter().find(|t| t.id == id)?.ttl
     }
 
     /// Invalida o timer pendente: pausa enquanto o mouse ou o foco estão nele.
@@ -151,7 +168,7 @@ impl Toasts {
         });
     }
 
-    fn dismiss(&self, id: u32) {
+    pub fn dismiss(&self, id: u32) {
         let mut this = *self;
         this.list.write().retain(|t| t.id != id);
     }
@@ -243,45 +260,79 @@ mod tests {
     use super::*;
 
     #[test]
-    fn errors_and_actions_never_autoclose() {
-        assert_eq!(autoclose_ms(Kind::Error, false), None);
-        assert_eq!(autoclose_ms(Kind::Error, true), None);
-        assert_eq!(autoclose_ms(Kind::Success, true), None);
-        assert_eq!(autoclose_ms(Kind::Info, true), None);
-        assert_eq!(autoclose_ms(Kind::Success, false), Some(DURATION));
-        assert_eq!(autoclose_ms(Kind::Info, false), Some(DURATION));
+    fn only_errors_never_autoclose() {
+        assert_eq!(autoclose_ms(Kind::Error, DURATION), None);
+        assert_eq!(autoclose_ms(Kind::Error, UNDO_DURATION), None);
+        assert_eq!(
+            autoclose_ms(Kind::Info, RESUME_DURATION),
+            Some(RESUME_DURATION)
+        );
+        assert_eq!(
+            autoclose_ms(Kind::Success, UNDO_DURATION),
+            Some(UNDO_DURATION)
+        );
+        assert_eq!(autoclose_ms(Kind::Info, DURATION), Some(DURATION));
+        assert!(
+            RESUME_DURATION < UNDO_DURATION,
+            "sugestão de continuar sai antes do Desfazer"
+        );
     }
 
     fn item(id: u32, kind: Kind, action: Option<(String, Action)>) -> Item {
+        let ttl = autoclose_ms(
+            kind,
+            if action.is_some() {
+                UNDO_DURATION
+            } else {
+                DURATION
+            },
+        );
         Item {
             id,
             message: "x".into(),
             kind,
             action,
+            ttl,
             armed: 0,
         }
     }
 
-    #[test]
-    fn pinned_toasts_are_not_evicted() {
+    fn undo() -> Option<(String, Action)> {
         let undo: Action = Rc::new(RefCell::new(|| {}));
+        Some(("Desfazer".into(), undo))
+    }
+
+    #[test]
+    fn cap_counts_only_toasts_that_close() {
         let mut list: Vec<Item> = (0..MAX_TOASTS)
-            .map(|i| {
-                item(
-                    i as u32,
-                    Kind::Info,
-                    Some(("Desfazer".into(), undo.clone())),
-                )
-            })
+            .map(|i| item(i as u32, Kind::Info, undo()))
             .collect();
         make_room(&mut list, MAX_TOASTS);
-        assert_eq!(list.len(), MAX_TOASTS, "todos fixos: nenhum é removido");
+        assert_eq!(
+            list.len(),
+            MAX_TOASTS - 1,
+            "abre espaço despejando o mais antigo"
+        );
         list.push(item(99, Kind::Info, None));
+        assert!(list.iter().all(|t| t.id != 0), "o mais antigo saiu");
+        assert!(list.iter().any(|t| t.id == 99), "o novo entrou");
+    }
+
+    #[test]
+    fn errors_are_never_evicted() {
+        let mut list = vec![
+            item(0, Kind::Error, None),
+            item(1, Kind::Error, None),
+            item(2, Kind::Info, None),
+            item(3, Kind::Info, undo()),
+        ];
         make_room(&mut list, MAX_TOASTS);
-        assert_eq!(list.len(), MAX_TOASTS);
+        assert_eq!(list.len(), MAX_TOASTS + 1, "erro fica, mesmo acima do teto");
+        assert_eq!(list.iter().filter(|t| t.kind == Kind::Error).count(), 2);
+        assert!(list.iter().all(|t| t.id != 2), "sai o aviso mais antigo");
         assert!(
-            list.iter().all(|t| t.pinned()),
-            "o novo toast simples sai antes de um Desfazer"
+            list.iter().any(|t| t.id == 3),
+            "o Desfazer continua na tela"
         );
     }
 }

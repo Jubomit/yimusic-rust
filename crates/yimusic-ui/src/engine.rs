@@ -8,7 +8,7 @@ use yimusic_types::{store_keys, RelatedData, StoreSetArgs, Track};
 
 use crate::bridge;
 use crate::state::{format_time, Player, QueueResult, Repeat};
-use crate::toast::Kind;
+use crate::toast::{Kind, RESUME_DURATION};
 
 const MAX_SAVED_QUEUE: usize = 100;
 
@@ -26,6 +26,9 @@ pub struct Refs {
     preloaded_id: String,
     last_played: Option<(String, f64)>,
     restored: Option<(String, f64)>,
+    /// Id do aviso "Continuar de onde parou" na tela: o próximo substitui o
+    /// anterior em vez de empilhar.
+    resume_toast: Option<u32>,
     /// PLAYER-A8: última sessão gravada; igual à nova, não grava (sem fsync
     /// a cada 5 s com o player pausado).
     last_session: Option<Value>,
@@ -713,7 +716,11 @@ impl Player {
             self.data.record_play(&track, left);
             if resume_at > 0.0 {
                 let mut this = *self;
-                self.toasts.show_action(
+                if let Some(previous) = self.refs().resume_toast.take() {
+                    self.toasts.dismiss(previous);
+                }
+                let id = self.toasts.show_action_for(
+                    RESUME_DURATION,
                     format!(
                         "Continuar \"{}\" de onde parou ({})?",
                         track.title,
@@ -723,6 +730,7 @@ impl Player {
                     "Continuar",
                     move || this.seek_to(resume_at),
                 );
+                self.refs().resume_toast = Some(id);
             }
         }
         if self.refs.peek().preloaded_id == track.id {
