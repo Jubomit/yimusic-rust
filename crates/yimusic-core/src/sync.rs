@@ -345,8 +345,11 @@ impl SyncClient {
         let meta_path = data_dir.join(SYNC_META_FILE);
         let secret = load_secret(&vault_path);
         let meta = load_meta(&meta_path);
+        // Sem redirects: um 307/308 reenviaria o corpo (email/senha, token)
+        // para outro destino, inclusive http.
         let http = reqwest::Client::builder()
             .timeout(HTTP_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
         let client = Self {
