@@ -4,8 +4,10 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { silence } from "./audio.mjs";
 
 const [exe, base, legacyDir] = process.argv.slice(2);
+silence(base);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, extra = "") => {

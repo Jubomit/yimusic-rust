@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { silence } from "./audio.mjs";
 
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
 const PORT = 9345;
@@ -14,6 +15,7 @@ const check = (name, ok, extra = "") => {
   console.log(results.at(-1));
 };
 
+silence(dataDir);
 const child = spawn(exe, [], {
   env: { ...process.env, YIMUSIC_DATA_DIR: dataDir, YIMUSIC_LEGACY_DIR: legacyDir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
   stdio: "ignore"
