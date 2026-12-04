@@ -17,7 +17,7 @@ const check = (name, ok, extra = "") => {
 };
 
 async function launch(dataDir, port, { legacy = true } = {}) {
-  const env = { ...process.env, YIMUSIC_DATA_DIR: dataDir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, YIMUSIC_TEST_NO_REVOKE: "1" };
+  const env = { ...process.env, YIMUSIC_DATA_DIR: dataDir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, YIMUSIC_MAIN_DEBUG_PORT: String(port), YIMUSIC_TEST_NO_REVOKE: "1" };
   if (legacy) env.YIMUSIC_LEGACY_DIR = legacyDir;
   else delete env.YIMUSIC_LEGACY_DIR;
   const child = spawn(exe, [], { env, stdio: "ignore" });

@@ -126,6 +126,9 @@ check("chips de humor só na Início", (await evaluate(`document.querySelectorAl
 
 check("sem erros no console", consoleErrors.length === 0, consoleErrors.join(" | "));
 await evaluate(`document.querySelector(".win-close").click()`);
+await sleep(800);
+// Desde o 2.1.0 o X pergunta (bandeja, fechar ou cancelar) com a bandeja ativa.
+await evaluate(`[...document.querySelectorAll("#close-confirm-dialog button")].find(b => b.textContent.trim().startsWith("Fechar o YiMusic"))?.click()`);
 await sleep(2000);
 check("fechar encerra o processo", child.exitCode !== null, `exitCode=${child.exitCode}`);
 if (child.exitCode === null) child.kill();

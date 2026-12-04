@@ -62,7 +62,7 @@ async function launch(dataDir, port, playerPort) {
     YIMUSIC_LEGACY_DIR: legacyDir,
     YIMUSIC_TEST_NO_REVOKE: "1",
     YIMUSIC_PLAYER_DEBUG_PORT: String(playerPort),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, YIMUSIC_MAIN_DEBUG_PORT: String(port)
   };
   const child = spawn(exe, [], { env, stdio: "ignore" });
   const t = await findTarget(port, (x) => x.type === "page" && x.url.includes("tauri"));
