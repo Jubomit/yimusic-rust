@@ -18,6 +18,8 @@ export function silence(dataDir) {
     ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, "-DataDir", dataDir],
     { stdio: "ignore", windowsHide: true }
   );
+  // Sem PowerShell ou script, o E2E segue com som: silêncio é conforto, não teste.
+  child.on("error", () => {});
   child.unref();
   const stop = () => {
     try {
