@@ -446,11 +446,7 @@ impl Vault {
                 // O cofre antigo não pode continuar legível por DPAPI depois
                 // que a sessão foi importada. Falha aqui é reportada, mas não
                 // invalida a sessão já gravada.
-                for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
-                    if let Err(e) = shred_file(&legacy_dir.join(name)) {
-                        tracing::warn!("falha ao apagar credencial legada {name}: {e}");
-                    }
-                }
+                self.shred_imported_electron(legacy_dir);
                 tracing::info!("sessão do app Electron importada para o cofre");
                 Some(session)
             }
@@ -475,13 +471,37 @@ impl Vault {
         self.save_with_key(&session, key)?;
         // O cofre antigo não pode continuar legível por DPAPI depois que o
         // envelope com PIN foi criado.
+        self.shred_imported_electron(legacy_dir);
+        tracing::info!("sessão do app Electron importada e selada com o PIN");
+        Ok(Some(session))
+    }
+
+    /// Apaga o cofre Electron importado só quando ele mora na pasta deste
+    /// cofre (o release usa a mesma pasta do app Electron). Uma pasta legada
+    /// externa (debug/E2E com `YIMUSIC_LEGACY_DIR`) é de outro app e só é
+    /// lida: apagar ali derrubava a sessão do app instalado. O marcador de
+    /// migração já impede reimportar depois de um `clear`.
+    fn shred_imported_electron(&self, legacy_dir: &Path) {
+        let own = self
+            .path
+            .parent()
+            .is_some_and(|dir| same_dir(dir, legacy_dir));
+        if !own {
+            tracing::info!("cofre do app Electron em pasta externa: mantido intacto");
+            return;
+        }
         for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
             if let Err(e) = shred_file(&legacy_dir.join(name)) {
                 tracing::warn!("falha ao apagar credencial legada {name}: {e}");
             }
         }
-        tracing::info!("sessão do app Electron importada e selada com o PIN");
-        Ok(Some(session))
+    }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 
@@ -707,6 +727,40 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn legacy_import_shreds_only_its_own_folder() {
+        // Release: o app Electron e o novo dividem a pasta; o cofre antigo some.
+        let shared = tempfile::tempdir().unwrap();
+        write_electron_fixture(shared.path());
+        let vault = Vault::new(shared.path());
+        assert!(vault.migrate_from_electron(shared.path()).is_some());
+        assert!(!shared.path().join(ELECTRON_VAULT_FILE).exists());
+        assert!(!shared.path().join(ELECTRON_LOCAL_STATE).exists());
+
+        // Debug/E2E: pasta legada de outro app (o instalado) fica intacta.
+        let data = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        write_electron_fixture(external.path());
+        let before = fs::read(external.path().join(ELECTRON_VAULT_FILE)).unwrap();
+        assert!(Vault::new(data.path())
+            .migrate_from_electron(external.path())
+            .is_some());
+        assert_eq!(
+            fs::read(external.path().join(ELECTRON_VAULT_FILE)).unwrap(),
+            before
+        );
+        assert!(external.path().join(ELECTRON_LOCAL_STATE).exists());
+
+        let shared_pin = tempfile::tempdir().unwrap();
+        write_electron_fixture(shared_pin.path());
+        Vault::new(shared_pin.path())
+            .migrate_from_electron_with_key(shared_pin.path(), &[5u8; 32])
+            .unwrap()
+            .unwrap();
+        assert!(!shared_pin.path().join(ELECTRON_VAULT_FILE).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn legacy_migration_with_pin_imports_after_unlock() {
         let data = tempfile::tempdir().unwrap();
         let legacy = tempfile::tempdir().unwrap();
@@ -718,8 +772,9 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(session.cookie(), Some("SAPISID=abc; SID=1"));
-        assert!(!legacy.path().join(ELECTRON_VAULT_FILE).exists());
-        assert!(!legacy.path().join(ELECTRON_LOCAL_STATE).exists());
+        // Pasta legada externa (debug/E2E): só lida, nunca apagada.
+        assert!(legacy.path().join(ELECTRON_VAULT_FILE).exists());
+        assert!(legacy.path().join(ELECTRON_LOCAL_STATE).exists());
         assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
         assert_eq!(
             vault.load_with_key(&key).unwrap().unwrap().cookie(),
