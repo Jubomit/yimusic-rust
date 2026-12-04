@@ -447,11 +447,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 92%, transparent);
 }
 
+.search-suggestions-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* Largura fixa: os rótulos alinham as duas fileiras de chips. */
 .search-row-label {
+  flex: 0 0 auto;
+  width: 84px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -459,6 +469,9 @@
 }
 
 .search-tag-chip {
+  /* Chip nunca encolhe nem quebra o texto: em tela estreita a fileira rola. */
+  flex: 0 0 auto;
+  white-space: nowrap;
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
   color: var(--text-secondary);
@@ -471,6 +484,35 @@
 
 .search-tag-chip:hover {
   background: var(--ov-12);
+  color: var(--c-white);
+}
+
+/* Sugestão é atalho, não filtro: sem preenchimento, para não competir
+   com os chips de histórico. */
+.search-suggestions-row.secondary .search-tag-chip {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  padding-inline: 8px;
+}
+
+.search-suggestions-row.secondary .search-tag-chip:hover {
+  background: var(--ov-08);
+  color: var(--c-white);
+}
+
+.search-tag-chip.search-chip-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.search-tag-chip.search-chip-clear:hover {
+  background: var(--ov-08);
   color: var(--c-white);
 }
 
@@ -579,17 +621,49 @@
   box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--c-white);
 }
 
+/* Tipo de resultado é navegação: texto com sublinhado, sem pill, para não
+   ser confundido com os chips de histórico e sugestão. */
 .search-tabs {
   display: flex;
-  gap: 8px;
+  gap: 22px;
   margin-bottom: 20px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border-glass);
+}
+
+.search-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.search-tabs .search-tag-chip {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 10px 0 12px;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+
+.search-tabs .search-tag-chip:hover {
+  background: none;
+  color: var(--c-white);
 }
 
 .search-tag-chip.active {
   background: var(--accent-tint);
   border-color: var(--accent-border);
   color: var(--c-white);
+}
+
+.search-tabs .search-tag-chip.active {
+  background: none;
+  border-color: transparent;
+  color: var(--c-white);
+  box-shadow: inset 0 -2px 0 var(--accent-red);
 }
 
 .detail-duplicates {
