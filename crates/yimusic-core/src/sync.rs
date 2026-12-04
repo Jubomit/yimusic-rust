@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use aes_gcm::aead::{Aead, Payload};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -15,6 +17,7 @@ use yimusic_types::{
     store_keys, AppError, PlaylistCard, PlaylistData, SyncOutcome, SyncStatus, SyncUser, Track,
     SYNC_STATE_KEYS,
 };
+use zeroize::Zeroizing;
 
 use crate::security::open_external;
 use crate::storage::Store;
@@ -113,11 +116,21 @@ async fn limited_json(res: reqwest::Response) -> Result<Value, AppError> {
         .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))
 }
 
+const SYNC_TOKEN_AAD: &[u8] = b"YiMusic sync token v1";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct SealedToken {
+    nonce: String,
+    ciphertext: String,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct StoredSyncSecret {
     server_url: String,
     token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sealed_token: Option<SealedToken>,
     user: Option<SyncUser>,
     last_sync_at: Option<f64>,
 }
@@ -126,9 +139,49 @@ impl std::fmt::Debug for StoredSyncSecret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StoredSyncSecret")
             .field("server_url", &self.server_url)
-            .field("has_token", &(!self.token.is_empty()))
+            .field(
+                "has_token",
+                &(!self.token.is_empty() || self.sealed_token.is_some()),
+            )
             .finish()
     }
+}
+
+fn seal_sync_token(token: &str, key: &[u8; 32]) -> Option<SealedToken> {
+    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+    let mut nonce = [0u8; 12];
+    getrandom::getrandom(&mut nonce).ok()?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: token.as_bytes(),
+                aad: SYNC_TOKEN_AAD,
+            },
+        )
+        .ok()?;
+    let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    Some(SealedToken {
+        nonce: enc.encode(nonce),
+        ciphertext: enc.encode(ciphertext),
+    })
+}
+
+fn open_sync_token(sealed: &SealedToken, key: &[u8; 32]) -> Option<Zeroizing<String>> {
+    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+    let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let nonce: [u8; 12] = enc.decode(&sealed.nonce).ok()?.try_into().ok()?;
+    let ciphertext = enc.decode(&sealed.ciphertext).ok()?;
+    let plain = cipher
+        .decrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: &ciphertext,
+                aad: SYNC_TOKEN_AAD,
+            },
+        )
+        .ok()?;
+    String::from_utf8(plain).ok().map(Zeroizing::new)
 }
 
 #[derive(Default, Clone)]
@@ -142,6 +195,9 @@ pub struct SyncClient {
     meta_path: PathBuf,
     http: reqwest::Client,
     secret: Mutex<StoredSyncSecret>,
+    /// Chave do cofre quando há PIN. Presente só com o app destravado; o token
+    /// em disco fica em `sealed_token`.
+    pin_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     meta: Arc<Mutex<HashMap<String, i64>>>,
     /// PFN-03: `store_set`/volume só marca o meta como sujo; um worker grava
     /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
@@ -345,8 +401,11 @@ impl SyncClient {
         let meta_path = data_dir.join(SYNC_META_FILE);
         let secret = load_secret(&vault_path);
         let meta = load_meta(&meta_path);
+        // Sem redirects: um 307/308 reenviaria o corpo (email/senha, token)
+        // para outro destino, inclusive http.
         let http = reqwest::Client::builder()
             .timeout(HTTP_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
         let client = Self {
@@ -354,6 +413,7 @@ impl SyncClient {
             meta_path,
             http,
             secret: Mutex::new(secret),
+            pin_key: Mutex::new(None),
             meta: Arc::new(Mutex::new(meta)),
             meta_dirty: Arc::new(AtomicBool::new(false)),
             meta_schedule: Arc::new(Mutex::new(false)),
@@ -377,6 +437,84 @@ impl SyncClient {
             client.mark_mutated();
         }
         client
+    }
+
+    fn persist_secret(&self, secret: &StoredSyncSecret) -> Result<(), AppError> {
+        let mut disk = secret.clone();
+        if let Some(key) = self
+            .pin_key
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            if !disk.token.is_empty() {
+                disk.sealed_token = seal_sync_token(&disk.token, key);
+                disk.token.clear();
+            }
+        } else {
+            disk.sealed_token = None;
+        }
+        save_secret(&self.vault_path, &disk)
+    }
+
+    /// Recebe a chave do cofre depois do unlock. Com token selado, decifra e
+    /// passa a usá-lo; sem PIN, apenas guarda a chave.
+    pub fn unlock_with_key(&self, key: &[u8; 32]) -> Result<(), AppError> {
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = Some(Zeroizing::new(*key));
+        if guard.token.is_empty() {
+            if let Some(sealed) = guard.sealed_token.as_ref() {
+                guard.token = open_sync_token(sealed, key)
+                    .ok_or_else(|| {
+                        AppError::new(
+                            "sync_auth",
+                            "Não foi possível abrir o token de sincronização.",
+                        )
+                    })?
+                    .to_string();
+            }
+        }
+        self.persist_secret(&guard)
+    }
+
+    /// Bloqueia o token em memória; o arquivo continua com `sealed_token`.
+    pub fn lock_token(&self) {
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        let key = self
+            .pin_key
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|k| **k);
+        if let Some(key) = key {
+            if !guard.token.is_empty() {
+                guard.sealed_token = seal_sync_token(&guard.token, &key);
+                if let Err(e) = self.persist_secret(&guard) {
+                    tracing::warn!("sync: token não pôde ser selado no bloqueio: {e}");
+                    // Não deixar um token em claro no disco após o bloqueio.
+                    let _ = shred_file(&self.vault_path);
+                }
+            }
+            guard.token.clear();
+            *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    /// Remove o PIN: reabre o token selado com a chave e o grava só com DPAPI.
+    pub fn remove_pin_key(&self, key: &[u8; 32]) -> Result<(), AppError> {
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.token.is_empty() {
+            if let Some(sealed) = guard.sealed_token.as_ref() {
+                guard.token = open_sync_token(sealed, key)
+                    .ok_or_else(|| {
+                        AppError::new("sync_auth", "Token de sincronização ilegível sem o PIN.")
+                    })?
+                    .to_string();
+            }
+        }
+        guard.sealed_token = None;
+        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.persist_secret(&guard)
     }
 
     fn history_clear_pending(&self) -> bool {
@@ -435,29 +573,33 @@ impl SyncClient {
         self.meta_path.with_file_name(SYNC_PENDING_FILE)
     }
 
-    /// PR19-R1: curtidas e tombstones ainda não confirmados vão para o disco a
-    /// cada mudança e saem só depois do 2xx (`ack_pending`). Antes ficavam só
-    /// em memória e se perdiam ao fechar o app antes do sync.
+    /// PR19-R1: curtidas, snapshots e tombstones de playlist ainda não
+    /// confirmados vão para o disco a cada mudança e saem só depois do 2xx
+    /// (`ack_pending`). Antes ficavam só em memória e se perdiam ao fechar o
+    /// app antes do sync.
     fn save_pending_likes(&self) {
         let _io = self.pending_io.lock().unwrap_or_else(|e| e.into_inner());
-        let likes = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .liked_tracks
-            .clone();
+        let (likes, playlists) = {
+            let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            (pending.liked_tracks.clone(), pending.playlists.clone())
+        };
         let path = self.pending_path();
-        if likes.is_empty() {
+        if likes.is_empty() && playlists.is_empty() {
             let _ = fs::remove_file(&path);
             return;
         }
-        match serde_json::to_vec(&likes) {
+        let body = json!({
+            "version": 2,
+            "liked_tracks": likes,
+            "playlists": playlists,
+        });
+        match serde_json::to_vec(&body) {
             Ok(body) => {
                 if let Err(e) = write_atomic(&path, &body) {
-                    tracing::warn!("sync: curtidas pendentes não foram gravadas: {e}");
+                    tracing::warn!("sync: pendências não foram gravadas: {e}");
                 }
             }
-            Err(e) => tracing::warn!("sync: curtidas pendentes não serializaram: {e}"),
+            Err(e) => tracing::warn!("sync: pendências não serializaram: {e}"),
         }
     }
 
@@ -465,31 +607,58 @@ impl SyncClient {
         let Ok(bytes) = fs::read(self.pending_path()) else {
             return;
         };
-        let saved: HashMap<String, Value> = serde_json::from_slice(&bytes).unwrap_or_default();
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            return;
+        };
+        let (saved, playlists) = if value.get("version").and_then(Value::as_u64) == Some(2) {
+            (
+                serde_json::from_value::<HashMap<String, Value>>(
+                    value
+                        .get("liked_tracks")
+                        .cloned()
+                        .unwrap_or_else(|| json!({})),
+                )
+                .unwrap_or_default(),
+                serde_json::from_value::<HashMap<String, Value>>(
+                    value.get("playlists").cloned().unwrap_or_else(|| json!({})),
+                )
+                .unwrap_or_default(),
+            )
+        } else {
+            // Formato antigo: mapa de curtidas/tombstones, sem playlists.
+            (
+                serde_json::from_value::<HashMap<String, Value>>(value).unwrap_or_default(),
+                HashMap::new(),
+            )
+        };
         let valid: HashMap<String, Value> = saved
             .into_iter()
             // Sem teto aqui: o limite vale por lote no envio; descartar na
             // restauração perderia tombstones ainda não confirmados.
             .filter(|(id, v)| is_video_id(id) && v.is_object())
             .collect();
-        if valid.is_empty() {
+        let valid_playlists: HashMap<String, Value> = playlists
+            .into_iter()
+            .filter(|(id, v)| !id.is_empty() && v.is_object())
+            .collect();
+        if valid.is_empty() && valid_playlists.is_empty() {
             return;
         }
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .liked_tracks
-            .extend(valid);
+        {
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            pending.liked_tracks.extend(valid);
+            pending.playlists.extend(valid_playlists);
+        }
         self.mark_mutated();
     }
 
     fn forget_pending_likes(&self) {
         let _io = self.pending_io.lock().unwrap_or_else(|e| e.into_inner());
-        self.pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .liked_tracks
-            .clear();
+        {
+            let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            pending.liked_tracks.clear();
+            pending.playlists.clear();
+        }
         let _ = fs::remove_file(self.pending_path());
     }
 
@@ -593,9 +762,10 @@ impl SyncClient {
         if guard.server_url != normalized {
             guard.server_url = normalized;
             guard.token.clear();
+            guard.sealed_token = None;
             guard.user = None;
             guard.last_sync_at = None;
-            save_secret(&self.vault_path, &guard)?;
+            self.persist_secret(&guard)?;
         }
         drop(guard);
         Ok(self.status())
@@ -913,6 +1083,7 @@ impl SyncClient {
         drop(epochs);
         if forced {
             self.mark_mutated();
+            self.save_pending_likes();
         }
         true
     }
@@ -940,6 +1111,7 @@ impl SyncClient {
                 }
                 drop(p);
                 self.mark_mutated();
+                self.save_pending_likes();
             }
             None => {
                 drop(p);
@@ -1007,7 +1179,9 @@ impl SyncClient {
                 "updatedAt": now
             }),
         );
+        drop(p);
         self.mark_mutated();
+        self.save_pending_likes();
     }
 
     fn build_push_payload(
@@ -1500,7 +1674,7 @@ impl SyncClient {
         guard.server_url = server_url;
         guard.token = token;
         guard.user = user;
-        save_secret(&self.vault_path, &guard)?;
+        self.persist_secret(&guard)?;
         drop(guard);
         self.mark_mutated();
         Ok(self.status())
@@ -1589,7 +1763,7 @@ impl SyncClient {
         guard.token = token;
         guard.user = user;
         guard.last_sync_at = None;
-        save_secret(&self.vault_path, &guard)?;
+        self.persist_secret(&guard)?;
         drop(guard);
         self.mark_mutated();
         Ok(self.status())
@@ -1786,14 +1960,22 @@ impl SyncClient {
     fn save_last_sync(&self) {
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.last_sync_at = Some(now_ms() as f64);
-        let _ = save_secret(&self.vault_path, &guard);
+        if let Err(e) = self.persist_secret(&guard) {
+            tracing::warn!("sync: horário da última sincronização não foi gravado: {e}");
+        }
     }
 
     fn clear_token(&self) {
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.token.clear();
+        guard.sealed_token = None;
         guard.user = None;
-        let _ = save_secret(&self.vault_path, &guard);
+        if let Err(e) = self.persist_secret(&guard) {
+            tracing::warn!("sync: token não pôde ser regravado; apagando cofre: {e}");
+            if let Err(e) = shred_file(&self.vault_path) {
+                tracing::error!("sync: cofre de sync não pôde ser apagado: {e}");
+            }
+        }
     }
 
     pub fn logout(&self) -> Result<SyncStatus, AppError> {
@@ -1803,14 +1985,18 @@ impl SyncClient {
         self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.token.clear();
+        guard.sealed_token = None;
         guard.user = None;
         guard.last_sync_at = None;
         if guard.server_url.is_empty() {
             let _ = shred_file(&self.vault_path);
-        } else {
-            save_secret(&self.vault_path, &guard)?;
+        } else if let Err(e) = self.persist_secret(&guard) {
+            tracing::warn!("sync: logout não pôde regravar o cofre; apagando: {e}");
+            let _ = shred_file(&self.vault_path);
+            return Err(e);
         }
         drop(guard);
+        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.forget_pending_likes();
         self.reset_dirty();
         Ok(self.status())
@@ -1819,6 +2005,7 @@ impl SyncClient {
     pub fn wipe(&self) -> bool {
         self.cancel_login();
         *self.secret.lock().unwrap_or_else(|e| e.into_inner()) = StoredSyncSecret::default();
+        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.forget_pending_likes();
         self.reset_dirty();
@@ -2580,6 +2767,21 @@ mod tests {
     }
 
     #[test]
+    fn pending_playlist_delete_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let client = connected_client(dir.path());
+            client.record_playlist_deleted("PL12345678901234567890123456789012");
+        }
+        let client = connected_client(dir.path());
+        let pending = client.pending.lock().unwrap();
+        assert_eq!(
+            pending.playlists["PL12345678901234567890123456789012"]["deleted"],
+            true
+        );
+    }
+
+    #[test]
     fn local_like_metadata_uses_server_clock() {
         let dir = tempfile::tempdir().unwrap();
         let client = connected_client(dir.path());
@@ -2765,12 +2967,42 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn sync_token_is_sealed_by_pin_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = [7u8; 32];
+        let client = SyncClient::open(dir.path());
+        {
+            let mut secret = client.secret.lock().unwrap();
+            secret.server_url = "https://sync.example.com".into();
+            secret.token = "jwt-secreto".into();
+            client.persist_secret(&secret).unwrap();
+        }
+        client.unlock_with_key(&key).unwrap();
+        let reopened = SyncClient::open(dir.path());
+        assert!(!reopened.is_connected(), "token selado não abre sem PIN");
+        reopened.unlock_with_key(&key).unwrap();
+        assert_eq!(
+            reopened.secret.lock().unwrap().token.as_str(),
+            "jwt-secreto"
+        );
+        reopened.lock_token();
+        assert!(!reopened.is_connected());
+        reopened.unlock_with_key(&key).unwrap();
+        assert!(reopened.is_connected());
+        reopened.remove_pin_key(&key).unwrap();
+        let legacy = SyncClient::open(dir.path());
+        assert!(legacy.is_connected(), "sem PIN, token fica em DPAPI");
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn sync_vault_dpapi_roundtrip_and_wipe() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SYNC_VAULT_FILE);
         let secret = StoredSyncSecret {
             server_url: "https://sync.example.com".into(),
             token: "jwt-secreto".into(),
+            sealed_token: None,
             user: Some(SyncUser {
                 id: 1,
                 google_sub: "sub-1".into(),

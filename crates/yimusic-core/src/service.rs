@@ -121,10 +121,11 @@ impl PageCache {
     }
 
     fn set_home(&self, epoch: u64, value: HomeData) {
+        let mut slot = self.home.lock().unwrap_or_else(|e| e.into_inner());
         if epoch != self.epoch() {
             return;
         }
-        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = Some(PageSlot {
+        *slot = Some(PageSlot {
             at: Instant::now(),
             value,
         });
@@ -142,10 +143,11 @@ impl PageCache {
     }
 
     fn set_library(&self, epoch: u64, value: LibraryData) {
+        let mut slot = self.library.lock().unwrap_or_else(|e| e.into_inner());
         if epoch != self.epoch() {
             return;
         }
-        *self.library.lock().unwrap_or_else(|e| e.into_inner()) = Some(PageSlot {
+        *slot = Some(PageSlot {
             at: Instant::now(),
             value,
         });
@@ -163,10 +165,10 @@ impl PageCache {
     }
 
     fn set_playlist(&self, epoch: u64, key: String, value: PlaylistData) {
+        let mut cache = self.playlists.lock().unwrap_or_else(|e| e.into_inner());
         if epoch != self.epoch() {
             return;
         }
-        let mut cache = self.playlists.lock().unwrap_or_else(|e| e.into_inner());
         if cache.len() > PAGE_LOCKS_MAX {
             cache.retain(|_, slot| slot.at.elapsed() < PAGE_TTL * 10);
         }
@@ -371,6 +373,13 @@ impl Ytm {
             }
             VaultKind::PinProtected => {}
             VaultKind::Missing => {}
+        }
+        // O arquivo DPAPI antigo não pode sobreviver à criação do envelope com
+        // PIN; sem isto o cookie continua legível sem o PIN.
+        if !self.vault.shred_sibling_electron_credentials() {
+            return Err(VaultError::Io(std::io::Error::other(
+                "não foi possível remover as credenciais legadas; PIN não aplicado",
+            )));
         }
         Ok(())
     }

@@ -812,33 +812,60 @@ impl Lock {
     }
 
     pub fn wipe(&mut self) -> bool {
-        self.settings = LockSettings::default();
-        self.unreadable = false;
-        self.locked = false;
-        self.vault_key = None;
         let mut ok = true;
         let dir = self
             .path
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        crate::migration::mark_done(&dir);
         if let Err(e) = shred_file(&dir.join(ELECTRON_SECURITY_FILE)) {
+            ok = false;
             tracing::warn!("segurança: falha ao apagar credencial legada: {e}");
         }
-        let names: Vec<PathBuf> = fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                n == SECURITY_FILE
-                    || (n.starts_with(&format!("{SECURITY_FILE}.")) && n.ends_with(".tmp"))
-            })
-            .collect();
+        let names: Vec<PathBuf> = match fs::read_dir(&dir) {
+            Ok(rd) => {
+                let mut names = Vec::new();
+                for entry in rd {
+                    match entry {
+                        Ok(entry) => {
+                            let p = entry.path();
+                            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                            if n == SECURITY_FILE
+                                || (n.starts_with(&format!("{SECURITY_FILE}."))
+                                    && n.ends_with(".tmp"))
+                            {
+                                names.push(p);
+                            }
+                        }
+                        Err(e) => {
+                            ok = false;
+                            tracing::warn!("segurança: entrada não lida no wipe: {e}");
+                        }
+                    }
+                }
+                names
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                ok = false;
+                tracing::warn!("segurança: wipe não pôde listar a pasta: {e}");
+                Vec::new()
+            }
+        };
         for p in names {
             ok &= shred_file(&p).is_ok();
+        }
+        if ok {
+            self.settings = LockSettings::default();
+            self.unreadable = false;
+            self.locked = false;
+            self.vault_key = None;
+            crate::migration::mark_done(&dir);
+        } else {
+            // SEC: purga incompleta não pode destravar a tela. Sem PIN não há
+            // como manter o bloqueio; nesse caso o chamador ainda vê o erro.
+            self.vault_key = None;
+            self.locked = self.settings.pin.is_some() || self.unreadable;
         }
         ok
     }
@@ -1069,6 +1096,19 @@ mod tests {
         assert!(lock.wipe());
         assert!(!dir.path().join(ELECTRON_SECURITY_FILE).exists());
         assert!(crate::migration::done(dir.path()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_wipe_keeps_lock_and_file() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(SECURITY_FILE)).unwrap();
+        let mut lock = Lock::open(dir.path(), None);
+        assert!(lock.is_locked());
+        assert!(!lock.wipe());
+        assert!(lock.is_locked());
+        assert!(dir.path().join(SECURITY_FILE).is_dir());
+        assert!(!crate::migration::done(dir.path()));
     }
 
     #[cfg(windows)]

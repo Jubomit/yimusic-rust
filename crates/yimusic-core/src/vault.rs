@@ -412,6 +412,26 @@ impl Vault {
         }
     }
 
+    /// Remove cópias legadas que ficam ao lado do cofre novo. Usado depois de
+    /// criar o envelope com PIN, para o arquivo DPAPI antigo não sobreviver.
+    pub fn shred_sibling_electron_credentials(&self) -> bool {
+        let Some(dir) = self.path.parent() else {
+            return false;
+        };
+        let mut ok = true;
+        for name in [
+            ELECTRON_VAULT_FILE,
+            ELECTRON_LOCAL_STATE,
+            crate::security::ELECTRON_SECURITY_FILE,
+        ] {
+            if let Err(e) = shred_file(&dir.join(name)) {
+                ok = false;
+                tracing::warn!("falha ao apagar credencial legada {name}: {e}");
+            }
+        }
+        ok
+    }
+
     pub fn migrate_from_electron(&self, legacy_dir: &Path) -> Option<Session> {
         if self.exists() {
             return None;
@@ -423,6 +443,14 @@ impl Vault {
         let session = read_electron_vault(legacy_dir)?;
         match self.save(&session) {
             Ok(()) => {
+                // O cofre antigo não pode continuar legível por DPAPI depois
+                // que a sessão foi importada. Falha aqui é reportada, mas não
+                // invalida a sessão já gravada.
+                for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
+                    if let Err(e) = shred_file(&legacy_dir.join(name)) {
+                        tracing::warn!("falha ao apagar credencial legada {name}: {e}");
+                    }
+                }
                 tracing::info!("sessão do app Electron importada para o cofre");
                 Some(session)
             }

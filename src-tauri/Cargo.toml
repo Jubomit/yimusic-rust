@@ -22,6 +22,7 @@ yimusic-player.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+tracing-subscriber = "0.3"
 tauri = { version = "=2.12.6", features = ["tray-icon"] }
 # M7: notificação de faixa (toast do Windows) e instância única
 tauri-plugin-notification = "2"
