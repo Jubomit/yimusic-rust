@@ -846,14 +846,16 @@ pub async fn download_audio(
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
+            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
+            crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
+            // Só remove a variante antiga depois que o novo arquivo está no
+            // lugar; se o rename falhar, a faixa antiga continua utilizável.
             for ext in ["webm", "m4a"] {
                 let other = dest.with_extension(ext);
                 if other != dest {
                     let _ = tokio::fs::remove_file(other).await;
                 }
             }
-            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
-            crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
             Ok(bytes)
         }
         Err(e) => {
@@ -922,6 +924,18 @@ async fn stream_audio(
                 continue;
             }
         };
+        // Retomada só vale se o servidor confirmar o offset pedido. Sem isto,
+        // um proxy/CDN que devolve outro trecho é concatenado ao `.part`.
+        if offset > 0 && res.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            let start = res
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(content_range_start);
+            if start != Some(offset) {
+                return Err(fail("Servidor de mídia retomou em offset inesperado."));
+            }
+        }
         // Um servidor/proxy que ignora `Range` devolve 200 com o corpo inteiro;
         // nesse caso recomeçamos do zero para não duplicar bytes. `set_len`
         // não move o cursor: sem `seek(Start(0))` o arquivo ficaria com um
@@ -1084,6 +1098,16 @@ pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>>
     let mut buf = Vec::with_capacity(len);
     f.take(len as u64).read_to_end(&mut buf)?;
     Ok(buf)
+}
+
+/// Início declarado em `Content-Range: bytes <start>-<end>/<total>`.
+fn content_range_start(header: &str) -> Option<u64> {
+    header
+        .strip_prefix("bytes ")?
+        .split_once('-')?
+        .0
+        .parse()
+        .ok()
 }
 
 /// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
@@ -1673,6 +1697,15 @@ mod tests {
         assert_eq!(content_range_header(10, 0, 100), None);
         assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
         assert_eq!(content_range_header(100, 1, 100), None);
+    }
+
+    #[test]
+    fn content_range_start_is_strict() {
+        assert_eq!(content_range_start("bytes 10-14/100"), Some(10));
+        assert_eq!(content_range_start("bytes 0-0/1"), Some(0));
+        assert_eq!(content_range_start("Bytes 10-14/100"), None);
+        assert_eq!(content_range_start("bytes */100"), None);
+        assert_eq!(content_range_start("items 10-14/100"), None);
     }
 
     #[test]

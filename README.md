@@ -12,7 +12,7 @@ Port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium emb
 - **Player**: fila, letras, mini player, equalizador (Web Audio), visualizador de espectro, atalhos de teclado, controles de mídia do Windows (SMTC), bandeja e barra de tarefas.
 - **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
 - **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
-- **Privacidade**: bloqueio por PIN (scrypt), logs com segredos redigidos, CSP restrita, capabilities mínimas.
+- **Privacidade**: bloqueio por PIN (Argon2id), token de sincronização selado pelo PIN, logs com segredos redigidos, CSP restrita, capabilities mínimas.
 - **Migração**: importa sessão, PIN, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
 
 ## Requisitos
@@ -74,8 +74,9 @@ Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 | debug | `%APPDATA%\YiMusic-rust-dev` | `%LOCALAPPDATA%\YiMusic-rust-dev` |
 | testes | `YIMUSIC_DATA_DIR` (só honrado no debug) | `<YIMUSIC_DATA_DIR>\local` |
 
-Arquivos: `state.json` (preferências, curtidas, histórico), `vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (PIN),
-`downloads\` (mesmo layout do app atual), `logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
+Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI no release), `session.json` (fila e posição; cifrado no release),
+`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (PIN), `downloads\` (mesmo layout do app atual),
+`logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
 
 ## Migração do app 1.2.5
 
