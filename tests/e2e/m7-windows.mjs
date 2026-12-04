@@ -5,8 +5,10 @@
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { silence } from "./audio.mjs";
 
 const [exeArg, base, legacyDir] = process.argv.slice(2);
+silence(base);
 const exe = resolve(exeArg);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { silence } from "./audio.mjs";
 
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
 const PORT = await new Promise((resolve, reject) => {
@@ -18,6 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, extra = "") => results.push(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
 
+silence(dataDir);
 const child = spawn(exe, [], {
   env: { ...process.env, YIMUSIC_DATA_DIR: dataDir, ...(legacyDir ? { YIMUSIC_LEGACY_DIR: legacyDir } : {}), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, YIMUSIC_MAIN_DEBUG_PORT: String(PORT) },
   stdio: ["ignore", "pipe", "pipe"]
