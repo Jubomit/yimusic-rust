@@ -2,7 +2,6 @@ use dioxus::prelude::*;
 
 use crate::components::shared::{ArtistLink, CoverImage};
 use crate::components::trackmenu::TrackMenuCtx;
-use crate::downloads::{Downloads, QueueItem};
 use crate::icons::{self, Icon};
 use crate::state::{format_time, Player, Repeat};
 use crate::timeline::use_timeline_drag;
@@ -19,7 +18,7 @@ pub fn PlayerBar() -> Element {
     let data = use_context::<UserData>();
     let menu = use_context::<TrackMenuCtx>();
     let liked = data.is_liked(&track.id);
-    let (like_track, add_track) = (track.clone(), track.clone());
+    let (like_track, add_track, menu_track) = (track.clone(), track.clone(), track.clone());
     let vol = player.shown_volume();
     let vol_pct = (vol * 100.0).round();
     let accent = if track.color.is_empty() {
@@ -75,10 +74,14 @@ pub fn PlayerBar() -> Element {
             span { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true", "{live}" }
             div { class: "playerbar-ambient-glow" }
 
-            div { class: "player-track-info", ondoubleclick: move |_| player.show_now_playing.set(true),
+            // Clique abre "Tocando agora"; clique direito abre o menu da faixa (como nas listas).
+            // Botões e o link do artista param a propagação, então não disparam isto.
+            div { class: if has_track { "player-track-info has-track" } else { "player-track-info" },
+                onclick: move |_| if has_track { player.show_now_playing.set(true) },
+                oncontextmenu: move |e| menu.open_at(&menu_track, &e, None),
                 div { class: "player-thumb-wrapper",
                     CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: thumb_class }
-                    button { class: "thumb-expand-btn", title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |_| player.show_now_playing.set(true),
+                    button { class: "thumb-expand-btn", title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |e| { e.stop_propagation(); player.show_now_playing.set(true) },
                         Icon { svg: icons::MAXIMIZE2, size: 13 }
                     }
                 }
@@ -92,7 +95,7 @@ pub fn PlayerBar() -> Element {
                         span { class: "player-album", "{track.album}" }
                     }
                 }
-                div { class: "track-fav-actions", ondoubleclick: move |e| e.stop_propagation(),
+                div { class: "track-fav-actions", onclick: move |e| e.stop_propagation(),
                     button {
                         class: if liked { "like-btn liked" } else { "like-btn" },
                         title: if liked { "Remover dos favoritos" } else { "Marcar como favorito" },
@@ -102,7 +105,6 @@ pub fn PlayerBar() -> Element {
                         onclick: move |_| data.toggle_like(&like_track),
                         Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
-                    TrackDownloadButton { track: track.clone() }
                     button { class: "quick-pip-btn", title: "Adicionar à playlist", "aria-label": "Adicionar {track.title} a uma playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                     }
@@ -215,52 +217,6 @@ pub fn PlayerBar() -> Element {
                         },
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Só este botão assina o progresso dos downloads; a PlayerBar inteira não
-/// re-renderiza a cada atualização da fila.
-#[component]
-fn TrackDownloadButton(track: yimusic_types::Track) -> Element {
-    let dl = use_context::<Downloads>();
-    let id = track.id.clone();
-    let job = dl.job(&id);
-    let done = dl.is_downloaded(&id);
-    let pct = job.as_ref().filter(|j| j.active()).map(QueueItem::percent);
-    let failed = job.as_ref().is_some_and(|j| j.status == "error");
-    let title = match (done, pct) {
-        (true, _) => "Baixada para ouvir offline".to_owned(),
-        (_, Some(p)) => format!("Baixando {p}% — clique para cancelar"),
-        _ if failed => "Falha no download — clique para tentar de novo".to_owned(),
-        _ => "Baixar para ouvir offline".to_owned(),
-    };
-    let label = match (done, pct) {
-        (true, _) => "Baixada para ouvir offline".to_owned(),
-        (_, Some(p)) => format!("Baixando {p}%, clique para cancelar"),
-        _ => "Baixar para ouvir offline".to_owned(),
-    };
-    let click_track = track.clone();
-    rsx! {
-        button {
-            class: if done { "like-btn download-btn downloaded" } else { "like-btn download-btn" },
-            title: "{title}",
-            "aria-label": "{label}",
-            disabled: id.is_empty() || done,
-            onclick: move |_| {
-                if pct.is_some() {
-                    dl.cancel(click_track.id.clone());
-                } else {
-                    dl.download(click_track.clone(), false);
-                }
-            },
-            if let Some(p) = pct {
-                span { class: "download-pct", "{p}%" }
-            } else if done {
-                Icon { svg: icons::CHECK, size: 18 }
-            } else {
-                Icon { svg: icons::DOWNLOAD, size: 18 }
             }
         }
     }

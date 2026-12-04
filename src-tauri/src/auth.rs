@@ -102,6 +102,7 @@ fn notify_lock(app: &AppHandle, locked: bool) {
         // SEC-08: sem isto a página remota continuaria tocando e enviando
         // next/play/pause por trás da tela de PIN.
         crate::player::Player::suspend(app);
+        app.state::<AppState>().sync.lock_token();
     }
     let _ = app.emit_to(MAIN_WINDOW, events::LOCKED, locked);
     crate::desktop::Desktop::refresh(app);
@@ -135,6 +136,7 @@ pub fn security_lock(
     let before = lock.is_locked();
     let res = lock.lock();
     if res.success {
+        state.sync.lock_token();
         state.ytm.lock_vault();
     }
     drop(lock);
@@ -188,6 +190,10 @@ pub async fn security_unlock(
                 )),
             );
         }
+        if let Err(e) = app_state.sync.unlock_with_key(&key) {
+            // O cofre abriu; o token de sync pode ser recuperado com novo login.
+            tracing::warn!("sync: token não pôde ser aberto no unlock: {e}");
+        }
         (res, None)
     })
     .await
@@ -230,21 +236,47 @@ pub async fn security_set_pin(
     let pin = Zeroizing::new(pin);
     let current = Zeroizing::new(current_pin.unwrap_or_default());
     let app2 = app.clone();
-    let res = tauri::async_runtime::spawn_blocking(move || {
+    let (res, error) = tauri::async_runtime::spawn_blocking(move || {
         let app_state = app2.state::<AppState>();
         let mut lock = app_state.lock();
         let res = lock.set_pin(&pin, &current, now_ms());
         if res.success {
             if let Some(key) = lock.vault_key().map(|k| Zeroizing::new(*k)) {
-                if let Err(e) = app_state.ytm.adopt_vault_key(&key) {
-                    tracing::warn!("cofre: migração para o PIN não concluída: {e}");
+                let failure = app_state
+                    .ytm
+                    .adopt_vault_key(&key)
+                    .err()
+                    .map(|e| format!("Não foi possível proteger o cofre com o PIN: {e}"))
+                    .or_else(|| {
+                        app_state.sync.unlock_with_key(&key).err().map(|e| {
+                            format!("PIN aplicado, mas o token de sync não foi selado: {e}")
+                        })
+                    });
+                if let Some(message) = failure {
+                    // Não deixar a UI acreditar que o PIN protege o cofre se a
+                    // re-cifragem/limpeza do legado falhou. Reverte o PIN e
+                    // devolve o token de sync ao modo DPAPI.
+                    if let Err(e) = app_state.sync.remove_pin_key(&key) {
+                        tracing::warn!("sync: token não pôde ser reaberto no rollback do PIN: {e}");
+                    }
+                    let rollback = lock.remove_pin(&pin, now_ms());
+                    if !rollback.success {
+                        tracing::error!(
+                            "cofre: PIN revertido após falha de adoção também falhou: {:?}",
+                            rollback.error
+                        );
+                    }
+                    return (res, Some(AppError::new("vault", message)));
                 }
             }
         }
-        res
+        (res, None)
     })
     .await
     .map_err(|e| AppError::new("security", e.to_string()))?;
+    if let Some(error) = error {
+        return Err(error);
+    }
     Ok(res)
 }
 
@@ -291,7 +323,21 @@ pub async fn security_remove_pin(
                 None,
             );
         }
+        if let Err(e) = app_state.sync.remove_pin_key(&key) {
+            app_state.ytm.end_pin_removal(false);
+            return (
+                LockResult::default(),
+                Some(AppError::new(
+                    "sync",
+                    format!("Não foi possível abrir o token de sync antes de remover o PIN: {e}"),
+                )),
+            );
+        }
         if let Err(e) = app_state.ytm.downgrade_vault_to_legacy(&key) {
+            // O token de sync já está em DPAPI; re-sela enquanto o PIN ainda vale.
+            if let Err(e) = app_state.sync.unlock_with_key(&key) {
+                tracing::warn!("sync: token não pôde ser re-selado após falha de downgrade: {e}");
+            }
             app_state.ytm.end_pin_removal(false);
             return (
                 LockResult::default(),
@@ -302,6 +348,18 @@ pub async fn security_remove_pin(
             );
         }
         let res = lock.remove_pin(&current, now_ms());
+        if !res.success {
+            // O cofre já foi rebaixado; se a remoção do PIN falhou, volta o
+            // envelope com PIN e re-sela o token.
+            if let Err(e) = app_state.ytm.adopt_vault_key(&key) {
+                tracing::warn!(
+                    "vault: cofre não pôde ser re-selado após falha ao remover PIN: {e}"
+                );
+            }
+            if let Err(e) = app_state.sync.unlock_with_key(&key) {
+                tracing::warn!("sync: token não pôde ser re-selado após falha ao remover PIN: {e}");
+            }
+        }
         app_state.ytm.end_pin_removal(res.success);
         (res, None)
     })
@@ -676,23 +734,26 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
         report.sync_data = true;
     }
     let data_dir = yimusic_core::paths::data_dir();
+    let mut legacy_ok = true;
     if let Some(legacy) = crate::legacy_dir(&data_dir).filter(|dir| dir == &data_dir) {
-        yimusic_core::migration::shred_legacy_credentials(&legacy);
+        legacy_ok &= yimusic_core::migration::shred_legacy_credentials(&legacy);
     }
     if full {
-        yimusic_core::migration::remove_legacy_storage(&data_dir);
+        legacy_ok &= yimusic_core::migration::remove_legacy_storage(&data_dir);
     }
     yimusic_core::migration::mark_done(&data_dir);
     report.success = if full {
         report.vault
+            && report.player_partition
             && report.app_session
             && report.lock_settings
             && report.downloads
             && report.sync_data
             && report.logs
             && report.browser_profiles
+            && legacy_ok
     } else {
-        report.vault && report.app_session && report.browser_profiles
+        report.vault && report.app_session && report.browser_profiles && legacy_ok
     };
     // SEC-14 (review #20): a tela de bloqueio só sai depois do resultado. Com
     // purga incompleta o app continua travado e mostra o que falhou, em vez
