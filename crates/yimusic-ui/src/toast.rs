@@ -272,10 +272,12 @@ mod tests {
             Some(UNDO_DURATION)
         );
         assert_eq!(autoclose_ms(Kind::Info, DURATION), Some(DURATION));
-        assert!(
-            RESUME_DURATION < UNDO_DURATION,
-            "sugestão de continuar sai antes do Desfazer"
-        );
+        const {
+            assert!(
+                RESUME_DURATION < UNDO_DURATION,
+                "sugestão de continuar sai antes do Desfazer"
+            )
+        };
     }
 
     fn item(id: u32, kind: Kind, action: Option<(String, Action)>) -> Item {
