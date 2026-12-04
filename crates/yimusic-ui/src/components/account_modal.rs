@@ -66,10 +66,14 @@ pub fn AccountModal() -> Element {
                     let _ = w.location().reload();
                 }
             } else {
-                purging.set(false);
                 session.disconnect();
                 session.refresh_lock().await;
                 toasts.show("A purga não conseguiu apagar o cofre. Feche o app e apague vault.rs.enc manualmente.", Kind::Error);
+                // O modal pode ter sido fechado durante a purga: o sinal dele
+                // já foi descartado e `set` entraria em pânico.
+                if let Ok(mut p) = purging.try_write() {
+                    *p = false;
+                }
             }
         });
     };
