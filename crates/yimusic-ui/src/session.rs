@@ -2,7 +2,9 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus};
+use yimusic_types::{
+    events, store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus,
+};
 
 use crate::bridge;
 use crate::cache;
@@ -195,7 +197,7 @@ impl Session {
         if is_account_switch(self.account.peek().as_ref(), &acc) {
             let mut player = self.player;
             player.reset_playback();
-            self.data.reset();
+            self.data.reset_keep_history();
             cache::invalidate_all();
             // A navegação (busca, aba, playlist, artista) também é da conta.
             let mut nav = self.nav;
@@ -329,6 +331,18 @@ impl Session {
                 }
             }
         });
+        spawn_forever(async move {
+            let _ = bridge::listen_forever(events::SYNC_CHANGED, move |keys: Vec<String>| {
+                if keys.is_empty() {
+                    return;
+                }
+                let session = self;
+                spawn_forever(async move {
+                    session.reload_from_store().await;
+                });
+            })
+            .await;
+        });
     }
 
     fn on_locked(&self) {
@@ -418,15 +432,22 @@ impl Session {
         }
     }
 
+    async fn reload_from_store(self) {
+        if self.lock.peek().locked {
+            return;
+        }
+        if let Ok(Value::Object(state)) = bridge::invoke0::<Value>("store_get_all").await {
+            theme::load_from_store(self.theme, &state);
+            self.data.load(&state);
+            self.player.load(&state);
+            self.player.load_lyrics_prefs(&state);
+        }
+    }
+
     async fn apply_cloud_outcome(mut self, out: SyncOutcome) {
         self.cloud_sync.set(out.status);
         if !out.changed_keys.is_empty() {
-            if let Ok(Value::Object(state)) = bridge::invoke0::<Value>("store_get_all").await {
-                theme::load_from_store(self.theme, &state);
-                self.data.load(&state);
-                self.player.load(&state);
-                self.player.load_lyrics_prefs(&state);
-            }
+            self.reload_from_store().await;
         }
     }
 
