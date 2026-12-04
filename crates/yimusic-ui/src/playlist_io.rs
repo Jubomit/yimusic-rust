@@ -3,17 +3,10 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
-use yimusic_types::{PlaylistCard, PlaylistData, Track};
+use yimusic_types::{is_video_id, PlaylistCard, PlaylistData, Track};
 
 use crate::bridge;
 use crate::toast::{Kind, Toasts};
-
-fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
 
 fn id_from_line(line: &str) -> Option<&str> {
     for marker in ["watch?v=", "youtu.be/", "shorts/", "embed/", "live/"] {

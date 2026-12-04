@@ -33,12 +33,7 @@ pub fn is_player_url(scheme: &str, host: &str) -> bool {
     scheme == "https" && PLAYER_HOSTS.contains(&host.to_ascii_lowercase().as_str())
 }
 
-pub fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
+pub use yimusic_types::{is_cookie_value, is_video_id, parse_cookie_string};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -65,38 +60,6 @@ impl PlayerState {
         self.error = self.error.chars().take(200).collect();
         self
     }
-}
-
-fn is_cookie_name(name: &str) -> bool {
-    (1..=128).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.!#$%&'*+^`|~-".contains(&b))
-}
-
-fn is_cookie_value(value: &str) -> bool {
-    value.len() <= 4096
-        && value
-            .bytes()
-            .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
-}
-
-pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for part in cookie.split(';').map(str::trim_start) {
-        let Some(eq) = part.find('=').filter(|e| *e > 0) else {
-            continue;
-        };
-        let (name, value) = (&part[..eq], &part[eq + 1..]);
-        if !is_cookie_name(name) || !is_cookie_value(value) {
-            continue;
-        }
-        out.push((name.to_owned(), value.to_owned()));
-        if out.len() >= 80 {
-            break;
-        }
-    }
-    out
 }
 
 pub fn is_http_only_cookie_name(name: &str) -> bool {

@@ -59,8 +59,11 @@ fn SleepTimerSetting() -> Element {
     let player = use_context::<Player>();
     let mut tick = use_signal(|| 0u32);
     let timer = *player.sleep_timer.read();
-    let _ = tick();
-    use_effect(use_reactive!(|timer| {
+    // `tick` entra nas dependências: sem isso o efeito só rodava quando o
+    // timer mudava e o tempo restante parava de atualizar após 15 s.
+    let t = tick();
+    use_effect(use_reactive!(|(timer, t)| {
+        let _ = t;
         if let Some(SleepTimer::At(_)) = timer {
             spawn(async move {
                 crate::dom::sleep_ms(15_000).await;
