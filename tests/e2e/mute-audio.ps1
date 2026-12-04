@@ -112,12 +112,26 @@ public class Mixer {
 $deadline = (Get-Date).AddMinutes($Minutes)
 $reported = @{}
 while ((Get-Date) -lt $deadline) {
+  # O filtro pela pasta de dados acha os processos do navegador; a sessão de
+  # áudio é o serviço de áudio do WebView2, neto deles, e a linha de comando
+  # dele não traz a pasta. Por isso a lista cresce pelos descendentes.
+  $parent = @{}
   $pids = New-Object 'System.Collections.Generic.HashSet[uint32]'
   try {
     Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object {
+      $parent[[uint32]$_.ProcessId] = [uint32]$_.ParentProcessId
       if ($_.CommandLine -like ('*' + $DataDir + '*')) { [void]$pids.Add([uint32]$_.ProcessId) }
     }
   } catch {}
+  $grew = $true
+  while ($grew) {
+    $grew = $false
+    foreach ($k in @($parent.Keys)) {
+      if ($pids.Contains([uint32]$parent[$k]) -and -not $pids.Contains([uint32]$k)) {
+        [void]$pids.Add([uint32]$k); $grew = $true
+      }
+    }
+  }
   if ($pids.Count -gt 0) {
     foreach ($m in [Mixer]::MutePids(@($pids))) {
       if (-not $reported.ContainsKey($m)) { $reported[$m] = 1; Write-Output "mute $m" }
