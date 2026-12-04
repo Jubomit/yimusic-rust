@@ -136,33 +136,33 @@ pub fn SearchView() -> Element {
                     }
                 }
             }
-            if !history.is_empty() {
-                div { class: "search-suggestions-row",
-                    span { class: "search-row-label", "RECENTES:" }
-                    for h in history {
-                        {
-                            let v = h.clone();
-                            rsx! {
-                                button { key: "{h}", class: "search-tag-chip", onclick: move |_| nav.search.set(v.clone()), "{h}" }
+            if term.is_empty() {
+                if !history.is_empty() {
+                    div { class: "search-suggestions-row",
+                        span { class: "search-row-label", "RECENTES:" }
+                        for h in history {
+                            {
+                                let v = h.clone();
+                                rsx! {
+                                    button { key: "{h}", class: "search-tag-chip", onclick: move |_| nav.search.set(v.clone()), "{h}" }
+                                }
                             }
                         }
-                    }
-                    button {
-                        class: "search-tag-chip",
-                        "aria-label": "Limpar buscas recentes",
-                        title: "Limpar buscas recentes",
-                        onclick: move |_| data.clear_search_history(),
-                        Icon { svg: icons::X, size: 12 }
+                        button {
+                            class: "search-tag-chip search-chip-clear",
+                            "aria-label": "Limpar buscas recentes",
+                            title: "Limpar buscas recentes",
+                            onclick: move |_| data.clear_search_history(),
+                            Icon { svg: icons::X, size: 12 }
+                        }
                     }
                 }
-            }
-            div { class: "search-suggestions-row",
-                span { class: "search-row-label", "POPULARES:" }
-                for s in SUGGESTIONS {
-                    button { key: "{s}", class: "search-tag-chip", onclick: move |_| nav.search.set(s.to_owned()), "{s}" }
+                div { class: "search-suggestions-row secondary",
+                    span { class: "search-row-label", "POPULARES:" }
+                    for s in SUGGESTIONS {
+                        button { key: "{s}", class: "search-tag-chip", onclick: move |_| nav.search.set(s.to_owned()), "{s}" }
+                    }
                 }
-            }
-            if term.is_empty() {
                 div { class: "search-landing-prompt",
                     div { class: "landing-card glass-panel",
                         Icon { svg: icons::MUSIC, size: 42 }
