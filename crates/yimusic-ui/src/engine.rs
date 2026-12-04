@@ -226,18 +226,13 @@ impl Player {
     }
 
     pub fn load(mut self, state: &Map<String, Value>) {
+        // Abre sempre em silêncio: o volume salvo é ignorado de propósito, para
+        // a música nunca começar tocando alto ao abrir o app. O slider vale só
+        // para a sessão atual.
+        self.volume.set(0.0);
+        self.muted.set(true);
         if let Some(Value::Object(p)) = state.get(store_keys::PREFS) {
             let b = |k: &str| p.get(k).and_then(Value::as_bool);
-            if let Some(v) = p
-                .get("volume")
-                .and_then(Value::as_f64)
-                .filter(|v| (0.0..=1.0).contains(v))
-            {
-                self.volume.set(v);
-            }
-            if let Some(v) = b("muted") {
-                self.muted.set(v);
-            }
             match p.get("repeat").and_then(Value::as_str) {
                 Some("off") => self.repeat.set(Repeat::Off),
                 Some("one") => self.repeat.set(Repeat::One),
@@ -1004,6 +999,11 @@ impl Player {
     pub fn toggle_mute(&mut self) {
         let m = !*self.muted.peek();
         self.muted.set(m);
+        // Abrir em silêncio deixa o volume em 0; desmutar nessa hora não faria
+        // som nenhum, então sobe para o padrão.
+        if !m && *self.volume.peek() <= 0.0 {
+            self.volume.set(0.8);
+        }
         self.send_volume();
         self.save_prefs();
     }
