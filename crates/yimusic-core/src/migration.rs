@@ -19,6 +19,7 @@ pub fn should_migrate(dir: &Path) -> bool {
         && !dir.join(crate::vault::VAULT_FILE).exists()
         && !dir.join(crate::security::SECURITY_FILE).exists()
         && !dir.join(crate::storage::STATE_FILE).exists()
+        && !dir.join(crate::storage::SESSION_FILE).exists()
 }
 pub fn mark_done(dir: &Path) {
     if let Err(e) = crate::util::write_atomic(&dir.join(DONE_FILE), b"1\n") {
@@ -27,27 +28,36 @@ pub fn mark_done(dir: &Path) {
 }
 
 /// Apaga as credenciais do app Electron que possam sobreviver a logout/purga.
-pub fn shred_legacy_credentials(dir: &Path) {
+pub fn shred_legacy_credentials(dir: &Path) -> bool {
+    let mut ok = true;
     for name in [
         crate::vault::ELECTRON_VAULT_FILE,
         crate::security::ELECTRON_SECURITY_FILE,
         crate::vault::ELECTRON_LOCAL_STATE,
     ] {
         if let Err(e) = crate::vault::shred_file(&dir.join(name)) {
+            ok = false;
             tracing::warn!("falha ao apagar credencial legada {name}: {e}");
         }
     }
+    ok
 }
 
 /// Purga completa: remove também o LevelDB do `localStorage` do app Electron.
-pub fn remove_legacy_storage(dir: &Path) {
+pub fn remove_legacy_storage(dir: &Path) -> bool {
+    let mut ok = true;
     let storage = dir.join("Local Storage");
     if let Err(e) = fs::remove_dir_all(&storage) {
         if e.kind() != std::io::ErrorKind::NotFound {
+            ok = false;
             tracing::warn!("falha ao apagar local storage legado: {e}");
         }
     }
-    let _ = crate::vault::shred_file(&dir.join(crate::vault::ELECTRON_LOCAL_STATE));
+    if let Err(e) = crate::vault::shred_file(&dir.join(crate::vault::ELECTRON_LOCAL_STATE)) {
+        ok = false;
+        tracing::warn!("falha ao apagar Local State legado: {e}");
+    }
+    ok
 }
 
 pub const KEY_MAP: [(&str, &str); 14] = [

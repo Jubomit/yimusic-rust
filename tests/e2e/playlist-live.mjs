@@ -2,6 +2,7 @@
 // "YiMusic teste <hora>" criada e apagada no fim (e sobras "YiMusic teste *"); curtir e descurtir uma faixa
 // que não estava nas curtidas. Uso: node tests/e2e/playlist-live.mjs <exe> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
+import { silence } from "./audio.mjs";
 
 if (process.env.YIMUSIC_E2E_LIVE !== "1") {
   console.error("playlist-live escreve na conta real; rode com YIMUSIC_E2E_LIVE=1 e dados temporários.");
@@ -21,6 +22,7 @@ const check = (name, ok, extra = "") => {
   console.log(results.at(-1));
 };
 
+silence(dataDir);
 const child = spawn(exe, [], {
   env: { ...process.env, YIMUSIC_DATA_DIR: dataDir, YIMUSIC_LEGACY_DIR: legacyDir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
   stdio: "ignore"

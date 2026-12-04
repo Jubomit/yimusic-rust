@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use serde_json::Value;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use yimusic_core::storage::StoreError;
 use yimusic_types::AppError;
 
@@ -15,6 +17,7 @@ fn window_err(e: tauri::Error) -> AppError {
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) -> CmdResult<()> {
     main_only(&window)?;
+    window.state::<crate::desktop::Desktop>().mark_ready();
     crate::show_main(&window);
     Ok(())
 }
@@ -226,35 +229,47 @@ pub fn store_get_all(window: WebviewWindow, state: State<'_, AppState>) -> CmdRe
 }
 
 #[tauri::command]
-pub fn store_set(
+pub async fn store_set(
     window: WebviewWindow,
     state: State<'_, AppState>,
     key: String,
     value: Value,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    let _local = state.sync.local_write_guard();
-    let old = state.store.get(&key);
-    if old.as_ref() == Some(&value) {
-        return Ok(());
-    }
-    state.store.set(&key, value.clone()).map_err(store_err)?;
-    state
-        .sync
-        .record_local_change(&key, old.as_ref(), Some(&value));
-    Ok(())
+    let store = Arc::clone(&state.store);
+    let sync = Arc::clone(&state.sync);
+    let _order = state.store_lock.lock().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _local = sync.local_write_guard();
+        let old = store.get(&key);
+        if old.as_ref() == Some(&value) {
+            return Ok(());
+        }
+        store.set(&key, value.clone()).map_err(store_err)?;
+        sync.record_local_change(&key, old.as_ref(), Some(&value));
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::new("store", e.to_string()))?
 }
 
 #[tauri::command]
-pub fn store_remove(
+pub async fn store_remove(
     window: WebviewWindow,
     state: State<'_, AppState>,
     key: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    let _local = state.sync.local_write_guard();
-    let old = state.store.get(&key);
-    state.store.remove(&key).map_err(store_err)?;
-    state.sync.record_local_change(&key, old.as_ref(), None);
-    Ok(())
+    let store = Arc::clone(&state.store);
+    let sync = Arc::clone(&state.sync);
+    let _order = state.store_lock.lock().await;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _local = sync.local_write_guard();
+        let old = store.get(&key);
+        store.remove(&key).map_err(store_err)?;
+        sync.record_local_change(&key, old.as_ref(), None);
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::new("store", e.to_string()))?
 }

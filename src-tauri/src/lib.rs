@@ -8,6 +8,8 @@ mod state;
 mod sync_commands;
 mod ytm_commands;
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,6 +40,77 @@ pub(crate) fn main_only(window: &WebviewWindow) -> Result<(), yimusic_types::App
 }
 const SYNC_LOOP_MIN: Duration = Duration::from_secs(2);
 const SYNC_LOOP_MAX: Duration = Duration::from_secs(300);
+
+/// Writer do `tracing` que manda cada linha pelo mesmo filtro de segredos do
+/// log de erros. Sem isto os `tracing::warn!` do backend não vão para lugar
+/// nenhum no build de release.
+struct LogWriter {
+    dir: PathBuf,
+    buf: Vec<u8>,
+}
+
+impl LogWriter {
+    fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            buf: Vec::new(),
+        }
+    }
+
+    fn drain_lines(&mut self) {
+        while let Some(pos) = self.buf.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.buf.drain(..=pos).collect();
+            let text = String::from_utf8_lossy(&line[..line.len().saturating_sub(1)]);
+            yimusic_core::logging::write(&self.dir, "backend", "tracing", &text, "");
+        }
+    }
+}
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(buf);
+        self.drain_lines();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if !self.buf.is_empty() {
+            let text = String::from_utf8_lossy(&std::mem::take(&mut self.buf)).into_owned();
+            yimusic_core::logging::write(&self.dir, "backend", "tracing", &text, "");
+        }
+        Ok(())
+    }
+}
+
+impl Drop for LogWriter {
+    fn drop(&mut self) {
+        let _ = self.flush();
+    }
+}
+
+fn init_logging(data_dir: &Path) {
+    let dir = data_dir.to_path_buf();
+    let level = if cfg!(debug_assertions) {
+        tracing_subscriber::filter::LevelFilter::INFO
+    } else {
+        tracing_subscriber::filter::LevelFilter::WARN
+    };
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(level)
+        .with_ansi(false)
+        .with_writer(move || LogWriter::new(dir.clone()))
+        .try_init();
+
+    let panic_dir = data_dir.to_path_buf();
+    static IN_PANIC: AtomicBool = AtomicBool::new(false);
+    std::panic::set_hook(Box::new(move |info| {
+        // Evita recursão se o próprio logging entrar em panic.
+        if IN_PANIC.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        yimusic_core::logging::write(&panic_dir, "backend", "panic", &info.to_string(), "");
+    }));
+}
 
 fn next_sync_wait(current: Duration) -> Duration {
     (current * 2).min(SYNC_LOOP_MAX)
@@ -113,13 +186,15 @@ const MAIN_SHIM: &str = r#"(function () {
 })();"#;
 
 pub(crate) fn show_main(window: &WebviewWindow) {
+    let start_minimized =
+        std::env::args_os().any(|a| a == std::ffi::OsStr::new(desktop::START_MINIMIZED_ARG));
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
-        if std::env::args().any(|a| a == desktop::START_MINIMIZED_ARG) {
-            let _ = window.minimize();
-        } else {
-            let _ = window.set_focus();
-        }
+    }
+    if start_minimized {
+        let _ = window.minimize();
+    } else if !window.is_focused().unwrap_or(false) {
+        let _ = window.set_focus();
     }
 }
 
@@ -187,6 +262,7 @@ fn migrate_local_storage(data_dir: &std::path::Path, legacy: Option<&std::path::
 
 pub fn run() {
     let data_dir = paths::data_dir();
+    init_logging(&data_dir);
     // Um perfil do WebView já existente indica que o app novo já rodou; não
     // reimportar credenciais antigas nem depois de uma purga pré-marcador.
     let fresh_install = !paths::local_dir().join("webview-main").exists()
@@ -247,6 +323,7 @@ pub fn run() {
             rate: yimusic_core::rate::RateLimiter::default(),
             security: std::sync::Mutex::new(security),
             maximized: AtomicBool::new(false),
+            store_lock: tokio::sync::Mutex::new(()),
         })
         .manage(player::Player::new())
         .manage(auth::AuthFlows::default())
@@ -327,6 +404,8 @@ pub fn run() {
             desktop::desktop_notify_track,
             desktop::desktop_get_login_item,
             desktop::desktop_set_login_item,
+            desktop::window_hide_to_tray,
+            desktop::window_quit,
             sync_commands::sync_get_status,
             sync_commands::sync_set_url,
             sync_commands::sync_login_google,
@@ -350,10 +429,19 @@ pub fn run() {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<desktop::Desktop>().hide_on_close() {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    return;
+                let desktop = window.state::<desktop::Desktop>();
+                match desktop.close_policy() {
+                    desktop::ClosePolicy::Quit => {}
+                    desktop::ClosePolicy::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    desktop::ClosePolicy::Ask => {
+                        api.prevent_close();
+                        if let Err(e) = window.emit_to(MAIN_WINDOW, events::CLOSE_REQUESTED, ()) {
+                            tracing::warn!("falha ao pedir confirmação de fechamento: {e}");
+                        }
+                    }
                 }
             }
             if let WindowEvent::Resized(_) = event {
@@ -414,6 +502,14 @@ pub fn run() {
                                 wait = SYNC_LOOP_MIN;
                                 if !out.changed_keys.is_empty() {
                                     let _ = bg_sync_store.flush();
+                                    // A UI pode estar com uma lista antiga;
+                                    // sem este aviso, o próximo like podia
+                                    // tombstonear uma curtida só remota.
+                                    let _ = sync_handle.emit_to(
+                                        MAIN_WINDOW,
+                                        events::SYNC_CHANGED,
+                                        out.changed_keys,
+                                    );
                                 }
                             }
                             Err(e) => {

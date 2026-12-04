@@ -6,6 +6,7 @@ use yimusic_types::{events, PlaylistData};
 use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
+use crate::components::close_confirm::CloseConfirm;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
 use crate::components::lock_screen::LockScreen;
@@ -42,9 +43,6 @@ fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
 
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
     dom::on_window_keydown(move |e| {
-        if e.repeat() || !session.valid() || session.locked() {
-            return;
-        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -52,6 +50,18 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             if dom::is_text_field(t) {
                 return;
             }
+        }
+        // Espaço/Enter num botão focado são ativados pelo próprio botão (clique
+        // nativo), mas a troca continua vindo do teclado. Marca a janela antes
+        // do clique disparar, inclusive na repetição do Enter, para play/pause
+        // e miniplayer trocarem sem animação.
+        if matches!(e.code().as_str(), "Space" | "Enter") {
+            dom::flash_keyboard_input();
+        }
+        if e.repeat() || !session.valid() || session.locked() {
+            return;
+        }
+        if let Some(t) = &target {
             let role = t.get_attribute("role").unwrap_or_default();
             if is_interactive_shortcut_target(&t.tag_name(), &role)
                 || t.closest("button, a, select, summary, [role='button'], [role='menuitem'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']")
@@ -102,6 +112,14 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             _ => {}
         }
     });
+
+    // O clique nativo do Espaço em botão focado dispara no keyup; renovar a
+    // janela cobre esse caminho sem animar a troca.
+    dom::on_window_keyup(|e| {
+        if e.code().as_str() == "Space" {
+            dom::flash_keyboard_input();
+        }
+    });
 }
 
 #[component]
@@ -144,6 +162,7 @@ pub fn App() -> Element {
     let session = use_context_provider(|| Session::new(player, data, nav, menu, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
+    let mut close_prompt = desktop.show_close_prompt;
     let mut maximized = use_signal(|| false);
 
     use_effect(move || {
@@ -174,6 +193,10 @@ pub fn App() -> Element {
             let _ =
                 bridge::listen_forever(events::WINDOW_MAXIMIZED, move |m: bool| maximized.set(m))
                     .await;
+            let _ = bridge::listen_forever(events::CLOSE_REQUESTED, move |_: ()| {
+                close_prompt.set(true)
+            })
+            .await;
             let _ = bridge::invoke0::<()>("app_ready").await;
         });
     });
@@ -213,6 +236,9 @@ pub fn App() -> Element {
             }
             if locked {
                 LockScreen {}
+            }
+            if close_prompt() {
+                CloseConfirm {}
             }
         };
     }
@@ -313,6 +339,9 @@ pub fn App() -> Element {
         }
         if locked {
             LockScreen {}
+        }
+        if close_prompt() {
+            CloseConfirm {}
         }
     }
 }

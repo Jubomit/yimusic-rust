@@ -11,6 +11,7 @@ use crate::state::Player;
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub close_to_tray: bool,
+    pub ask_on_close: bool,
     pub taskbar_progress: bool,
     pub start_with_windows: bool,
     pub start_minimized: bool,
@@ -21,12 +22,22 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             close_to_tray: false,
+            ask_on_close: true,
             taskbar_progress: true,
             start_with_windows: false,
             start_minimized: false,
             desktop_notifications: false,
         }
     }
+}
+
+fn prefs_json(p: Prefs) -> Value {
+    json!({
+        "closeToTray": p.close_to_tray,
+        "askOnClose": p.ask_on_close,
+        "taskbarProgress": p.taskbar_progress,
+        "desktopNotifications": p.desktop_notifications,
+    })
 }
 
 #[derive(Deserialize)]
@@ -40,6 +51,7 @@ struct LoginItem {
 pub struct Desktop {
     pub prefs: Signal<Prefs>,
     pub login_supported: Signal<bool>,
+    pub show_close_prompt: Signal<bool>,
 }
 
 impl Desktop {
@@ -47,6 +59,7 @@ impl Desktop {
         Self {
             prefs: Signal::new(Prefs::default()),
             login_supported: Signal::new(true),
+            show_close_prompt: Signal::new(false),
         }
     }
 
@@ -63,12 +76,22 @@ impl Desktop {
     fn push(self) {
         let p = *self.prefs.peek();
         spawn_forever(async move {
-            let _ = bridge::invoke::<_, ()>(
-                "desktop_prefs",
-                &json!({ "closeToTray": p.close_to_tray, "taskbarProgress": p.taskbar_progress, "desktopNotifications": p.desktop_notifications }),
-            )
-            .await;
+            let _ = bridge::invoke::<_, ()>("desktop_prefs", &prefs_json(p)).await;
         });
+    }
+
+    /// Grava a escolha do aviso antes de fechar ou esconder a janela.
+    pub async fn remember_close(mut self, to_tray: bool) {
+        let mut p = *self.prefs.peek();
+        p.ask_on_close = false;
+        p.close_to_tray = to_tray;
+        self.prefs.set(p);
+        let _ = bridge::invoke::<_, ()>("desktop_prefs", &prefs_json(p)).await;
+        let _ = bridge::invoke::<_, ()>(
+            "store_set",
+            &json!({ "key": store_keys::DESKTOP_PREFS, "value": p }),
+        )
+        .await;
     }
 
     fn save(mut self, p: Prefs) {

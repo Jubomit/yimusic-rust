@@ -30,14 +30,12 @@ pub fn LikedView() -> Element {
         }
     }));
 
-    // Junta, filtra e ordena só quando curtidas, dados da conta, busca ou
-    // ordenação mudam; antes isso rodava (com clones) a cada render.
     let account_data = q.data.clone();
-    let liked_memo = use_memo(use_reactive!(|account_data| {
-        let liked_ids = data.liked.read();
+    let liked_ids = data.liked.read().clone();
+    let session = data.liked_tracks.read().clone();
+    let liked_memo = use_memo(use_reactive!(|(account_data, liked_ids, session)| {
         let liked_set: HashSet<&str> = liked_ids.iter().map(String::as_str).collect();
         let mut seen = HashSet::new();
-        let session = data.liked_tracks.read();
         let liked: Vec<Track> = account_data
             .iter()
             .flat_map(|d| d.tracks.iter())
@@ -47,15 +45,14 @@ pub fn LikedView() -> Element {
             .collect();
         Rc::new(liked)
     }));
-    let visible_memo = use_memo(move || {
-        let liked = liked_memo();
+    let visible = use_memo(move || {
         Rc::new(tracklist::sort_tracks(
-            tracklist::filter_tracks(&liked, &query()),
+            tracklist::filter_tracks(&liked_memo(), &query()),
             &sort(),
         ))
     });
     let total = liked_memo().len();
-    let visible = visible_memo();
+    let visible = visible();
     let (v1, v2) = (visible.clone(), visible.clone());
     let q_text = query();
 

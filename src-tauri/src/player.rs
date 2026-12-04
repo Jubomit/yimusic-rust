@@ -85,6 +85,9 @@ pub struct Player {
     inner: Mutex<Inner>,
     media_tokens: Mutex<HashMap<String, String>>,
     cookie_lock: tauri::async_runtime::Mutex<()>,
+    /// Serializa ciclos de carga; duas chamadas concorrentes não podem criar
+    /// duas janelas `player-*` e deixar uma órfã.
+    load_lock: tokio::sync::Mutex<()>,
 }
 
 /// PLAYER-A9: o token do canal `window.__yimusic_<token>` vem do CSPRNG do
@@ -164,6 +167,7 @@ impl Player {
             }),
             media_tokens: Mutex::new(HashMap::new()),
             cookie_lock: tauri::async_runtime::Mutex::new(()),
+            load_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -356,6 +360,7 @@ impl Player {
     }
 
     pub async fn load(&self, app: &AppHandle, video_id: &str, autoplay: bool) -> CmdResult<()> {
+        let _load = self.load_lock.lock().await;
         let gen = {
             let mut inner = self.lock();
             inner.load_gen += 1;
@@ -372,6 +377,10 @@ impl Player {
                 Some(w) => w,
                 None => {
                     let w = self.spawn_window(app)?;
+                    if self.lock().load_gen != gen {
+                        let _ = w.destroy();
+                        return Ok(());
+                    }
                     self.lock().active = Some(w.label().to_owned());
                     w
                 }
@@ -407,6 +416,10 @@ impl Player {
             Some(w) => w,
             None => {
                 let w = self.spawn_window(app)?;
+                if self.lock().load_gen != gen {
+                    let _ = w.destroy();
+                    return Ok(());
+                }
                 self.lock().active = Some(w.label().to_owned());
                 w
             }

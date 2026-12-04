@@ -9,3 +9,7 @@ logs/
 # Gerados pelo tauri build
 src-tauri/gen/
 sbom.json
+
+# Documentação interna (funcionalidades, segurança, auditorias): nunca versionar
+docs/
+SECURITY.md

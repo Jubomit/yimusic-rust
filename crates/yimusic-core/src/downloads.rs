@@ -861,14 +861,16 @@ pub async fn download_audio(
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
+            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
+            crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
+            // Só remove a variante antiga depois que o novo arquivo está no
+            // lugar; se o rename falhar, a faixa antiga continua utilizável.
             for ext in ["webm", "m4a"] {
                 let other = dest.with_extension(ext);
                 if other != dest {
                     let _ = tokio::fs::remove_file(other).await;
                 }
             }
-            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
-            crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
             Ok(bytes)
         }
         Err(e) => {
@@ -941,6 +943,18 @@ async fn stream_audio(
                 continue;
             }
         };
+        // Retomada só vale se o servidor confirmar o offset pedido. Sem isto,
+        // um proxy/CDN que devolve outro trecho é concatenado ao `.part`.
+        if offset > 0 && res.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            let start = res
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(content_range_start);
+            if start != Some(offset) {
+                return Err(fail("Servidor de mídia retomou em offset inesperado."));
+            }
+        }
         // Um servidor/proxy que ignora `Range` devolve 200 com o corpo inteiro;
         // nesse caso recomeçamos do zero para não duplicar bytes. `set_len`
         // não move o cursor: sem `seek(Start(0))` o arquivo ficaria com um
@@ -1109,6 +1123,16 @@ pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>>
     let mut buf = Vec::with_capacity(len);
     f.take(len as u64).read_to_end(&mut buf)?;
     Ok(buf)
+}
+
+/// Início declarado em `Content-Range: bytes <start>-<end>/<total>`.
+fn content_range_start(header: &str) -> Option<u64> {
+    header
+        .strip_prefix("bytes ")?
+        .split_once('-')?
+        .0
+        .parse()
+        .ok()
 }
 
 /// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
@@ -1735,6 +1759,15 @@ mod tests {
     }
 
     #[test]
+    fn content_range_start_is_strict() {
+        assert_eq!(content_range_start("bytes 10-14/100"), Some(10));
+        assert_eq!(content_range_start("bytes 0-0/1"), Some(0));
+        assert_eq!(content_range_start("Bytes 10-14/100"), None);
+        assert_eq!(content_range_start("bytes */100"), None);
+        assert_eq!(content_range_start("items 10-14/100"), None);
+    }
+
+    #[test]
     fn stage_merges_target_and_legacy_indexes() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("roaming/downloads");
@@ -1952,8 +1985,18 @@ mod tests {
                 } else {
                     slice
                 };
+                // 206 real sempre traz `Content-Range`; o cliente confere o início.
+                let content_range = if status.starts_with("206") {
+                    format!(
+                        "Content-Range: bytes {start}-{}/{}\r\n",
+                        body.len() - 1,
+                        body.len()
+                    )
+                } else {
+                    String::new()
+                };
                 let mut response = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Type: audio/webm\r\nContent-Length: {}\r\n{content_range}Accept-Ranges: bytes\r\nConnection: close\r\n\r\n",
                     payload.len()
                 )
                 .into_bytes();
@@ -1968,12 +2011,31 @@ mod tests {
                 response.extend_from_slice(payload);
                 let _ = stream.write_all(&response);
                 let _ = stream.flush();
+                // Fecha só depois do cliente (EOF ou timeout de leitura). Fechar
+                // logo após o `write_all` deixa filtros HTTP de antivírus no
+                // Windows (ESET/Norton) segurarem o fim da resposta no loopback
+                // e derrubarem a conexão com RST ~19 s depois, o que força uma
+                // segunda requisição e quebra a contagem dos testes.
+                let mut sink = [0u8; 1024];
+                while matches!(stream.read(&mut sink), Ok(len) if len > 0) {}
                 if n >= 3 {
                     break;
                 }
             }
         });
         format!("http://{addr}/audio")
+    }
+
+    /// Cliente para os testes que cortam a primeira resposta no meio. Com o
+    /// filtro HTTP de antivírus no Windows, o corte não chega como erro: o
+    /// filtro segura o fim da resposta e só derruba a conexão ~19 s depois.
+    /// O `read_timeout` transforma essa espera em erro rápido de leitura, e o
+    /// cliente retoma como faria após o corte.
+    fn client_for_cut_connection() -> reqwest::Client {
+        reqwest::Client::builder()
+            .read_timeout(std::time::Duration::from_millis(500))
+            .build()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -2004,7 +2066,7 @@ mod tests {
         let url = spawn_audio_server(body.clone(), true, true, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("c.part");
-        let http = reqwest::Client::new();
+        let http = client_for_cut_connection();
         let cancel = AtomicBool::new(false);
         let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
             .await
@@ -2023,7 +2085,7 @@ mod tests {
         let url = spawn_audio_server(body.clone(), true, false, requests.clone());
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("b.part");
-        let http = reqwest::Client::new();
+        let http = client_for_cut_connection();
         let cancel = AtomicBool::new(false);
         let bytes = stream_audio(&http, &url, body.len() as u64, &part, &cancel, |_| {})
             .await

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { silence } from "./audio.mjs";
 
 const [exe, dataDir, legacyDir] = process.argv.slice(2);
 const PORT = await new Promise((resolve, reject) => {
@@ -18,6 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, extra = "") => results.push(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " — " + extra : ""}`);
 
+silence(dataDir);
 const child = spawn(exe, [], {
   env: { ...process.env, YIMUSIC_DATA_DIR: dataDir, ...(legacyDir ? { YIMUSIC_LEGACY_DIR: legacyDir } : {}), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, YIMUSIC_MAIN_DEBUG_PORT: String(PORT) },
   stdio: ["ignore", "pipe", "pipe"]
@@ -86,7 +88,7 @@ check("UI montou (TitleBar, Sidebar, PlayerBar)", (await evaluate(`!!(document.q
 check("lang pt-BR", (await evaluate(`document.documentElement.lang`)) === "pt-BR");
 check("título", (await evaluate(`document.title`)) === "YiMusic", await evaluate(`document.title`));
 check("fonte carregada", await evaluate(`document.fonts.check('16px "Plus Jakarta Sans"')`));
-check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.0.0");
+check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.1.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 
 await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Configurações").click()`);

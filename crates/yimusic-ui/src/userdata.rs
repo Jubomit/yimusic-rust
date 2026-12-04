@@ -35,6 +35,9 @@ pub struct SavedPlaylist {
 #[derive(Clone, Copy)]
 pub struct UserData {
     pub liked: Signal<Vec<String>>,
+    /// Índice O(1) para o coração de cada linha; mantido em sincronia com
+    /// `liked`.
+    liked_index: Signal<HashSet<String>>,
     pub liked_tracks: Signal<HashMap<String, Track>>,
     unliked: Signal<HashSet<String>>,
     pub likes_loading: Signal<bool>,
@@ -114,6 +117,7 @@ impl UserData {
     pub fn new(toasts: Toasts) -> Self {
         Self {
             liked: Signal::new(Vec::new()),
+            liked_index: Signal::new(HashSet::new()),
             liked_tracks: Signal::new(HashMap::new()),
             unliked: Signal::new(HashSet::new()),
             likes_loading: Signal::new(true),
@@ -127,7 +131,9 @@ impl UserData {
     }
 
     pub fn load(mut self, state: &Map<String, Value>) {
-        self.liked.set(strings(state, store_keys::LIKED));
+        let liked = strings(state, store_keys::LIKED);
+        self.liked_index.set(liked.iter().cloned().collect());
+        self.liked.set(liked);
         self.history.set(load_history(state));
         self.private
             .set(strings(state, store_keys::PRIVATE_PLAYLISTS));
@@ -146,12 +152,24 @@ impl UserData {
         self.search_history.set(search);
     }
 
+    /// Limpa a memória sem gravar nada. Usado em logout/purga, quando o
+    /// backend já apagou (ou vai apagar) o estado; gravar aqui ressuscitava o
+    /// histórico antigo.
     pub fn reset(mut self) {
-        // Grava o histórico atual e cancela o salvamento adiado antes de
-        // limpar a memória; senão o timer gravaria a lista vazia por cima.
+        HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+        self.clear_memory();
+    }
+
+    /// Troca de conta: preserva o histórico local por compatibilidade.
+    pub fn reset_keep_history(mut self) {
         HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
         persist(store_keys::HISTORY, json!(*self.history.peek()));
+        self.clear_memory();
+    }
+
+    fn clear_memory(&mut self) {
         self.liked.set(Vec::new());
+        self.liked_index.set(HashSet::new());
         self.liked_tracks.set(Default::default());
         self.unliked.set(Default::default());
         self.likes_loading.set(false);
@@ -167,7 +185,7 @@ impl UserData {
     }
 
     pub fn is_liked(&self, id: &str) -> bool {
-        !id.is_empty() && self.liked.read().iter().any(|x| x == id)
+        !id.is_empty() && self.liked_index.read().contains(id)
     }
 
     fn save_liked(&self) {
@@ -177,11 +195,14 @@ impl UserData {
     fn set_liked(mut self, id: &str, like: bool, track: Option<&Track>) {
         {
             let mut ids = self.liked.write();
-            let has = ids.iter().any(|x| x == id);
+            let mut index = self.liked_index.write();
+            let has = index.contains(id);
             if like && !has {
                 ids.push(id.to_owned());
+                index.insert(id.to_owned());
             } else if !like {
                 ids.retain(|x| x != id);
+                index.remove(id);
             }
         }
         if like {
@@ -199,7 +220,7 @@ impl UserData {
         if id.is_empty() {
             return;
         }
-        let will_like = !self.liked.peek().contains(&id);
+        let will_like = !self.liked_index.peek().contains(&id);
         if will_like {
             self.unliked.write().remove(&id);
         } else {
@@ -273,6 +294,7 @@ impl UserData {
         }
         self.likes_loading.set(false);
         if *self.liked.peek() != next {
+            self.liked_index.set(next.iter().cloned().collect());
             self.liked.set(next);
             self.save_liked();
         }
@@ -287,8 +309,9 @@ impl UserData {
         let mut changed = false;
         {
             let mut ids = self.liked.write();
+            let mut index = self.liked_index.write();
             for t in tracks {
-                if !t.id.is_empty() && !unliked.contains(&t.id) && !ids.contains(&t.id) {
+                if !t.id.is_empty() && !unliked.contains(&t.id) && index.insert(t.id.clone()) {
                     ids.push(t.id.clone());
                     changed = true;
                 }
@@ -358,10 +381,21 @@ impl UserData {
     }
 
     pub fn clear_history(mut self) {
+        // Cancela qualquer save adiado antes de remover a chave; sem isto um
+        // timer em voo podia regravar o histórico logo depois do clear.
+        HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
         self.history.set(Vec::new());
-        spawn_forever(async {
-            let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::HISTORY }))
-                .await;
+        let toasts = self.toasts;
+        spawn_forever(async move {
+            if bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::HISTORY }))
+                .await
+                .is_err()
+            {
+                toasts.show(
+                    "Não foi possível apagar o histórico agora. Tente novamente.",
+                    Kind::Error,
+                );
+            }
         });
     }
 
@@ -489,12 +523,20 @@ impl UserData {
 
     pub fn clear_search_history(mut self) {
         self.search_history.set(Vec::new());
-        spawn_forever(async {
-            let _ = bridge::invoke::<_, ()>(
+        let toasts = self.toasts;
+        spawn_forever(async move {
+            if bridge::invoke::<_, ()>(
                 "store_remove",
                 &json!({ "key": store_keys::SEARCH_HISTORY }),
             )
-            .await;
+            .await
+            .is_err()
+            {
+                toasts.show(
+                    "Não foi possível apagar a busca recente agora.",
+                    Kind::Error,
+                );
+            }
         });
     }
 }
