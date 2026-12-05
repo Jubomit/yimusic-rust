@@ -85,17 +85,9 @@
 }
 
 .lyrics-close-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  --icon-btn-size: 38px;
   background: var(--ov-10);
-  border: none;
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: var(--transition-ui);
+  color: var(--on-media);
 }
 
 .lyrics-close-btn:hover {
@@ -233,24 +225,10 @@
 }
 
 .lyrics-export-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
   background: var(--ov-10);
-  border: none;
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: var(--transition-ui);
+  color: var(--on-media);
 }
 
 .lyrics-export-btn:hover:not(:disabled) {
   background: var(--ov-20);
-}
-
-.lyrics-export-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
