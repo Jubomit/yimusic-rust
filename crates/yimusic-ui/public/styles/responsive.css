@@ -1,7 +1,7 @@
 .theme-toggle {
   display: inline-flex;
   gap: var(--space-0_5);
-  padding: 3px;
+  padding: var(--space-1);
   border-radius: var(--radius-full);
   background: var(--ov-06);
   border: 1px solid var(--border-glass);

@@ -96,8 +96,8 @@ select:focus-visible {
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   text-decoration: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
-  transition: top 120ms ease;
+  box-shadow: var(--shadow-2);
+  transition: top var(--duration-fast) var(--ease-out);
 }
 
 .skip-link:focus {

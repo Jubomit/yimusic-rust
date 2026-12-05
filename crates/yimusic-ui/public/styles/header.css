@@ -60,8 +60,8 @@
 .premium-badge-pill {
   display: flex;
   align-items: center;
-  gap: 5px;
-  background: linear-gradient(135deg, rgba(255, 170, 0, 0.15) 0%, rgba(255, 0, 51, 0.15) 100%);
+  gap: var(--space-1_5);
+  background: linear-gradient(135deg, rgba(255, 170, 0, 0.15) 0%, var(--accent-tint) 100%);
   border: 1px solid rgba(255, 170, 0, 0.3);
   padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
