@@ -32,4 +32,4 @@
 .sp-hint { margin: 0; font-size: var(--text-sm); line-height: 1.4; opacity: 0.85; }
 
 .sp-check { display: flex; align-items: flex-start; gap: 10px; line-height: 1.4; cursor: pointer; }
-.sp-check input { margin-top: 3px; accent-color: #ff0033; }
+.sp-check input { margin-top: var(--space-1); accent-color: var(--accent-red); }
