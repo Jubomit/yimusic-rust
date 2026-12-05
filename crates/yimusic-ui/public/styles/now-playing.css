@@ -66,7 +66,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: var(--space-4_5);
   min-width: 0;
 }
 .np-cover-wrap {
@@ -116,7 +116,7 @@
   max-width: 100%;
 }
 .np-artist { margin: var(--space-1) 0 0; font-size: var(--text-xl); color: rgba(255, 255, 255, 0.85); }
-.np-album { margin: 2px 0 0; font-size: var(--text-base); color: var(--ov-55); }
+.np-album { margin: var(--space-0_5) 0 0; font-size: var(--text-base); color: var(--ov-55); }
 .np-seek {
   display: flex;
   align-items: center;
@@ -152,7 +152,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: var(--space-4_5);
 }
 .np-extra { gap: var(--space-7); }
 .np-btn {
@@ -189,7 +189,7 @@
   justify-content: center;
 }
 .np-play:hover { transform: scale(1.06); }
-.np-volume { display: flex; align-items: center; gap: 6px; }
+.np-volume { display: flex; align-items: center; gap: var(--space-1_5); }
 .np-lyrics {
   overflow-y: auto;
   padding: 40vh var(--space-3);
@@ -197,7 +197,7 @@
   -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
 }
 .np-line {
-  margin: 0 0 18px;
+  margin: 0 0 var(--space-4_5);
   font-size: var(--lyrics-font-size, 1.6rem);
   font-weight: var(--weight-bold);
   line-height: 1.3;

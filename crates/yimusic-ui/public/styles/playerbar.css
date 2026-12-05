@@ -57,7 +57,7 @@
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
   border: none;
-  color: var(--c-white);
+  color: var(--on-media);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -369,7 +369,7 @@ html[data-kbd-instant] .main-play-btn::before {
   height: 12px;
   border-radius: 50%;
   background: var(--c-white);
-  box-shadow: var(--shadow-1);
+  box-shadow: 0 0 8px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
   opacity: 0;
   transform: scale(0.6);
   transition: var(--transition-ui);
@@ -519,5 +519,5 @@ html[data-kbd-instant] .main-play-btn::before {
   background: var(--c-white);
   cursor: pointer;
   margin-top: -4px;
-  box-shadow: var(--shadow-1);
+  box-shadow: 0 0 6px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
 }

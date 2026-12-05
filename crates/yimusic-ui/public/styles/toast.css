@@ -13,8 +13,8 @@
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px var(--space-3);
+  gap: var(--space-2_5);
+  padding: var(--space-2_5) var(--space-3);
   border-radius: var(--radius-10);
   background: var(--bg-modal);
   backdrop-filter: blur(12px);
@@ -35,7 +35,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  padding: 2px 6px;
+  padding: var(--space-0_5) var(--space-1_5);
   border-radius: var(--radius-xs);
 }
 .app-toast-action:hover { background: var(--accent-soft); }
@@ -46,7 +46,7 @@
   opacity: 0.6;
   cursor: pointer;
   display: flex;
-  padding: 2px;
+  padding: var(--space-0_5);
 }
 .app-toast-close:hover { opacity: 1; }
 @keyframes app-toast-in {

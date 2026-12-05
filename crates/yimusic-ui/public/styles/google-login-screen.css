@@ -39,14 +39,14 @@
 
 .login-alert-box .alert-icon {
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: var(--space-0_5);
   color: #ef4444;
 }
 
 .login-alert-box .alert-content {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0_5);
 }
 
 .login-alert-box .alert-content strong {
@@ -57,7 +57,7 @@
 .login-action-box {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3_5);
 }
 
 .google-btn-official {
@@ -69,7 +69,7 @@
   color: #1f1f1f;
   border: none;
   border-radius: var(--radius-md);
-  padding: 14px var(--space-5);
+  padding: var(--space-3_5) var(--space-5);
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
   font-family: var(--font-heading);
@@ -128,7 +128,7 @@
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid var(--ov-12);
   border-radius: var(--radius-10);
-  padding: 10px var(--space-3);
+  padding: var(--space-2_5) var(--space-3);
   color: var(--c-white);
   font-size: var(--text-sm);
   font-family: monospace;
@@ -149,7 +149,7 @@
   border: 1px solid rgba(16, 185, 129, 0.25);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  margin-bottom: 14px;
+  margin-bottom: var(--space-3_5);
 }
 
 .security-icon-badge {
@@ -166,7 +166,7 @@
 .security-text-content {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0_5);
 }
 
 .security-text-content strong {
@@ -188,7 +188,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
+  gap: var(--space-4_5);
   position: relative;
   overflow-y: auto;
   padding: var(--space-8) var(--space-4);
@@ -251,7 +251,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   margin-bottom: var(--space-2);
 }
 
@@ -265,7 +265,7 @@
   color: #fff;
   background: linear-gradient(135deg, #ff0033 0%, #b30026 100%);
   box-shadow: 0 0 36px rgba(255, 0, 51, 0.5);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2_5);
 }
 
 .lg-brand h1 {
@@ -287,7 +287,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  padding: 14px var(--space-5);
+  padding: var(--space-3_5) var(--space-5);
   border: none;
   border-radius: var(--radius-full);
   background: var(--c-white);
@@ -338,8 +338,8 @@
 .lg-alert {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: var(--space-3) 14px;
+  gap: var(--space-2_5);
+  padding: var(--space-3) var(--space-3_5);
   border-radius: var(--radius-12);
   font-size: var(--text-md);
   line-height: 1.4;
@@ -418,7 +418,7 @@
 
 .lg-advanced {
   border-top: 1px solid var(--ov-07);
-  padding-top: 14px;
+  padding-top: var(--space-3_5);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -428,7 +428,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   align-self: center;
   background: transparent;
   border: none;
@@ -454,12 +454,12 @@
 .lg-advanced-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3_5);
 }
 
 .lg-cookie-steps {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-4_5);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -472,7 +472,7 @@
 .lg-cookie-steps code {
   background: var(--ov-08);
   border-radius: var(--radius-2xs);
-  padding: 0 6px;
+  padding: 0 var(--space-1_5);
   font-size: var(--text-xs);
   color: var(--text-soft);
 }
@@ -503,7 +503,7 @@
 .lg-cookie-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2_5);
 }
 
 .lg-cookie-toolbar {
@@ -523,7 +523,7 @@
 .lg-cookie-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 
 .lg-token-ok {
@@ -538,7 +538,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) 10px;
+  padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
   border: 1px solid var(--ov-12);
   background: transparent;
@@ -559,7 +559,7 @@
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid var(--ov-12);
   border-radius: var(--radius-12);
-  padding: 10px var(--space-3);
+  padding: var(--space-2_5) var(--space-3);
   color: var(--c-white);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
