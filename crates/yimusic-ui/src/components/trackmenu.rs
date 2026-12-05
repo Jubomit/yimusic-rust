@@ -573,9 +573,9 @@ fn AddToPlaylistModal(track: Track) -> Element {
                             ". Adicionar mesmo assim?"
                         }
                         div { class: "atp-confirm-actions",
-                            button { class: "am-btn", disabled: is_busy, onclick: move |_| duplicate.set(None), "Cancelar" }
+                            button { class: "btn btn--secondary am-btn", disabled: is_busy, onclick: move |_| duplicate.set(None), "Cancelar" }
                             button {
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 disabled: is_busy,
                                 onclick: move |_| pick_dup(dup.target.clone(), true),
                                 if is_busy { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }
@@ -596,8 +596,8 @@ fn AddToPlaylistModal(track: Track) -> Element {
                                 oninput: move |e| new_name.set(e.value()),
                                 "aria-label": "Nome da nova playlist",
                             }
-                            button { r#type: "button", class: "am-btn", disabled: is_busy, onclick: move |_| creating.set(false), "Cancelar" }
-                            button { r#type: "submit", class: "am-btn am-btn-danger-solid", disabled: new_name().trim().is_empty() || is_busy,
+                            button { r#type: "button", class: "btn btn--secondary am-btn", disabled: is_busy, onclick: move |_| creating.set(false), "Cancelar" }
+                            button { r#type: "submit", class: "btn am-btn am-btn-danger-solid", disabled: new_name().trim().is_empty() || is_busy,
                                 if busy().as_deref() == Some("new") {
                                     Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" }
                                 } else {
@@ -807,9 +807,9 @@ fn ReplaceTrackModal(track: Track, row: RowCtx) -> Element {
                             }
                         }
                         div { class: "atp-confirm-actions",
-                            button { class: "am-btn", disabled: is_busy, onclick: move |_| duplicate.set(None), "Cancelar" }
+                            button { class: "btn btn--secondary am-btn", disabled: is_busy, onclick: move |_| duplicate.set(None), "Cancelar" }
                             button {
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 disabled: is_busy,
                                 onclick: move |_| pick_dup(dup.target.clone(), true),
                                 if is_busy { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }

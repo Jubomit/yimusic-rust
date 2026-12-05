@@ -157,10 +157,10 @@ pub fn HistoryView() -> Element {
                     if confirm_clear() && n > 0 {
                         div { class: "detail-dedupe-confirm", role: "alert",
                             span { "Apagar todas as {n} faixas do histórico deste computador?" }
-                            button { r#type: "button", class: "am-btn", onclick: move |_| confirm_clear.set(false), "Cancelar" }
+                            button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| confirm_clear.set(false), "Cancelar" }
                             button {
                                 r#type: "button",
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 onclick: move |_| {
                                     data.clear_history();
                                     confirm_clear.set(false);

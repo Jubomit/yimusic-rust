@@ -277,19 +277,6 @@
   gap: var(--space-2);
 }
 
-.am-btn.am-btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  background: var(--accent-red);
-  border-color: var(--accent-red);
-  color: var(--text-on-accent);
-}
-
-.am-btn.am-btn-primary:hover:not(:disabled) {
-  background: var(--accent-red-hover);
-}
-
 .library-quick-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
