@@ -3,12 +3,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 36px;
+  padding: var(--space-3_5) var(--space-9);
   background: var(--bg-header);
   backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--z-sticky);
   border-bottom: 1px solid var(--border-glass);
   contain: paint;
 }
@@ -16,22 +16,22 @@
 .mood-chips-container {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex: 1;
   flex-wrap: wrap;
-  padding: 2px 0;
+  padding: var(--space-0_5) 0;
 }
 
 .mood-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
   color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 6px 14px;
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+  padding: var(--space-1_5) var(--space-3_5);
   border-radius: var(--radius-full);
   cursor: pointer;
   white-space: nowrap;
@@ -46,27 +46,27 @@
 .mood-chip.active {
   background: var(--c-white);
   color: var(--c-black);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   border-color: var(--c-white);
 }
 
 .header-user-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-left: 20px;
+  gap: var(--space-3);
+  margin-left: var(--space-5);
 }
 
 .premium-badge-pill {
   display: flex;
   align-items: center;
-  gap: 5px;
-  background: linear-gradient(135deg, rgba(255, 170, 0, 0.15) 0%, rgba(255, 0, 51, 0.15) 100%);
+  gap: var(--space-1_5);
+  background: linear-gradient(135deg, rgba(255, 170, 0, 0.15) 0%, var(--accent-tint) 100%);
   border: 1px solid rgba(255, 170, 0, 0.3);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
   color: var(--warning);
   letter-spacing: 0.05em;
 }
