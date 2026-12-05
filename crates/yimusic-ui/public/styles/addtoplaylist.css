@@ -1,26 +1,14 @@
 .atp-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  backdrop-filter: blur(10px);
-  animation: fadeIn var(--duration-base) var(--ease-out);
-  z-index: var(--z-popover);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  --modal-z: var(--z-popover);
 }
 
 .atp-card {
-  animation: modalEnter var(--duration-fast) var(--ease-out);
   width: 400px;
   max-width: calc(100vw - 32px);
   max-height: 80vh;
-  background: var(--bg-modal);
-  border-radius: var(--radius-lg);
   padding: var(--space-6) var(--space-5);
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-4);
 }
 
 .atp-header {
