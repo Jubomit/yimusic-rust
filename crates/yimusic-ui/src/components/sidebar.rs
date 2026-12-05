@@ -64,7 +64,7 @@ pub fn Sidebar() -> Element {
         aside { class: if collapsed { "sidebar collapsed" } else { "sidebar" },
             button {
                 r#type: "button",
-                class: "sidebar-collapse-btn",
+                class: "icon-btn sidebar-collapse-btn",
                 "aria-label": if collapsed { "Expandir menu lateral" } else { "Recolher menu lateral" },
                 title: if collapsed { "Expandir menu" } else { "Recolher menu" },
                 onclick: move |_| nav.sidebar_collapsed.set(!collapsed),

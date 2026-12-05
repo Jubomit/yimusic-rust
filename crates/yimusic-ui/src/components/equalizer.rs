@@ -53,13 +53,13 @@ pub fn EqualizerModal() -> Element {
     let mut close = move || player.show_equalizer.set(false);
 
     rsx! {
-        div { class: "eq-modal-backdrop animate-fade-in", onclick: move |_| close(),
+        div { class: "modal-backdrop eq-modal-backdrop", onclick: move |_| close(),
             div {
                 id: DIALOG_ID,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Equalizador",
-                class: "eq-modal-card glass-panel custom-scrollbar",
+                class: "modal-card eq-modal-card custom-scrollbar",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_equalizer.set(false)))),
                 div { class: "eq-header",
@@ -70,7 +70,7 @@ pub fn EqualizerModal() -> Element {
                             p { "Processamento de sinal de áudio em tempo real (Web Audio API)" }
                         }
                     }
-                    button { class: "eq-close-btn", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
+                    button { class: "icon-btn icon-btn--close", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
@@ -83,12 +83,12 @@ pub fn EqualizerModal() -> Element {
                         }
                         div { class: "eq-curve-plot",
                             svg { class: "eq-svg", view_box: "0 0 {W} {H}", "aria-hidden": "true",
-                                line { x1: "12", y1: "18", x2: "{W - 12.0}", y2: "18", stroke: "var(--ov-10)", stroke_dasharray: "3 4" }
-                                line { x1: "12", y1: "{H / 2.0}", x2: "{W - 12.0}", y2: "{H / 2.0}", stroke: "var(--ov-25)", stroke_dasharray: "4 4" }
-                                line { x1: "12", y1: "{H - 18.0}", x2: "{W - 12.0}", y2: "{H - 18.0}", stroke: "var(--ov-10)", stroke_dasharray: "3 4" }
-                                path { d: "{path}", fill: "none", stroke: "#ff0033", stroke_width: "3", stroke_linecap: "round", stroke_linejoin: "round" }
+                                line { class: "eq-grid-line", x1: "12", y1: "18", x2: "{W - 12.0}", y2: "18" }
+                                line { class: "eq-grid-line eq-grid-zero", x1: "12", y1: "{H / 2.0}", x2: "{W - 12.0}", y2: "{H / 2.0}" }
+                                line { class: "eq-grid-line", x1: "12", y1: "{H - 18.0}", x2: "{W - 12.0}", y2: "{H - 18.0}" }
+                                path { class: "eq-curve-path", d: "{path}" }
                                 for (i, (x, y)) in points.iter().enumerate() {
-                                    circle { key: "{i}", cx: "{x}", cy: "{y}", r: "5", fill: "#ffffff", stroke: "#ff0033", stroke_width: "2.5" }
+                                    circle { key: "{i}", class: "eq-curve-node", cx: "{x}", cy: "{y}", r: "5" }
                                 }
                             }
                             div { class: "eq-x-axis", "aria-hidden": "true",
@@ -197,10 +197,10 @@ pub fn EqualizerModal() -> Element {
                                 maxlength: "32",
                                 autofocus: true,
                             }
-                            button { r#type: "submit", class: "preset-btn active", disabled: name().trim().is_empty(), "Salvar" }
+                            button { r#type: "submit", class: "btn btn--secondary preset-btn active", disabled: name().trim().is_empty(), "Salvar" }
                             button {
                                 r#type: "button",
-                                class: "preset-btn",
+                                class: "btn btn--secondary preset-btn",
                                 onclick: move |_| {
                                     saving.set(false);
                                     name.set(String::new());
@@ -214,7 +214,7 @@ pub fn EqualizerModal() -> Element {
                             button {
                                 key: "{key}",
                                 r#type: "button",
-                                class: if eq.preset == key { "preset-btn active" } else { "preset-btn" },
+                                class: if eq.preset == key { "btn btn--secondary preset-btn active" } else { "btn btn--secondary preset-btn" },
                                 "aria-pressed": "{eq.preset == key}",
                                 onclick: move |_| {
                                     player.update_eq(|s| {
@@ -282,7 +282,7 @@ pub fn EqualizerModal() -> Element {
                         Icon { svg: icons::ROTATE_CCW, size: 14 }
                         span { "Restaurar para Plano" }
                     }
-                    button { r#type: "button", class: "eq-done-btn", onclick: move |_| close(), "Concluído" }
+                    button { r#type: "button", class: "btn eq-done-btn", onclick: move |_| close(), "Concluído" }
                 }
             }
         }

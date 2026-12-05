@@ -6,8 +6,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
-  z-index: 100;
+  padding: 0 var(--space-6);
+  z-index: var(--z-chrome);
   position: relative;
   contain: paint;
 }
@@ -18,14 +18,14 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, transparent 0%, var(--track-accent, #ff0033) 50%, transparent 100%);
-  box-shadow: 0 -8px 24px var(--track-glow, rgba(255, 0, 51, 0.3));
+  background: linear-gradient(90deg, transparent 0%, var(--track-accent, var(--accent-red)) 50%, transparent 100%);
+  box-shadow: 0 -8px 24px var(--track-glow, var(--accent-border));
 }
 
 .player-track-info {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3_5);
   width: clamp(300px, 28vw, 440px);
   min-width: 0;
 }
@@ -38,10 +38,10 @@
   position: relative;
   width: 54px;
   height: 54px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
+  box-shadow: var(--shadow-2);
 }
 
 .player-thumb {
@@ -51,13 +51,12 @@
   transition: transform var(--transition-fast);
 }
 
-
 .thumb-expand-btn {
   position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
   border: none;
-  color: #fff;
+  color: var(--on-media);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -94,8 +93,8 @@
 }
 
 .player-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
   color: var(--c-white);
   white-space: nowrap;
   overflow: hidden;
@@ -105,8 +104,8 @@
 .track-artist-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: var(--space-1_5);
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
@@ -130,25 +129,16 @@
 .track-fav-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 6px;
+  gap: var(--space-1);
+  margin-left: var(--space-1_5);
 }
 
 .like-btn, .quick-pip-btn {
-  background: none;
-  border: none;
+  --icon-btn-size: var(--space-9);
   color: var(--text-muted);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition-ui);
 }
 
 .like-btn:hover, .quick-pip-btn:hover {
-  color: var(--c-white);
   background: var(--ov-06);
 }
 
@@ -162,7 +152,7 @@
 }
 
 .player-meta {
-  animation: track-swap 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: track-swap 0.2s var(--ease-out);
 }
 
 .timeline-track-wrapper {
@@ -175,7 +165,7 @@
   align-items: center;
   flex: 1;
   max-width: 650px;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 
 .player-buttons-row {
@@ -185,33 +175,9 @@
   flex-shrink: 0;
 }
 
-.ctrl-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition-ui);
-}
-
+/* .ctrl-btn é .icon-btn (32px, redondo); o ativo usa .icon-btn--active. */
 .ctrl-btn svg {
   flex-shrink: 0;
-}
-
-.ctrl-btn:hover {
-  color: var(--c-white);
-  background: var(--ov-08);
-}
-
-.ctrl-btn.active {
-  color: var(--accent-red);
 }
 
 .main-play-btn {
@@ -302,28 +268,28 @@ html[data-kbd-instant] .main-play-btn::before {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 20px var(--track-accent, #ff0033);
+  box-shadow: 0 0 20px var(--track-accent, var(--accent-red));
   opacity: 0;
   pointer-events: none;
   /* Saída (pause) mais rápida que a entrada (play). */
-  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .main-play-btn.is-playing::before {
   opacity: 0.6;
-  transition-duration: 240ms;
+  transition-duration: var(--duration-smooth);
 }
 
 .player-timeline-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2_5);
   width: 100%;
 }
 
 .time-display {
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
   color: var(--text-muted);
   width: 34px;
   text-align: center;
@@ -343,7 +309,7 @@ html[data-kbd-instant] .main-play-btn::before {
   width: 100%;
   height: 4px;
   background: var(--ov-15);
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   transition: height var(--transition-fast);
 }
 
@@ -357,8 +323,8 @@ html[data-kbd-instant] .main-play-btn::before {
   top: 0;
   left: 0;
   height: 100%;
-  background: var(--track-accent, #ff0033);
-  border-radius: 2px;
+  background: var(--track-accent, var(--accent-red));
+  border-radius: var(--radius-hairline);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -388,9 +354,9 @@ html[data-kbd-instant] .main-play-btn::before {
   transform: translateX(-50%);
   background: var(--bg-modal);
   border: 1px solid var(--border-glass);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 10px;
+  padding: var(--space-0_5) var(--space-1_5);
+  border-radius: var(--radius-2xs);
+  font-size: var(--text-2xs);
   color: var(--c-white);
   pointer-events: none;
 }
@@ -398,62 +364,36 @@ html[data-kbd-instant] .main-play-btn::before {
 .player-tools-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 300px;
   justify-content: flex-end;
 }
 
+/* Tamanho pelo conteúdo (ícone 18px ou o texto da velocidade) + respiro. */
 .tool-icon-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 8px;
+  width: auto;
+  height: auto;
+  padding: var(--space-2);
   border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   position: relative;
-  transition: var(--transition-ui);
-}
-
-.tool-icon-btn:hover, .tool-icon-btn.active {
-  color: var(--c-white);
-  background: var(--ov-08);
 }
 
 .tool-icon-btn.active {
   color: var(--accent-red);
+  background: var(--ov-08);
 }
 
 .rate-chip {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 7px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  padding: var(--space-1) var(--space-2);
   color: var(--accent-red);
-}
-
-.offline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-glass);
-  background: var(--bg-glass);
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .mini-bars-indicator {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
+  bottom: var(--space-1);
+  right: var(--space-1);
   display: flex;
   gap: 1.5px;
   height: 8px;
@@ -473,25 +413,8 @@ html[data-kbd-instant] .main-play-btn::before {
 .volume-slider-box {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: 6px;
-}
-
-.volume-mute-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  transition: color var(--transition-fast);
-}
-
-.volume-mute-btn:hover {
-  color: var(--c-white);
+  gap: var(--space-2);
+  margin-left: var(--space-1_5);
 }
 
 .volume-slider {
@@ -506,7 +429,7 @@ html[data-kbd-instant] .main-play-btn::before {
 
 .volume-slider::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: linear-gradient(to right, var(--c-white) var(--volume-percent), var(--ov-20) var(--volume-percent));
 }
 

@@ -9,47 +9,20 @@ use crate::components::shared::{AsyncState, EmptyState, PlaylistCardView, TrackL
 use crate::dom;
 use crate::icons::{self, Icon};
 
+/// (nome, busca, modificador de classe com o gradiente do gênero em views.css)
 const GENRES: [(&str, &str, &str); 8] = [
-    (
-        "Hip-Hop & Trap",
-        "hip hop trap",
-        "linear-gradient(135deg, #f12711 0%, #f5af19 100%)",
-    ),
-    (
-        "Pop Internacional",
-        "pop internacional hits",
-        "linear-gradient(135deg, #b224ef 0%, #7579ff 100%)",
-    ),
+    ("Hip-Hop & Trap", "hip hop trap", "genre-hiphop"),
+    ("Pop Internacional", "pop internacional hits", "genre-pop"),
     (
         "Eletrônica & Synthwave",
         "eletrônica synthwave",
-        "linear-gradient(135deg, #0061d5 0%, #0a8fb8 100%)",
+        "genre-eletronica",
     ),
-    (
-        "Rock & Alternativo",
-        "rock alternativo",
-        "linear-gradient(135deg, #ed213a 0%, #93291e 100%)",
-    ),
-    (
-        "R&B & Neo-Soul",
-        "r&b neo soul",
-        "linear-gradient(135deg, #c2255c 0%, #c2410c 100%)",
-    ),
-    (
-        "Lo-Fi & Foco",
-        "lofi para focar",
-        "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-    ),
-    (
-        "Sertanejo & Brasil",
-        "sertanejo hits",
-        "linear-gradient(135deg, #11998e 0%, #38ef7d 100%)",
-    ),
-    (
-        "Phonk & Cyberpunk",
-        "phonk",
-        "linear-gradient(135deg, #ff0844 0%, #ffb199 100%)",
-    ),
+    ("Rock & Alternativo", "rock alternativo", "genre-rock"),
+    ("R&B & Neo-Soul", "r&b neo soul", "genre-rnb"),
+    ("Lo-Fi & Foco", "lofi para focar", "genre-lofi"),
+    ("Sertanejo & Brasil", "sertanejo hits", "genre-sertanejo"),
+    ("Phonk & Cyberpunk", "phonk", "genre-phonk"),
 ];
 
 const QUICK: [(&str, &str, &str, &str, &str); 3] = [
@@ -142,11 +115,10 @@ pub fn ExploreView() -> Element {
             section { class: "content-section", id: "explore-genres",
                 h2 { class: "section-title", "Humores e Gêneros Musicais" }
                 div { class: "genres-grid",
-                    for (name, query, gradient) in GENRES {
+                    for (name, query, genre_class) in GENRES {
                         div {
                             key: "{name}",
-                            class: if sel_query == query { "genre-card is-selected" } else { "genre-card" },
-                            style: "background: {gradient};",
+                            class: if sel_query == query { "genre-card {genre_class} is-selected" } else { "genre-card {genre_class}" },
                             role: "button",
                             tabindex: "0",
                             "aria-pressed": "{sel_query == query}",
@@ -179,7 +151,7 @@ pub fn ExploreView() -> Element {
                 }
                 TrackListSection { key: "{sel_query}", tracks }
                 if !playlists.is_empty() {
-                    div { class: "playlists-grid", style: "margin-top: 24px;",
+                    div { class: "playlists-grid explore-playlists-grid",
                         for pl in playlists {
                             PlaylistCardView { key: "{pl.id}", playlist: pl }
                         }

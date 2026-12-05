@@ -1,7 +1,7 @@
 .lock-screen {
   position: fixed;
   inset: 0;
-  z-index: 100000;
+  z-index: var(--z-lock);
   display: grid;
   place-items: center;
   background: #030305;
@@ -44,11 +44,11 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2_5);
   width: min(340px, calc(100vw - 32px));
-  padding: 32px 28px;
+  padding: var(--space-8) var(--space-7);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   background: #0d0d12;
   color: #fff;
 }
@@ -63,30 +63,30 @@
   color: #ff0033;
 }
 
-.lock-card h2 { margin: 6px 0 0; font-size: 18px; }
-.lock-card p { margin: 0 0 6px; font-size: 13px; color: #a1a1aa; }
+.lock-card h2 { margin: var(--space-1_5) 0 0; font-size: var(--text-2xl); }
+.lock-card p { margin: 0 0 var(--space-1_5); font-size: var(--text-md); color: #a1a1aa; }
 
 .lock-card input {
   width: 100%;
-  padding: 11px 14px;
+  padding: var(--space-3) var(--space-3_5);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: rgba(255, 255, 255, 0.05);
   color: #fff;
-  font-size: 16px;
+  font-size: var(--text-xl);
   text-align: center;
   letter-spacing: 0.2em;
 }
 .lock-card input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: 10px 13px; }
+.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: var(--space-2_5) var(--space-3_5); }
 
 .lock-error {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   min-height: 22px;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.35;
   color: #ff8a9a;
   text-align: center;
@@ -94,21 +94,13 @@
 .lock-error svg { flex-shrink: 0; }
 
 .lock-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
   width: 100%;
-  padding: 11px 14px;
-  border: 0;
-  border-radius: 10px;
+  padding: var(--space-3) var(--space-3_5);
+  border-radius: var(--radius-10);
   background: #c8102e;
   color: #fff;
-  font-weight: 600;
-  cursor: pointer;
 }
-.lock-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .lock-btn:disabled { background: #2a2a30; color: #8a8a93; cursor: not-allowed; opacity: 1; }
-.lock-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #d4d4d8; font-weight: 500; }
+.lock-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #d4d4d8; font-weight: var(--weight-medium); }
 .lock-btn-danger { background: #b91c1c; }
 .lock-card p { text-align: center; line-height: 1.45; }

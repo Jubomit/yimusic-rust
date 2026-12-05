@@ -96,7 +96,7 @@ fn CookieImportForm(loading: Signal<bool>, step: Signal<String>, error: Signal<S
                         if !text.is_empty() {
                             button {
                                 r#type: "button",
-                                class: "lg-mini-btn",
+                                class: "btn btn--ghost btn--sm lg-mini-btn",
                                 disabled: is_loading,
                                 onclick: move |_| {
                                     cookie.set(String::new());
@@ -120,7 +120,7 @@ fn CookieImportForm(loading: Signal<bool>, step: Signal<String>, error: Signal<S
                     class: "lg-textarea custom-scrollbar",
                     disabled: is_loading,
                 }
-                button { r#type: "submit", class: "lg-secondary-btn", disabled: is_loading || text.trim().is_empty(),
+                button { r#type: "submit", class: "btn btn--secondary lg-secondary-btn", disabled: is_loading || text.trim().is_empty(),
                     if is_loading {
                         Icon { svg: icons::REFRESH_CW, size: 15, class: "animate-spin" }
                         span { "{validating_label}" }
@@ -238,7 +238,7 @@ pub fn GoogleLoginScreen() -> Element {
                     }
                     button {
                         r#type: "button",
-                        class: "lg-ghost-btn",
+                        class: "btn btn--ghost lg-ghost-btn",
                         id: "btn-cancel-browser-login",
                         onclick: move |_| {
                             spawn(async move {

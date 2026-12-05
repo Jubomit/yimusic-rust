@@ -101,7 +101,7 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
 
     rsx! {
         div { class: "artist-view animate-fade-in",
-            button { r#type: "button", class: "artist-back-btn", onclick: move |_| go_back(nav),
+            button { r#type: "button", class: "btn btn--secondary artist-back-btn", onclick: move |_| go_back(nav),
                 Icon { svg: icons::ARROW_LEFT, size: 16 }
                 span { "Voltar" }
             }
@@ -127,11 +127,11 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                     div { class: "detail-stats", span { "{stats}" } }
                     if !visible.is_empty() {
                         div { class: "detail-actions-row",
-                            button { class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                            button { class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                                 span { "Reproduzir" }
                             }
-                            button { class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                            button { class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }
@@ -149,7 +149,7 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                         h2 { class: "section-title", "Top músicas" }
                         button {
                             r#type: "button",
-                            class: "section-more-btn",
+                            class: "btn btn--secondary section-more-btn",
                             onclick: move |_| {
                                 if let Some(el) = dom::element_by_id(SONGS_ID) {
                                     dom::scroll_into_view_smooth(&el);

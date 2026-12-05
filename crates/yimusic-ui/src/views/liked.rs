@@ -60,7 +60,7 @@ pub fn LikedView() -> Element {
         div { class: "liked-view animate-fade-in",
             div { class: "playlist-detail-hero liked-hero",
                 div { class: "detail-cover-box liked-box",
-                    Icon { svg: icons::HEART, size: 80, fill: "#ffffff" }
+                    Icon { svg: icons::HEART, size: 80, fill: "currentColor" }
                 }
                 div { class: "detail-meta",
                     span { class: "detail-type", "PLAYLIST AUTOMÁTICA" }
@@ -69,11 +69,11 @@ pub fn LikedView() -> Element {
                     div { class: "detail-stats", span { "Você • {total} músicas" } }
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
-                            button { class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                            button { class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                                 span { "Reproduzir Tudo" }
                             }
-                            button { class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                            button { class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }

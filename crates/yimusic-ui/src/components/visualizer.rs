@@ -12,6 +12,10 @@ use crate::state::Player;
 const DIALOG_ID: &str = "visualizer-dialog";
 const CANVAS_ID: &str = "visualizer-canvas";
 
+/// Cores do espectro quando a faixa não traz paleta própria.
+const DEFAULT_PRIMARY: &str = "#ff0055";
+const DEFAULT_SECONDARY: &str = "#ffaa00";
+
 fn draw(data: &[u8], color: &str, secondary: &str) {
     let Some(canvas) = dom::document()
         .and_then(|d| d.get_element_by_id(CANVAS_ID))
@@ -104,12 +108,12 @@ pub fn VisualizerOverlay() -> Element {
         let data = player.spectrum.read().clone();
         let t = player.current.read();
         let c = if t.color.is_empty() {
-            "#ff0055"
+            DEFAULT_PRIMARY
         } else {
             t.color.as_str()
         };
         let s = if t.secondary_color.is_empty() {
-            "#ffaa00"
+            DEFAULT_SECONDARY
         } else {
             t.secondary_color.as_str()
         };
@@ -132,14 +136,14 @@ pub fn VisualizerOverlay() -> Element {
     rsx! {
         div {
             id: "visualizer-overlay",
-            class: "visualizer-overlay-modal animate-fade-in",
+            class: "modal-backdrop visualizer-overlay-modal",
             onclick: move |_| player.show_visualizer.set(false),
             div {
                 id: DIALOG_ID,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Visualizador de espectro",
-                class: "visualizer-card glass-panel",
+                class: "modal-card visualizer-card",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| {
                     a11y.set(Some(ModalA11y::open(DIALOG_ID, move || {
@@ -150,7 +154,7 @@ pub fn VisualizerOverlay() -> Element {
                     })));
                     let data = player.spectrum.peek().clone();
                     let t = player.current.peek().clone();
-                    draw(&data, if t.color.is_empty() { "#ff0055" } else { &t.color }, if t.secondary_color.is_empty() { "#ffaa00" } else { &t.secondary_color });
+                    draw(&data, if t.color.is_empty() { DEFAULT_PRIMARY } else { &t.color }, if t.secondary_color.is_empty() { DEFAULT_SECONDARY } else { &t.secondary_color });
                 },
                 div { class: "visualizer-header",
                     div { class: "visualizer-title",
@@ -159,13 +163,13 @@ pub fn VisualizerOverlay() -> Element {
                     }
                     div { class: "visualizer-header-actions",
                         button {
-                            class: "visualizer-close-btn",
+                            class: "icon-btn icon-btn--close",
                             "aria-label": if full() { "Sair da tela cheia" } else { "Visualizador em tela cheia" },
                             title: if full() { "Sair da tela cheia (Esc)" } else { "Tela cheia" },
                             onclick: toggle_full,
                             Icon { svg: if full() { icons::MINIMIZE2 } else { icons::MAXIMIZE2 }, size: 18 }
                         }
-                        button { class: "visualizer-close-btn", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
+                        button { class: "icon-btn icon-btn--close", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
                             Icon { svg: icons::X, size: 18 }
                         }
                     }

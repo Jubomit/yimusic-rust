@@ -74,7 +74,7 @@ pub fn NowPlaying() -> Element {
                 div { class: "np-bg-img", style: "background-image: {bg_image};" }
             }
             div { class: "np-bg-glow" }
-            button { class: "np-close", title: "Fechar (Esc)", "aria-label": "Fechar Tocando agora", onclick: move |_| player.show_now_playing.set(false),
+            button { class: "icon-btn icon-btn--lg np-close", title: "Fechar (Esc)", "aria-label": "Fechar Tocando agora", onclick: move |_| player.show_now_playing.set(false),
                 Icon { svg: icons::X, size: 22 }
             }
             div { class: "np-layout",
@@ -95,39 +95,39 @@ pub fn NowPlaying() -> Element {
                     }
                     NpSeek {}
                     div { class: "np-controls",
-                        button { class: if shuffle { "np-btn active" } else { "np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
+                        button { class: if shuffle { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
                             Icon { svg: icons::SHUFFLE, size: 19 }
                         }
-                        button { class: "np-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 24 } }
+                        button { class: "icon-btn np-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 24 } }
                         button { class: "np-play", title: if playing { "Pausar" } else { "Reproduzir" }, "aria-label": if playing { "Pausar" } else { "Reproduzir" }, onclick: move |_| player.toggle_play(),
                             Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 28, fill: "currentColor" }
                         }
-                        button { class: "np-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 24 } }
-                        button { class: if repeat != Repeat::Off { "np-btn active" } else { "np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
+                        button { class: "icon-btn np-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 24 } }
+                        button { class: if repeat != Repeat::Off { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
                             Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 19 }
                         }
                     }
                     div { class: "np-extra",
                         button {
-                            class: if liked { "np-btn liked" } else { "np-btn" },
+                            class: if liked { "icon-btn np-btn liked" } else { "icon-btn np-btn" },
                             title: if liked { "Remover dos favoritos" } else { "Favoritar" },
                             "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
                             "aria-pressed": "{liked}",
                             onclick: move |_| data.toggle_like(&t1),
                             Icon { svg: icons::HEART, size: 20, fill: heart_fill }
                         }
-                        button { class: "np-btn", title: "Adicionar à playlist", "aria-label": "Adicionar à playlist", disabled: track.id.is_empty(), onclick: move |_| menu.open_add_to_playlist(&t2),
+                        button { class: "icon-btn np-btn", title: "Adicionar à playlist", "aria-label": "Adicionar à playlist", disabled: track.id.is_empty(), onclick: move |_| menu.open_add_to_playlist(&t2),
                             Icon { svg: icons::LIST_PLUS, size: 20 }
                         }
                         button {
-                            class: "np-btn np-rate",
+                            class: "icon-btn np-btn np-rate",
                             title: "Velocidade de reprodução: 0.5×, 0.75×, 1×, 1.25×, 1.5×, 2× (clique para mudar)",
                             "aria-label": "Velocidade de reprodução {rate}×, clique para mudar",
                             onclick: move |_| player.set_rate(next_rate(rate)),
                             "{rate}×"
                         }
                         div { class: "np-volume",
-                            button { class: "np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-pressed": "{*player.muted.read()}", onclick: move |_| player.toggle_mute(),
+                            button { class: "icon-btn np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-pressed": "{*player.muted.read()}", onclick: move |_| player.toggle_mute(),
                                 Icon { svg: vol_icon, size: 20 }
                             }
                             input {

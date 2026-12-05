@@ -309,17 +309,17 @@ pub fn SettingsView() -> Element {
                             strong { "URL da API de sincronização" }
                             span { "Endereço HTTPS do seu sync-server conectado ao PostgreSQL 18 (ex.: https://sync.seudominio.com)." }
                         }
-                        div { class: "st-row-control", style: "display:flex;gap:8px;align-items:center;",
+                        div { class: "st-row-control st-inline",
                             input {
                                 r#type: "url",
                                 value: "{sync_url}",
                                 placeholder: "https://...",
                                 disabled: sync_busy(),
                                 "aria-label": "URL da API de sincronização",
-                                style: "min-width:240px;",
+                                class: "st-url-input",
                                 oninput: move |e| sync_url.set(e.value()),
                             }
-                            button { r#type: "submit", class: "am-btn", disabled: sync_busy(), "Salvar" }
+                            button { r#type: "submit", class: "btn btn--secondary am-btn", disabled: sync_busy(), "Salvar" }
                         }
                     }
                 }
@@ -342,11 +342,11 @@ pub fn SettingsView() -> Element {
                             }
                         }
                     }
-                    div { class: "st-row-control", style: "display:flex;gap:8px;flex-wrap:wrap;",
+                    div { class: "st-row-control st-actions",
                         if sync_st.connected {
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -363,7 +363,7 @@ pub fn SettingsView() -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -386,7 +386,7 @@ pub fn SettingsView() -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -408,7 +408,7 @@ pub fn SettingsView() -> Element {
                                 span { "Desconectar" }
                             }
                         } else {
-                            div { style: "display:grid;gap:8px;min-width:260px;",
+                            div { class: "st-login-form",
                                 input {
                                     r#type: "email",
                                     value: "{sync_email}",
@@ -433,10 +433,10 @@ pub fn SettingsView() -> Element {
                                     "aria-label": "Nome da conta",
                                     oninput: move |e| sync_name.set(e.value()),
                                 }
-                                div { style: "display:flex;gap:8px;flex-wrap:wrap;",
+                                div { class: "st-actions",
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy(),
                                         onclick: move |_| {
                                             let email = sync_email();
@@ -460,7 +460,7 @@ pub fn SettingsView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy(),
                                         onclick: move |_| {
                                             let email = sync_email();
@@ -485,7 +485,7 @@ pub fn SettingsView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy() || sync_st.server_url.is_empty(),
                                         onclick: move |_| {
                                             sync_busy.set(true);
