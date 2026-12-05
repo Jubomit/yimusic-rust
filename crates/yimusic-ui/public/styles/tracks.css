@@ -96,7 +96,7 @@
   font: inherit;
   font-size: var(--text-md);
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
 
 .tracks-sort-btn:hover,
@@ -111,7 +111,7 @@
 
 .tracks-sort-chevron {
   color: var(--text-muted);
-  transition: transform 0.15s;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .tracks-sort-btn.open .tracks-sort-chevron {
@@ -132,7 +132,7 @@
   background: var(--bg-surface-elevated);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border-glass);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-3);
 }
 
 .tracks-sort-menu button {
