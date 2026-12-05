@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin-bottom: var(--space-4_5);
 }
 
 .eq-title-wrap {
@@ -66,8 +66,8 @@
   background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
-  padding: var(--space-3) 14px 10px 10px;
-  margin-bottom: 14px;
+  padding: var(--space-3) var(--space-3_5) var(--space-2_5) var(--space-2_5);
+  margin-bottom: var(--space-3_5);
 }
 
 .eq-curve-row {
@@ -168,7 +168,7 @@
   border-radius: var(--radius-sm);
   background: var(--ov-04);
   border: 1px solid var(--border-glass);
-  margin-bottom: 18px;
+  margin-bottom: var(--space-4_5);
 }
 
 .eq-preamp-meta {
@@ -238,7 +238,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 
 .eq-gain-val {
@@ -310,14 +310,14 @@
 .eq-save-preset-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
-  padding: var(--space-1) 10px;
+  padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
   cursor: pointer;
   transition: var(--transition-ui);
@@ -331,7 +331,7 @@
 .eq-save-form {
   display: flex;
   gap: var(--space-2);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2_5);
 }
 
 .eq-save-form input {
@@ -340,7 +340,7 @@
   background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-sm);
-  padding: 6px 10px;
+  padding: var(--space-1_5) var(--space-2_5);
   color: var(--c-white);
   font: inherit;
   font-size: var(--text-md);
@@ -363,7 +363,7 @@
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-sm);
-  padding: 6px var(--space-3);
+  padding: var(--space-1_5) var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: var(--transition-ui);
@@ -406,7 +406,7 @@
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--text-sm);
-  padding: 6px 10px;
+  padding: var(--space-1_5) var(--space-2_5);
   cursor: pointer;
 }
 
@@ -427,7 +427,7 @@
   border: none;
   border-left: 1px solid var(--border-glass);
   color: var(--text-muted);
-  padding: 6px var(--space-2);
+  padding: var(--space-1_5) var(--space-2);
   cursor: pointer;
   min-width: 32px;
   min-height: 32px;
@@ -453,7 +453,7 @@
 .eq-reset-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   background: none;
   border: none;
   color: var(--text-muted);

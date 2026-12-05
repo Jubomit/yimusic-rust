@@ -44,7 +44,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2_5);
   width: min(340px, calc(100vw - 32px));
   padding: var(--space-8) var(--space-7);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -63,12 +63,12 @@
   color: #ff0033;
 }
 
-.lock-card h2 { margin: 6px 0 0; font-size: var(--text-2xl); }
-.lock-card p { margin: 0 0 6px; font-size: var(--text-md); color: #a1a1aa; }
+.lock-card h2 { margin: var(--space-1_5) 0 0; font-size: var(--text-2xl); }
+.lock-card p { margin: 0 0 var(--space-1_5); font-size: var(--text-md); color: #a1a1aa; }
 
 .lock-card input {
   width: 100%;
-  padding: var(--space-3) 14px;
+  padding: var(--space-3) var(--space-3_5);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-10);
   background: rgba(255, 255, 255, 0.05);
@@ -78,13 +78,13 @@
   letter-spacing: 0.2em;
 }
 .lock-card input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: 10px 14px; }
+.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: var(--space-2_5) var(--space-3_5); }
 
 .lock-error {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   min-height: 22px;
   font-size: var(--text-base);
   line-height: 1.35;
@@ -99,7 +99,7 @@
   justify-content: center;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-3) 14px;
+  padding: var(--space-3) var(--space-3_5);
   border: 0;
   border-radius: var(--radius-10);
   background: #c8102e;

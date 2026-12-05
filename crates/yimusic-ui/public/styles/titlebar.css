@@ -55,7 +55,7 @@
   height: 26px;
   border-radius: 50%;
   background: var(--accent-red);
-  color: var(--c-white);
+  color: var(--on-media);
   display: flex;
   align-items: center;
   justify-content: center;

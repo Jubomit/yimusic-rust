@@ -1,8 +1,8 @@
 .sp-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: var(--space-2_5);
+  padding: var(--space-3_5);
   border: 1px solid var(--ov-08);
   border-radius: var(--radius-12);
   font-size: var(--text-md);
@@ -10,13 +10,13 @@
 }
 
 .sp-title { display: flex; align-items: center; gap: var(--space-2); color: var(--c-white); }
-.sp-title-gap { margin-top: 6px; }
+.sp-title-gap { margin-top: var(--space-1_5); }
 
 .sp-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 
 .sp-panel select,
 .sp-form input {
-  padding: var(--space-2) 10px;
+  padding: var(--space-2) var(--space-2_5);
   border: 1px solid var(--ov-08);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -31,5 +31,5 @@
 .sp-error { color: #ff6b81; font-size: var(--text-sm); }
 .sp-hint { margin: 0; font-size: var(--text-sm); line-height: 1.4; opacity: 0.85; }
 
-.sp-check { display: flex; align-items: flex-start; gap: 10px; line-height: 1.4; cursor: pointer; }
+.sp-check { display: flex; align-items: flex-start; gap: var(--space-2_5); line-height: 1.4; cursor: pointer; }
 .sp-check input { margin-top: var(--space-1); accent-color: var(--accent-red); }

@@ -84,6 +84,10 @@
   --danger: #ff5470;
   --info: #7cb7ff;
 
+  /* Sempre branco, em todos os temas: ícone/texto sobre capa, foto, véu escuro ou vermelho.
+     (--c-white inverte no tema claro.) Não sobrescrever em theme.css. */
+  --on-media: #ffffff;
+
   /* Fonte monoespaçada (antes só existia como fallback local). */
   --font-mono: ui-monospace, Consolas, monospace;
 
@@ -180,4 +184,8 @@
   --success-text: #34d399;
   --success-bright: #4ade80;
   --info: #7cb7ff;
+
+  /* Sempre branco, em todos os temas: ícone/texto sobre capa, foto, véu escuro ou vermelho.
+     (--c-white inverte no tema claro.) Não sobrescrever em theme.css. */
+  --on-media: #ffffff;
 }

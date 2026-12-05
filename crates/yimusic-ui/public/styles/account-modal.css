@@ -33,7 +33,7 @@
 .account-title-wrap {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-3_5);
 }
 
 .google-yt-icon {
@@ -51,7 +51,7 @@
 .account-title-wrap h3 {
   font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-0_5);
 }
 
 .account-title-wrap p {
@@ -64,7 +64,7 @@
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  padding: 6px;
+  padding: var(--space-1_5);
   border-radius: 50%;
   transition: var(--transition-ui);
 }
@@ -83,7 +83,7 @@
 .cookie-input-wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 
 .cookie-input-wrap label {
@@ -96,7 +96,7 @@
   background: var(--ov-05);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-sm);
-  padding: 10px;
+  padding: var(--space-2_5);
   color: var(--c-white);
   font-family: monospace;
   font-size: var(--text-xs);
@@ -112,7 +112,7 @@
   background: var(--accent-red);
   color: var(--text-on-accent);
   border: none;
-  padding: 10px var(--space-5);
+  padding: var(--space-2_5) var(--space-5);
   border-radius: var(--radius-sm);
   font-size: var(--text-md);
   font-weight: var(--weight-bold);
@@ -179,7 +179,7 @@
   background: var(--ov-08);
   border: 1px solid var(--border-glass-hover);
   color: var(--c-white);
-  padding: 6px 14px;
+  padding: var(--space-1_5) var(--space-3_5);
   border-radius: var(--radius-full);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
@@ -206,13 +206,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px var(--space-5) 0;
+  padding: var(--space-4_5) var(--space-5) 0;
 }
 
 .am-head-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2_5);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
@@ -295,7 +295,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: var(--space-0_5) var(--space-2);
   border-radius: var(--radius-full);
   background: rgba(251, 191, 36, 0.12);
   color: #fbbf24;
@@ -334,8 +334,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 14px var(--space-2);
+  gap: var(--space-0_5);
+  padding: var(--space-3_5) var(--space-2);
   text-align: center;
 }
 .am-stat + .am-stat { border-left: 1px solid var(--ov-08); }
@@ -343,7 +343,7 @@
 .am-stat-value {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
   font-size: var(--text-3xl);
   font-weight: var(--weight-bold);
   color: var(--c-white);
@@ -368,7 +368,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: var(--space-2) 14px;
+  padding: var(--space-2) var(--space-3_5);
   border: 1px solid var(--ov-12);
   border-radius: var(--radius-10);
   background: var(--ov-06);
@@ -386,7 +386,7 @@
 .am-security {
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-3) 14px;
+  padding: var(--space-3) var(--space-3_5);
   border-radius: var(--radius-12);
   background: rgba(34, 197, 94, 0.07);
   border: 1px solid rgba(34, 197, 94, 0.18);
@@ -394,14 +394,14 @@
 .am-security > svg { flex-shrink: 0; margin-top: 1px; color: var(--success-bright); }
 
 .am-security strong { display: block; font-size: var(--text-md); color: #86efac; }
-.am-security span { display: block; margin-top: 2px; font-size: var(--text-sm); line-height: 1.45; color: var(--text-secondary); }
+.am-security span { display: block; margin-top: var(--space-0_5); font-size: var(--text-sm); line-height: 1.45; color: var(--text-secondary); }
 .am-security code { font-size: var(--text-xs); color: var(--text-soft); }
 
 .am-confirm {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: var(--space-2_5);
+  padding: var(--space-3_5);
   border-radius: var(--radius-12);
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.3);
@@ -423,19 +423,19 @@
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
-  padding: 14px var(--space-5);
+  padding: var(--space-3_5) var(--space-5);
   border-top: 1px solid var(--ov-08);
 }
 
 .am-foot-note { font-size: var(--text-xs); color: var(--text-muted); }
 
-.am-foot-actions { display: flex; gap: 6px; }
+.am-foot-actions { display: flex; gap: var(--space-1_5); }
 
 .am-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: var(--space-2) 10px;
+  gap: var(--space-1_5);
+  padding: var(--space-2) var(--space-2_5);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
