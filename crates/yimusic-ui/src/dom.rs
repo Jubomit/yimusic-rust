@@ -41,7 +41,7 @@ pub fn panic_screen(message: &str) {
         "<div class=\"dev-error-boundary-card\" role=\"alertdialog\" aria-labelledby=\"panic-title\">\
          <h1 class=\"dev-boundary-title\" id=\"panic-title\">Falha de Renderização</h1>\
          <p class=\"dev-boundary-subtitle\">Algo deu errado ao mostrar esta tela. Recarregar o aplicativo costuma resolver.</p>\
-         <div class=\"dev-boundary-actions\"><button class=\"dev-boundary-btn-primary\" type=\"button\">\
+         <div class=\"dev-boundary-actions\"><button class=\"btn btn--primary dev-boundary-btn-primary\" type=\"button\">\
          Recarregar Aplicativo</button></div></div>",
     );
     if let Some(body) = doc.body() {

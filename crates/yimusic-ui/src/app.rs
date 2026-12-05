@@ -225,7 +225,7 @@ pub fn App() -> Element {
     let account_valid = session.valid();
     if !account_valid {
         return rsx! {
-            div { class: "app-container login-mode", style: "--theme-ambient: #ff0033; --theme-secondary: #7928ca;", inert: locked.then_some("true"),
+            div { class: "app-container login-mode", inert: locked.then_some("true"),
                 div { class: "ambient-background",
                     div { class: "ambient-glow glow-1" }
                     div { class: "ambient-glow glow-2" }
@@ -251,16 +251,15 @@ pub fn App() -> Element {
     let likes_on = *player.account_ok.read();
 
     let track = player.current.read();
-    let ambient = if track.color.is_empty() {
-        "#ff0033"
-    } else {
-        track.color.as_str()
-    };
-    let secondary = if track.secondary_color.is_empty() {
-        "#ff007f"
-    } else {
-        track.secondary_color.as_str()
-    };
+    // Só as cores extraídas da capa vão inline; sem elas valem os padrões
+    // de `.app-container` em views.css.
+    let mut theme_vars = String::new();
+    if !track.color.is_empty() {
+        theme_vars.push_str(&format!("--theme-ambient: {};", track.color));
+    }
+    if !track.secondary_color.is_empty() {
+        theme_vars.push_str(&format!("--theme-secondary: {};", track.secondary_color));
+    }
     let mini = *player.mini.read();
     let container_class = if mini {
         "app-container mini-mode mini-window-mode"
@@ -274,7 +273,7 @@ pub fn App() -> Element {
     }));
 
     rsx! {
-        div { class: "{container_class}", style: "--theme-ambient: {ambient}; --theme-secondary: {secondary};", inert: locked.then_some("true"),
+        div { class: "{container_class}", style: "{theme_vars}", inert: locked.then_some("true"),
             a {
                 class: "skip-link",
                 href: "#main-scroll-area",

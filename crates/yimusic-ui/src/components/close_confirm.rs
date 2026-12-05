@@ -58,11 +58,11 @@ pub fn CloseConfirm() -> Element {
 
     rsx! {
         div {
-            class: "close-confirm-backdrop",
+            class: "modal-backdrop close-confirm-backdrop",
             onclick: move |_| dismiss(desktop),
             div {
                 id: DIALOG_ID,
-                class: if mini { "close-confirm-card is-compact" } else { "close-confirm-card" },
+                class: if mini { "modal-card close-confirm-card is-compact" } else { "modal-card close-confirm-card" },
                 role: "alertdialog",
                 "aria-modal": "true",
                 "aria-labelledby": "close-confirm-title",
@@ -118,7 +118,7 @@ pub fn CloseConfirm() -> Element {
                     }
                     button {
                         r#type: "button",
-                        class: "cc-cancel",
+                        class: "btn btn--ghost cc-cancel",
                         onclick: move |_| dismiss(desktop),
                         "Cancelar"
                     }

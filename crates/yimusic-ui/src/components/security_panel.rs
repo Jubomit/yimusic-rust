@@ -121,7 +121,7 @@ pub fn SecurityPanel() -> Element {
                     if sec.has_pin {
                         button {
                             r#type: "button",
-                            class: "am-btn",
+                            class: "btn btn--secondary am-btn",
                             onclick: move |_| {
                                 spawn(async move {
                                     session.security("security_lock", json!({})).await;
@@ -130,13 +130,13 @@ pub fn SecurityPanel() -> Element {
                             Icon { svg: icons::LOCK, size: 14 }
                             span { "Bloquear agora" }
                         }
-                        button { r#type: "button", class: "am-btn", onclick: move |_| mode.set(Mode::Change),
+                        button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| mode.set(Mode::Change),
                             Icon { svg: icons::KEY_ROUND, size: 14 }
                             span { "Alterar PIN" }
                         }
-                        button { r#type: "button", class: "am-btn", onclick: move |_| mode.set(Mode::Remove), span { "Remover PIN" } }
+                        button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| mode.set(Mode::Remove), span { "Remover PIN" } }
                     } else {
-                        button { r#type: "button", class: "am-btn", onclick: move |_| mode.set(Mode::Set),
+                        button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| mode.set(Mode::Set),
                             Icon { svg: icons::KEY_ROUND, size: 14 }
                             span { "Definir PIN" }
                         }
@@ -184,8 +184,8 @@ pub fn SecurityPanel() -> Element {
                         span { class: "sp-error", role: "alert", "{error}" }
                     }
                     div { class: "sp-actions",
-                        button { r#type: "button", class: "am-btn", onclick: move |_| reset(), "Cancelar" }
-                        button { r#type: "submit", class: "am-btn am-btn-danger-solid",
+                        button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| reset(), "Cancelar" }
+                        button { r#type: "submit", class: "btn am-btn am-btn-danger-solid",
                             match m {
                                 Mode::Remove => "Remover",
                                 Mode::AutoLockOff => {

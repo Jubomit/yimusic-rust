@@ -79,13 +79,13 @@ pub fn AccountModal() -> Element {
     };
 
     rsx! {
-        div { class: "account-modal-backdrop animate-fade-in", onclick: move |_| close(),
+        div { class: "modal-backdrop account-modal-backdrop", onclick: move |_| close(),
             div {
                 id: DIALOG_ID,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Conta",
-                class: "account-modal-card glass-panel am-card",
+                class: "modal-card account-modal-card am-card",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_account_modal.set(false)))),
                 div { class: "am-head",
@@ -93,7 +93,7 @@ pub fn AccountModal() -> Element {
                         GoogleLogo { size: 18 }
                         span { "Conta do YouTube Music" }
                     }
-                    button { class: "am-close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
+                    button { class: "icon-btn am-close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
@@ -137,7 +137,7 @@ pub fn AccountModal() -> Element {
                             "Última sincronização: "
                             strong { "{session.last_sync}" }
                         }
-                        button { class: "am-btn", disabled: syncing, onclick: move |_| session.sync_library(),
+                        button { class: "btn btn--secondary am-btn", disabled: syncing, onclick: move |_| session.sync_library(),
                             Icon { svg: icons::REFRESH_CW, size: 14, class: if syncing { "animate-spin" } else { "" } }
                             span { if syncing { "Sincronizando..." } else { "Sincronizar" } }
                         }
@@ -154,8 +154,8 @@ pub fn AccountModal() -> Element {
                             strong { Icon { svg: icons::ALERT_TRIANGLE, size: 16 } "Confirmar purga de emergência?" }
                             p { "Sobrescreve o cofre e os dados locais antes de apagar, encerra a sessão no Google e desconecta você na hora." }
                             div { class: "am-confirm-actions",
-                                button { r#type: "button", class: "am-btn", onclick: move |_| confirm_panic.set(false), "Cancelar" }
-                                button { r#type: "button", class: "am-btn am-btn-danger-solid", disabled: purging(), onclick: panic,
+                                button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| confirm_panic.set(false), "Cancelar" }
+                                button { r#type: "button", class: "btn am-btn am-btn-danger-solid", disabled: purging(), onclick: panic,
                                     if purging() { "Destruindo..." } else { "Sim, destruir tudo" }
                                 }
                             }
