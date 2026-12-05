@@ -1,5 +1,5 @@
 .tab-transition {
-  animation: tabEnter 200ms ease-out both;
+  animation: tabEnter var(--duration-base) var(--ease-out) both;
 }
 @keyframes tabEnter {
   from { opacity: 0; }
@@ -12,10 +12,10 @@
 .np-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--z-sheet);
   background: #0a0a0c;
   overflow: hidden;
-  color: #fff;
+  color: var(--c-white);
 }
 .np-bg-img {
   position: absolute;
@@ -38,27 +38,27 @@
   position: absolute;
   top: 18px;
   right: 22px;
-  z-index: 2;
+  z-index: var(--z-raised-2);
   width: 40px;
   height: 40px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--ov-10);
+  color: var(--c-white);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.np-close:hover { background: rgba(255, 255, 255, 0.2); }
+.np-close:hover { background: var(--ov-20); }
 .np-layout {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   height: 100%;
   display: grid;
   grid-template-columns: minmax(320px, 1fr) minmax(280px, 1fr);
-  gap: 48px;
-  padding: 56px 64px;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-16);
   box-sizing: border-box;
 }
 .np-main {
@@ -72,7 +72,7 @@
 .np-cover-wrap {
   width: min(46vh, 100%);
   aspect-ratio: 1;
-  transition: transform 0.4s ease;
+  transition: transform 0.4s var(--ease-out);
   transform: scale(0.94);
 }
 .np-cover-wrap.playing { transform: scale(1); }
@@ -80,19 +80,19 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 16px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 80px var(--theme-ambient, #ff0033);
+  border-radius: var(--radius-16);
+  box-shadow: var(--shadow-4), 0 0 80px var(--theme-ambient, #ff0033);
 }
 .np-cover-fallback {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--ov-08);
   color: rgba(255, 255, 255, 0.5);
 }
 
 .np-cover {
-  transition: border-radius 0.4s ease;
+  transition: border-radius 0.4s var(--ease-out);
 }
 
 .np-cover-wrap.playing img.np-cover {
@@ -108,22 +108,22 @@
 .np-meta { text-align: center; max-width: 100%; }
 .np-title {
   margin: 0;
-  font-size: 1.7rem;
-  font-weight: 700;
+  font-size: var(--text-5xl);
+  font-weight: var(--weight-bold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.np-artist { margin: 4px 0 0; font-size: 1.05rem; color: rgba(255, 255, 255, 0.85); }
-.np-album { margin: 2px 0 0; font-size: 0.85rem; color: rgba(255, 255, 255, 0.55); }
+.np-artist { margin: var(--space-1) 0 0; font-size: var(--text-xl); color: rgba(255, 255, 255, 0.85); }
+.np-album { margin: 2px 0 0; font-size: var(--text-base); color: var(--ov-55); }
 .np-seek {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   width: min(480px, 100%);
 }
-.np-time { font-size: 0.75rem; color: rgba(255, 255, 255, 0.7); min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.np-time { font-size: var(--text-sm); color: var(--ov-70); min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
 .np-seek-track {
   flex: 1;
   height: 14px;
@@ -138,14 +138,15 @@
   position: absolute;
   left: 0; right: 0;
   height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-hairline);
+  background: var(--ov-20);
 }
 .np-seek-fill {
   position: relative;
+  width: 0;
   height: 4px;
-  border-radius: 2px;
-  background: #fff;
+  border-radius: var(--radius-hairline);
+  background: var(--c-white);
 }
 .np-controls, .np-extra {
   display: flex;
@@ -153,25 +154,25 @@
   justify-content: center;
   gap: 18px;
 }
-.np-extra { gap: 28px; }
+.np-extra { gap: var(--space-7); }
 .np-btn {
   background: none;
   border: none;
   color: rgba(255, 255, 255, 0.75);
   cursor: pointer;
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.np-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.np-btn:hover { color: var(--c-white); background: var(--ov-10); }
 .np-btn.active { color: var(--theme-ambient, #ff0033); }
 .np-btn.liked { color: #ff3b6b; }
 .np-btn.np-rate {
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
   min-width: 44px;
   font-variant-numeric: tabular-nums;
 }
@@ -180,8 +181,8 @@
   height: 64px;
   border-radius: 50%;
   border: none;
-  background: #fff;
-  color: #000;
+  background: var(--c-white);
+  color: var(--c-black);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -191,22 +192,22 @@
 .np-volume { display: flex; align-items: center; gap: 6px; }
 .np-lyrics {
   overflow-y: auto;
-  padding: 40vh 12px;
+  padding: 40vh var(--space-3);
   mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
   -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
 }
 .np-line {
   margin: 0 0 18px;
   font-size: var(--lyrics-font-size, 1.6rem);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   line-height: 1.3;
   color: rgba(255, 255, 255, 0.35);
-  transition: color 0.3s, transform 0.3s;
+  transition: color 0.3s var(--ease-out), transform 0.3s var(--ease-out);
   transform-origin: left center;
 }
 .np-line.past { color: rgba(255, 255, 255, 0.5); }
 .np-line.plain { color: rgba(255, 255, 255, 0.8); font-size: calc(var(--lyrics-font-size, 1.6rem) * 0.75); }
-.np-line.active { color: #fff; transform: scale(1.05); font-size: clamp(1.2rem, var(--lyrics-font-size, 1.6rem), 3.4rem); }
+.np-line.active { color: var(--c-white); transform: scale(1.05); font-size: clamp(1.2rem, var(--lyrics-font-size, 1.6rem), 3.4rem); }
 .np-line[class*="active"], .np-line.past { cursor: pointer; }
 .np-no-lyrics {
   height: 100%;
@@ -214,12 +215,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: rgba(255, 255, 255, 0.5);
   padding: 0;
   margin-top: -20vh;
 }
 @media (max-width: 900px) {
-  .np-layout { grid-template-columns: 1fr; padding: 48px 24px 24px; }
+  .np-layout { grid-template-columns: 1fr; padding: var(--space-12) var(--space-6) var(--space-6); }
   .np-lyrics { display: none; }
 }
