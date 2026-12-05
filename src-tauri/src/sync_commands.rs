@@ -2,14 +2,11 @@ use tauri::{State, WebviewWindow};
 use yimusic_types::{AppError, SyncOutcome, SyncStatus};
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
 
 type CmdResult<T> = Result<T, AppError>;
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
-    if window.label() != MAIN_WINDOW {
-        return Err(AppError::new("forbidden", "Janela não autorizada."));
-    }
+    crate::main_only(window)?;
     crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(

@@ -47,11 +47,26 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
     let mut bio_open = use_signal(|| false);
 
     let ad = q.data.clone();
-    let tracks: Rc<Vec<Track>> = Rc::new(ad.as_ref().map(|d| d.tracks.clone()).unwrap_or_default());
-    let visible = Rc::new(tracklist::sort_tracks(
-        tracklist::filter_tracks(&tracks, &query()),
-        &sort(),
-    ));
+    // Mesmo esquema da PlaylistDetailView: clonar faixas, filtrar e ordenar
+    // só quando os dados, a busca ou a ordenação mudam, não a cada render.
+    let ad_for_tracks = ad.clone();
+    let tracks_memo = use_memo(use_reactive!(|ad_for_tracks| {
+        Rc::new(
+            ad_for_tracks
+                .as_ref()
+                .map(|d| d.tracks.clone())
+                .unwrap_or_default(),
+        )
+    }));
+    let visible_memo = use_memo(move || {
+        let tracks = tracks_memo();
+        Rc::new(tracklist::sort_tracks(
+            tracklist::filter_tracks(&tracks, &query()),
+            &sort(),
+        ))
+    });
+    let tracks: Rc<Vec<Track>> = tracks_memo();
+    let visible = visible_memo();
     let cover = ad.as_ref().map(|d| d.cover.clone()).unwrap_or_default();
     let accent = use_hero_accent(
         cover.clone(),

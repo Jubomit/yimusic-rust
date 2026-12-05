@@ -59,6 +59,7 @@ const waitFor = async (expr, ms = 20000) => {
 const LISTEN = `(async () => { window.__st = null; window.__spec = 0; window.__specMax = 0;
   await window.__TAURI__.event.listen("player:state", (e) => { window.__st = e.payload; });
   await window.__TAURI__.event.listen("player:spectrum", (e) => { window.__spec++; window.__specMax = Math.max(window.__specMax, ...e.payload); });
+  await window.__TAURI__.core.invoke("player_cmd", { kind: "visualizer", value: true });
   return true; })()`;
 const st = () => js(`window.__st`);
 const title = () => js(`document.querySelector(".player-title")?.textContent || ""`);

@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use yimusic_types::{store_keys, LyricLine, LyricsData, StoreSetArgs};
+use yimusic_types::{is_video_id, store_keys, LyricLine, LyricsData, StoreSetArgs};
 
 use crate::bridge;
 use crate::state::{is_hex_color, Player};
@@ -28,13 +28,6 @@ pub fn active_index(lines: &[LyricLine], synced: bool, time: f64) -> Option<usiz
         return None;
     }
     lines.iter().rposition(|l| time >= l.time)
-}
-
-fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 pub fn parse_offsets(v: Option<&Value>) -> Vec<(String, f64)> {

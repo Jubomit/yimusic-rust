@@ -250,8 +250,10 @@ try {
     check("seek offline instantâneo", !!sought, `${Date.now() - t1} ms`);
     pp.close();
   }
+  await app.call("player_cmd", { kind: "visualizer", value: true });
   const spec = await app.js(`new Promise((ok) => { let n = 0, max = 0; window.__TAURI__.event.listen("player:spectrum", (e) => { n++; max = Math.max(max, ...e.payload); }); setTimeout(() => ok({ n, max }), 2500); })`);
   check("espectro chegando da faixa offline", spec.n > 10 && spec.max > 0, JSON.stringify(spec));
+  await app.call("player_cmd", { kind: "visualizer", value: false });
   const tm = await app.js(`document.querySelector(".playerbar .time-display")?.textContent`);
   check("UI acompanha o tempo depois do seek", /^2:0\d/.test(tm || ""), tm);
   await app.call("player_cmd", { kind: "pause" });
