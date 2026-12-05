@@ -106,12 +106,6 @@ select:focus-visible {
   }
 }
 
-@keyframes yimusic-pulse {
-  50% {
-    opacity: 0.5;
-  }
-}
-
 .animate-spin {
   animation: yimusic-spin 0.9s linear infinite;
   transform-origin: center;
@@ -119,10 +113,6 @@ select:focus-visible {
 
 .animate-slide-down {
   animation: yimusic-slide-down 0.2s ease-out both;
-}
-
-.animate-pulse {
-  animation: yimusic-pulse 1.6s ease-in-out infinite;
 }
 
 [aria-busy="true"] {

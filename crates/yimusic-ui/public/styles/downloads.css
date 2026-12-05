@@ -22,13 +22,6 @@
   opacity: 0.94;
 }
 
-.nav-badge.nav-badge-downloading {
-  background: var(--accent-tint);
-  color: var(--accent-bright);
-  border: 1px solid var(--accent-border);
-  font-weight: var(--weight-bold);
-}
-
 .downloads-offline-banner {
   display: flex;
   align-items: center;
@@ -41,19 +34,6 @@
   color: var(--text-secondary);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
-}
-
-.downloads-storage-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  padding: var(--space-1) var(--space-2_5);
-  border-radius: var(--radius-full);
-  background: var(--ov-06);
-  border: 1px solid var(--border-glass);
-  color: var(--text-primary);
-  font-weight: var(--weight-semibold);
-  font-size: var(--text-xs);
 }
 
 .downloads-auto-toggle {

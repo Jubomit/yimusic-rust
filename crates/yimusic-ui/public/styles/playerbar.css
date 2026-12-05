@@ -51,7 +51,6 @@
   transition: transform var(--transition-fast);
 }
 
-
 .thumb-expand-btn {
   position: absolute;
   inset: 0;
@@ -389,23 +388,6 @@ html[data-kbd-instant] .main-play-btn::before {
   font-weight: var(--weight-bold);
   padding: var(--space-1) var(--space-2);
   color: var(--accent-red);
-}
-
-.offline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-0_5) var(--space-2);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-glass);
-  background: var(--bg-glass);
-  color: var(--text-secondary);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 .mini-bars-indicator {

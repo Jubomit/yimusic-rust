@@ -37,6 +37,7 @@ pub fn LyricsModal() -> Element {
     let offset = player.lyric_offset(&track.id);
     let font = *player.lyrics_font.read();
 
+    // Fica no backdrop: o fundo e as linhas (brilho da ativa, ponto "cantando") herdam.
     // Sem cor da faixa, o CSS usa o fallback de `--ambient-color`.
     let ambient = if track.color.is_empty() {
         String::new()
@@ -57,9 +58,9 @@ pub fn LyricsModal() -> Element {
             "aria-modal": "true",
             "aria-label": "Letras",
             class: "lyrics-modal-backdrop animate-fade-in",
-            style: "--lyrics-font-size: {font}px;",
+            style: "--lyrics-font-size: {font}px;{ambient}",
             onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_lyrics.set(false)))),
-            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image};{ambient}" }
+            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image};" }
             div { class: "lyrics-ambient-overlay" }
             header { class: "lyrics-header",
                 div { class: "lyrics-track-info",

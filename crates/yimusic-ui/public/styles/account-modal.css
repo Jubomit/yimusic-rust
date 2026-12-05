@@ -12,76 +12,6 @@
   overflow: hidden;
 }
 
-.account-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-6);
-}
-
-.account-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3_5);
-}
-
-.google-yt-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-12);
-  background: var(--ov-06);
-  border: 1px solid var(--border-glass);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.account-title-wrap h3 {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  margin-bottom: var(--space-0_5);
-}
-
-.account-title-wrap p {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.cookie-login-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.cookie-input-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1_5);
-}
-
-.cookie-input-wrap label {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  color: var(--text-secondary);
-}
-
-.cookie-input-wrap textarea {
-  background: var(--ov-05);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2_5);
-  color: var(--c-white);
-  font-family: monospace;
-  font-size: var(--text-xs);
-  outline: 2px solid transparent;
-  resize: vertical;
-}
-
-.cookie-input-wrap textarea:focus {
-  border-color: var(--accent-red);
-}
-
 .user-profile-avatar-btn {
   position: relative;
   width: 34px;
@@ -143,8 +73,6 @@
   background: var(--ov-15);
   border-color: var(--ov-30);
 }
-
-
 
 .account-modal-card.am-card {
   width: min(480px, calc(100vw - 32px));
