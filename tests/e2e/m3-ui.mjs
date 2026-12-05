@@ -98,6 +98,7 @@ try {
   await clickText(".search-tabs .search-tag-chip", "Artistas");
   check("Busca: aba Artistas mostra só artistas", !!(await waitFor(`document.querySelectorAll(".artist-result-card").length > 0 && !document.querySelector(".top-result-card")`)));
   await clickText(".search-tabs .search-tag-chip", "Tudo");
+  await typeSearch("");
   check("Busca: termo entra nos recentes", !!(await waitFor(`[...document.querySelectorAll(".search-suggestions-row")].some(r => r.textContent.includes("RECENTES") && r.textContent.includes("daft punk"))`)));
   await sleep(600);
   check("Busca recente salva no store", JSON.stringify(store().search_history || []).includes("daft punk"));

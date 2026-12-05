@@ -98,4 +98,7 @@
   .player-tools-group { grid-column: 2; grid-row: 1; gap: 2px; }
   .player-controls-container { grid-column: 1 / -1; grid-row: 2; max-width: none; width: 100%; }
   .app-toast-host { bottom: calc(var(--playerbar-height) + 12px); }
+
+  .search-row-label { width: 72px; }
+  .search-tabs { gap: 16px; }
 }
