@@ -235,7 +235,7 @@ impl Lrclib {
         let http = reqwest::Client::builder()
             .timeout(LRCLIB_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent("YiMusic/2.0")
+            .user_agent(concat!("YiMusic/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| LrclibError::Other(format!("cliente HTTP: {e}")))?;
         Ok(Self { http })

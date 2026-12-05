@@ -246,6 +246,8 @@ fn SaveQueueForm(ids: Rc<Vec<String>>, on_close: EventHandler<()>) -> Element {
                 autofocus: true,
             }
             button { r#type: "submit", class: "queue-save-submit", disabled: title().trim().is_empty() || saving(),
+                "aria-busy": "{saving()}",
+                "aria-label": if saving() { "Salvando playlist" } else { "Salvar" },
                 if saving() { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } } else { "Salvar" }
             }
         }
