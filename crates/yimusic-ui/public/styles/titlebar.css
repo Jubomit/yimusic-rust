@@ -26,8 +26,7 @@
 .np-backdrop,
 .atp-backdrop,
 .account-modal-backdrop,
-.dev-modal-overlay,
-.lock-screen {
+.lock-screen{
   -webkit-app-region: no-drag;
 }
 

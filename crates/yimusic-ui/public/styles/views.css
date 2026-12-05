@@ -343,31 +343,6 @@
   opacity: 1;
 }
 
-.lib-card.lib-card-soon {
-  background: var(--bg-glass);
-  border: 1px dashed var(--border-glass-hover);
-  cursor: default;
-}
-.lib-card.lib-card-soon:hover {
-  transform: none;
-  box-shadow: none;
-}
-.lib-card.lib-card-soon .lib-card-icon {
-  color: var(--text-secondary);
-}
-.lib-card.lib-card-soon .lib-card-info h2 {
-  color: var(--text-primary);
-}
-.lib-card.lib-card-soon .lib-card-info p {
-  display: inline-block;
-  padding: var(--space-0_5) var(--space-2_5);
-  border-radius: var(--radius-full);
-  background: var(--ov-08);
-  color: var(--text-primary);
-  font-weight: var(--weight-semibold);
-  opacity: 1;
-}
-
 .lib-card-icon {
   margin-bottom: var(--space-4);
 }
@@ -422,7 +397,6 @@
     transform: translateY(0);
   }
 }
-
 
 .storage-btn {
   gap: var(--space-1_5);
@@ -617,7 +591,6 @@
   align-items: center;
 }
 
-
 .explore-btn-card.is-selected {
   border-color: var(--accent-red);
   background: var(--accent-soft);
@@ -695,7 +668,6 @@
   font-size: var(--text-md);
   color: var(--text-muted);
 }
-
 
 .detail-cover-box.history-box {
   background: linear-gradient(135deg, var(--accent-glow), rgba(121, 40, 202, 0.3));
@@ -820,7 +792,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 
 .shortcuts-modal {
   width: 480px;
