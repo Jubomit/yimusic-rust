@@ -1,9 +1,7 @@
 .visualizer-card {
   width: 700px;
   background: rgba(14, 14, 20, 0.95);
-  backdrop-filter: none;
   padding: var(--space-6);
-  border-radius: var(--radius-lg);
 }
 
 .visualizer-header {

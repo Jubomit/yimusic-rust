@@ -84,19 +84,11 @@
 }
 
 .tracks-sort-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   height: 36px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--ov-05);
-  border: 1px solid var(--border-glass);
-  color: var(--c-white);
-  font: inherit;
-  font-size: var(--text-md);
-  cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+  font-weight: var(--weight-regular);
 }
 
 .tracks-sort-btn:hover,
@@ -325,14 +317,7 @@
 }
 
 .track-row-like-btn {
-  background: none;
-  border: none;
   color: var(--text-muted);
-  cursor: pointer;
-}
-
-.track-row-like-btn:hover {
-  color: var(--c-white);
 }
 
 .track-row-like-btn.liked {

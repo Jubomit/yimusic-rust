@@ -204,8 +204,8 @@ fn PlaylistEditForm(
                 maxlength: "1000",
             }
             div { class: "playlist-edit-actions",
-                button { r#type: "button", class: "am-btn", disabled: edit_saving(), onclick: move |_| on_close.call(()), "Cancelar" }
-                button { r#type: "submit", class: "am-btn am-btn-primary", disabled: edit_title().trim().is_empty() || edit_saving(),
+                button { r#type: "button", class: "btn btn--secondary am-btn", disabled: edit_saving(), onclick: move |_| on_close.call(()), "Cancelar" }
+                button { r#type: "submit", class: "btn btn--primary am-btn", disabled: edit_title().trim().is_empty() || edit_saving(),
                     if edit_saving() { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }
                     span { "Salvar alterações" }
                 }
@@ -386,11 +386,11 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                     }
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
-                            button { r#type: "button", class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                            button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                                 span { "Reproduzir" }
                             }
-                            button { r#type: "button", class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                            button { r#type: "button", class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }
@@ -399,7 +399,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         if !editable && !is_album && !saved && not_liked_list {
                             button {
                                 r#type: "button",
-                                class: "hero-shuffle-btn",
+                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
                                 onclick: move |_| {
                                     let now_private = data.toggle_private(&card_id);
                                     toasts.show(
@@ -412,7 +412,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                             }
                         }
                         if !editable && !is_album && not_liked_list {
-                            button { r#type: "button", class: "hero-shuffle-btn", onclick: move |_| data.toggle_saved(&pl_for_save),
+                            button { r#type: "button", class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| data.toggle_saved(&pl_for_save),
                                 Icon { svg: if saved { icons::BOOKMARK_CHECK } else { icons::BOOKMARK_PLUS }, size: 18 }
                                 span { if saved { "Salva da comunidade" } else { "Salvar na biblioteca" } }
                             }
@@ -420,7 +420,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         if editable {
                             button {
                                 r#type: "button",
-                                class: "hero-shuffle-btn",
+                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
                                 "aria-expanded": "{edit_open()}",
                                 onclick: move |_| {
                                     delete.set(Step::Idle);
@@ -431,7 +431,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "hero-shuffle-btn",
+                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
                                 onclick: move |_| {
                                     edit_open.set(false);
                                     let next = if *delete.peek() == Step::Confirm { Step::Idle } else { Step::Confirm };
@@ -442,7 +442,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "hero-shuffle-btn",
+                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
                                 disabled: importing(),
                                 onclick: move |_| {
                                     if let Some(el) = crate::dom::element_by_id(IMPORT_INPUT) {
@@ -493,10 +493,10 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                     if editable && delete_step != Step::Idle {
                         div { class: "detail-dedupe-confirm", role: "alert",
                             span { "Excluir permanentemente “{title}” da sua conta do YouTube Music?" }
-                            button { r#type: "button", class: "am-btn", disabled: delete_step == Step::Busy, onclick: move |_| delete.set(Step::Idle), "Cancelar" }
+                            button { r#type: "button", class: "btn btn--secondary am-btn", disabled: delete_step == Step::Busy, onclick: move |_| delete.set(Step::Idle), "Cancelar" }
                             button {
                                 r#type: "button",
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 disabled: delete_step == Step::Busy,
                                 onclick: move |_| {
                                     if *delete.peek() == Step::Busy {
@@ -530,16 +530,16 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                     }
                     if duplicates > 0 {
                         if dedupe_step == Step::Idle {
-                            button { class: "detail-dedupe-btn", onclick: move |_| dedupe.set(Step::Confirm),
+                            button { class: "btn detail-dedupe-btn", onclick: move |_| dedupe.set(Step::Confirm),
                                 Icon { svg: icons::COPY_MINUS, size: 16 }
                                 span { "Remover repetidas ({duplicates})" }
                             }
                         } else {
                             div { class: "detail-dedupe-confirm", role: "alert",
                                 span { "Fica 1 cópia de cada música. Remover {duplicates} no YouTube Music?" }
-                                button { class: "am-btn", disabled: dedupe_step == Step::Busy, onclick: move |_| dedupe.set(Step::Idle), "Cancelar" }
+                                button { class: "btn btn--secondary am-btn", disabled: dedupe_step == Step::Busy, onclick: move |_| dedupe.set(Step::Idle), "Cancelar" }
                                 button {
-                                    class: "am-btn am-btn-danger-solid",
+                                    class: "btn am-btn am-btn-danger-solid",
                                     disabled: dedupe_step == Step::Busy,
                                     onclick: move |_| {
                                         dedupe.set(Step::Busy);

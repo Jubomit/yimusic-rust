@@ -862,23 +862,14 @@
   margin-top: var(--space-2);
 }
 
+/* Sobre .btn .btn--primary (tela de pânico em dom.rs). */
 .dev-boundary-btn-primary {
-  background: var(--accent-red);
-  color: var(--text-on-accent);
-  border: none;
+  display: flex;
   padding: var(--space-2_5) var(--space-4_5);
   border-radius: var(--radius-sm);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  transition: all var(--duration-base) var(--ease-out);
 }
 
 .dev-boundary-btn-primary:hover {
-  background: var(--accent-red-hover);
   transform: translateY(-1px);
 }
 

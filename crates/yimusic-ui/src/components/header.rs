@@ -70,7 +70,7 @@ pub fn Header(show_moods: bool, account: Option<HeaderAccount>) -> Element {
                     }
                 } else {
                     button {
-                        class: "header-login-btn",
+                        class: "btn btn--secondary header-login-btn",
                         title: "Vincular Conta do YouTube / Google",
                         onclick: move |_| player.show_account_modal.set(true),
                         Icon { svg: icons::LOG_IN, size: 15 }

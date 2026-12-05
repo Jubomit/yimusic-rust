@@ -57,28 +57,14 @@
 }
 
 .track-more-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-2);
-  border: none;
-  border-radius: 50%;
-  background: none;
   color: var(--text-muted);
-  cursor: pointer;
   opacity: 0;
-  transition: var(--transition-ui);
 }
 
 .top-track-row:hover .track-more-btn,
 .quick-pick-item:hover .track-more-btn,
 .track-more-btn:focus-visible {
   opacity: 1;
-}
-
-.track-more-btn:hover {
-  color: var(--c-white);
-  background: var(--ov-08);
 }
 
 @media (hover: none) {

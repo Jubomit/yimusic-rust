@@ -94,20 +94,12 @@
 .lock-error svg { flex-shrink: 0; }
 
 .lock-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
   width: 100%;
   padding: var(--space-3) var(--space-3_5);
-  border: 0;
   border-radius: var(--radius-10);
   background: #c8102e;
   color: #fff;
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
 }
-.lock-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .lock-btn:disabled { background: #2a2a30; color: #8a8a93; cursor: not-allowed; opacity: 1; }
 .lock-btn-ghost { background: transparent; border: 1px solid rgba(255, 255, 255, 0.14); color: #d4d4d8; font-weight: var(--weight-medium); }
 .lock-btn-danger { background: #b91c1c; }
