@@ -6,8 +6,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  z-index: 100;
+  padding: 0 var(--space-4);
+  z-index: var(--z-chrome);
   position: relative;
   -webkit-app-region: drag;
   contain: paint;
@@ -34,14 +34,14 @@
 .titlebar-left {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   min-width: 240px;
 }
 
 .titlebar-logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
   transition: opacity var(--transition-fast);
 }
@@ -64,8 +64,8 @@
 
 .logo-text {
   font-family: var(--font-heading);
-  font-size: 16px;
-  font-weight: 800;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-black);
   letter-spacing: -0.02em;
   background: linear-gradient(135deg, var(--c-white) 40%, var(--accent-bright) 100%);
   -webkit-background-clip: text;
@@ -75,7 +75,7 @@
 .titlebar-center {
   flex: 1;
   max-width: 580px;
-  margin: 0 20px;
+  margin: 0 var(--space-5);
 }
 
 .desktop-search-box {
@@ -85,7 +85,7 @@
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-full);
-  padding: 0 14px;
+  padding: 0 var(--space-3_5);
   height: 32px;
   transition: var(--transition-ui);
 }
@@ -100,7 +100,7 @@
 
 .search-icon {
   color: var(--text-muted);
-  margin-right: 10px;
+  margin-right: var(--space-2_5);
   flex-shrink: 0;
 }
 
@@ -111,7 +111,7 @@
   outline: none !important;
   box-shadow: none !important;
   color: var(--c-white);
-  font-size: 13px;
+  font-size: var(--text-md);
   width: 100%;
 }
 
@@ -126,7 +126,7 @@
   cursor: pointer;
   display: flex;
   align-items: center;
-  padding: 2px;
+  padding: var(--space-0_5);
 }
 
 .search-clear-btn:hover {
@@ -136,14 +136,14 @@
 .titlebar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1_5);
 }
 
 .titlebar-tool-btn {
   background: none;
   border: none;
   color: var(--text-secondary);
-  padding: 6px;
+  padding: var(--space-1_5);
   border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
@@ -161,7 +161,7 @@
   width: 1px;
   height: 16px;
   background: var(--border-glass);
-  margin: 0 4px;
+  margin: 0 var(--space-1);
 }
 
 .window-controls {
