@@ -42,7 +42,7 @@
 
   --transition-fast: 160ms cubic-bezier(0.16, 1, 0.3, 1);
   --transition-smooth: 280ms cubic-bezier(0.16, 1, 0.3, 1);
-  --transition-ui: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-ui: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1), scale 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
 
   color-scheme: dark;
   --bg-titlebar: rgba(10, 10, 14, 0.85);
@@ -175,6 +175,11 @@
   --duration-fast: 160ms;
   --duration-base: 200ms;
   --duration-smooth: 280ms;
+  /* Botão pressionado (propriedade `scale`). */
+  --press-scale: 0.96;
+
+  /* Desfoque de fundo. */
+  --blur-modal: 10px;
 
   /* Cores de estado (antes --tc-<hex>). */
   --accent-bright: #ff4d6d;

@@ -104,9 +104,10 @@
 }
 
 /* ---------- Estados comuns ---------- */
+/* `scale` (e não `transform`) para não apagar translate/escala que a tela use no botão. */
 .btn:active:where(:not(:disabled, [aria-disabled="true"])),
 .icon-btn:active:where(:not(:disabled, [aria-disabled="true"])) {
-  transform: scale(0.96);
+  scale: var(--press-scale);
 }
 
 /* O contorno vem de :focus-visible global (a11y.css); aqui o anel suave por baixo. */
@@ -135,8 +136,8 @@
   align-items: center;
   justify-content: center;
   background: var(--scrim);
-  backdrop-filter: blur(var(--space-2_5));
-  -webkit-backdrop-filter: blur(var(--space-2_5));
+  backdrop-filter: blur(var(--blur-modal));
+  -webkit-backdrop-filter: blur(var(--blur-modal));
   animation: fadeIn var(--duration-base) var(--ease-out);
 }
 
