@@ -1,0 +1,22 @@
+PASS Vazio: duas fileiras — 2
+PASS Fileiras sem quebra (nowrap) — nowrap
+PASS Fileiras com scroll horizontal — auto
+PASS Rótulos alinhados na mesma largura — 84/84
+PASS Fileira em uma linha só — 26px / 24px
+PASS Recentes com preenchimento — rgba(255, 255, 255, 0.06)
+PASS Populares sem preenchimento — rgba(0, 0, 0, 0)
+PASS Populares mais apagados — rgb(154, 154, 166) vs rgb(161, 161, 170)
+PASS Botão limpar sem preenchimento — rgba(0, 0, 0, 0)
+PASS Sem rolagem horizontal da página — 0px
+PASS Hover clareia o chip — rgba(255, 255, 255, 0.06) -> rgba(255, 255, 255, 0.12)
+PASS Com termo: fileiras de chip escondidas — 0
+PASS Com termo: abas renderizadas — 6 abas
+PASS Abas com linha inferior — 1px
+PASS Aba ativa sem pill (raio 0) — 0px
+PASS Aba ativa sem preenchimento marrom — rgba(0, 0, 0, 0)
+PASS Aba ativa com sublinhado vermelho — rgb(255, 0, 51) 0px -2px 0px 0px inset
+PASS Aba inativa mais apagada — rgb(154, 154, 166) vs rgb(255, 255, 255)
+PASS 1024px: sem rolagem horizontal da página — 0px
+PASS 420px: rótulo reduzido — 72px
+PASS 420px: fileiras seguem em uma linha — 26/24
+PASS 420px: sem rolagem horizontal da página — 0px

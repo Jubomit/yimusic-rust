@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Harness — busca (CSS real)</title>
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/fonts.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/tokens.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/base.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/cards.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/tracks.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/views.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/scrollbar.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/theme.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/responsive.css" />
+<link rel="stylesheet" href="../crates/yimusic-ui/public/styles/a11y.css" />
+</head>
+<body>
+<div class="app-container">
+  <div class="ambient-background"><div class="ambient-glow glow-1"></div><div class="ambient-glow glow-2"></div></div>
+  <div class="app-workspace">
+    <div class="main-scroll-area custom-scrollbar" id="main-scroll-area" tabindex="-1">
+      <main class="content-container">
+        <div class="tab-transition" id="view"></div>
+      </main>
+    </div>
+  </div>
+</div>
+<script>
+const RECENTES = ["daft punk get lucky", "Circe – Zak Azoury", "I'm lost", "ragnarok takeru", "ragnarok", "ra"];
+const POPULARES = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
+const TABS = ["Tudo", "Músicas", "Vídeos", "Álbuns", "Artistas", "Playlists"];
+const TERM = new URLSearchParams(location.search).get("q") || "";
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+const header = (term) => `
+  <div class="section-header">
+    <div>
+      ${term ? "" : '<span class="section-subtitle">RESULTADOS DE PESQUISA</span>'}
+      <h1 class="section-title">${term ? `Resultados para "${esc(term)}"` : "Explorar Pesquisa"}</h1>
+    </div>
+  </div>`;
+
+const rows = () => `
+  <div class="search-suggestions-row">
+    <span class="search-row-label">RECENTES:</span>
+    ${RECENTES.map((r) => `<button class="search-tag-chip">${esc(r)}</button>`).join("")}
+    <button class="search-tag-chip search-chip-clear" aria-label="Limpar buscas recentes" title="Limpar buscas recentes">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="search-suggestions-row secondary">
+    <span class="search-row-label">POPULARES:</span>
+    ${POPULARES.map((r) => `<button class="search-tag-chip">${esc(r)}</button>`).join("")}
+  </div>`;
+
+const landing = () => `
+  <div class="search-landing-prompt">
+    <div class="landing-card glass-panel">
+      <h3>Busca no YouTube Music</h3>
+      <p>Digite o nome de uma música, artista, álbum ou gênero para ouvir instantaneamente.</p>
+    </div>
+  </div>`;
+
+const tabs = () => `
+  <div class="search-tabs" role="group" aria-label="Tipo de resultado">
+    ${TABS.map((t, i) => `<button type="button" aria-pressed="${i === 0}" class="search-tag-chip${i === 0 ? " active" : ""}">${esc(t)}</button>`).join("")}
+  </div>`;
+
+const results = () => {
+  const glyph = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+  const tracks = [
+    ["Get Lucky (feat. Pharrell Williams)", "Daft Punk, Pharrell Williams", "Random Access Memories", "6:09"],
+    ["Instant Crush (feat. Julian Casablancas)", "Daft Punk, Julian Casablancas", "Random Access Memories", "5:37"],
+    ["Lose Yourself to Dance (feat. Pharrell Williams)", "Daft Punk, Pharrell Williams", "Random Access Memories", "5:53"],
+  ];
+  return `
+    <section class="content-section">
+      <h3 class="section-title">Melhor Resultado</h3>
+      <div class="top-result-card glass-panel">
+        <div class="cover-fallback top-result-img" aria-hidden="true">${glyph}</div>
+        <div class="top-result-info">
+          <span class="top-result-type">MÚSICA</span>
+          <h2 class="top-result-title">Get Lucky (feat. Pharrell Williams)</h2>
+          <p class="top-result-artist">Daft Punk • Random Access Memories</p>
+        </div>
+        <button class="top-result-play-btn" title="Tocar" aria-label="Tocar">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>
+    </section>
+    <section class="content-section">
+      <h3 class="section-title">Músicas (3)</h3>
+      <div class="top-tracks-table">
+        ${tracks
+          .map(
+            ([t, a, album, d], i) => `
+          <div role="listitem">
+            <div class="top-track-row">
+              <button type="button" class="track-row-hit" aria-label="Reproduzir ${esc(t)} de ${esc(a)}"></button>
+              <span class="rank-num">${i + 1}</span>
+              <div class="cover-fallback track-row-thumb" aria-hidden="true">${glyph}</div>
+              <div class="track-row-meta">
+                <span class="track-row-title"><span class="track-row-title-text">${esc(t)}</span></span>
+                <span class="track-row-artist">${esc(a)}</span>
+              </div>
+              <span class="track-row-album">${esc(album)}</span>
+              <span class="track-row-plays">${d}</span>
+              <span class="track-row-actions">
+                <button class="track-row-like-btn" title="Curtir" aria-label="Curtir" aria-pressed="false">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>
+                </button>
+                <button class="track-more-btn" title="Mais ações" aria-label="Mais ações" aria-haspopup="menu">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </button>
+              </span>
+            </div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </section>`;
+};
+
+document.getElementById("view").innerHTML = `
+  <div class="search-view animate-fade-in">
+    ${header(TERM)}
+    ${TERM ? tabs() + results() : rows() + landing()}
+  </div>`;
+</script>
+</body>
+</html>
