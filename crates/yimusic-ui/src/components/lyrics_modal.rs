@@ -113,7 +113,7 @@ pub fn LyricsModal() -> Element {
                     if !track.id.is_empty() && !lines.is_empty() {
                         button {
                             r#type: "button",
-                            class: "lyrics-export-btn",
+                            class: "icon-btn lyrics-export-btn",
                             disabled: exporting(),
                             title: if synced { "Exportar letra sincronizada (.lrc)" } else { "Exportar letra (.txt)" },
                             "aria-label": if synced { "Exportar letra sincronizada (.lrc)" } else { "Exportar letra (.txt)" },
@@ -152,7 +152,7 @@ pub fn LyricsModal() -> Element {
                             }
                         }
                     }
-                    button { class: "lyrics-close-btn", title: "Fechar Letras", "aria-label": "Fechar letras", onclick: move |_| player.show_lyrics.set(false),
+                    button { class: "icon-btn lyrics-close-btn", title: "Fechar Letras", "aria-label": "Fechar letras", onclick: move |_| player.show_lyrics.set(false),
                         Icon { svg: icons::X, size: 20 }
                     }
                 }

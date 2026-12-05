@@ -39,16 +39,8 @@
   top: 18px;
   right: 22px;
   z-index: var(--z-raised-2);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: none;
   background: var(--ov-10);
   color: var(--c-white);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .np-close:hover { background: var(--ov-20); }
 .np-layout {
@@ -155,18 +147,14 @@
   gap: var(--space-4_5);
 }
 .np-extra { gap: var(--space-7); }
+/* Tamanho pelo ícone (19–24px) + respiro, não pelo quadrado fixo de .icon-btn. */
 .np-btn {
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.75);
-  cursor: pointer;
+  width: auto;
+  height: auto;
   padding: var(--space-2);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  color: rgba(255, 255, 255, 0.75);
 }
-.np-btn:hover { color: var(--c-white); background: var(--ov-10); }
+.np-btn:hover { background: var(--ov-10); }
 .np-btn.active { color: var(--theme-ambient, #ff0033); }
 .np-btn.liked { color: #ff3b6b; }
 .np-btn.np-rate {

@@ -121,14 +121,14 @@ pub fn VisualizerOverlay() -> Element {
     rsx! {
         div {
             id: "visualizer-overlay",
-            class: "visualizer-overlay-modal animate-fade-in",
+            class: "modal-backdrop visualizer-overlay-modal",
             onclick: move |_| player.show_visualizer.set(false),
             div {
                 id: DIALOG_ID,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Visualizador de espectro",
-                class: "visualizer-card glass-panel",
+                class: "modal-card visualizer-card",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| {
                     a11y.set(Some(ModalA11y::open(DIALOG_ID, move || {
@@ -148,13 +148,13 @@ pub fn VisualizerOverlay() -> Element {
                     }
                     div { class: "visualizer-header-actions",
                         button {
-                            class: "visualizer-close-btn",
+                            class: "icon-btn icon-btn--close visualizer-close-btn",
                             "aria-label": if full() { "Sair da tela cheia" } else { "Visualizador em tela cheia" },
                             title: if full() { "Sair da tela cheia (Esc)" } else { "Tela cheia" },
                             onclick: toggle_full,
                             Icon { svg: if full() { icons::MINIMIZE2 } else { icons::MAXIMIZE2 }, size: 18 }
                         }
-                        button { class: "visualizer-close-btn", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
+                        button { class: "icon-btn icon-btn--close visualizer-close-btn", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
                             Icon { svg: icons::X, size: 18 }
                         }
                     }

@@ -43,14 +43,14 @@ pub fn ShortcutsModal() -> Element {
 
     rsx! {
         div {
-            class: "eq-modal-backdrop animate-fade-in",
+            class: "modal-backdrop eq-modal-backdrop",
             onclick: move |_| nav.show_shortcuts.set(false),
             div {
                 id: DIALOG_ID,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Atalhos de teclado",
-                class: "eq-modal-card shortcuts-modal custom-scrollbar",
+                class: "modal-card eq-modal-card shortcuts-modal custom-scrollbar",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || nav.show_shortcuts.set(false)))),
                 div { class: "eq-header",
@@ -62,7 +62,7 @@ pub fn ShortcutsModal() -> Element {
                         }
                     }
                     button {
-                        class: "eq-close-btn",
+                        class: "icon-btn icon-btn--close eq-close-btn",
                         title: "Fechar",
                         "aria-label": "Fechar lista de atalhos",
                         onclick: move |_| nav.show_shortcuts.set(false),

@@ -1,4 +1,11 @@
-.eq-modal-backdrop, .visualizer-overlay-modal, .queue-drawer-backdrop {
+/* EQ, atalhos e visualizador usam .modal-backdrop; acima da barra do player. */
+.eq-modal-backdrop, .visualizer-overlay-modal {
+  --modal-z: var(--z-modal-2);
+  inset: 0 0 var(--playerbar-height) 0;
+}
+
+/* A gaveta da fila ainda não usa .modal-backdrop. */
+.queue-drawer-backdrop {
   position: fixed;
   inset: 0 0 var(--playerbar-height) 0;
   background: var(--scrim);
@@ -10,15 +17,11 @@
 }
 
 .eq-modal-card {
-  animation: modalEnter var(--duration-fast) var(--ease-out);
   width: 620px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - var(--playerbar-height) - 28px);
   overflow-y: auto;
-  background: var(--bg-modal);
   padding: var(--space-6) var(--space-7);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-4);
 }
 
 .eq-header {
@@ -44,7 +47,8 @@
   color: var(--text-muted);
 }
 
-.eq-close-btn, .visualizer-close-btn, .queue-close-btn {
+/* eq-close-btn e visualizer-close-btn usam .icon-btn .icon-btn--close. */
+.queue-close-btn {
   background: none;
   border: none;
   color: var(--text-muted);
@@ -57,7 +61,7 @@
   min-height: 32px;
 }
 
-.eq-close-btn:hover, .visualizer-close-btn:hover, .queue-close-btn:hover {
+.queue-close-btn:hover {
   color: var(--c-white);
 }
 
@@ -359,24 +363,16 @@
 
 .preset-btn {
   background: var(--ov-05);
-  border: 1px solid var(--border-glass);
   color: var(--text-secondary);
-  font: inherit;
   font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
   padding: var(--space-1_5) var(--space-3);
   border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: var(--transition-ui);
 }
 
 .preset-btn:hover:not(:disabled) {
   background: var(--ov-10);
   color: var(--c-white);
-}
-
-.preset-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .preset-btn.active {
@@ -469,11 +465,5 @@
 .eq-done-btn {
   background: var(--c-white);
   color: var(--c-black);
-  border: none;
   padding: var(--space-2) var(--space-5);
-  border-radius: var(--radius-full);
-  font: inherit;
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
 }
