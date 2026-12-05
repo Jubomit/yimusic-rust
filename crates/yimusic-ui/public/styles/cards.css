@@ -36,18 +36,13 @@
 
 .section-more-btn {
   padding: var(--space-1_5) var(--space-3_5);
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-full);
   background: var(--ov-03);
   color: var(--text-muted);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
 .section-more-btn:hover {
   background: var(--ov-06);
+  border-color: var(--border-glass);
   color: var(--text-primary);
 }
 
@@ -102,45 +97,28 @@
   gap: var(--space-3_5);
 }
 
+/* Play do hero: .btn--primary .btn--lg com brilho e peso próprios. */
 .hero-play-btn {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  background: var(--accent-red);
-  color: var(--text-on-accent);
-  border: none;
-  padding: var(--space-3) var(--space-6);
-  border-radius: var(--radius-full);
-  font-size: var(--text-base);
   font-weight: var(--weight-bold);
-  cursor: pointer;
   box-shadow: 0 4px 20px var(--accent-glow);
-  transition: var(--transition-ui);
 }
 
-.hero-play-btn:hover {
-  background: var(--accent-red-hover);
+.hero-play-btn:hover:not(:active) {
   transform: translateY(-2px);
   box-shadow: 0 6px 24px var(--accent-glow-strong);
 }
 
 .hero-shuffle-btn {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
   background: var(--ov-08);
-  border: 1px solid var(--border-glass-hover);
-  color: var(--c-white);
-  padding: var(--space-3) var(--space-5);
-  border-radius: var(--radius-full);
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: var(--transition-ui);
+  border-color: var(--border-glass-hover);
+  padding-inline: var(--space-5);
 }
 
 .hero-shuffle-btn:hover {
   background: var(--ov-14);
+  border-color: var(--border-glass-hover);
 }
 
 .hero-artwork-preview {
@@ -292,17 +270,7 @@
 }
 
 .qp-fav-btn {
-  background: none;
-  border: none;
   color: var(--text-muted);
-  cursor: pointer;
-  padding: var(--space-2);
-  border-radius: 50%;
-  transition: var(--transition-ui);
-}
-
-.qp-fav-btn:hover {
-  color: var(--c-white);
 }
 
 .qp-fav-btn.liked {
@@ -440,18 +408,8 @@
   position: absolute;
   bottom: var(--space-1_5);
   right: var(--space-1_5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  border: none;
-  border-radius: 50%;
   background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  cursor: pointer;
+  color: var(--on-media);
   opacity: 0;
   transition: opacity var(--transition-smooth);
 }
@@ -463,24 +421,15 @@
 
 .card-remove-btn:hover {
   background: rgba(220, 38, 38, 0.9);
+  color: var(--on-media);
 }
 
 .card-save-btn {
   position: absolute;
   top: var(--space-1_5);
   right: var(--space-1_5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  border: none;
-  border-radius: 50%;
   background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  cursor: pointer;
+  color: var(--on-media);
   opacity: 0;
   transition: opacity var(--transition-smooth), background var(--transition-smooth);
 }
@@ -493,6 +442,7 @@
 
 .card-save-btn:hover {
   background: rgba(0, 150, 136, 0.9);
+  color: var(--on-media);
 }
 
 /* Toque: sem hover não há como revelar ações ocultas. */

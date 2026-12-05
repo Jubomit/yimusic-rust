@@ -182,7 +182,7 @@ pub fn EmptyState(
             h3 { "{title}" }
             if !text.is_empty() { p { "{text}" } }
             if let Some((label, on_click)) = action {
-                button { class: "storage-btn", onclick: move |_| on_click.call(()),
+                button { class: "btn btn--secondary storage-btn", onclick: move |_| on_click.call(()),
                     span { "{label}" }
                 }
             }
@@ -251,7 +251,7 @@ pub fn AsyncState(
             Icon { svg: icons::WIFI_OFF, size: 40, class: "empty-icon" }
             h3 { "{error.message}" }
             if let Some(retry) = on_retry {
-                button { class: "storage-btn", onclick: move |_| retry.call(()),
+                button { class: "btn btn--secondary storage-btn", onclick: move |_| retry.call(()),
                     Icon { svg: icons::REFRESH_CW, size: 15 }
                     span { "Tentar novamente" }
                 }
@@ -295,7 +295,7 @@ pub fn TrackCard(track: Track, queue: Rc<Vec<Track>>) -> Element {
                 ArtistLink { track: track.clone(), class: "qp-artist" }
             }
             button {
-                class: if liked { "qp-fav-btn liked" } else { "qp-fav-btn" },
+                class: if liked { "icon-btn qp-fav-btn liked" } else { "icon-btn qp-fav-btn" },
                 title: if liked { "Remover dos favoritos" } else { "Favoritar" },
                 "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
                 "aria-pressed": "{liked}",
@@ -306,7 +306,7 @@ pub fn TrackCard(track: Track, queue: Rc<Vec<Track>>) -> Element {
                 Icon { svg: icons::HEART, size: 16, fill: heart_fill }
             }
             button {
-                class: "track-more-btn",
+                class: "icon-btn track-more-btn",
                 title: "Mais ações",
                 "aria-label": "Mais ações: {track.title}",
                 "aria-haspopup": "menu",
@@ -423,7 +423,7 @@ pub fn TrackRow(
                 span { class: "track-row-plays", "{tracklist::format_duration(track.duration)}" }
                 span { class: "track-row-actions",
                     button {
-                        class: if liked { "track-row-like-btn liked" } else { "track-row-like-btn" },
+                        class: if liked { "icon-btn track-row-like-btn liked" } else { "icon-btn track-row-like-btn" },
                         title: if liked { "Remover das curtidas" } else { "Curtir" },
                         "aria-label": if liked { "Remover {track.title} das curtidas" } else { "Curtir {track.title}" },
                         "aria-pressed": "{liked}",
@@ -434,7 +434,7 @@ pub fn TrackRow(
                         Icon { svg: icons::HEART, size: 16, fill: heart_fill }
                     }
                     button {
-                        class: "track-more-btn",
+                        class: "icon-btn track-more-btn",
                         title: "Mais ações",
                         "aria-label": "Mais ações: {track.title}",
                         "aria-haspopup": "menu",
@@ -483,7 +483,7 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
         div { class: "tracks-sort",
             button {
                 r#type: "button",
-                class: if is_open { "tracks-sort-btn open" } else { "tracks-sort-btn" },
+                class: if is_open { "btn btn--secondary tracks-sort-btn open" } else { "btn btn--secondary tracks-sort-btn" },
                 "aria-haspopup": "listbox",
                 "aria-expanded": "{is_open}",
                 "aria-label": "Ordenar músicas: {label}",
@@ -587,7 +587,7 @@ pub fn DownloadAllButton(
     rsx! {
         button {
             r#type: "button",
-            class: if all { "hero-shuffle-btn is-downloaded" } else { "hero-shuffle-btn" },
+            class: if all { "btn btn--secondary btn--lg hero-shuffle-btn is-downloaded" } else { "btn btn--secondary btn--lg hero-shuffle-btn" },
             title: if all { "Todas as músicas desta lista já estão baixadas" } else { "Baixar músicas para ouvir offline" },
             onclick: move |_| dl.download_many(list.to_vec(), label.clone()),
             if all {
@@ -649,11 +649,11 @@ pub fn TrackListSection(tracks: Rc<Vec<Track>>) -> Element {
     rsx! {
         div { class: "detail-actions-row", style: "margin-bottom: 12px;",
             if !visible.is_empty() {
-                button { class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                button { class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                     Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                     span { "Reproduzir Tudo" }
                 }
-                button { class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                button { class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                     Icon { svg: icons::SHUFFLE, size: 18 }
                     span { "Aleatório" }
                 }
@@ -980,7 +980,7 @@ pub fn PlaylistCardView(
                 if can_save {
                     button {
                         r#type: "button",
-                        class: if saved { "card-save-btn saved" } else { "card-save-btn" },
+                        class: if saved { "icon-btn card-save-btn saved" } else { "icon-btn card-save-btn" },
                         "aria-label": if saved { "Remover {playlist.title} das playlists salvas" } else { "Salvar {playlist.title} na biblioteca" },
                         "aria-pressed": "{saved}",
                         title: if saved { "Remover da biblioteca" } else { "Salvar na biblioteca" },
@@ -997,7 +997,7 @@ pub fn PlaylistCardView(
                 if removable {
                     button {
                         r#type: "button",
-                        class: "card-remove-btn",
+                        class: "icon-btn card-remove-btn",
                         "aria-label": "Remover {playlist.title} das salvas da comunidade",
                         title: "Remover da biblioteca",
                         onclick: move |e| {
@@ -1052,7 +1052,7 @@ pub fn ThemeToggle(#[props(default)] class: String) -> Element {
                     "aria-checked": "{current == id}",
                     "aria-label": "{label}",
                     title: "{label}",
-                    class: if current == id { "theme-toggle-btn active" } else { "theme-toggle-btn" },
+                    class: if current == id { "icon-btn theme-toggle-btn active" } else { "icon-btn theme-toggle-btn" },
                     onclick: move |_| theme::set_theme(ctx, id),
                     Icon { svg, size: 15 }
                 }

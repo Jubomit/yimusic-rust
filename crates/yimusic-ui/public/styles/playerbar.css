@@ -135,20 +135,11 @@
 }
 
 .like-btn, .quick-pip-btn {
-  background: none;
-  border: none;
+  --icon-btn-size: var(--space-9);
   color: var(--text-muted);
-  cursor: pointer;
-  padding: var(--space-1_5);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition-ui);
 }
 
 .like-btn:hover, .quick-pip-btn:hover {
-  color: var(--c-white);
   background: var(--ov-06);
 }
 
@@ -185,33 +176,9 @@
   flex-shrink: 0;
 }
 
-.ctrl-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition-ui);
-}
-
+/* .ctrl-btn é .icon-btn (32px, redondo); o ativo usa .icon-btn--active. */
 .ctrl-btn svg {
   flex-shrink: 0;
-}
-
-.ctrl-btn:hover {
-  color: var(--c-white);
-  background: var(--ov-08);
-}
-
-.ctrl-btn.active {
-  color: var(--accent-red);
 }
 
 .main-play-btn {
@@ -403,27 +370,18 @@ html[data-kbd-instant] .main-play-btn::before {
   justify-content: flex-end;
 }
 
+/* Tamanho pelo conteúdo (ícone 18px ou o texto da velocidade) + respiro. */
 .tool-icon-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
+  width: auto;
+  height: auto;
   padding: var(--space-2);
   border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   position: relative;
-  transition: var(--transition-ui);
-}
-
-.tool-icon-btn:hover, .tool-icon-btn.active {
-  color: var(--c-white);
-  background: var(--ov-08);
 }
 
 .tool-icon-btn.active {
   color: var(--accent-red);
+  background: var(--ov-08);
 }
 
 .rate-chip {
@@ -475,23 +433,6 @@ html[data-kbd-instant] .main-play-btn::before {
   align-items: center;
   gap: var(--space-2);
   margin-left: var(--space-1_5);
-}
-
-.volume-mute-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  transition: color var(--transition-fast);
-}
-
-.volume-mute-btn:hover {
-  color: var(--c-white);
 }
 
 .volume-slider {

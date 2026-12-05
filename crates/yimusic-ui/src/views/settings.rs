@@ -316,7 +316,7 @@ pub fn SettingsView() -> Element {
                                 class: "st-url-input",
                                 oninput: move |e| sync_url.set(e.value()),
                             }
-                            button { r#type: "submit", class: "am-btn", disabled: sync_busy(), "Salvar" }
+                            button { r#type: "submit", class: "btn btn--secondary am-btn", disabled: sync_busy(), "Salvar" }
                         }
                     }
                 }
@@ -343,7 +343,7 @@ pub fn SettingsView() -> Element {
                         if sync_st.connected {
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -360,7 +360,7 @@ pub fn SettingsView() -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -383,7 +383,7 @@ pub fn SettingsView() -> Element {
                             }
                             button {
                                 r#type: "button",
-                                class: "am-btn",
+                                class: "btn btn--secondary am-btn",
                                 disabled: sync_busy(),
                                 onclick: move |_| {
                                     sync_busy.set(true);
@@ -433,7 +433,7 @@ pub fn SettingsView() -> Element {
                                 div { class: "st-actions",
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy(),
                                         onclick: move |_| {
                                             let email = sync_email();
@@ -457,7 +457,7 @@ pub fn SettingsView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy(),
                                         onclick: move |_| {
                                             let email = sync_email();
@@ -482,7 +482,7 @@ pub fn SettingsView() -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "am-btn",
+                                        class: "btn btn--secondary am-btn",
                                         disabled: sync_busy() || sync_st.server_url.is_empty(),
                                         onclick: move |_| {
                                             sync_busy.set(true);

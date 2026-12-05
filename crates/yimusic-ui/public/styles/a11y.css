@@ -44,35 +44,12 @@ select:focus-visible {
   }
 }
 
-.ctrl-btn:active,
-.tool-icon-btn:active,
-.like-btn:active,
-.quick-pip-btn:active,
-.track-row-like-btn:active,
-.qp-fav-btn:active,
 .mood-chip:active,
 .nav-item:active,
-.hero-play-btn:active,
-.hero-shuffle-btn:active,
 .top-result-play-btn:active,
 .explore-btn-card:active,
 .search-tag-chip:active {
   transform: scale(0.96);
-}
-
-.like-btn,
-.quick-pip-btn {
-  min-width: 36px;
-  min-height: 36px;
-  justify-content: center;
-}
-
-.track-row-like-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-2);
-  border-radius: 50%;
 }
 
 .tracks-sort-menu {

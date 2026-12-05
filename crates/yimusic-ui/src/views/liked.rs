@@ -69,11 +69,11 @@ pub fn LikedView() -> Element {
                     div { class: "detail-stats", span { "Você • {total} músicas" } }
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
-                            button { class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                            button { class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                                 span { "Reproduzir Tudo" }
                             }
-                            button { class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                            button { class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }
