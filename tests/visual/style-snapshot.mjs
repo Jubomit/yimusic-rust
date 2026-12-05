@@ -216,6 +216,16 @@ for (let i = 0; i < 120 && !mode; i++) {
   mode = await evaluate(`document.querySelector(".playerbar") ? "app" : document.querySelector(".google-login-viewport") ? "login" : ""`);
   if (!mode) await sleep(250);
 }
+// A tela de login aparece por um instante antes de a sessão salva carregar: confirma o modo.
+if (mode === "login") {
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    if (await evaluate(`!!document.querySelector(".playerbar")`)) {
+      mode = "app";
+      break;
+    }
+  }
+}
 if (!mode) {
   console.log("FAIL a UI não montou (sem .playerbar nem .google-login-viewport)", stderr.slice(-800));
   child.kill();

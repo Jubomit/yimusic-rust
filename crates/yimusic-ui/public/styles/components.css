@@ -136,8 +136,9 @@
   align-items: center;
   justify-content: center;
   background: var(--scrim);
+  /* Sem -webkit-backdrop-filter: com var() o minificador do dx deixa só a versão
+     prefixada, que o WebView2 (Chromium) ignora. */
   backdrop-filter: blur(var(--blur-modal));
-  -webkit-backdrop-filter: blur(var(--blur-modal));
   animation: fadeIn var(--duration-base) var(--ease-out);
 }
 

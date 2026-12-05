@@ -18,7 +18,6 @@
   border-radius: var(--radius-full);
   background: var(--bg-card);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--ov-12);
   color: var(--text-soft);
   font-family: var(--font-main);
@@ -157,7 +156,6 @@
   flex-direction: column;
   background: var(--bg-modal);
   backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-radius: var(--radius-12);
   border: 1px solid color-mix(in srgb, var(--accent-red) 40%, transparent);
   padding: var(--space-3) var(--space-3_5);
@@ -319,7 +317,6 @@
   z-index: var(--z-dev-modal);
   background: var(--scrim);
   backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
