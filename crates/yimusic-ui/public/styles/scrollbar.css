@@ -9,7 +9,7 @@
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: var(--ov-12);
-  border-radius: 3px;
+  border-radius: var(--radius-2xs);
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {

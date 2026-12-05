@@ -58,7 +58,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1_5);
-  padding: 5px 11px;
+  padding: var(--space-1_5) var(--space-3);
   border-radius: var(--radius-full);
   border: 1px solid var(--border-glass);
   background: var(--ov-05);
@@ -98,7 +98,7 @@
   background: var(--ov-05);
   color: var(--c-white);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .queue-save-submit {
@@ -155,7 +155,7 @@
   border: none;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
   padding: var(--space-0_5) var(--space-1_5);
@@ -200,11 +200,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2_5);
-  padding: 7px var(--space-2);
+  padding: var(--space-2) var(--space-2);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast), opacity var(--transition-fast);
-  margin-bottom: 3px;
+  margin-bottom: var(--space-1);
 }
 
 .queue-item:hover {
@@ -294,7 +294,7 @@
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
   border: none;
-  color: #fff;
+  color: var(--c-white);
   display: flex;
   align-items: center;
   justify-content: center;
