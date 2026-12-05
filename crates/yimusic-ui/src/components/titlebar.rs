@@ -78,7 +78,9 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                     button {
                         class: if mini { "titlebar-tool-btn active" } else { "titlebar-tool-btn" },
                         title: "Alternar Modo Mini-Player Flutuante",
-                        onclick: move |_| player.mini.set(!mini),
+                        "aria-label": "Alternar mini-player",
+                        "aria-pressed": "{mini}",
+                        onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
                         Icon { svg: icons::PICTURE_IN_PICTURE2, size: 16 }
                     }
                     button {
