@@ -50,6 +50,20 @@
   transition: transform var(--transition-fast);
 }
 
+/* Gradiente de cada gênero (explore.rs). */
+.genre-card.genre-hiphop { background: linear-gradient(135deg, #f12711 0%, #f5af19 100%); }
+.genre-card.genre-pop { background: linear-gradient(135deg, #b224ef 0%, #7579ff 100%); }
+.genre-card.genre-eletronica { background: linear-gradient(135deg, #0061d5 0%, #0a8fb8 100%); }
+.genre-card.genre-rock { background: linear-gradient(135deg, #ed213a 0%, #93291e 100%); }
+.genre-card.genre-rnb { background: linear-gradient(135deg, #c2255c 0%, #c2410c 100%); }
+.genre-card.genre-lofi { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+.genre-card.genre-sertanejo { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+.genre-card.genre-phonk { background: linear-gradient(135deg, #ff0844 0%, #ffb199 100%); }
+
+.explore-playlists-grid {
+  margin-top: var(--space-6);
+}
+
 .genre-card:hover {
   transform: translateY(-2px);
 }
@@ -179,6 +193,7 @@
 
 .detail-cover-box.liked-box {
   background: linear-gradient(135deg, #ff0055 0%, #7928ca 100%);
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -321,6 +336,7 @@
   background: linear-gradient(135deg, #d12a3a 0%, #a8204e 100%);
 }
 
+.lib-card.liked-gradient .lib-card-icon,
 .lib-card.liked-gradient .lib-card-info h2,
 .lib-card.liked-gradient .lib-card-info p {
   color: #fff;
@@ -367,6 +383,12 @@
 
 .lib-card-icon {
   margin-bottom: var(--space-4);
+}
+
+.lib-section-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .lib-card-info h2 {
@@ -881,4 +903,14 @@
   .shortcuts-body {
     grid-template-columns: 1fr;
   }
+}
+
+/* Cores de ambiente padrão, quando a capa não fornece cor: app.rs só põe
+   inline as cores extraídas da capa. */
+.app-container {
+  --theme-ambient: #ff0033;
+  --theme-secondary: #ff007f;
+}
+.app-container.login-mode {
+  --theme-secondary: #7928ca;
 }

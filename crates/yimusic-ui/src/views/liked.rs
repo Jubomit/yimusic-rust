@@ -60,7 +60,7 @@ pub fn LikedView() -> Element {
         div { class: "liked-view animate-fade-in",
             div { class: "playlist-detail-hero liked-hero",
                 div { class: "detail-cover-box liked-box",
-                    Icon { svg: icons::HEART, size: 80, fill: "#ffffff" }
+                    Icon { svg: icons::HEART, size: 80, fill: "currentColor" }
                 }
                 div { class: "detail-meta",
                     span { class: "detail-type", "PLAYLIST AUTOMÁTICA" }
