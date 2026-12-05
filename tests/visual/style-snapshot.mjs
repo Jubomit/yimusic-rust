@@ -90,6 +90,10 @@ const evaluate = async (expr) => {
 const FREEZE = `(() => { if (document.getElementById("visual-freeze")) return "ok"; const s = document.createElement("style"); s.id = "visual-freeze";
   s.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";
   document.head.appendChild(s); return "ok"; })()`;
+// Antes de cada captura: termina/cancela animações da Web Animations API (o
+// FREEZE só pega as de CSS) e tira o foco, que depende de a janela estar ativa.
+const SETTLE = `(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
+  document.activeElement?.blur?.(); return "ok"; })()`;
 const click = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return "sem " + ${JSON.stringify(sel)}; e.click(); return "ok"; })()`;
 const nav = (title) => `(() => { const b = [...document.querySelectorAll(".nav-item")].find(x => x.title === ${JSON.stringify(title)}); if (!b) return "sem aba " + ${JSON.stringify(title)}; b.click(); return "ok"; })()`;
 const closeModal = `(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return "ok"; })()`;
@@ -196,6 +200,7 @@ async function capture(scene) {
   for (const t of THEMES) {
     await evaluate(`(() => { document.documentElement.dataset.theme = ${JSON.stringify(t)}; return "ok"; })()`);
     await sleep(350);
+    await evaluate(SETTLE);
     const shot = await send("Page.captureScreenshot", { format: "png" });
     if (shot.result?.data) writeFileSync(join(dir, `${t}.png`), Buffer.from(shot.result.data, "base64"));
     const styles = await evaluate(COLLECT);
