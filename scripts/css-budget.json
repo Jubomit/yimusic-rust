@@ -55,7 +55,7 @@
     "box-shadow": 0
   },
   "cards.css": {
-    "hex": 5,
+    "hex": 3,
     "rgb": 9,
     "font-size": 0,
     "font-weight": 0,
@@ -68,6 +68,17 @@
   "close-confirm.css": {
     "hex": 0,
     "rgb": 2,
+    "font-size": 0,
+    "font-weight": 0,
+    "radius": 0,
+    "spacing": 0,
+    "duration": 0,
+    "z-index": 0,
+    "box-shadow": 0
+  },
+  "components.css": {
+    "hex": 0,
+    "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -143,7 +154,7 @@
     "box-shadow": 0
   },
   "lock-screen.css": {
-    "hex": 19,
+    "hex": 18,
     "rgb": 6,
     "font-size": 0,
     "font-weight": 0,
