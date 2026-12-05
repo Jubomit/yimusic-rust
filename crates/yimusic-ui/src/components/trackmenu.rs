@@ -535,14 +535,14 @@ fn AddToPlaylistModal(track: Track) -> Element {
     };
 
     rsx! {
-        div { class: "atp-backdrop", onclick: move |_| close(),
+        div { class: "modal-backdrop atp-backdrop", onclick: move |_| close(),
             div {
                 id: ADD_DIALOG,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Adicionar à playlist",
                 "data-no-media-keys": "true",
-                class: "atp-card glass-panel",
+                class: "modal-card atp-card",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| a11y.set(Some(ModalA11y::open(ADD_DIALOG, move || ctx.add_to.set(None)))),
                 div { class: "atp-header",
@@ -550,7 +550,7 @@ fn AddToPlaylistModal(track: Track) -> Element {
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                         h3 { "Adicionar à playlist" }
                     }
-                    button { class: "queue-close-btn", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
+                    button { class: "icon-btn icon-btn--close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
@@ -768,14 +768,14 @@ fn ReplaceTrackModal(track: Track, row: RowCtx) -> Element {
 
     let mut pick_dup = pick.clone();
     rsx! {
-        div { class: "atp-backdrop", onclick: move |_| close(),
+        div { class: "modal-backdrop atp-backdrop", onclick: move |_| close(),
             div {
                 id: REPLACE_DIALOG,
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Substituir música",
                 "data-no-media-keys": "true",
-                class: "atp-card glass-panel",
+                class: "modal-card atp-card",
                 onclick: move |e| e.stop_propagation(),
                 onmounted: move |_| a11y.set(Some(ModalA11y::open(REPLACE_DIALOG, move || ctx.replace.set(None)))),
                 div { class: "atp-header",
@@ -783,7 +783,7 @@ fn ReplaceTrackModal(track: Track, row: RowCtx) -> Element {
                         Icon { svg: icons::ARROW_LEFT_RIGHT, size: 18 }
                         h3 { "Substituir música" }
                     }
-                    button { class: "queue-close-btn", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
+                    button { class: "icon-btn icon-btn--close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }
