@@ -35,8 +35,9 @@ try {
     Invoke-Step "testes" { cargo test --workspace --locked }
     if (Test-Tool "node") {
         Invoke-Step "testes JS (preload)" { node tests/unit/preload-settings.mjs }
+        Invoke-Step "css-audit (literais do design system)" { node scripts/css-audit.mjs }
     } else {
-        Write-Host "(node ausente: testes JS do preload nao rodaram)"
+        Write-Host "(node ausente: testes JS do preload e css-audit nao rodaram)"
     }
 
     $auditArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\audit-ignores.ps1")
