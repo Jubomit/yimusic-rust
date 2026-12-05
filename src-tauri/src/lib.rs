@@ -26,6 +26,18 @@ use state::AppState;
 pub const MAIN_WINDOW: &str = "main";
 const STORE_FLUSH_EVERY: Duration = Duration::from_millis(500);
 const SHOW_FALLBACK_AFTER: Duration = Duration::from_secs(4);
+
+/// Comandos restritos à janela principal recusam qualquer outro rótulo.
+pub(crate) fn main_only(window: &WebviewWindow) -> Result<(), yimusic_types::AppError> {
+    if window.label() == MAIN_WINDOW {
+        Ok(())
+    } else {
+        Err(yimusic_types::AppError::new(
+            "forbidden",
+            "Janela não autorizada.",
+        ))
+    }
+}
 const SYNC_LOOP_MIN: Duration = Duration::from_secs(2);
 const SYNC_LOOP_MAX: Duration = Duration::from_secs(300);
 
@@ -354,7 +366,7 @@ pub fn run() {
             auth::security_set_auto_lock,
             auth::security_set_lyrics_external,
             commands::app_open_external,
-            commands::ytm_search,
+            ytm_commands::ytm_search,
             ytm_commands::ytm_home,
             ytm_commands::ytm_library,
             ytm_commands::ytm_liked,
