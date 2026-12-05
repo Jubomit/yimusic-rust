@@ -422,18 +422,6 @@ pub async fn playlist(
     })
 }
 
-pub async fn playlist_entries_added(
-    client: &Client,
-    id: &str,
-) -> Result<std::collections::HashMap<String, f64>, InnertubeError> {
-    let pid = valid_playlist_id(id).ok_or(InnertubeError::Invalid)?;
-    let (_, entries, _, _) = read_entries(client, &pid).await?;
-    Ok(entries
-        .into_iter()
-        .filter_map(|e| Some((e.set_video_id?, e.added_secs?)))
-        .collect())
-}
-
 pub async fn album(client: &Client, browse_id: &str) -> Result<PlaylistData, InnertubeError> {
     let res = client
         .post("browse", json!({ "browseId": browse_id }))

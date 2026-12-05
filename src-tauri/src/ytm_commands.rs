@@ -10,14 +10,11 @@ use yimusic_types::{
 };
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
 
 type CmdResult<T> = Result<T, AppError>;
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
-    if window.label() != MAIN_WINDOW {
-        return Err(AppError::new("forbidden", "Janela não autorizada."));
-    }
+    crate::main_only(window)?;
     crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(
@@ -150,6 +147,19 @@ fn playlist_matches(data: &PlaylistData, expected: &PlaylistExpectation) -> bool
 
 fn video_id(id: &str) -> CmdResult<&str> {
     is_video_id(id).then_some(id).ok_or_else(AppError::invalid)
+}
+
+#[tauri::command]
+pub async fn ytm_search(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    query: String,
+) -> CmdResult<yimusic_types::SearchResult> {
+    guard(&window, &state, "ytm_search")?;
+    if clean_text(&query, 200).is_empty() {
+        return Err(AppError::invalid());
+    }
+    state.ytm.search(&query).await.map_err(Into::into)
 }
 
 #[tauri::command]
