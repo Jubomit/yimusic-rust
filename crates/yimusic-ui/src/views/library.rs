@@ -138,7 +138,7 @@ pub fn LibraryView() -> Element {
                         "aria-label": "Abrir músicas curtidas",
                         onclick: move |_| nav.tab.set(Tab::Liked),
                     }
-                    div { class: "lib-card-icon", Icon { svg: icons::HEART, size: 32, fill: "#ffffff" } }
+                    div { class: "lib-card-icon", Icon { svg: icons::HEART, size: 32, fill: "currentColor" } }
                     div { class: "lib-card-info",
                         h2 { "Músicas Curtidas" }
                         p { "{liked_label}" }
@@ -233,7 +233,7 @@ pub fn LibraryView() -> Element {
             if !history.is_empty() {
                 section { class: "content-section",
                     div { class: "section-header",
-                        div { style: "display: flex; align-items: center; gap: 8px;",
+                        div { class: "lib-section-heading",
                             Icon { svg: icons::CLOCK, size: 18 }
                             h2 { class: "section-title", "Tocadas Recentemente" }
                         }
@@ -321,7 +321,7 @@ pub fn LibraryView() -> Element {
             }
             section { class: "content-section", id: "saved-playlists-section",
                 div { class: "section-header",
-                    div { style: "display: flex; align-items: center; gap: 8px;",
+                    div { class: "lib-section-heading",
                         Icon { svg: icons::USERS, size: 18 }
                         h2 { class: "section-title", "Playlists Salvas" }
                     }
