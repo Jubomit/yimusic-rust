@@ -71,12 +71,12 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: 50%;
 }
 
 .tracks-sort-menu {
-  animation: popIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: popIn 140ms var(--ease-out);
 }
 
 @keyframes popIn {
@@ -87,21 +87,21 @@ select:focus-visible {
 .skip-link {
   position: fixed;
   top: -60px;
-  left: 16px;
-  z-index: 4000;
-  padding: 10px 16px;
+  left: var(--space-4);
+  z-index: var(--z-skip-link);
+  padding: var(--space-2_5) var(--space-4);
   border-radius: var(--radius-sm);
   background: var(--accent-red);
   color: var(--text-on-accent);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
   text-decoration: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
   transition: top 120ms ease;
 }
 
 .skip-link:focus {
-  top: 12px;
+  top: var(--space-3);
 }
 
 .main-scroll-area:focus,
