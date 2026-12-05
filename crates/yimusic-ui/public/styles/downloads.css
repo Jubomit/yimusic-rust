@@ -47,7 +47,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1_5);
-  padding: 3px var(--space-2_5);
+  padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
@@ -198,7 +198,7 @@
   height: 100%;
   border-radius: var(--radius-full);
   background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
-  transition: width 180ms ease-out;
+  transition: width var(--duration-base) var(--ease-out);
 }
 
 .downloads-progress-fill.indeterminate {

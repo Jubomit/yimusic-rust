@@ -37,13 +37,13 @@
 .section-more-btn {
   padding: var(--space-1_5) var(--space-3_5);
   border: 1px solid var(--border-glass);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--ov-03);
   color: var(--text-muted);
   font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
 .section-more-btn:hover {
@@ -55,7 +55,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-9) 42px;
+  padding: var(--space-9) var(--space-10);
   background: linear-gradient(135deg, rgba(255, 0, 51, 0.12) 0%, rgba(121, 40, 202, 0.15) 100%), var(--bg-card-tint);
   border: 1px solid var(--border-glass);
   backdrop-filter: none;
@@ -156,7 +156,7 @@
   height: 140px;
   border-radius: var(--radius-12);
   overflow: hidden;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, calc(var(--shadow-k) * 0.6));
+  box-shadow: var(--shadow-3);
   position: absolute;
   border: 2px solid var(--ov-10);
   transition: transform var(--transition-smooth);
@@ -218,7 +218,7 @@
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform 0.25s var(--ease-out);
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--duration-smooth) var(--ease-out);
   position: relative;
 }
 
@@ -359,7 +359,7 @@
   padding: var(--space-3_5);
   backdrop-filter: none;
   cursor: pointer;
-  transition: background var(--transition-smooth), border-color var(--transition-smooth), transform 0.25s var(--ease-out);
+  transition: background var(--transition-smooth), border-color var(--transition-smooth), transform var(--duration-smooth) var(--ease-out);
   position: relative;
 }
 
@@ -427,7 +427,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   height: 20px;
   border-radius: var(--radius-10);
   background: rgba(0, 150, 136, 0.85);

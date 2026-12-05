@@ -99,7 +99,7 @@
   border-radius: var(--radius-md);
   background: var(--ov-03);
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform 0.25s var(--ease-out);
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--duration-smooth) var(--ease-out);
 }
 
 .artist-result-card:hover:not(:disabled) {
@@ -167,7 +167,7 @@
   height: 200px;
   border-radius: var(--radius-md);
   overflow: hidden;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, calc(var(--shadow-k) * 0.7));
+  box-shadow: var(--shadow-3);
   flex-shrink: 0;
 }
 
@@ -293,7 +293,7 @@
 
 .lib-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, calc(var(--shadow-k) * 0.5));
+  box-shadow: var(--shadow-3);
 }
 
 /* UX-15: botão primário cobre o card; o play é irmão acima dele. */
@@ -358,7 +358,7 @@
 .lib-card.lib-card-soon .lib-card-info p {
   display: inline-block;
   padding: var(--space-0_5) var(--space-2_5);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--ov-08);
   color: var(--text-primary);
   font-weight: var(--weight-semibold);
@@ -505,7 +505,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-1_5) 9px;
+  padding: var(--space-1_5) var(--space-2_5);
   background: transparent;
   border-color: transparent;
   color: var(--text-muted);
@@ -625,7 +625,7 @@
    ser confundido com os chips de histórico e sugestão. */
 .search-tabs {
   display: flex;
-  gap: 22px;
+  gap: var(--space-6);
   margin-bottom: var(--space-5);
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -702,7 +702,7 @@
 
 
 .detail-cover-box.history-box {
-  background: linear-gradient(135deg, rgba(255, 0, 51, 0.35), rgba(121, 40, 202, 0.3));
+  background: linear-gradient(135deg, var(--accent-glow), rgba(121, 40, 202, 0.3));
   color: #fff;
   display: flex;
   align-items: center;
@@ -712,9 +712,9 @@
 .history-streak {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1_5);
   margin-left: var(--space-2);
-  padding: 3px var(--space-2_5);
+  padding: var(--space-1) var(--space-2_5);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent-red);
@@ -799,7 +799,7 @@
   width: 100%;
   max-width: 28px;
   min-height: 2px;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-2xs) var(--radius-2xs) 0 0;
   background: var(--accent-red);
   opacity: 0.85;
   transition: height var(--transition-smooth);
@@ -811,7 +811,7 @@
 }
 
 .history-chart-label {
-  font-size: 9px;
+  font-size: var(--text-2xs);
   text-align: center;
   color: var(--text-muted);
   white-space: nowrap;
@@ -865,7 +865,7 @@
 .shortcuts-group kbd {
   flex-shrink: 0;
   min-width: 34px;
-  padding: 3px var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-glass);
   background: var(--ov-05);

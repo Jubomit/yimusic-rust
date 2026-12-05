@@ -53,7 +53,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: color 0.15s;
+  transition: color var(--duration-fast) var(--ease-out);
 }
 
 .bio-toggle:hover {

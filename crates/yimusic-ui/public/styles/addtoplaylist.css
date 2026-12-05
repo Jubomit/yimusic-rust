@@ -3,7 +3,7 @@
   inset: 0;
   background: var(--scrim);
   backdrop-filter: blur(10px);
-  animation: fadeIn 0.2s var(--ease-out);
+  animation: fadeIn var(--duration-base) var(--ease-out);
   z-index: var(--z-popover);
   display: flex;
   align-items: center;
@@ -17,10 +17,10 @@
   max-height: 80vh;
   background: var(--bg-modal);
   border-radius: var(--radius-lg);
-  padding: 22px var(--space-5);
+  padding: var(--space-6) var(--space-5);
   display: flex;
   flex-direction: column;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, calc(var(--shadow-k) * 0.7));
+  box-shadow: var(--shadow-4);
 }
 
 .atp-header {
