@@ -80,7 +80,7 @@
   border-radius: var(--radius-full);
   font-size: 11px;
   font-weight: 700;
-  color: var(--tc-ff4d6d);
+  color: var(--accent-bright);
   letter-spacing: 0.06em;
 }
 
@@ -221,7 +221,7 @@
 
 .lyrics-fontsize input[type="range"] {
   width: 90px;
-  accent-color: var(--tc-ff4d6d);
+  accent-color: var(--accent-bright);
 }
 
 .lyrics-fontsize .lyrics-fontsize-value {

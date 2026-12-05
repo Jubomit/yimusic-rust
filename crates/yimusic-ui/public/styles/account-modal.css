@@ -196,7 +196,7 @@
   background: rgba(34, 197, 94, 0.07);
   border: 1px solid rgba(34, 197, 94, 0.18);
 }
-.am-security > svg { flex-shrink: 0; margin-top: 1px; color: var(--tc-4ade80); }
+.am-security > svg { flex-shrink: 0; margin-top: 1px; color: var(--success-bright); }
 
 .am-security strong { display: block; font-size: 13px; color: #86efac; }
 .am-security span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
@@ -212,7 +212,7 @@
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 .am-confirm strong { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #fecaca; }
-.am-confirm p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--tc-fca5a5); }
+.am-confirm p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--danger-muted); }
 .am-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .am-btn-danger-solid {
@@ -252,8 +252,8 @@
   transition: background 0.15s, color 0.15s;
 }
 .am-link:hover { background: var(--ov-08); color: var(--c-white); }
-.am-link.danger { color: var(--tc-f87171); }
-.am-link.danger:hover { background: rgba(239, 68, 68, 0.14); color: var(--tc-fca5a5); }
+.am-link.danger { color: var(--danger-strong); }
+.am-link.danger:hover { background: rgba(239, 68, 68, 0.14); color: var(--danger-muted); }
 
 @media (max-width: 480px) {
   .am-sync { flex-direction: column; align-items: stretch; }

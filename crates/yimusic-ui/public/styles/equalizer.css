@@ -414,7 +414,7 @@
 }
 
 .preset-custom-del:hover {
-  color: var(--tc-ff4d6d);
+  color: var(--accent-bright);
   background: rgba(0, 0, 0, 0.18);
 }
 

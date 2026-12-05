@@ -1,7 +1,6 @@
 
 :root {
   --bg-base: #030305;
-  --bg-surface: rgba(18, 18, 24, 0.7);
   --bg-surface-elevated: rgba(28, 28, 38, 0.85);
   --bg-glass: rgba(255, 255, 255, 0.04);
   --border-glass: rgba(255, 255, 255, 0.08);
@@ -74,15 +73,111 @@
   --ov-20: rgba(255, 255, 255, 0.2);
   --ov-25: rgba(255, 255, 255, 0.25);
   --ov-30: rgba(255, 255, 255, 0.3);
-  --ov-35: rgba(255, 255, 255, 0.35);
   --ov-45: rgba(255, 255, 255, 0.45);
   --ov-55: rgba(255, 255, 255, 0.55);
   --ov-70: rgba(255, 255, 255, 0.7);
-  --tc-ff4d6d: #ff4d6d;
-  --tc-34d399: #34d399;
-  --tc-f87171: #f87171;
-  --tc-4ade80: #4ade80;
-  --tc-fca5a5: #fca5a5;
-  --tc-ff5470: #ff5470;
-  --tc-7cb7ff: #7cb7ff;
+  --accent-bright: #ff4d6d;
+  --success-text: #34d399;
+  --danger-strong: #f87171;
+  --success-bright: #4ade80;
+  --danger-muted: #fca5a5;
+  --danger: #ff5470;
+  --info: #7cb7ff;
+
+  /* Fonte monoespaçada (antes só existia como fallback local). */
+  --font-mono: ui-monospace, Consolas, monospace;
+
+  /* Espaçamento: base 4px, com meios-passos usados pela UI. */
+  --space-0_5: 2px;
+  --space-1: 4px;
+  --space-1_5: 6px;
+  --space-2: 8px;
+  --space-2_5: 10px;
+  --space-3: 12px;
+  --space-3_5: 14px;
+  --space-4: 16px;
+  --space-4_5: 18px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-15: 60px;
+  --space-16: 64px;
+
+  /* Tamanho de texto. */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 16px;
+  --text-2xl: 18px;
+  --text-3xl: 20px;
+  --text-4xl: 24px;
+  --text-5xl: 26px;
+  --text-display: 38px;
+
+  /* Peso. */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-black: 800;
+
+  /* Raios extras (a escala xs..lg fica como está). */
+  --radius-hairline: 2px;
+  --radius-2xs: 4px;
+  --radius-10: 10px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+
+  /* Camadas. Valores iguais aos que já existiam: a ordem de empilhamento não muda.
+     0..3 são locais (dentro do próprio contexto de empilhamento). */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-raised-2: 2;
+  --z-raised-3: 3;
+  --z-sticky: 10;
+  --z-dropdown: 50;
+  --z-chrome: 100;
+  --z-modal: 200;
+  --z-modal-2: 210;
+  --z-modal-3: 220;
+  --z-overlay: 500;
+  --z-sheet: 900;
+  --z-popover: 950;
+  --z-menu: 960;
+  --z-skip-link: 4000;
+  --z-dev-pill: 9990;
+  --z-dev-toast: 9995;
+  --z-toast: 9999;
+  --z-dev-modal: 99999;
+  --z-lock: 100000;
+  --z-critical: 100010;
+
+  /* Elevação: alfa escalado por --shadow-k (mais leve no tema claro). */
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, calc(var(--shadow-k) * 0.25));
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.45));
+  --shadow-3: 0 16px 40px rgba(0, 0, 0, calc(var(--shadow-k) * 0.65));
+  --shadow-4: 0 24px 70px rgba(0, 0, 0, calc(var(--shadow-k) * 0.8));
+
+  /* Movimento. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 160ms;
+  --duration-base: 200ms;
+  --duration-smooth: 280ms;
+
+  /* Cores de estado (antes --tc-<hex>). */
+  --accent-bright: #ff4d6d;
+  --danger: #ff5470;
+  --danger-strong: #f87171;
+  --danger-muted: #fca5a5;
+  --success-text: #34d399;
+  --success-bright: #4ade80;
+  --info: #7cb7ff;
 }

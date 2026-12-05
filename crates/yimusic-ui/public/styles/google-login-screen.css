@@ -170,7 +170,7 @@
 .lg-alert.error {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: var(--tc-fca5a5);
+  color: var(--danger-muted);
 }
 
 .lg-alert.warn {
