@@ -12,7 +12,7 @@
 .np-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--z-sheet);
   background: #0a0a0c;
   overflow: hidden;
   color: #fff;
@@ -38,7 +38,7 @@
   position: absolute;
   top: 18px;
   right: 22px;
-  z-index: 2;
+  z-index: var(--z-raised-2);
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -53,12 +53,12 @@
 .np-close:hover { background: rgba(255, 255, 255, 0.2); }
 .np-layout {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   height: 100%;
   display: grid;
   grid-template-columns: minmax(320px, 1fr) minmax(280px, 1fr);
-  gap: 48px;
-  padding: 56px 64px;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-16);
   box-sizing: border-box;
 }
 .np-main {
@@ -80,7 +80,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 16px;
+  border-radius: var(--radius-16);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 80px var(--theme-ambient, #ff0033);
 }
 .np-cover-fallback {
@@ -109,18 +109,18 @@
 .np-title {
   margin: 0;
   font-size: 1.7rem;
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.np-artist { margin: 4px 0 0; font-size: 1.05rem; color: rgba(255, 255, 255, 0.85); }
+.np-artist { margin: var(--space-1) 0 0; font-size: 1.05rem; color: rgba(255, 255, 255, 0.85); }
 .np-album { margin: 2px 0 0; font-size: 0.85rem; color: rgba(255, 255, 255, 0.55); }
 .np-seek {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   width: min(480px, 100%);
 }
 .np-time { font-size: 0.75rem; color: rgba(255, 255, 255, 0.7); min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -138,13 +138,13 @@
   position: absolute;
   left: 0; right: 0;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: rgba(255, 255, 255, 0.2);
 }
 .np-seek-fill {
   position: relative;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: #fff;
 }
 .np-controls, .np-extra {
@@ -153,13 +153,13 @@
   justify-content: center;
   gap: 18px;
 }
-.np-extra { gap: 28px; }
+.np-extra { gap: var(--space-7); }
 .np-btn {
   background: none;
   border: none;
   color: rgba(255, 255, 255, 0.75);
   cursor: pointer;
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -170,8 +170,8 @@
 .np-btn.liked { color: #ff3b6b; }
 .np-btn.np-rate {
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
   min-width: 44px;
   font-variant-numeric: tabular-nums;
 }
@@ -191,14 +191,14 @@
 .np-volume { display: flex; align-items: center; gap: 6px; }
 .np-lyrics {
   overflow-y: auto;
-  padding: 40vh 12px;
+  padding: 40vh var(--space-3);
   mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
   -webkit-mask-image: linear-gradient(transparent, #000 15%, #000 85%, transparent);
 }
 .np-line {
   margin: 0 0 18px;
   font-size: var(--lyrics-font-size, 1.6rem);
-  font-weight: 700;
+  font-weight: var(--weight-bold);
   line-height: 1.3;
   color: rgba(255, 255, 255, 0.35);
   transition: color 0.3s, transform 0.3s;
@@ -214,12 +214,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: rgba(255, 255, 255, 0.5);
   padding: 0;
   margin-top: -20vh;
 }
 @media (max-width: 900px) {
-  .np-layout { grid-template-columns: 1fr; padding: 48px 24px 24px; }
+  .np-layout { grid-template-columns: 1fr; padding: var(--space-12) var(--space-6) var(--space-6); }
   .np-lyrics { display: none; }
 }
