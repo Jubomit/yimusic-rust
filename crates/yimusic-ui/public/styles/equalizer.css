@@ -120,6 +120,30 @@
   display: block;
 }
 
+.eq-grid-line {
+  stroke: var(--ov-10);
+  stroke-dasharray: 3 4;
+}
+
+.eq-grid-line.eq-grid-zero {
+  stroke: var(--ov-25);
+  stroke-dasharray: 4 4;
+}
+
+.eq-curve-path {
+  fill: none;
+  stroke: var(--accent-red);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.eq-curve-node {
+  fill: var(--c-white);
+  stroke: var(--accent-red);
+  stroke-width: 2.5;
+}
+
 .eq-x-axis {
   position: relative;
   height: 20px;
@@ -130,6 +154,7 @@
 
 .eq-x-axis span {
   position: absolute;
+  left: 0;
   top: var(--space-1);
   transform: translateX(-50%);
   white-space: nowrap;

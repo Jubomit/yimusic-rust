@@ -143,6 +143,7 @@
 }
 .np-seek-fill {
   position: relative;
+  width: 0;
   height: 4px;
   border-radius: var(--radius-hairline);
   background: var(--c-white);
