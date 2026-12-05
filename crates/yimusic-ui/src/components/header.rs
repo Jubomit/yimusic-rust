@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::shared::Avatar;
+use crate::dom;
 use crate::icons::{self, Icon};
 use crate::state::{Nav, Player};
 
@@ -53,6 +54,11 @@ pub fn Header(show_moods: bool, account: Option<HeaderAccount>) -> Element {
                         tabindex: "0",
                         style: "cursor: pointer;",
                         onclick: move |_| player.show_account_modal.set(true),
+                        onkeydown: move |e| {
+                            if dom::press_key(&e) {
+                                player.show_account_modal.set(true);
+                            }
+                        },
                         Icon { svg: icons::CROWN, size: 14, class: "crown-icon" }
                         span { "PREMIUM" }
                     }
@@ -65,6 +71,11 @@ pub fn Header(show_moods: bool, account: Option<HeaderAccount>) -> Element {
                         role: "button",
                         tabindex: "0",
                         onclick: move |_| player.show_account_modal.set(true),
+                        onkeydown: move |e| {
+                            if dom::press_key(&e) {
+                                player.show_account_modal.set(true);
+                            }
+                        },
                         Avatar { src: account.avatar.clone(), alt: account.name.clone() }
                         span { class: "user-online-pip" }
                     }

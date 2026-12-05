@@ -722,6 +722,21 @@ pub fn is_valid_audio_header(buf: &[u8]) -> bool {
     buf.len() >= 12 && (buf[..4] == [0x1a, 0x45, 0xdf, 0xa3] || &buf[4..8] == b"ftyp")
 }
 
+/// Acumula até 12 bytes iniciais de stream e valida quando completos.
+/// Retorna `Some(false)` assim que os 12 bytes forem recebidos e não baterem com WebM/MP4.
+fn probe_audio_header(probe: &mut Vec<u8>, chunk: &[u8]) -> Option<bool> {
+    if probe.len() >= 12 {
+        return Some(true);
+    }
+    let need = 12 - probe.len();
+    let take = chunk.len().min(need);
+    probe.extend_from_slice(&chunk[..take]);
+    if probe.len() < 12 {
+        return None;
+    }
+    Some(is_valid_audio_header(probe))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate {
     pub url: String,
@@ -889,6 +904,10 @@ async fn stream_audio(
     let mut attempts: u32 = 0;
     let mut resets: u32 = 0;
     let mut last = String::from("Falha ao baixar áudio.");
+    // O cabeçalho pode chegar picado em vários chunks (ou em respostas
+    // `Range` seguidas); acumula os 12 primeiros bytes antes de julgar.
+    let mut header_probe: Vec<u8> = Vec::with_capacity(12);
+    let mut header_ok = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(DlError::Cancelled);
@@ -960,6 +979,8 @@ async fn stream_audio(
                 .await
                 .map_err(|e| DlError::Failed(e.to_string()))?;
             offset = 0;
+            header_probe.clear();
+            header_ok = false;
             attempts += 1;
             if attempts > 3 {
                 return Err(DlError::Failed(last));
@@ -978,8 +999,12 @@ async fn stream_audio(
                     break;
                 }
             };
-            if offset == 0 && got == 0 && !is_valid_audio_header(&chunk) {
-                return Err(fail("Formato de mídia inválido recebido."));
+            if !header_ok {
+                match probe_audio_header(&mut header_probe, &chunk) {
+                    Some(true) => header_ok = true,
+                    Some(false) => return Err(fail("Formato de mídia inválido recebido.")),
+                    None => {}
+                }
             }
             if offset.saturating_add(chunk.len() as u64) > MAX_AUDIO_BYTES {
                 return Err(fail("Download excedeu o tamanho máximo permitido."));
@@ -1121,6 +1146,23 @@ pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String
 
 pub use yimusic_types::safe_file_stem;
 
+fn escape_html_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Página do player offline. Título, artista e álbum vão em `data-*` para o
+/// preload preencher o `MediaSession` (controles de mídia do Windows); a capa
+/// fica de fora porque a rota `/cover/` é só da janela principal (TAU-03).
 pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
         .lkfs
@@ -1134,9 +1176,12 @@ pub fn offline_player_html(e: &Entry, token: &str) -> String {
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
          <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
-         data-duration=\"{dur}\" preload=\"auto\"></video></body></html>",
+         data-duration=\"{dur}\" data-title=\"{title}\" data-artist=\"{artist}\"          data-album=\"{album}\" preload=\"auto\"></video></body></html>",
         id = e.id,
-        token = token
+        token = token,
+        title = escape_html_attr(&e.title),
+        artist = escape_html_attr(&e.artist),
+        album = escape_html_attr(&e.album),
     )
 }
 
@@ -1677,6 +1722,20 @@ mod tests {
     }
 
     #[test]
+    fn offline_html_escapes_metadata() {
+        let mut e = entry("aaaaaaaaaaa", 100, 1);
+        e.title = "Track \"A\" & <B>".into();
+        e.artist = "Artista".into();
+        e.album = "Álbum".into();
+        e.has_cover = true;
+        let html = offline_player_html(&e, "tok");
+        assert!(html.contains("data-title=\"Track &quot;A&quot; &amp; &lt;B&gt;\""));
+        assert!(html.contains("data-artist=\"Artista\""));
+        assert!(html.contains("data-album=\"Álbum\""));
+        assert!(!html.contains("/cover/"));
+    }
+
+    #[test]
     fn export_names_avoid_windows_reserved_and_trailing_dots() {
         assert_eq!(safe_file_stem("A/B:C?", "fallback"), "A B C");
         assert_eq!(safe_file_stem("  nome... ", "fallback"), "nome");
@@ -2034,5 +2093,20 @@ mod tests {
         assert_eq!(bytes, body.len() as u64);
         assert_eq!(fs::read(&part).unwrap(), body);
         assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+    }
+
+    #[test]
+    fn header_probe_handles_fragmented_chunks() {
+        let mut probe = Vec::new();
+        assert_eq!(probe_audio_header(&mut probe, &[0x1a, 0x45]), None);
+        assert_eq!(probe_audio_header(&mut probe, &[0xdf, 0xa3, 0, 0]), None);
+        assert_eq!(
+            probe_audio_header(&mut probe, &[0, 0, 0, 0, 0, 0, 1, 2]),
+            Some(true)
+        );
+
+        let mut bad = Vec::new();
+        assert_eq!(probe_audio_header(&mut bad, b"<html>"), None);
+        assert_eq!(probe_audio_header(&mut bad, b"<body!"), Some(false));
     }
 }

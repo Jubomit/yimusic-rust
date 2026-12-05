@@ -19,7 +19,7 @@ use yimusic_player::{
 use yimusic_types::AppError;
 
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
+use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -255,8 +255,51 @@ impl Player {
             if test_muted() {
                 let _ = native::set_muted(w, true);
             }
+            native::on_process_failed(w, app);
         }
         built
+    }
+
+    /// Navegação que falha deixa o WebView inutilizável; sem limpar, o rótulo
+    /// ativo seguiria apontando para ele e as próximas faixas também falhariam.
+    fn navigate_active(&self, w: &WebviewWindow, url: Url) -> CmdResult<()> {
+        if let Err(e) = w.navigate(url) {
+            self.forget_window(w.label());
+            let _ = w.destroy();
+            return Err(err(e));
+        }
+        Ok(())
+    }
+
+    /// O processo do WebView2 caiu (renderer/GPU/browser). A janela continua
+    /// existindo, mas morta, então não chega `WindowEvent::Destroyed`: limpa o
+    /// estado, destrói a janela e, se era a ativa, avisa a UI com um erro para
+    /// a próxima reprodução abrir um player novo.
+    pub(crate) fn handle_process_failed(&self, app: &AppHandle, label: &str) {
+        let now_playing = self.lock().now_playing.clone();
+        let was_active = self.forget_failed_window(label);
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.destroy();
+        }
+        if was_active {
+            tracing::warn!("processo do WebView2 do player falhou ({label}); estado limpo");
+            let state = PlayerState {
+                video_id: now_playing,
+                error: "O processo de reprodução falhou. Tente retomar a faixa.".into(),
+                ..Default::default()
+            };
+            let _ = app.emit_to(MAIN_WINDOW, events::STATE, state.sanitize());
+        }
+    }
+
+    /// Como `forget_window`, e também zera a assinatura dos cookies: a janela
+    /// é InPrivate e os cookies morrem com o processo. Sem isso o próximo
+    /// `sync_cookies` acharia que nada mudou e o player novo abriria sem a
+    /// sessão.
+    fn forget_failed_window(&self, label: &str) -> bool {
+        let was_active = self.forget_window(label);
+        self.lock().cookie_sig = None;
+        was_active
     }
 
     async fn sync_cookies(&self, app: &AppHandle, w: &WebviewWindow) -> CmdResult<()> {
@@ -302,18 +345,21 @@ impl Player {
     /// PLAYER-A10: janela `player-*` destruída por fora (WebView2 caiu,
     /// processo filho morreu) não passa por `destroy`/`destroy_warm`; sem isto
     /// o token de mídia e o rótulo ativo/aquecido ficavam órfãos.
-    pub fn forget_window(&self, label: &str) {
+    /// Devolve `true` se a janela esquecida era a ativa.
+    pub fn forget_window(&self, label: &str) -> bool {
         self.media_tokens
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(label);
         let mut inner = self.lock();
-        if inner.active.as_deref() == Some(label) {
+        let was_active = inner.active.as_deref() == Some(label);
+        if was_active {
             inner.active = None;
         }
         if inner.warm.as_ref().is_some_and(|(l, _)| l == label) {
             inner.warm = None;
         }
+        was_active
     }
 
     fn activate_payload(&self) -> Value {
@@ -352,7 +398,7 @@ impl Player {
             let local = self
                 .offline_url(w.label(), video_id)
                 .ok_or_else(|| err("token de mídia indisponível para a página offline"))?;
-            return w.navigate(local).map_err(err);
+            return self.navigate_active(&w, local);
         }
         let warm = self.lock().warm.clone();
         if let Some((label, _)) = warm.filter(|(_, id)| id == video_id) {
@@ -393,7 +439,7 @@ impl Player {
             return Ok(());
         }
         let url = Url::parse(&format!("{WATCH_URL}{video_id}")).map_err(err)?;
-        w.navigate(url).map_err(err)
+        self.navigate_active(&w, url)
     }
 
     pub async fn preload(&self, app: &AppHandle, video_id: &str) -> CmdResult<()> {
@@ -592,14 +638,6 @@ impl Player {
         } else {
             None
         }
-    }
-}
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
     }
 }
 
@@ -841,11 +879,14 @@ pub(crate) mod native {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use tauri::WebviewWindow;
-    use webview2_com::ExecuteScriptCompletedHandler;
+    use tauri::{AppHandle, Manager, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_2, ICoreWebView2_8, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     };
+    use webview2_com::{ExecuteScriptCompletedHandler, ProcessFailedEventHandler};
     use windows::core::{Interface, HSTRING};
     use yimusic_player::is_http_only_cookie_name;
 
@@ -917,11 +958,57 @@ pub(crate) mod native {
             core.SetIsMuted(muted)
         })
     }
+
+    /// GPU, utilitários e iframes o WebView2 recria sozinho; só derruba o
+    /// player quando o browser ou o renderer da página morreu ou travou. Tipo
+    /// desconhecido (args ausentes) conta como fatal, como antes.
+    pub(crate) fn is_fatal_process_failure(kind: Option<COREWEBVIEW2_PROCESS_FAILED_KIND>) -> bool {
+        kind.is_none_or(|k| {
+            matches!(
+                k,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                    | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+            )
+        })
+    }
+
+    /// Registra `ProcessFailed`. O evento chega na thread da UI de dentro do
+    /// próprio WebView2; a limpeza (que destrói a janela) vai para depois via
+    /// `run_on_main_thread` para não destruir o WebView dentro do callback.
+    pub fn on_process_failed(w: &WebviewWindow, app: &AppHandle) {
+        let label = w.label().to_owned();
+        let app = app.clone();
+        let _ = w.with_webview(move |pw| unsafe {
+            let Ok(core) = pw.controller().CoreWebView2() else {
+                return;
+            };
+            let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let kind = args.and_then(|a| {
+                    let mut k = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    a.ProcessFailedKind(&mut k).ok().map(|()| k)
+                });
+                if !is_fatal_process_failure(kind) {
+                    return Ok(());
+                }
+                let (app2, label2) = (app.clone(), label.clone());
+                let _ = app.run_on_main_thread(move || {
+                    app2.state::<super::Player>()
+                        .handle_process_failed(&app2, &label2);
+                });
+                Ok(())
+            }));
+            let mut token = 0i64;
+            let _ = core.add_ProcessFailed(&handler, &mut token);
+        });
+    }
 }
 
 #[cfg(not(windows))]
 pub(crate) mod native {
-    use tauri::WebviewWindow;
+    use tauri::{AppHandle, WebviewWindow};
+
+    pub fn on_process_failed(_: &WebviewWindow, _: &AppHandle) {}
 
     pub fn replace_cookies(_: &WebviewWindow, _: &[(String, String)]) -> Result<(), String> {
         Err("player só no Windows".into())
@@ -958,6 +1045,32 @@ mod tests {
         assert!(!is_youtube_cookie_domain("youtube.com.evil.net"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn only_browser_and_renderer_failures_destroy_the_player() {
+        use super::native::is_fatal_process_failure as fatal;
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        assert!(fatal(None));
+        assert!(fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+        )));
+        assert!(fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+        )));
+        assert!(fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+        )));
+        assert!(!fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED
+        )));
+        assert!(!fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED
+        )));
+        assert!(!fatal(Some(
+            COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED
+        )));
+    }
+
     fn state_body() -> Vec<u8> {
         serde_json::to_vec(&PlayerState {
             video_id: "dQw4w9WgXcQ".into(),
@@ -983,6 +1096,19 @@ mod tests {
         p.forget_window("player-1");
         assert!(p.lock().active.is_none());
         assert!(p.media_tokens.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn failed_window_forces_cookie_resync() {
+        let p = Player::new();
+        p.lock().active = Some("player-1".into());
+        p.lock().cookie_sig = Some(42);
+        assert!(p.forget_failed_window("player-1"));
+        assert!(p.lock().active.is_none());
+        assert!(p.lock().cookie_sig.is_none());
+        p.lock().cookie_sig = Some(42);
+        assert!(!p.forget_failed_window("player-9"));
+        assert!(p.lock().cookie_sig.is_none());
     }
 
     #[test]

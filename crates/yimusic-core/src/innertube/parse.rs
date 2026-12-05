@@ -39,20 +39,7 @@ pub fn browse_target(v: &Value) -> Option<(&str, &str)> {
     Some((id, page))
 }
 
-pub fn is_channel_id(id: &str) -> bool {
-    id.len() == 24
-        && id.starts_with("UC")
-        && id[2..]
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-pub fn is_video_id(id: &str) -> bool {
-    id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
+pub use yimusic_types::{is_channel_id, is_video_id};
 
 pub fn strip_vl(id: &str) -> &str {
     id.strip_prefix("VL").unwrap_or(id)

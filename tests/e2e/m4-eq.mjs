@@ -76,6 +76,8 @@ try {
   await waitFor(`document.querySelectorAll(".search-view .top-tracks-table .top-track-row").length > 3`);
   await js(`document.querySelector(".search-view .top-tracks-table .top-track-row .track-row-hit").click()`);
   check("tocando", !!(await waitFor(`window.__st && window.__st.playing && window.__st.currentTime > 3`, 40000)));
+  // O espectro só é enviado com o visualizador ligado (settings.visualizer).
+  await js(`window.__TAURI__.core.invoke("player_cmd", { kind: "visualizer", value: true })`);
 
   await js(`document.querySelector('button[title="Equalizador DSP"]').click()`);
   check("abre o equalizador", !!(await waitFor(`!!document.querySelector(".eq-modal-card")`)), `${await js(`document.querySelectorAll(".eq-vertical-range").length`)} bandas`);

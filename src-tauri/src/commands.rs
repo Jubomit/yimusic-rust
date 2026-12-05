@@ -5,18 +5,10 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use yimusic_core::storage::StoreError;
 use yimusic_types::AppError;
 
+use crate::main_only;
 use crate::state::AppState;
-use crate::MAIN_WINDOW;
 
 type CmdResult<T> = Result<T, AppError>;
-
-fn main_only(window: &WebviewWindow) -> CmdResult<()> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err(AppError::new("forbidden", "Janela não autorizada."))
-    }
-}
 
 fn window_err(e: tauri::Error) -> AppError {
     AppError::new("window", e.to_string())
@@ -158,7 +150,10 @@ pub fn set_mini(window: &WebviewWindow, enable: bool) -> CmdResult<bool> {
                 let a = m.work_area();
                 let (ax, ay) = (a.position.x, a.position.y);
                 let (aw, ah) = (a.size.width as i32, a.size.height as i32);
-                tauri::PhysicalPosition::new(p.x.clamp(ax, ax + aw - w), p.y.clamp(ay, ay + ah - h))
+                tauri::PhysicalPosition::new(
+                    p.x.clamp(ax, (ax + aw - w).max(ax)),
+                    p.y.clamp(ay, (ay + ah - h).max(ay)),
+                )
             }
             (None, Some(m)) => {
                 let a = m.work_area();
@@ -277,18 +272,4 @@ pub async fn store_remove(
     })
     .await
     .map_err(|e| AppError::new("store", e.to_string()))?
-}
-
-#[tauri::command]
-pub async fn ytm_search(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    query: String,
-) -> CmdResult<yimusic_types::SearchResult> {
-    main_only(&window)?;
-    crate::auth::ensure_unlocked(&state)?;
-    if yimusic_core::service::clean_text(&query, 200).is_empty() {
-        return Err(AppError::invalid());
-    }
-    state.ytm.search(&query).await.map_err(Into::into)
 }
