@@ -113,37 +113,27 @@ fn close_mode(dp: &crate::desktop::Prefs) -> &'static str {
     }
 }
 
+/// Oculto da tela de Configurações: a URL do sync-server e o login da conta
+/// YiMusic não ficam mais expostos ao usuário. Troque para `true` para voltar
+/// a exibir o card. O backend de sync continua ativo para contas já conectadas.
+const CLOUD_SYNC_UI: bool = false;
+
 #[component]
-pub fn SettingsView() -> Element {
-    let mut player = use_context::<Player>();
-    let auto_radio = *player.auto_radio.read();
-    let normalize = *player.normalize.read();
-    let compressor = *player.compressor.read();
-    let history_paused = !*player.history_enabled.read();
-    let dl = use_context::<crate::downloads::Downloads>();
-    let desktop = use_context::<crate::desktop::Desktop>();
+fn CloudSyncCard() -> Element {
     let mut session = use_context::<Session>();
     let toasts = use_context::<Toasts>();
-    let dp = *desktop.prefs.read();
-    let login_supported = *desktop.login_supported.read();
-    let mut version = use_signal(String::new);
     let mut sync_url = use_signal(String::new);
     let mut sync_busy = use_signal(|| false);
     let mut sync_email = use_signal(String::new);
     let mut sync_password = use_signal(String::new);
     let mut sync_name = use_signal(String::new);
     use_hook(move || {
-        desktop.refresh_login_item();
         spawn(async move {
-            if let Ok(v) = crate::bridge::invoke0::<String>("app_get_version").await {
-                version.set(v);
-            }
             session.refresh_cloud_sync().await;
             let url = session.cloud_sync.peek().server_url.clone();
             sync_url.set(url);
         });
     });
-    let quota = *dl.quota_gb.read();
     let sync_st = session.cloud_sync.read().clone();
     let sync_who = if sync_st.connected {
         let who = sync_st
@@ -162,6 +152,257 @@ pub fn SettingsView() -> Element {
     } else {
         "Conta Google (OAuth)".to_owned()
     };
+    rsx! {
+        section { class: "st-card glass-panel",
+            h2 { class: "st-card-title", Icon { svg: icons::CLOUD, size: 16 } "Sincronização em Nuvem (PostgreSQL)" }
+            form {
+                class: "sp-form",
+                onsubmit: move |e| {
+                    e.prevent_default();
+                    let url = sync_url();
+                    sync_busy.set(true);
+                    spawn(async move {
+                        match bridge::invoke::<_, SyncStatus>("sync_set_url", &json!({ "url": url })).await {
+                            Ok(st) => {
+                                sync_url.set(st.server_url.clone());
+                                session.cloud_sync.set(st);
+                                toasts.show("Servidor de sincronização salvo.", Kind::Success);
+                            }
+                            Err(err) => toasts.show(&err.message, Kind::Error),
+                        }
+                        sync_busy.set(false);
+                    });
+                },
+                div { class: "st-row",
+                    div { class: "st-row-text",
+                        strong { "URL da API de sincronização" }
+                        span { "Endereço HTTPS do seu sync-server conectado ao PostgreSQL 18 (ex.: https://sync.seudominio.com)." }
+                    }
+                    div { class: "st-row-control st-inline",
+                        input {
+                            r#type: "url",
+                            value: "{sync_url}",
+                            placeholder: "https://...",
+                            disabled: sync_busy(),
+                            "aria-label": "URL da API de sincronização",
+                            class: "st-url-input",
+                            oninput: move |e| sync_url.set(e.value()),
+                        }
+                        button { r#type: "submit", class: "btn btn--secondary am-btn", disabled: sync_busy(), "Salvar" }
+                    }
+                }
+            }
+            div { class: "st-row",
+                div { class: "st-row-text",
+                    strong { "{sync_who}" }
+                    span {
+                        if sync_st.connected {
+                            "Sincronização automática ativa (tema, curtidas, playlists e histórico)."
+                        } else {
+                            "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
+                        }
+                    }
+                    // SYN-4: erro da última tentativa e mudanças ainda não enviadas.
+                    if sync_st.connected {
+                        if let Some(err) = sync_st.last_error.as_ref() {
+                            span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
+                        } else if sync_st.pending_changes > 0 {
+                            span { role: "status", "Há alterações aguardando envio." }
+                        }
+                    }
+                }
+                div { class: "st-row-control st-actions",
+                    if sync_st.connected {
+                        button {
+                            r#type: "button",
+                            class: "btn btn--secondary am-btn",
+                            disabled: sync_busy(),
+                            onclick: move |_| {
+                                sync_busy.set(true);
+                                spawn(async move {
+                                    match session.sync_cloud_now().await {
+                                        Ok(()) => toasts.show("Biblioteca sincronizada com o PostgreSQL.", Kind::Success),
+                                        Err(msg) => toasts.show(&msg, Kind::Error),
+                                    }
+                                    sync_busy.set(false);
+                                });
+                            },
+                            Icon { svg: icons::REFRESH_CW, size: 14, class: if sync_busy() { "animate-spin" } else { "" } }
+                            span { "Sincronizar agora" }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "btn btn--secondary am-btn",
+                            disabled: sync_busy(),
+                            onclick: move |_| {
+                                sync_busy.set(true);
+                                spawn(async move {
+                                    match bridge::invoke0::<SyncStatus>("sync_logout_all").await {
+                                        Ok(st) => {
+                                            session.cloud_sync.set(st);
+                                            toasts.show("Sessão encerrada em todos os aparelhos.", Kind::Success);
+                                        }
+                                        Err(err) => toasts.show(
+                                            format!("Não foi possível sair de todos os aparelhos: {}", err.message),
+                                            Kind::Error,
+                                        ),
+                                    }
+                                    sync_busy.set(false);
+                                });
+                            },
+                            Icon { svg: icons::LOG_OUT, size: 14 }
+                            span { "Sair de todos" }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "btn btn--secondary am-btn",
+                            disabled: sync_busy(),
+                            onclick: move |_| {
+                                sync_busy.set(true);
+                                spawn(async move {
+                                    match bridge::invoke0::<SyncStatus>("sync_logout").await {
+                                        Ok(st) => {
+                                            session.cloud_sync.set(st);
+                                            toasts.show("Sincronização em nuvem desconectada.", Kind::Info);
+                                        }
+                                        Err(err) => toasts.show(
+                                            format!("Não foi possível desconectar a sincronização: {}", err.message),
+                                            Kind::Error,
+                                        ),
+                                    }
+                                    sync_busy.set(false);
+                                });
+                            },
+                            Icon { svg: icons::LOG_OUT, size: 14 }
+                            span { "Desconectar" }
+                        }
+                    } else {
+                        div { class: "st-login-form",
+                            input {
+                                r#type: "email",
+                                value: "{sync_email}",
+                                placeholder: "E-mail",
+                                disabled: sync_busy(),
+                                "aria-label": "E-mail da conta",
+                                oninput: move |e| sync_email.set(e.value()),
+                            }
+                            input {
+                                r#type: "password",
+                                value: "{sync_password}",
+                                placeholder: "Senha",
+                                disabled: sync_busy(),
+                                "aria-label": "Senha da conta",
+                                oninput: move |e| sync_password.set(e.value()),
+                            }
+                            input {
+                                r#type: "text",
+                                value: "{sync_name}",
+                                placeholder: "Nome (só ao criar conta)",
+                                disabled: sync_busy(),
+                                "aria-label": "Nome da conta",
+                                oninput: move |e| sync_name.set(e.value()),
+                            }
+                            div { class: "st-actions",
+                                button {
+                                    r#type: "button",
+                                    class: "btn btn--secondary am-btn",
+                                    disabled: sync_busy(),
+                                    onclick: move |_| {
+                                        let email = sync_email();
+                                        let password = sync_password();
+                                        sync_busy.set(true);
+                                        spawn(async move {
+                                            match bridge::invoke::<_, SyncStatus>("sync_login_password", &json!({ "email": email, "password": password })).await {
+                                                Ok(st) => {
+                                                    session.cloud_sync.set(st);
+                                                    sync_password.set(String::new());
+                                                    let result = session.sync_cloud_now().await;
+                                                    let (msg, kind) = post_login_sync_toast("Conta conectada", &result);
+                                                    toasts.show(msg, kind);
+                                                }
+                                                Err(err) => toasts.show(&err.message, Kind::Error),
+                                            }
+                                            sync_busy.set(false);
+                                        });
+                                    },
+                                    span { "Entrar" }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "btn btn--secondary am-btn",
+                                    disabled: sync_busy(),
+                                    onclick: move |_| {
+                                        let email = sync_email();
+                                        let password = sync_password();
+                                        let name = sync_name();
+                                        sync_busy.set(true);
+                                        spawn(async move {
+                                            match bridge::invoke::<_, SyncStatus>("sync_register", &json!({ "email": email, "password": password, "name": name })).await {
+                                                Ok(st) => {
+                                                    session.cloud_sync.set(st);
+                                                    sync_password.set(String::new());
+                                                    let result = session.sync_cloud_now().await;
+                                                    let (msg, kind) = post_login_sync_toast("Conta criada", &result);
+                                                    toasts.show(msg, kind);
+                                                }
+                                                Err(err) => toasts.show(&err.message, Kind::Error),
+                                            }
+                                            sync_busy.set(false);
+                                        });
+                                    },
+                                    span { "Criar conta" }
+                                }
+                                button {
+                                    r#type: "button",
+                                    class: "btn btn--secondary am-btn",
+                                    disabled: sync_busy() || sync_st.server_url.is_empty(),
+                                    onclick: move |_| {
+                                        sync_busy.set(true);
+                                        spawn(async move {
+                                            match bridge::invoke0::<SyncStatus>("sync_login_google").await {
+                                                Ok(st) => {
+                                                    session.cloud_sync.set(st);
+                                                    let result = session.sync_cloud_now().await;
+                                                    let (msg, kind) = post_login_sync_toast("Conta Google vinculada", &result);
+                                                    toasts.show(msg, kind);
+                                                }
+                                                Err(err) => toasts.show(&err.message, Kind::Error),
+                                            }
+                                            sync_busy.set(false);
+                                        });
+                                    },
+                                    span { "Conectar com Google" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SettingsView() -> Element {
+    let mut player = use_context::<Player>();
+    let auto_radio = *player.auto_radio.read();
+    let normalize = *player.normalize.read();
+    let compressor = *player.compressor.read();
+    let history_paused = !*player.history_enabled.read();
+    let dl = use_context::<crate::downloads::Downloads>();
+    let desktop = use_context::<crate::desktop::Desktop>();
+    let dp = *desktop.prefs.read();
+    let login_supported = *desktop.login_supported.read();
+    let mut version = use_signal(String::new);
+    use_hook(move || {
+        desktop.refresh_login_item();
+        spawn(async move {
+            if let Ok(v) = crate::bridge::invoke0::<String>("app_get_version").await {
+                version.set(v);
+            }
+        });
+    });
+    let quota = *dl.quota_gb.read();
     rsx! {
         div { class: "settings-view animate-fade-in",
             div { class: "section-header",
@@ -284,231 +525,8 @@ pub fn SettingsView() -> Element {
                 h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Bloqueio e privacidade" }
                 SecurityPanel {}
             }
-            section { class: "st-card glass-panel",
-                h2 { class: "st-card-title", Icon { svg: icons::CLOUD, size: 16 } "Sincronização em Nuvem (PostgreSQL)" }
-                form {
-                    class: "sp-form",
-                    onsubmit: move |e| {
-                        e.prevent_default();
-                        let url = sync_url();
-                        sync_busy.set(true);
-                        spawn(async move {
-                            match bridge::invoke::<_, SyncStatus>("sync_set_url", &json!({ "url": url })).await {
-                                Ok(st) => {
-                                    sync_url.set(st.server_url.clone());
-                                    session.cloud_sync.set(st);
-                                    toasts.show("Servidor de sincronização salvo.", Kind::Success);
-                                }
-                                Err(err) => toasts.show(&err.message, Kind::Error),
-                            }
-                            sync_busy.set(false);
-                        });
-                    },
-                    div { class: "st-row",
-                        div { class: "st-row-text",
-                            strong { "URL da API de sincronização" }
-                            span { "Endereço HTTPS do seu sync-server conectado ao PostgreSQL 18 (ex.: https://sync.seudominio.com)." }
-                        }
-                        div { class: "st-row-control st-inline",
-                            input {
-                                r#type: "url",
-                                value: "{sync_url}",
-                                placeholder: "https://...",
-                                disabled: sync_busy(),
-                                "aria-label": "URL da API de sincronização",
-                                class: "st-url-input",
-                                oninput: move |e| sync_url.set(e.value()),
-                            }
-                            button { r#type: "submit", class: "btn btn--secondary am-btn", disabled: sync_busy(), "Salvar" }
-                        }
-                    }
-                }
-                div { class: "st-row",
-                    div { class: "st-row-text",
-                        strong { "{sync_who}" }
-                        span {
-                            if sync_st.connected {
-                                "Sincronização automática ativa (tema, curtidas, playlists e histórico)."
-                            } else {
-                                "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
-                            }
-                        }
-                        // SYN-4: erro da última tentativa e mudanças ainda não enviadas.
-                        if sync_st.connected {
-                            if let Some(err) = sync_st.last_error.as_ref() {
-                                span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
-                            } else if sync_st.pending_changes > 0 {
-                                span { role: "status", "Há alterações aguardando envio." }
-                            }
-                        }
-                    }
-                    div { class: "st-row-control st-actions",
-                        if sync_st.connected {
-                            button {
-                                r#type: "button",
-                                class: "btn btn--secondary am-btn",
-                                disabled: sync_busy(),
-                                onclick: move |_| {
-                                    sync_busy.set(true);
-                                    spawn(async move {
-                                        match session.sync_cloud_now().await {
-                                            Ok(()) => toasts.show("Biblioteca sincronizada com o PostgreSQL.", Kind::Success),
-                                            Err(msg) => toasts.show(&msg, Kind::Error),
-                                        }
-                                        sync_busy.set(false);
-                                    });
-                                },
-                                Icon { svg: icons::REFRESH_CW, size: 14, class: if sync_busy() { "animate-spin" } else { "" } }
-                                span { "Sincronizar agora" }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "btn btn--secondary am-btn",
-                                disabled: sync_busy(),
-                                onclick: move |_| {
-                                    sync_busy.set(true);
-                                    spawn(async move {
-                                        match bridge::invoke0::<SyncStatus>("sync_logout_all").await {
-                                            Ok(st) => {
-                                                session.cloud_sync.set(st);
-                                                toasts.show("Sessão encerrada em todos os aparelhos.", Kind::Success);
-                                            }
-                                            Err(err) => toasts.show(
-                                                format!("Não foi possível sair de todos os aparelhos: {}", err.message),
-                                                Kind::Error,
-                                            ),
-                                        }
-                                        sync_busy.set(false);
-                                    });
-                                },
-                                Icon { svg: icons::LOG_OUT, size: 14 }
-                                span { "Sair de todos" }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "btn btn--secondary am-btn",
-                                disabled: sync_busy(),
-                                onclick: move |_| {
-                                    sync_busy.set(true);
-                                    spawn(async move {
-                                        match bridge::invoke0::<SyncStatus>("sync_logout").await {
-                                            Ok(st) => {
-                                                session.cloud_sync.set(st);
-                                                toasts.show("Sincronização em nuvem desconectada.", Kind::Info);
-                                            }
-                                            Err(err) => toasts.show(
-                                                format!("Não foi possível desconectar a sincronização: {}", err.message),
-                                                Kind::Error,
-                                            ),
-                                        }
-                                        sync_busy.set(false);
-                                    });
-                                },
-                                Icon { svg: icons::LOG_OUT, size: 14 }
-                                span { "Desconectar" }
-                            }
-                        } else {
-                            div { class: "st-login-form",
-                                input {
-                                    r#type: "email",
-                                    value: "{sync_email}",
-                                    placeholder: "E-mail",
-                                    disabled: sync_busy(),
-                                    "aria-label": "E-mail da conta",
-                                    oninput: move |e| sync_email.set(e.value()),
-                                }
-                                input {
-                                    r#type: "password",
-                                    value: "{sync_password}",
-                                    placeholder: "Senha",
-                                    disabled: sync_busy(),
-                                    "aria-label": "Senha da conta",
-                                    oninput: move |e| sync_password.set(e.value()),
-                                }
-                                input {
-                                    r#type: "text",
-                                    value: "{sync_name}",
-                                    placeholder: "Nome (só ao criar conta)",
-                                    disabled: sync_busy(),
-                                    "aria-label": "Nome da conta",
-                                    oninput: move |e| sync_name.set(e.value()),
-                                }
-                                div { class: "st-actions",
-                                    button {
-                                        r#type: "button",
-                                        class: "btn btn--secondary am-btn",
-                                        disabled: sync_busy(),
-                                        onclick: move |_| {
-                                            let email = sync_email();
-                                            let password = sync_password();
-                                            sync_busy.set(true);
-                                            spawn(async move {
-                                                match bridge::invoke::<_, SyncStatus>("sync_login_password", &json!({ "email": email, "password": password })).await {
-                                                    Ok(st) => {
-                                                        session.cloud_sync.set(st);
-                                                        sync_password.set(String::new());
-                                                        let result = session.sync_cloud_now().await;
-                                                        let (msg, kind) = post_login_sync_toast("Conta conectada", &result);
-                                                        toasts.show(msg, kind);
-                                                    }
-                                                    Err(err) => toasts.show(&err.message, Kind::Error),
-                                                }
-                                                sync_busy.set(false);
-                                            });
-                                        },
-                                        span { "Entrar" }
-                                    }
-                                    button {
-                                        r#type: "button",
-                                        class: "btn btn--secondary am-btn",
-                                        disabled: sync_busy(),
-                                        onclick: move |_| {
-                                            let email = sync_email();
-                                            let password = sync_password();
-                                            let name = sync_name();
-                                            sync_busy.set(true);
-                                            spawn(async move {
-                                                match bridge::invoke::<_, SyncStatus>("sync_register", &json!({ "email": email, "password": password, "name": name })).await {
-                                                    Ok(st) => {
-                                                        session.cloud_sync.set(st);
-                                                        sync_password.set(String::new());
-                                                        let result = session.sync_cloud_now().await;
-                                                        let (msg, kind) = post_login_sync_toast("Conta criada", &result);
-                                                        toasts.show(msg, kind);
-                                                    }
-                                                    Err(err) => toasts.show(&err.message, Kind::Error),
-                                                }
-                                                sync_busy.set(false);
-                                            });
-                                        },
-                                        span { "Criar conta" }
-                                    }
-                                    button {
-                                        r#type: "button",
-                                        class: "btn btn--secondary am-btn",
-                                        disabled: sync_busy() || sync_st.server_url.is_empty(),
-                                        onclick: move |_| {
-                                            sync_busy.set(true);
-                                            spawn(async move {
-                                                match bridge::invoke0::<SyncStatus>("sync_login_google").await {
-                                                    Ok(st) => {
-                                                        session.cloud_sync.set(st);
-                                                        let result = session.sync_cloud_now().await;
-                                                        let (msg, kind) = post_login_sync_toast("Conta Google vinculada", &result);
-                                                        toasts.show(msg, kind);
-                                                    }
-                                                    Err(err) => toasts.show(&err.message, Kind::Error),
-                                                }
-                                                sync_busy.set(false);
-                                            });
-                                        },
-                                        span { "Conectar com Google" }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            if CLOUD_SYNC_UI {
+                CloudSyncCard {}
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::INFO, size: 16 } "Sobre" }
