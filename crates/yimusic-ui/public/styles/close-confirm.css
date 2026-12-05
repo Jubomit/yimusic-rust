@@ -112,7 +112,7 @@
 
 .cc-option-tray .cc-option-icon {
   background: var(--accent-tint);
-  color: var(--tc-ff5470);
+  color: var(--danger);
 }
 
 .cc-option-tray:hover {
@@ -121,7 +121,7 @@
 }
 
 .cc-option-tray:hover .cc-option-icon {
-  color: var(--tc-ff5470);
+  color: var(--danger);
 }
 
 .cc-option-quit:hover {
@@ -130,7 +130,7 @@
 }
 
 .cc-option-quit:hover .cc-option-icon {
-  color: var(--tc-f87171);
+  color: var(--danger-strong);
 }
 
 .close-confirm-foot {

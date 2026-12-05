@@ -67,7 +67,7 @@
   font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  background: linear-gradient(135deg, var(--c-white) 40%, var(--tc-ff4d6d) 100%);
+  background: linear-gradient(135deg, var(--c-white) 40%, var(--accent-bright) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }

@@ -24,7 +24,7 @@
 
 .nav-badge.nav-badge-downloading {
   background: var(--accent-tint);
-  color: var(--tc-ff4d6d);
+  color: var(--accent-bright);
   border: 1px solid var(--accent-border);
   font-weight: 700;
 }
@@ -81,12 +81,12 @@
 .downloads-auto-toggle.active {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.42);
-  color: var(--tc-34d399);
+  color: var(--success-text);
 }
 
 .hero-shuffle-btn.is-downloaded {
   border-color: rgba(16, 185, 129, 0.4);
-  color: var(--tc-34d399);
+  color: var(--success-text);
 }
 
 .downloads-queue-panel {
@@ -183,7 +183,7 @@
 }
 
 .downloads-queue-status.error {
-  color: var(--tc-f87171);
+  color: var(--danger-strong);
 }
 
 .downloads-progress-track {
@@ -246,7 +246,7 @@
   align-items: center;
   justify-content: center;
   margin-left: 6px;
-  color: var(--tc-34d399);
+  color: var(--success-text);
   vertical-align: -2px;
   flex-shrink: 0;
 }

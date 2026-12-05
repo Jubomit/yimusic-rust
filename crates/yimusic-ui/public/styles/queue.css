@@ -403,7 +403,7 @@
 }
 
 .queue-act-btn.danger:hover:not(:disabled) {
-  color: var(--tc-ff4d6d);
+  color: var(--accent-bright);
 }
 
 .queue-act-btn:disabled {

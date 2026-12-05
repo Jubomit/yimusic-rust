@@ -247,7 +247,7 @@
 
 .mini-progress-bar:hover .mini-progress-fill,
 .mini-progress-bar:focus-visible .mini-progress-fill {
-  background: var(--tc-ff4d6d);
+  background: var(--accent-bright);
 }
 
 .mini-progress-fill {

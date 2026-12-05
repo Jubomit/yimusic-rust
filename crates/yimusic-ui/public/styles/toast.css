@@ -25,9 +25,9 @@
   animation: app-toast-in 0.2s ease-out;
 }
 .app-toast span { flex: 1; }
-.app-toast-success svg:first-child { color: var(--tc-4ade80); }
-.app-toast-error svg:first-child { color: var(--tc-ff5470); }
-.app-toast-info svg:first-child { color: var(--tc-7cb7ff); }
+.app-toast-success svg:first-child { color: var(--success-bright); }
+.app-toast-error svg:first-child { color: var(--danger); }
+.app-toast-info svg:first-child { color: var(--info); }
 .app-toast-action {
   background: none;
   border: none;
