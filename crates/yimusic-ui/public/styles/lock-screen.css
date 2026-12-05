@@ -68,7 +68,7 @@
 
 .lock-card input {
   width: 100%;
-  padding: 11px 14px;
+  padding: var(--space-3) 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-10);
   background: rgba(255, 255, 255, 0.05);
@@ -78,7 +78,7 @@
   letter-spacing: 0.2em;
 }
 .lock-card input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: 10px 13px; }
+.lock-card input[aria-invalid="true"] { border: 2px solid #ff5a6e; padding: 10px 14px; }
 
 .lock-error {
   display: flex;
@@ -99,7 +99,7 @@
   justify-content: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 11px 14px;
+  padding: var(--space-3) 14px;
   border: 0;
   border-radius: var(--radius-10);
   background: #c8102e;

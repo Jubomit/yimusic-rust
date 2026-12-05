@@ -12,13 +12,13 @@
 }
 
 .account-modal-card {
-  animation: modalEnter 160ms var(--ease-out);
+  animation: modalEnter var(--duration-fast) var(--ease-out);
   width: 620px;
   max-width: 95vw;
   background: var(--bg-modal);
-  padding: 30px;
+  padding: var(--space-8);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, calc(var(--shadow-k) * 0.85));
+  box-shadow: var(--shadow-4);
   position: relative;
   overflow: hidden;
 }
@@ -231,7 +231,7 @@
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .am-close:hover { background: var(--ov-08); color: var(--c-white); }
 
@@ -277,7 +277,7 @@
   border: 2px solid var(--bg-base);
 }
 
-.am-who { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.am-who { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 
 .am-name-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
@@ -296,7 +296,7 @@
   align-items: center;
   gap: var(--space-1);
   padding: 2px var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: rgba(251, 191, 36, 0.12);
   color: #fbbf24;
   font-size: var(--text-2xs);
@@ -314,7 +314,7 @@
 
 .am-free-note {
   margin: 0;
-  padding: 7px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-10);
   background: var(--ov-03);
   border: 1px solid var(--ov-08);
@@ -349,7 +349,7 @@
   color: var(--c-white);
   font-variant-numeric: tabular-nums;
 }
-.am-stat-value svg { color: var(--accent-red, #ff0033); }
+.am-stat-value svg { color: var(--accent-red); }
 
 .am-stat-label { font-size: var(--text-xs); color: #8b8b94; }
 
@@ -378,7 +378,7 @@
   font-weight: var(--weight-semibold);
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
 .am-btn:hover:not(:disabled) { background: var(--ov-12); }
 .am-btn:disabled { opacity: 0.6; cursor: default; }
@@ -435,7 +435,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 10px;
+  padding: var(--space-2) 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -444,7 +444,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .am-link:hover { background: var(--ov-08); color: var(--c-white); }
 .am-link.danger { color: var(--danger-strong); }

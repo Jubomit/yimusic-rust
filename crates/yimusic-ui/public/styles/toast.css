@@ -21,8 +21,8 @@
   border: 1px solid var(--ov-10);
   color: var(--c-white);
   font-size: var(--text-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
-  animation: app-toast-in 0.2s ease-out;
+  box-shadow: var(--shadow-2);
+  animation: app-toast-in var(--duration-base) var(--ease-out);
 }
 .app-toast span { flex: 1; }
 .app-toast-success svg:first-child { color: var(--success-bright); }
