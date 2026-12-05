@@ -37,10 +37,11 @@ pub fn LyricsModal() -> Element {
     let offset = player.lyric_offset(&track.id);
     let font = *player.lyrics_font.read();
 
-    let color = if track.color.is_empty() {
-        "#ff0055".to_owned()
+    // Sem cor da faixa, o CSS usa o fallback de `--ambient-color`.
+    let ambient = if track.color.is_empty() {
+        String::new()
     } else {
-        track.color.clone()
+        format!(" --ambient-color: {};", track.color)
     };
     let (id1, id2, id3) = (track.id.clone(), track.id.clone(), track.id.clone());
     let mut exporting = use_signal(|| false);
@@ -58,7 +59,7 @@ pub fn LyricsModal() -> Element {
             class: "lyrics-modal-backdrop animate-fade-in",
             style: "--lyrics-font-size: {font}px;",
             onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_lyrics.set(false)))),
-            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image}; --ambient-color: {color};" }
+            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image};{ambient}" }
             div { class: "lyrics-ambient-overlay" }
             header { class: "lyrics-header",
                 div { class: "lyrics-track-info",
