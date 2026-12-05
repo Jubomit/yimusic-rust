@@ -99,7 +99,7 @@ fn HistoryRow(item: HistoryItem, index: usize, queue: Rc<Vec<Track>>) -> Element
             span { class: "track-row-plays", "{format_duration(item.track.duration)}" }
             span { class: "track-row-actions",
                 button {
-                    class: "track-row-like-btn",
+                    class: "icon-btn track-row-like-btn",
                     title: "Remover do histórico",
                     "aria-label": "Remover {item.track.title} do histórico",
                     onclick: move |e| {
@@ -148,7 +148,7 @@ pub fn HistoryView() -> Element {
                     }
                     if n > 0 {
                         div { class: "detail-actions-row",
-                            button { r#type: "button", class: "hero-shuffle-btn", onclick: move |_| confirm_clear.toggle(),
+                            button { r#type: "button", class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| confirm_clear.toggle(),
                                 Icon { svg: icons::TRASH2, size: 16 }
                                 span { "Limpar histórico" }
                             }

@@ -176,11 +176,11 @@ pub fn HomeView() -> Element {
                     h1 { class: "hero-title", "Seu Início" }
                     p { class: "hero-desc", "Recomendações reais da sua conta do YouTube Music, direto no desktop." }
                     div { class: "hero-actions",
-                        button { class: "hero-play-btn", disabled: empty, onclick: move |_| play_all(player, data, &a1, false),
+                        button { class: "btn btn--primary btn--lg hero-play-btn", disabled: empty, onclick: move |_| play_all(player, data, &a1, false),
                             Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                             span { "Tocar Tudo" }
                         }
-                        button { class: "hero-shuffle-btn", disabled: empty, onclick: move |_| play_all(player, data, &a2, true),
+                        button { class: "btn btn--secondary btn--lg hero-shuffle-btn", disabled: empty, onclick: move |_| play_all(player, data, &a2, true),
                             Icon { svg: icons::SHUFFLE, size: 18 }
                             span { "Aleatório" }
                         }
@@ -222,7 +222,7 @@ pub fn HomeView() -> Element {
                                 if can_collapse {
                                     button {
                                         r#type: "button",
-                                        class: "section-more-btn",
+                                        class: "btn btn--secondary section-more-btn",
                                         "aria-expanded": "{open}",
                                         onclick: move |_| {
                                             expanded.write().insert(title.clone(), !open);

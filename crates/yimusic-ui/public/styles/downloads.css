@@ -222,22 +222,13 @@
 }
 
 .downloads-icon-btn {
-  width: 30px;
-  height: 30px;
+  --icon-btn-size: 30px;
   border-radius: var(--radius-xs);
   border: 1px solid transparent;
-  background: transparent;
   color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: var(--transition-ui);
 }
 
 .downloads-icon-btn:hover {
-  background: var(--ov-08);
-  color: var(--text-primary);
   border-color: var(--border-glass);
 }
 
