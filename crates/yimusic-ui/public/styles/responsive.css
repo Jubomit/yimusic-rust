@@ -16,20 +16,9 @@
 .sidebar-collapse-btn {
   align-self: flex-start;
   margin-left: var(--space-2);
-  width: 32px;
-  height: 32px;
   margin-bottom: var(--space-2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  flex-shrink: 0;
 }
-.sidebar-collapse-btn:hover { background: var(--ov-08); color: var(--text-primary); }
 
 .sidebar.collapsed { --sidebar-width: 72px; }
 .sidebar .nav-item { overflow: hidden; }
