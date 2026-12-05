@@ -163,10 +163,10 @@ pub fn DownloadsView() -> Element {
                     if clear_state != Clear::Idle {
                         div { class: "detail-dedupe-confirm", role: "alert",
                             span { "Remover todas as {total} músicas baixadas ({size}) deste computador?" }
-                            button { r#type: "button", class: "am-btn", disabled: clear_state == Clear::Busy, onclick: move |_| clear.set(Clear::Idle), "Cancelar" }
+                            button { r#type: "button", class: "btn btn--secondary am-btn", disabled: clear_state == Clear::Busy, onclick: move |_| clear.set(Clear::Idle), "Cancelar" }
                             button {
                                 r#type: "button",
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 disabled: clear_state == Clear::Busy,
                                 onclick: move |_| {
                                     if *clear.peek() == Clear::Busy {

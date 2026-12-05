@@ -125,18 +125,18 @@ pub fn LockScreen() -> Element {
                     div { class: "lock-error", role: "alert", "{error}" }
                     if confirm_purge() {
                         p { "A purga apaga a sessão salva, o PIN e os dados locais. Você vai precisar entrar de novo." }
-                        button { r#type: "button", class: "lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
+                        button { r#type: "button", class: "btn lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
                             span { if busy() { "Apagando..." } else { "Apagar tudo e recomeçar" } }
                         }
-                        button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
+                        button { r#type: "button", class: "btn lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
                             span { "Voltar" }
                         }
                     } else {
-                        button { r#type: "button", class: "lock-btn", disabled: busy(), onclick: retry,
+                        button { r#type: "button", class: "btn lock-btn", disabled: busy(), onclick: retry,
                             Icon { svg: icons::REFRESH_CW, size: 16 }
                             span { if busy() { "Tentando..." } else { "Tentar de novo" } }
                         }
-                        button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
+                        button { r#type: "button", class: "btn lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
                             span { "Purga de pânico" }
                         }
                     }
@@ -211,20 +211,20 @@ pub fn LockScreen() -> Element {
                     }
                     span { "{message}" }
                 }
-                button { r#type: "submit", class: "lock-btn", disabled: pin().is_empty() || busy() || waiting,
+                button { r#type: "submit", class: "btn lock-btn", disabled: pin().is_empty() || busy() || waiting,
                     Icon { svg: icons::UNLOCK, size: 16 }
                     span { if busy() { "Verificando..." } else { "Desbloquear" } }
                 }
                 if confirm_purge() {
                     p { "A purga apaga a sessão salva, o PIN e os dados locais sem pedir o PIN. Você vai precisar entrar de novo." }
-                    button { r#type: "button", class: "lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
+                    button { r#type: "button", class: "btn lock-btn lock-btn-danger", disabled: busy(), onclick: purge,
                         span { if busy() { "Apagando..." } else { "Apagar tudo e recomeçar" } }
                     }
-                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
+                    button { r#type: "button", class: "btn lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(false),
                         span { "Voltar" }
                     }
                 } else {
-                    button { r#type: "button", class: "lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
+                    button { r#type: "button", class: "btn lock-btn lock-btn-ghost", disabled: busy(), onclick: move |_| confirm_purge.set(true),
                         span { "Purga de pânico" }
                     }
                 }

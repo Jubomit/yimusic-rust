@@ -204,8 +204,8 @@ fn PlaylistEditForm(
                 maxlength: "1000",
             }
             div { class: "playlist-edit-actions",
-                button { r#type: "button", class: "am-btn", disabled: edit_saving(), onclick: move |_| on_close.call(()), "Cancelar" }
-                button { r#type: "submit", class: "am-btn am-btn-primary", disabled: edit_title().trim().is_empty() || edit_saving(),
+                button { r#type: "button", class: "btn btn--secondary am-btn", disabled: edit_saving(), onclick: move |_| on_close.call(()), "Cancelar" }
+                button { r#type: "submit", class: "btn btn--primary am-btn", disabled: edit_title().trim().is_empty() || edit_saving(),
                     if edit_saving() { Icon { svg: icons::LOADER2, size: 14, class: "animate-spin" } }
                     span { "Salvar alterações" }
                 }
@@ -493,10 +493,10 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                     if editable && delete_step != Step::Idle {
                         div { class: "detail-dedupe-confirm", role: "alert",
                             span { "Excluir permanentemente “{title}” da sua conta do YouTube Music?" }
-                            button { r#type: "button", class: "am-btn", disabled: delete_step == Step::Busy, onclick: move |_| delete.set(Step::Idle), "Cancelar" }
+                            button { r#type: "button", class: "btn btn--secondary am-btn", disabled: delete_step == Step::Busy, onclick: move |_| delete.set(Step::Idle), "Cancelar" }
                             button {
                                 r#type: "button",
-                                class: "am-btn am-btn-danger-solid",
+                                class: "btn am-btn am-btn-danger-solid",
                                 disabled: delete_step == Step::Busy,
                                 onclick: move |_| {
                                     if *delete.peek() == Step::Busy {
@@ -537,9 +537,9 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         } else {
                             div { class: "detail-dedupe-confirm", role: "alert",
                                 span { "Fica 1 cópia de cada música. Remover {duplicates} no YouTube Music?" }
-                                button { class: "am-btn", disabled: dedupe_step == Step::Busy, onclick: move |_| dedupe.set(Step::Idle), "Cancelar" }
+                                button { class: "btn btn--secondary am-btn", disabled: dedupe_step == Step::Busy, onclick: move |_| dedupe.set(Step::Idle), "Cancelar" }
                                 button {
-                                    class: "am-btn am-btn-danger-solid",
+                                    class: "btn am-btn am-btn-danger-solid",
                                     disabled: dedupe_step == Step::Busy,
                                     onclick: move |_| {
                                         dedupe.set(Step::Busy);
