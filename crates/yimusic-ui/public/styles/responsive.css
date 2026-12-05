@@ -1,7 +1,7 @@
 .theme-toggle {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--space-0_5);
+  padding: var(--space-1);
   border-radius: var(--radius-full);
   background: var(--ov-06);
   border: 1px solid var(--border-glass);
@@ -22,15 +22,15 @@
 .theme-toggle-btn:hover { color: var(--text-primary); }
 .theme-toggle-btn.active { background: var(--accent-tint); color: var(--text-primary); box-shadow: inset 0 0 0 1.5px var(--accent-red); }
 .theme-toggle-btn:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
-.theme-toggle-corner { position: absolute; top: 12px; right: 12px; z-index: 3; }
+.theme-toggle-corner { position: absolute; top: var(--space-3); right: var(--space-3); z-index: var(--z-raised-3); }
 
 .sidebar { transition: width var(--transition-smooth); overflow: hidden; }
 .sidebar-collapse-btn {
   align-self: flex-start;
-  margin-left: 8px;
+  margin-left: var(--space-2);
   width: 32px;
   height: 32px;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -65,12 +65,12 @@
 
 @media (max-width: 900px) {
   .titlebar-left { min-width: 0; }
-  .titlebar-center { margin: 0 10px; }
-  .main-header { padding: 12px 16px; }
+  .titlebar-center { margin: 0 var(--space-2_5); }
+  .main-header { padding: var(--space-3) var(--space-4); }
   .premium-badge-pill { display: none; }
-  .content-container { padding: 20px 20px 48px; }
+  .content-container { padding: var(--space-5) var(--space-5) var(--space-12); }
 
-  .playerbar { padding: 0 14px; gap: 12px; }
+  .playerbar { padding: 0 var(--space-3_5); gap: var(--space-3); }
   .player-track-info { width: auto; flex: 1 1 0; min-width: 0; max-width: 240px; }
   .player-album,
   .player-track-info .bullet-sep,
@@ -83,22 +83,22 @@
 @media (max-width: 640px) {
   :root { --playerbar-height: 120px; }
   .titlebar-left .titlebar-logo span:not(.logo-badge) { display: none; }
-  .content-container { padding: 16px 14px 40px; }
-  .main-header { padding: 10px 12px; }
+  .content-container { padding: var(--space-4) var(--space-3_5) var(--space-10); }
+  .main-header { padding: var(--space-2_5) var(--space-3); }
 
   .playerbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-content: center;
-    row-gap: 4px;
-    padding: 6px 12px;
+    row-gap: var(--space-1);
+    padding: var(--space-1_5) var(--space-3);
   }
   .player-track-info { max-width: none; grid-column: 1; grid-row: 1; }
-  .player-tools-group { grid-column: 2; grid-row: 1; gap: 2px; }
+  .player-tools-group { grid-column: 2; grid-row: 1; gap: var(--space-0_5); }
   .player-controls-container { grid-column: 1 / -1; grid-row: 2; max-width: none; width: 100%; }
   .app-toast-host { bottom: calc(var(--playerbar-height) + 12px); }
 
   .search-row-label { width: 72px; }
-  .search-tabs { gap: 16px; }
+  .search-tabs { gap: var(--space-4); }
 }

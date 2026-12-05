@@ -21,7 +21,7 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: var(--z-base);
   overflow: hidden;
   contain: paint;
 }
@@ -31,7 +31,7 @@ body {
   border-radius: 50%;
   background: radial-gradient(
     circle at center,
-    var(--glow-color, var(--theme-ambient, #ff0033)) 0%,
+    var(--glow-color, var(--theme-ambient, var(--accent-red))) 0%,
     transparent 70%
   );
   opacity: 0.18;
@@ -44,7 +44,7 @@ body {
   height: 600px;
   top: -150px;
   left: 20%;
-  --glow-color: var(--theme-ambient, #ff0033);
+  --glow-color: var(--theme-ambient, var(--accent-red));
 }
 
 .ambient-glow.glow-2 {
@@ -73,7 +73,7 @@ body {
   height: calc(100vh - var(--titlebar-height) - var(--playerbar-height));
   overflow: hidden;
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 
 .main-scroll-area {
@@ -87,7 +87,7 @@ body {
 }
 
 .content-container {
-  padding: 24px 36px 60px;
+  padding: var(--space-6) var(--space-9) var(--space-15);
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;

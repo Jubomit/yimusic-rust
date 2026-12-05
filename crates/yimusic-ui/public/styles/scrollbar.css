@@ -9,7 +9,7 @@
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: var(--ov-12);
-  border-radius: 3px;
+  border-radius: var(--radius-2xs);
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
@@ -21,7 +21,7 @@
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fadeIn 0.25s var(--ease-out);
 }
 
 @keyframes fadeIn {
