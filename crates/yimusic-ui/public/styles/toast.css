@@ -1,11 +1,11 @@
 .app-toast-host {
   position: fixed;
-  right: 20px;
+  right: var(--space-5);
   bottom: 110px;
-  z-index: 9999;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   pointer-events: none;
   max-width: min(360px, calc(100vw - 40px));
 }
@@ -14,15 +14,15 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-10);
   background: var(--bg-modal);
   backdrop-filter: blur(12px);
   border: 1px solid var(--ov-10);
   color: var(--c-white);
-  font-size: 13px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.4));
-  animation: app-toast-in 0.2s ease-out;
+  font-size: var(--text-md);
+  box-shadow: var(--shadow-2);
+  animation: app-toast-in var(--duration-base) var(--ease-out);
 }
 .app-toast span { flex: 1; }
 .app-toast-success svg:first-child { color: var(--success-bright); }
@@ -32,8 +32,8 @@
   background: none;
   border: none;
   color: var(--accent-red);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: var(--radius-xs);

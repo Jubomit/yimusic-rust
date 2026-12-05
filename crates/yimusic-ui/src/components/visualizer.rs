@@ -9,6 +9,10 @@ use crate::state::Player;
 const DIALOG_ID: &str = "visualizer-dialog";
 const CANVAS_ID: &str = "visualizer-canvas";
 
+/// Cores do espectro quando a faixa não traz paleta própria.
+const DEFAULT_PRIMARY: &str = "#ff0055";
+const DEFAULT_SECONDARY: &str = "#ffaa00";
+
 fn draw(data: &[u8], color: &str, secondary: &str) {
     let Some(canvas) = dom::document()
         .and_then(|d| d.get_element_by_id(CANVAS_ID))
@@ -89,12 +93,12 @@ pub fn VisualizerOverlay() -> Element {
         let data = player.spectrum.read().clone();
         let t = player.current.read();
         let c = if t.color.is_empty() {
-            "#ff0055"
+            DEFAULT_PRIMARY
         } else {
             t.color.as_str()
         };
         let s = if t.secondary_color.is_empty() {
-            "#ffaa00"
+            DEFAULT_SECONDARY
         } else {
             t.secondary_color.as_str()
         };
@@ -135,7 +139,7 @@ pub fn VisualizerOverlay() -> Element {
                     })));
                     let data = player.spectrum.peek().clone();
                     let t = player.current.peek().clone();
-                    draw(&data, if t.color.is_empty() { "#ff0055" } else { &t.color }, if t.secondary_color.is_empty() { "#ffaa00" } else { &t.secondary_color });
+                    draw(&data, if t.color.is_empty() { DEFAULT_PRIMARY } else { &t.color }, if t.secondary_color.is_empty() { DEFAULT_SECONDARY } else { &t.secondary_color });
                 },
                 div { class: "visualizer-header",
                     div { class: "visualizer-title",
