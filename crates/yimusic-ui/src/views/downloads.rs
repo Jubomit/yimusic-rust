@@ -132,11 +132,11 @@ pub fn DownloadsView() -> Element {
                     DownloadsSummary {}
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
-                            button { r#type: "button", class: "hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
+                            button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
                                 span { "Reproduzir Tudo" }
                             }
-                            button { r#type: "button", class: "hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
+                            button { r#type: "button", class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }
@@ -153,7 +153,7 @@ pub fn DownloadsView() -> Element {
                         if total > 0 {
                             button {
                                 r#type: "button",
-                                class: "hero-shuffle-btn",
+                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
                                 onclick: move |_| clear.set(if clear_state == Clear::Confirm { Clear::Idle } else { Clear::Confirm }),
                                 Icon { svg: icons::TRASH2, size: 16 }
                                 span { "Limpar tudo" }
@@ -193,7 +193,7 @@ pub fn DownloadsView() -> Element {
                     div { class: "downloads-offline-banner downloads-error-banner", role: "alert",
                         Icon { svg: icons::ALERT_CIRCLE, size: 15 }
                         span { "{err.message}" }
-                        button { r#type: "button", class: "storage-btn", onclick: move |_| dl.refresh(), "Tentar novamente" }
+                        button { r#type: "button", class: "btn btn--secondary storage-btn", onclick: move |_| dl.refresh(), "Tentar novamente" }
                     }
                 }
             }
@@ -273,7 +273,7 @@ fn DownloadsQueuePanel() -> Element {
                     }
                     span { "Fila de Downloads ({queue.len()})" }
                 }
-                button { r#type: "button", class: "storage-btn", onclick: move |_| dl.cancel("all".into()),
+                button { r#type: "button", class: "btn btn--secondary storage-btn", onclick: move |_| dl.cancel("all".into()),
                     Icon { svg: icons::X, size: 14 }
                     span { if active_jobs > 0 { "Cancelar fila" } else { "Limpar fila" } }
                 }
@@ -322,7 +322,7 @@ fn QueueRow(item: QueueItem) -> Element {
                 if is_error {
                     button {
                         r#type: "button",
-                        class: "downloads-icon-btn",
+                        class: "icon-btn downloads-icon-btn",
                         title: "Tentar novamente",
                         "aria-label": "Tentar baixar novamente: {item.title}",
                         onclick: move |_| {
@@ -340,7 +340,7 @@ fn QueueRow(item: QueueItem) -> Element {
                 }
                 button {
                     r#type: "button",
-                    class: "downloads-icon-btn",
+                    class: "icon-btn downloads-icon-btn",
                     title: if is_error { "Remover da fila" } else { "Cancelar download" },
                     "aria-label": if is_error { "Remover download: {item.title}" } else { "Cancelar download: {item.title}" },
                     onclick: move |_| dl.cancel(cancel.clone()),

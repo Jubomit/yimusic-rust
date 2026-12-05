@@ -148,13 +148,13 @@ pub fn VisualizerOverlay() -> Element {
                     }
                     div { class: "visualizer-header-actions",
                         button {
-                            class: "icon-btn icon-btn--close visualizer-close-btn",
+                            class: "icon-btn icon-btn--close",
                             "aria-label": if full() { "Sair da tela cheia" } else { "Visualizador em tela cheia" },
                             title: if full() { "Sair da tela cheia (Esc)" } else { "Tela cheia" },
                             onclick: toggle_full,
                             Icon { svg: if full() { icons::MINIMIZE2 } else { icons::MAXIMIZE2 }, size: 18 }
                         }
-                        button { class: "icon-btn icon-btn--close visualizer-close-btn", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
+                        button { class: "icon-btn icon-btn--close", "aria-label": "Fechar visualizador", title: "Fechar", onclick: move |_| player.show_visualizer.set(false),
                             Icon { svg: icons::X, size: 18 }
                         }
                     }

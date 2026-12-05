@@ -62,7 +62,7 @@ pub fn ShortcutsModal() -> Element {
                         }
                     }
                     button {
-                        class: "icon-btn icon-btn--close eq-close-btn",
+                        class: "icon-btn icon-btn--close",
                         title: "Fechar",
                         "aria-label": "Fechar lista de atalhos",
                         onclick: move |_| nav.show_shortcuts.set(false),

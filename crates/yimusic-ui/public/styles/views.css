@@ -425,20 +425,17 @@
 
 
 .storage-btn {
-  display: flex;
-  align-items: center;
   gap: var(--space-1_5);
   background: var(--ov-08);
-  border: 1px solid var(--border-glass);
-  color: var(--c-white);
   padding: var(--space-2) var(--space-3_5);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
-  cursor: pointer;
+  font-weight: var(--weight-regular);
 }
 
 .storage-btn:hover {
   background: var(--ov-12);
+  border-color: var(--border-glass);
 }
 
 .search-corrected {
@@ -680,19 +677,9 @@
 }
 
 .detail-dedupe-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
   margin-top: var(--space-3);
-  padding: var(--space-2) var(--space-3_5);
-  border-radius: var(--radius-full);
   border: 1px solid var(--warning);
-  background: transparent;
   color: var(--warning);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  cursor: pointer;
-  transition: var(--transition-ui);
 }
 
 .detail-dedupe-btn:hover {

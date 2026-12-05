@@ -70,7 +70,7 @@ pub fn EqualizerModal() -> Element {
                             p { "Processamento de sinal de áudio em tempo real (Web Audio API)" }
                         }
                     }
-                    button { class: "icon-btn icon-btn--close eq-close-btn", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
+                    button { class: "icon-btn icon-btn--close", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
                         Icon { svg: icons::X, size: 18 }
                     }
                 }

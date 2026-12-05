@@ -260,7 +260,7 @@ pub fn LibraryView() -> Element {
                     if private_count > 0 {
                         button {
                             r#type: "button",
-                            class: "hero-shuffle-btn",
+                            class: "btn btn--secondary btn--lg hero-shuffle-btn",
                             "aria-pressed": "{showing_private}",
                             onclick: move |_| show_private.toggle(),
                             Icon { svg: if showing_private { icons::EYE_OFF } else { icons::EYE }, size: 16 }
