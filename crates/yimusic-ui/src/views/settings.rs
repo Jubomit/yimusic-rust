@@ -281,7 +281,7 @@ pub fn SettingsView() -> Element {
             }
             // Telas-4: título de seção como os outros cards (navegação por cabeçalhos).
             section { class: "st-card glass-panel",
-                h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Bloqueio e privacidade" }
+                h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
                 SecurityPanel {}
             }
             section { class: "st-card glass-panel",

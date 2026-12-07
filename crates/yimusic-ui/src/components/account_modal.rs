@@ -60,14 +60,14 @@ pub fn AccountModal() -> Element {
                 .await
                 .is_ok_and(|r| r.success);
             if ok {
-                // Como na tela de bloqueio: a purga apagou cofre, store e
+                // A purga apagou cofre, store e
                 // downloads; recarregar descarta todo o estado da UI.
                 if let Some(w) = web_sys::window() {
                     let _ = w.location().reload();
                 }
             } else {
                 session.disconnect();
-                session.refresh_lock().await;
+                session.refresh_prefs().await;
                 toasts.show("A purga não conseguiu apagar o cofre. Feche o app e apague vault.rs.enc manualmente.", Kind::Error);
                 // O modal pode ter sido fechado durante a purga: o sinal dele
                 // já foi descartado e `set` entraria em pânico.

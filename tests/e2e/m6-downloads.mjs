@@ -263,16 +263,6 @@ try {
   check("sem conexão: aviso na tela Downloads", !!(await app.waitFor(`document.querySelector(".downloads-offline-banner")?.textContent.includes("Sem conexão")`, 5000)));
   await app.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 
-  await app.call("security_set_pin", { pin: "segredo1", currentPin: null });
-  await app.call("security_lock");
-  await sleep(500);
-  const lockedList = await app.call("downloads_list");
-  check("bloqueado: downloads recusados", !lockedList.ok && lockedList.e.code === "locked");
-  const lockedCover = await app.js(`new Promise((ok) => { const i = new Image(); i.onload = () => ok("carregou"); i.onerror = () => ok("negado"); i.src = "http://yimusic-media.localhost/cover/${target.id}?t=" + Date.now(); })`);
-  check("bloqueado: capa local negada", lockedCover === "negado", lockedCover);
-  await app.call("security_unlock", { pin: "segredo1" });
-  await app.call("security_remove_pin", { currentPin: "segredo1" });
-
   await app.nav("Downloads Offline");
   await app.waitFor(`document.querySelectorAll(".downloads-view .top-track-row").length >= 10`);
   await app.clickText(".downloads-view .hero-shuffle-btn", "Limpar tudo");

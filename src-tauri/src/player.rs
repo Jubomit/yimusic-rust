@@ -580,16 +580,6 @@ impl Player {
         }
     }
 
-    /// Chamado quando o cofre trava: o áudio para e a página remota/link
-    /// offline deixa de existir, sem continuar enviando comandos atrás do PIN.
-    pub fn suspend(app: &AppHandle) {
-        let player = app.state::<Player>();
-        if let Some(w) = player.active_window(app) {
-            let _ = w.eval(command_js(&player.token, &json!({ "type": "pause" })));
-        }
-        player.destroy(app);
-    }
-
     fn persist_rotated(&self, app: &AppHandle) {
         let Some(w) = self.active_window(app) else {
             return;
@@ -641,14 +631,6 @@ impl Player {
     }
 }
 
-fn ensure_player_unlocked(locked: bool) -> CmdResult<()> {
-    if locked {
-        Err(crate::auth::locked_error())
-    } else {
-        Ok(())
-    }
-}
-
 fn preload_debounced(last: Option<&(String, Instant)>, video_id: &str, now: Instant) -> bool {
     last.is_some_and(|(id, at)| {
         id == video_id && now.saturating_duration_since(*at) < PRELOAD_DEBOUNCE
@@ -665,7 +647,6 @@ pub async fn player_load(
     autoplay: Option<bool>,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    crate::auth::ensure_unlocked(&state)?;
     if !state.rate.allow("player_load") {
         return Err(AppError::new(
             "rate_limited",
@@ -687,7 +668,6 @@ pub async fn player_preload(
     video_id: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    crate::auth::ensure_unlocked(&state)?;
     if !state.rate.allow("player_preload") {
         return Err(AppError::new(
             "rate_limited",
@@ -701,26 +681,20 @@ pub async fn player_preload(
 pub fn player_cmd(
     app: AppHandle,
     window: WebviewWindow,
-    state: State<'_, AppState>,
     player: State<'_, Player>,
     kind: String,
     value: Option<Value>,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    ensure_player_unlocked(state.lock().is_locked())?;
     player.command(&app, &kind, &value.unwrap_or(Value::Null))
 }
 
-fn player_ipc_allowed(label: &str, locked: bool, rate_ok: bool) -> bool {
-    label.starts_with(LABEL_PREFIX) && !locked && rate_ok
+fn player_ipc_allowed(label: &str, rate_ok: bool) -> bool {
+    label.starts_with(LABEL_PREFIX) && rate_ok
 }
 
 fn from_player(window: &WebviewWindow, state: &AppState, command: &'static str) -> bool {
-    player_ipc_allowed(
-        window.label(),
-        state.lock().is_locked(),
-        state.rate.allow(command),
-    )
+    player_ipc_allowed(window.label(), state.rate.allow(command))
 }
 
 #[tauri::command]
@@ -1112,12 +1086,10 @@ mod tests {
     }
 
     #[test]
-    fn locked_player_rejects_commands_and_ipc() {
-        assert!(ensure_player_unlocked(false).is_ok());
-        assert_eq!(ensure_player_unlocked(true).unwrap_err().code, "locked");
-        assert!(player_ipc_allowed("player-1", false, true));
-        assert!(!player_ipc_allowed("player-1", true, true));
-        assert!(!player_ipc_allowed("main", false, true));
+    fn only_player_windows_use_ipc() {
+        assert!(player_ipc_allowed("player-1", true));
+        assert!(!player_ipc_allowed("player-1", false));
+        assert!(!player_ipc_allowed("main", true));
     }
 
     #[test]
