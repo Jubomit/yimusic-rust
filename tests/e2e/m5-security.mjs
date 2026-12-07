@@ -1,6 +1,5 @@
-// M5 no app Rust: conta salva abre na hora, janela da conta, PIN (definir, bloquear, 5 erros sem espera e o 6º com
-// espera, desbloquear), comandos de dados recusados bloqueado, sair da conta (sem revogar no Google: a sessão é
-// a do app atual), tela de login, código de TV (pede o código e cancela) e purga com preferências ilegíveis.
+// M5 no app Rust: conta salva abre na hora, janela da conta, sair da conta (sem revogar no Google: a sessão é
+// a do app atual), tela de login e cookie falso recusado.
 // Uso: node tests/e2e/m5-security.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
@@ -60,7 +59,6 @@ async function launch(dataDir, port, { legacy = true } = {}) {
   return { child, js, waitFor, call, setValue, click, clickText, errors, kill: async () => { child.kill(); await sleep(1500); } };
 }
 
-const PIN = "segredo1";
 try {
   const dirA = join(base, "a");
   rmSync(dirA, { recursive: true, force: true });
@@ -78,67 +76,6 @@ try {
   app = await launch(dirA, 9372);
   const fast = await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn") && !document.querySelector(".google-login-viewport")`, 4000);
   check("reabrir: app abre direto com a conta salva", !!fast);
-
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
-  await app.waitFor(`!!document.querySelector(".sp-panel")`);
-  await app.clickText(".sp-actions .am-btn", "Definir PIN");
-  await app.waitFor(`document.querySelectorAll(".sp-form input[type=password]").length === 2`);
-  await app.js(`(() => { const [a, b] = document.querySelectorAll(".sp-form input[type=password]"); for (const [i, v] of [[a, ${JSON.stringify(PIN)}], [b, "diferente"]]) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, v); i.dispatchEvent(new Event("input", { bubbles: true })); } })()`);
-  await app.js(`document.querySelector(".sp-form").requestSubmit()`);
-  check("PINs diferentes recusados", !!(await app.waitFor(`document.querySelector(".sp-error")?.textContent === "Os PINs não coincidem."`)));
-  await app.js(`(() => { const [, b] = document.querySelectorAll(".sp-form input[type=password]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(b, ${JSON.stringify(PIN)}); b.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await app.js(`document.querySelector(".sp-form").requestSubmit()`);
-  check("PIN salvo", !!(await app.waitFor(`[...document.querySelectorAll(".app-toast span")].some(s => s.textContent === "PIN salvo")`, 15000)));
-  check("arquivo de segurança selado", existsSync(join(dirA, "security.rs.enc")) && !readFileSync(join(dirA, "security.rs.enc")).toString("latin1").includes(PIN));
-
-  await app.clickText(".sp-actions .am-btn", "Bloquear agora");
-  await sleep(1000);
-  if (app.errors.length) console.log("ERROS após bloquear:", app.errors.join(" || "));
-  check("bloquear: tela de PIN e app inerte", !!(await app.waitFor(`!!document.querySelector(".lock-screen") && document.querySelector(".app-container")?.hasAttribute("inert")`)));
-  const blocked = await app.call("ytm_search", { query: "teste" });
-  check("bloqueado: dados recusados", !blocked.ok && blocked.e.code === "locked", JSON.stringify(blocked.e));
-  const acc = await app.call("auth_get_account");
-  check("bloqueado: conta responde só 'app-locked'", acc.ok && acc.v.reason === "app-locked" && !acc.v.account);
-  const pause = await app.call("player_cmd", { kind: "pause" });
-  check("bloqueado: pausar continua liberado", pause.ok);
-
-  const tryPin = async (p) => {
-    await app.setValue("#lock-pin", p);
-    await app.js(`document.querySelector(".lock-card").requestSubmit()`);
-    await app.waitFor(`!document.querySelector(".lock-btn")?.textContent.includes("Verificando")`, 10000);
-    await sleep(300);
-    return app.js(`document.querySelector("#lock-error span")?.textContent || ""`);
-  };
-  let msgs = [];
-  for (let i = 0; i < 4; i++) msgs.push(await tryPin("errado00"));
-  check("4 erros sem espera", msgs.every((m) => m === "PIN incorreto."), msgs.join(" | "));
-  const fifth = await tryPin("errado00");
-  check("5º erro: espera de 1 s", /Aguarde 1 s/.test(fifth), fifth);
-  await sleep(1300);
-  const sixth = await tryPin("errado00");
-  check("6º erro: espera de 2 s", /Aguarde 2 s/.test(sixth), sixth);
-  await sleep(2300);
-  await tryPin(PIN);
-  check("PIN certo desbloqueia", !!(await app.waitFor(`!document.querySelector(".lock-screen") && !document.querySelector(".app-container")?.hasAttribute("inert")`, 10000)));
-  await app.kill();
-
-  app = await launch(dirA, 9373);
-  await app.waitFor(`!!document.querySelector(".playerbar")`, 30000);
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
-  await app.waitFor(`!!document.querySelector(".sp-panel select")`);
-  await app.js(`(() => { const s = document.querySelector(".sp-panel select"); s.value = "1"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-  await sleep(1500);
-  const st = await app.call("security_get_state");
-  check("bloqueio automático 1 min ligado", st.ok && st.v.autoLockMinutes === 1);
-  await app.js(`(() => { const s = document.querySelector(".sp-panel select"); s.value = "0"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-  check("desligar pede o PIN", !!(await app.waitFor(`document.querySelector(".sp-hint")?.textContent.includes("desligar")`)));
-  await app.clickText(".sp-actions .am-btn", "Cancelar");
-  await app.kill();
-  app = await launch(dirA, 9374);
-  check("PIN + bloqueio automático: abre bloqueado", !!(await app.waitFor(`!!document.querySelector(".lock-screen")`, 15000)));
-  await app.setValue("#lock-pin", PIN);
-  await app.js(`document.querySelector(".lock-card").requestSubmit()`);
-  check("desbloquear e a conta é conferida", !!(await app.waitFor(`!document.querySelector(".lock-screen") && !!document.querySelector(".user-profile-avatar-btn")`, 30000)));
 
   await app.call("store_set", { key: "theme", value: "light" });
   await app.click(".user-profile-avatar-btn");
@@ -166,19 +103,6 @@ try {
   check("cookie falso recusado sem trocar nada", !!cookieErr && !existsSync(join(dirB, "vault.rs.enc")), cookieErr);
   await app.kill();
 
-  const dirC = join(base, "c");
-  rmSync(dirC, { recursive: true, force: true });
-  mkdirSync(dirC, { recursive: true });
-  writeFileSync(join(dirC, "security.rs.enc"), "YMS1lixo");
-  writeFileSync(join(dirC, "state.json"), JSON.stringify({ theme: "dark", history: [] }));
-  app = await launch(dirC, 9376, { legacy: false });
-  check("ilegível: abre bloqueado com tentar de novo e purga", !!(await app.waitFor(`document.querySelector(".lock-card h2")?.textContent === "Não foi possível verificar o PIN"`, 15000)));
-  await app.clickText(".lock-btn", "Purga de pânico");
-  await app.waitFor(`[...document.querySelectorAll(".lock-btn")].some((b) => b.textContent.includes("Apagar tudo"))`);
-  await app.clickText(".lock-btn", "Apagar tudo");
-  check("purga: recomeça na tela de login", !!(await app.waitFor(`!!document.querySelector("#btn-google-login-native") && !document.querySelector(".lock-screen")`, 20000)));
-  check("purga: preferências e dados apagados", !existsSync(join(dirC, "security.rs.enc")) && (!existsSync(join(dirC, "state.json")) || readFileSync(join(dirC, "state.json"), "utf8").trim() === "{}"));
-  await app.kill();
 } catch (err) {
   check("roteiro sem exceção", false, String(err));
 }

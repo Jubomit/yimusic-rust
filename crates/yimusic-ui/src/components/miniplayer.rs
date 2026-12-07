@@ -13,7 +13,7 @@ pub fn set_mini(mut player: Player, on: bool) {
     let on = on && *player.account_ok.peek() && !player.current.peek().id.is_empty();
     player.mini.set(on);
     dioxus::core::spawn_forever(async move {
-        // Alinha a UI ao estado real da janela: se o backend recusar (PIN,
+        // Alinha a UI ao estado real da janela: se o backend recusar (
         // limite de taxa, erro de janela), não fica layout mini em janela normal.
         match bridge::invoke::<_, bool>("window_set_mini", &serde_json::json!({ "enable": on }))
             .await

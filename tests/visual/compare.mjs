@@ -74,21 +74,7 @@ const SCENES = {
   ],
   M5: [
     { name: "conta", steps: [theme("dark"), nav("Início"), click(".user-profile-avatar-btn"), waitFor(".am-name")], after: [closeModal] },
-    { name: "seguranca", steps: [nav("Configurações"), waitFor(".sp-panel"), `(() => { document.querySelector(".sp-panel").scrollIntoView({ block: "center" }); return "ok"; })()`] },
-    {
-      name: "bloqueio",
-      steps: [
-        `(async () => { const s = window.electronAPI?.security; const inv = (c, a) => window.__TAURI__.core.invoke(c, a);
-          await (s ? s.setPin("segredo1", null) : inv("security_set_pin", { pin: "segredo1", currentPin: null }));
-          await (s ? s.lock() : inv("security_lock")); return "ok"; })()`,
-        waitFor(".lock-screen")
-      ],
-      after: [
-        `(async () => { const s = window.electronAPI?.security; const inv = (c, a) => window.__TAURI__.core.invoke(c, a);
-          await (s ? s.unlock("segredo1") : inv("security_unlock", { pin: "segredo1" }));
-          await (s ? s.removePin("segredo1") : inv("security_remove_pin", { currentPin: "segredo1" })); return "ok"; })()`
-      ]
-    }
+    { name: "seguranca", steps: [nav("Configurações"), waitFor(".sp-panel"), `(() => { document.querySelector(".sp-panel").scrollIntoView({ block: "center" }); return "ok"; })()`] }
   ],
   M6: [
     { name: "downloads", steps: [theme("dark"), nav("Downloads Offline"), waitFor(".downloads-view .empty-state-box"), toTop] },

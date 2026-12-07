@@ -12,8 +12,8 @@ Port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium emb
 - **Player**: fila, letras, mini player, equalizador (Web Audio), visualizador de espectro, atalhos de teclado, controles de mídia do Windows (SMTC), bandeja e barra de tarefas.
 - **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
 - **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
-- **Privacidade**: bloqueio por PIN (Argon2id), token de sincronização selado pelo PIN, logs com segredos redigidos, CSP restrita, capabilities mínimas.
-- **Migração**: importa sessão, PIN, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
+- **Privacidade**: logs com segredos redigidos, CSP restrita, capabilities mínimas.
+- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
 
 ## Requisitos
 
@@ -56,7 +56,7 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 ```
 crates/
 ├── yimusic-types    contrato backend ↔ UI (nativo + WASM)
-├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, PIN, Innertube, downloads, log, migração
+├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, Innertube, downloads, log, migração
 ├── yimusic-player   script da janela oculta do player (EQ/Web Audio, fim de faixa, MediaSession/SMTC)
 └── yimusic-ui       UI Dioxus; public/ é copiado como está (CSS, fontes)
 src-tauri/           janelas, comandos, protocolo yimusic-media, bandeja/barra de tarefas, capabilities, instalador
@@ -75,14 +75,14 @@ Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 | testes | `YIMUSIC_DATA_DIR` (só honrado no debug) | `<YIMUSIC_DATA_DIR>\local` |
 
 Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI no release), `session.json` (fila e posição; cifrado no release),
-`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (PIN), `downloads\` (mesmo layout do app atual),
+`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app atual),
 `logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
 
 ## Migração do app 1.2.5
 
 Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\YiMusic`:
 
-- sessão (`vault.enc`) e PIN/preferências de privacidade (`security.enc`) via DPAPI → arquivos `*.rs.enc` próprios;
+- sessão (`vault.enc`) e preferências de privacidade (`security.enc`) via DPAPI → arquivos `*.rs.enc` próprios;
 - `localStorage` do Chromium (LevelDB, lido de uma cópia) → `state.json` (preferências, curtidas, histórico, tema, cota e "Baixar ao ouvir");
 - `downloads\` e `index.json` reaproveitados como estão.
 
