@@ -13,3 +13,6 @@ sbom.json
 # Documentação interna (funcionalidades, segurança, auditorias): nunca versionar
 docs/
 SECURITY.md
+
+# Perfil temporário do Chrome headless criado pelos scripts de captura
+.chrome-profile/
