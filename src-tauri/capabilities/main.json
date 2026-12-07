@@ -71,8 +71,6 @@
     "allow-desktop-notify-track",
     "allow-desktop-get-login-item",
     "allow-desktop-set-login-item",
-    "allow-window-hide-to-tray",
-    "allow-window-quit",
     "allow-sync-get-status",
     "allow-sync-set-url",
     "allow-sync-login-google",

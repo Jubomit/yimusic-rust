@@ -103,16 +103,6 @@ fn SleepTimerSetting() -> Element {
     }
 }
 
-fn close_mode(dp: &crate::desktop::Prefs) -> &'static str {
-    if dp.ask_on_close {
-        "ask"
-    } else if dp.close_to_tray {
-        "tray"
-    } else {
-        "quit"
-    }
-}
-
 #[component]
 pub fn SettingsView() -> Element {
     let mut player = use_context::<Player>();
@@ -204,29 +194,6 @@ pub fn SettingsView() -> Element {
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::MONITOR, size: 16 } "Windows" }
-                Row {
-                    title: "Ao fechar a janela",
-                    desc: "Perguntar sempre, continuar tocando na bandeja ou encerrar o YiMusic.",
-                    select {
-                        class: "st-select",
-                        "aria-label": "Ao fechar a janela",
-                        value: close_mode(&dp),
-                        onchange: move |e| match e.value().as_str() {
-                            "tray" => desktop.update(|p| {
-                                p.ask_on_close = false;
-                                p.close_to_tray = true;
-                            }),
-                            "quit" => desktop.update(|p| {
-                                p.ask_on_close = false;
-                                p.close_to_tray = false;
-                            }),
-                            _ => desktop.update(|p| p.ask_on_close = true),
-                        },
-                        option { value: "ask", selected: close_mode(&dp) == "ask", "Perguntar sempre" }
-                        option { value: "tray", selected: close_mode(&dp) == "tray", "Minimizar para a bandeja" }
-                        option { value: "quit", selected: close_mode(&dp) == "quit", "Fechar o YiMusic" }
-                    }
-                }
                 Row {
                     title: "Progresso na barra de tarefas",
                     desc: "Mostra o andamento da faixa no ícone do YiMusic na barra de tarefas.",

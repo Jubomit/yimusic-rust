@@ -27,24 +27,8 @@ struct Playback {
 
 pub struct Desktop {
     playback: Mutex<Playback>,
-    close_to_tray: AtomicBool,
-    ask_on_close: AtomicBool,
     taskbar_progress: AtomicBool,
     notifications: AtomicBool,
-    pub quitting: AtomicBool,
-    tray: AtomicBool,
-    ready: AtomicBool,
-}
-
-/// O que fazer quando a janela principal pede para fechar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClosePolicy {
-    /// Encerra o processo.
-    Quit,
-    /// Esconde a janela e mantém a reprodução.
-    Hide,
-    /// Abre o aviso e espera a escolha do usuário.
-    Ask,
 }
 
 impl Default for Desktop {
@@ -54,13 +38,8 @@ impl Default for Desktop {
                 progress: -1.0,
                 ..Playback::default()
             }),
-            close_to_tray: AtomicBool::new(false),
-            ask_on_close: AtomicBool::new(true),
             taskbar_progress: AtomicBool::new(true),
             notifications: AtomicBool::new(false),
-            quitting: AtomicBool::new(false),
-            tray: AtomicBool::new(false),
-            ready: AtomicBool::new(false),
         }
     }
 }
@@ -86,13 +65,6 @@ pub fn show_window(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-}
-
-fn quit(app: &AppHandle) {
-    app.state::<Desktop>()
-        .quitting
-        .store(true, Ordering::Relaxed);
-    app.exit(0);
 }
 
 impl Desktop {
@@ -123,13 +95,11 @@ impl Desktop {
             })
             .on_menu_event(|app, event| match event.id().as_ref() {
                 "show" => show_window(app),
-                "quit" => quit(app),
+                "quit" => app.exit(0),
                 a => send_action(app, a),
             })
             .build(app);
-        if built.is_ok() {
-            app.state::<Desktop>().tray.store(true, Ordering::Relaxed);
-        } else {
+        if built.is_err() {
             tracing::warn!("bandeja indisponível");
         }
         Self::refresh(app);
@@ -214,48 +184,6 @@ impl Desktop {
         thumbar::update(app, p.has_track && !locked, p.playing);
         d.update_progress(app, &p, locked);
     }
-
-    pub fn mark_ready(&self) {
-        self.ready.store(true, Ordering::Relaxed);
-    }
-
-    pub fn has_tray(&self) -> bool {
-        self.tray.load(Ordering::Relaxed)
-    }
-
-    pub fn close_policy(&self) -> ClosePolicy {
-        if self.quitting.load(Ordering::Relaxed)
-            || !self.ready.load(Ordering::Relaxed)
-            || !self.tray.load(Ordering::Relaxed)
-        {
-            return ClosePolicy::Quit;
-        }
-        if self.ask_on_close.load(Ordering::Relaxed) {
-            ClosePolicy::Ask
-        } else if self.close_to_tray.load(Ordering::Relaxed) {
-            ClosePolicy::Hide
-        } else {
-            ClosePolicy::Quit
-        }
-    }
-}
-
-#[tauri::command]
-pub fn window_hide_to_tray(window: WebviewWindow, d: State<'_, Desktop>) -> CmdResult<()> {
-    main_only(&window)?;
-    if !d.has_tray() {
-        return Err(AppError::new("unavailable", "Bandeja indisponível."));
-    }
-    window
-        .hide()
-        .map_err(|e| AppError::new("window", e.to_string()))
-}
-
-#[tauri::command]
-pub fn window_quit(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
-    main_only(&window)?;
-    quit(&app);
-    Ok(())
 }
 
 #[tauri::command]
@@ -303,14 +231,10 @@ pub fn desktop_prefs(
     app: AppHandle,
     window: WebviewWindow,
     d: State<'_, Desktop>,
-    close_to_tray: bool,
-    ask_on_close: bool,
     taskbar_progress: bool,
     desktop_notifications: bool,
 ) -> CmdResult<()> {
     main_only(&window)?;
-    d.close_to_tray.store(close_to_tray, Ordering::Relaxed);
-    d.ask_on_close.store(ask_on_close, Ordering::Relaxed);
     d.taskbar_progress
         .store(taskbar_progress, Ordering::Relaxed);
     d.notifications
@@ -710,45 +634,6 @@ fn login_item_from_cmd(cmd: &str, current_exe: Option<&std::path::Path>) -> Logi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn ready(tray: bool, ask: bool, to_tray: bool) -> Desktop {
-        let d = Desktop::default();
-        d.ready.store(true, Ordering::Relaxed);
-        d.tray.store(tray, Ordering::Relaxed);
-        d.ask_on_close.store(ask, Ordering::Relaxed);
-        d.close_to_tray.store(to_tray, Ordering::Relaxed);
-        d
-    }
-
-    #[test]
-    fn close_policy_waits_for_ui_and_tray() {
-        let d = Desktop::default();
-        assert_eq!(d.close_policy(), ClosePolicy::Quit);
-        d.ready.store(true, Ordering::Relaxed);
-        assert_eq!(d.close_policy(), ClosePolicy::Quit);
-    }
-
-    #[test]
-    fn close_policy_asks_by_default() {
-        assert_eq!(ready(true, true, false).close_policy(), ClosePolicy::Ask);
-        assert_eq!(ready(true, true, true).close_policy(), ClosePolicy::Ask);
-    }
-
-    #[test]
-    fn close_policy_honors_remembered_action() {
-        assert_eq!(ready(true, false, true).close_policy(), ClosePolicy::Hide);
-        assert_eq!(ready(true, false, false).close_policy(), ClosePolicy::Quit);
-    }
-
-    #[test]
-    fn closing_quits_even_before_tray_or_after_quit() {
-        let d = ready(true, true, true);
-        d.quitting.store(true, Ordering::Relaxed);
-        assert_eq!(d.close_policy(), ClosePolicy::Quit);
-        assert_eq!(ready(false, true, true).close_policy(), ClosePolicy::Quit);
-    }
-
     #[cfg(windows)]
     #[test]
     fn login_item_checks_current_exe_and_minimized_flag() {

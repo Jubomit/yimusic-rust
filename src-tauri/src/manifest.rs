@@ -67,8 +67,6 @@ pub const COMMANDS: &[&str] = &[
     "desktop_notify_track",
     "desktop_get_login_item",
     "desktop_set_login_item",
-    "window_hide_to_tray",
-    "window_quit",
     "sync_get_status",
     "sync_set_url",
     "sync_login_google",
