@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Ideias de visual — busca</title>
+<style>
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../crates/yimusic-ui/public/fonts/plus-jakarta-sans-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 600;
+  src: url("../crates/yimusic-ui/public/fonts/plus-jakarta-sans-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 700;
+  src: url("../crates/yimusic-ui/public/fonts/plus-jakarta-sans-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 800;
+  src: url("../crates/yimusic-ui/public/fonts/outfit-latin-800-normal.woff2") format("woff2");
+}
+
+:root {
+  --bg-base: #030305;
+  --border-glass: rgba(255, 255, 255, 0.08);
+  --accent-red: #ff0033;
+  --text-on-accent: #1a0005;
+  --accent-tint: rgba(255, 0, 51, 0.15);
+  --accent-border: rgba(255, 0, 51, 0.3);
+  --text-primary: #ffffff;
+  --text-secondary: #a1a1aa;
+  --text-muted: #9a9aa6;
+  --c-white: #ffffff;
+  --ov-06: rgba(255, 255, 255, 0.06);
+  --ov-08: rgba(255, 255, 255, 0.08);
+  --ov-12: rgba(255, 255, 255, 0.12);
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-full: 9999px;
+  --transition-ui: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  --font-main: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Outfit", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 40px 32px 80px;
+  background: #08080a;
+  color: var(--text-primary);
+  font-family: var(--font-main);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page-head { max-width: 900px; margin: 0 auto 32px; }
+.page-head h1 { font-family: var(--font-heading); font-weight: 800; font-size: 26px; margin: 0 0 8px; letter-spacing: -0.01em; }
+.page-head p { margin: 0 0 18px; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.switch { display: inline-flex; background: var(--ov-06); border: 1px solid var(--border-glass); border-radius: var(--radius-full); padding: 4px; gap: 4px; }
+.switch button {
+  font-family: inherit; font-size: 12px; font-weight: 600; color: var(--text-secondary);
+  background: none; border: 0; padding: 7px 16px; border-radius: var(--radius-full); cursor: pointer;
+  transition: var(--transition-ui);
+}
+.switch button[aria-pressed="true"] { background: var(--c-white); color: #000; }
+
+.cards { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+
+.card { border: 1px solid var(--border-glass); border-radius: var(--radius-md); overflow: hidden; background: #0b0b0e; }
+.card-head { padding: 16px 20px 14px; border-bottom: 1px solid var(--border-glass); background: rgba(255, 255, 255, 0.02); }
+.card-head h2 { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+.card-head h2 span { color: var(--accent-red); margin-right: 6px; }
+.card-head p { margin: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.screen { padding: 24px; background: var(--bg-base); }
+
+/* ---------- base da tela (CSS real do app) ---------- */
+.section-subtitle { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: var(--text-muted); margin-bottom: 6px; }
+.section-title { font-family: var(--font-heading); font-size: 24px; font-weight: 800; margin: 0 0 20px; }
+
+.search-suggestions-row { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
+.search-row-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--text-muted); }
+.search-tag-chip {
+  background: var(--ov-06); border: 1px solid var(--border-glass); color: var(--text-secondary);
+  font-family: inherit; font-size: 12px; padding: 4px 12px; border-radius: var(--radius-full);
+  cursor: pointer; transition: var(--transition-ui); white-space: nowrap;
+}
+.search-tag-chip:hover { background: var(--ov-12); color: var(--c-white); }
+.search-tag-chip:active { transform: scale(0.96); }
+.search-tag-chip.icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 6px 9px; background: transparent; border-color: transparent; color: var(--text-muted);
+}
+.search-tag-chip.icon:hover { background: var(--ov-08); color: var(--c-white); }
+
+.search-tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.search-tag-chip.active { background: var(--accent-tint); border-color: var(--accent-border); color: var(--c-white); }
+
+.landing-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px;
+  padding: 32px 40px; border-radius: var(--radius-md); border: 1px solid var(--border-glass);
+  background: rgba(255, 255, 255, 0.03);
+}
+.landing-card .glyph { font-size: 30px; opacity: 0.75; margin-bottom: 6px; }
+.landing-card h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.landing-card p { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); max-width: 380px; line-height: 1.5; }
+
+.top-result-card {
+  display: flex; align-items: center; gap: 16px; padding: 16px 20px; margin-bottom: 22px;
+  border: 1px solid var(--border-glass); border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.03);
+  cursor: pointer; transition: var(--transition-ui);
+}
+.top-result-card:hover { background: var(--ov-06); }
+.top-result-img { width: 64px; height: 64px; border-radius: 10px; flex: 0 0 auto; background: linear-gradient(140deg, #2b2b33, #17171d); }
+.top-result-type { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: var(--accent-red); }
+.top-result-title { font-size: 18px; font-weight: 700; margin: 3px 0; }
+.top-result-artist { font-size: 12px; color: var(--text-secondary); margin: 0; }
+.top-result-play-btn {
+  margin-left: auto; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--accent-red);
+  color: var(--text-on-accent); font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.tracks { display: flex; flex-direction: column; }
+.track-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: var(--radius-sm); }
+.track-row:hover { background: var(--ov-06); }
+.track-row .cov { width: 38px; height: 38px; border-radius: 6px; flex: 0 0 auto; background: linear-gradient(140deg, #26262d, #14141a); }
+.track-row .t { font-size: 13px; font-weight: 600; }
+.track-row .a { font-size: 12px; color: var(--text-secondary); }
+.track-row .d { margin-left: auto; font-size: 12px; color: var(--text-muted); }
+.section-h3 { font-size: 16px; font-weight: 700; margin: 0 0 10px; }
+
+/* ---------- estado ---------- */
+.rows { display: block; }
+.search-tabs, .results { display: none; }
+.landing { display: block; }
+body.results-mode .search-tabs,
+body.results-mode .results { display: block; }
+body.results-mode .landing { display: none; }
+
+/* ---------- 1. atual ---------- */
+.v-current .search-tag-chip.active { background: var(--accent-tint); border-color: var(--accent-border); }
+
+/* ---------- 2. A: hierarquia por forma ---------- */
+.v-a .search-suggestions-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.v-a .search-suggestions-row::-webkit-scrollbar { display: none; }
+.v-a .search-row-label { flex: 0 0 auto; width: 84px; }
+.v-a .populares .search-tag-chip { background: transparent; border-color: transparent; color: var(--text-muted); padding-left: 8px; padding-right: 8px; }
+.v-a .populares .search-tag-chip:hover { background: var(--ov-08); color: var(--c-white); }
+.v-a .search-tabs {
+  background: var(--ov-06); border: 1px solid var(--border-glass); border-radius: var(--radius-full);
+  padding: 4px; gap: 2px; width: fit-content; flex-wrap: nowrap; max-width: 100%; overflow-x: auto;
+}
+.v-a .search-tabs .search-tag-chip { background: none; border-color: transparent; font-size: 12.5px; padding: 6px 14px; }
+.v-a .search-tabs .search-tag-chip:hover { background: var(--ov-08); }
+.v-a .search-tabs .search-tag-chip.active { background: var(--c-white); border-color: transparent; color: #000; font-weight: 700; }
+
+/* ---------- 3. B: abas como sublinhado ---------- */
+.v-b .search-suggestions-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.v-b .search-suggestions-row::-webkit-scrollbar { display: none; }
+.v-b .search-row-label { flex: 0 0 auto; width: 84px; }
+.v-b .populares .search-tag-chip { background: transparent; border-color: transparent; color: var(--text-muted); padding-left: 8px; padding-right: 8px; }
+.v-b .populares .search-tag-chip:hover { background: var(--ov-08); color: var(--c-white); }
+.v-b .search-tabs { gap: 22px; flex-wrap: nowrap; overflow-x: auto; border-bottom: 1px solid var(--border-glass); padding-bottom: 0; }
+.v-b .search-tabs .search-tag-chip {
+  background: none; border: 0; border-radius: 0; font-size: 13px; font-weight: 600; color: var(--text-muted);
+  padding: 10px 0 12px; box-shadow: inset 0 -2px 0 transparent;
+}
+.v-b .search-tabs .search-tag-chip:hover { background: none; color: var(--c-white); }
+.v-b .search-tabs .search-tag-chip.active { background: none; color: var(--c-white); box-shadow: inset 0 -2px 0 var(--accent-red); }
+
+/* ---------- 4. C: poda por estado ---------- */
+.v-c .search-row-label { flex: 0 0 auto; width: 84px; }
+.v-c .search-suggestions-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.v-c .search-suggestions-row::-webkit-scrollbar { display: none; }
+body.results-mode .v-c .rows { display: none; }
+
+/* ---------- 5. combinado ---------- */
+.v-all .search-suggestions-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 92%, transparent); }
+.v-all .search-suggestions-row::-webkit-scrollbar { display: none; }
+.v-all .search-row-label { flex: 0 0 auto; width: 84px; }
+.v-all .populares .search-tag-chip { background: transparent; border-color: transparent; color: var(--text-muted); padding-left: 8px; padding-right: 8px; }
+.v-all .populares .search-tag-chip:hover { background: var(--ov-08); color: var(--c-white); }
+.v-all .search-tabs { gap: 22px; flex-wrap: nowrap; overflow-x: auto; border-bottom: 1px solid var(--border-glass); }
+.v-all .search-tabs .search-tag-chip {
+  background: none; border: 0; border-radius: 0; font-size: 13px; font-weight: 600; color: var(--text-muted);
+  padding: 10px 0 12px; box-shadow: inset 0 -2px 0 transparent;
+}
+.v-all .search-tabs .search-tag-chip:hover { background: none; color: var(--c-white); }
+.v-all .search-tabs .search-tag-chip.active { background: none; color: var(--c-white); box-shadow: inset 0 -2px 0 var(--accent-red); }
+body.results-mode .v-all .rows { display: none; }
+
+.note { margin: 14px 20px 0; padding: 0 0 16px; font-size: 12px; color: var(--text-muted); line-height: 1.55; }
+.note b { color: var(--text-secondary); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div class="page-head">
+  <h1>Busca — ideias de visual</h1>
+  <p>
+    Cores, fontes e medidas iguais às do app (tokens.css, views.css). Passe o mouse nos chips para ver hover e ativo.
+    Alterne o estado para comparar o comportamento com e sem termo digitado.
+  </p>
+  <div class="switch" role="group" aria-label="Estado da busca">
+    <button id="btn-empty" aria-pressed="true">Termo vazio</button>
+    <button id="btn-results" aria-pressed="false">Com resultado</button>
+  </div>
+</div>
+
+<div class="cards" id="cards"></div>
+
+<script>
+const RECENTES = ["daft punk get lucky", "Circe – Zak Azoury", "I'm lost", "ragnarok takeru", "ragnarok", "ra"];
+const POPULARES = ["Top Brasil", "Lo-Fi", "Rock clássico", "Sertanejo", "Pop", "Hip-Hop"];
+const TABS = ["Tudo", "Músicas", "Vídeos", "Álbuns", "Artistas", "Playlists"];
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+function rows() {
+  return `
+    <div class="rows">
+      <div class="search-suggestions-row recentes">
+        <span class="search-row-label">RECENTES:</span>
+        ${RECENTES.map((r) => `<button class="search-tag-chip">${esc(r)}</button>`).join("")}
+        <button class="search-tag-chip icon" aria-label="Limpar buscas recentes" title="Limpar buscas recentes">&#x2715;</button>
+      </div>
+      <div class="search-suggestions-row populares">
+        <span class="search-row-label">POPULARES:</span>
+        ${POPULARES.map((r) => `<button class="search-tag-chip">${esc(r)}</button>`).join("")}
+      </div>
+    </div>`;
+}
+
+function tabs() {
+  return `
+    <div class="search-tabs">
+      ${TABS.map((t, i) => `<button class="search-tag-chip${i === 0 ? " active" : ""}">${esc(t)}</button>`).join("")}
+    </div>`;
+}
+
+function landing() {
+  return `
+    <div class="landing">
+      <div class="landing-card">
+        <div class="glyph">&#9835;</div>
+        <h3>Busca no YouTube Music</h3>
+        <p>Digite o nome de uma música, artista, álbum ou gênero para ouvir instantaneamente.</p>
+      </div>
+    </div>`;
+}
+
+function results() {
+  const tracks = [
+    ["Get Lucky", "Daft Punk, Pharrell Williams", "6:09"],
+    ["Instant Crush", "Daft Punk, Julian Casablancas", "5:37"],
+    ["Lose Yourself to Dance", "Daft Punk, Pharrell Williams", "5:53"],
+  ];
+  return `
+    <div class="results">
+      <div class="top-result-card">
+        <div class="top-result-img"></div>
+        <div class="top-result-info">
+          <span class="top-result-type">MÚSICA</span>
+          <div class="top-result-title">Get Lucky (feat. Pharrell Williams)</div>
+          <p class="top-result-artist">Daft Punk • Random Access Memories</p>
+        </div>
+        <button class="top-result-play-btn" aria-label="Tocar">&#9654;</button>
+      </div>
+      <h3 class="section-h3">Músicas (3)</h3>
+      <div class="tracks">
+        ${tracks
+          .map(
+            ([t, a, d]) => `
+          <div class="track-row">
+            <div class="cov"></div>
+            <div>
+              <div class="t">${esc(t)}</div>
+              <div class="a">${esc(a)}</div>
+            </div>
+            <div class="d">${d}</div>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+}
+
+const VARIANTS = [
+  {
+    cls: "v-current",
+    tag: "1",
+    title: "Atual",
+    desc: "Três fileiras com o mesmo chip. Ativo em marrom-vinho. Com resultado, as duas fileiras continuam ocupando o topo.",
+    note: "<b>Reprodução do estado atual:</b> recentes, populares e abas disputam a mesma aparência; o <code>flex-wrap</code> deixa o bloco em duas linhas com o rótulo centralizado entre elas.",
+  },
+  {
+    cls: "v-a",
+    tag: "A",
+    title: "Hierarquia por forma — chips distintos",
+    desc: "Recentes: chip preenchido, uma linha, scroll. Populares: chip fantasma. Abas: trilho segmentado com ativo branco.",
+    note: "<b>A:</b> ganho com mudança pequena de CSS. O branco no ativo troca o vinho sujo por contraste real, e o trilho separa navegação de tag.",
+  },
+  {
+    cls: "v-b",
+    tag: "B",
+    title: "Abas como sublinhado",
+    desc: "Tipo de resultado vira navegação de texto com sublinhado vermelho. Zero conflito com os chips.",
+    note: "<b>B:</b> combina melhor com o resto do app (títulos Outfit, vermelho como único acento), mas fica menos evidente como filtro clicável.",
+  },
+  {
+    cls: "v-c",
+    tag: "C",
+    title: "Poda por estado",
+    desc: "Com termo digitado, as duas fileiras de chip somem. Só abas + resultado.",
+    note: "<b>C:</b> maior ganho de hierarquia. Compare o topo deste card com o card 1 no botão “Com resultado”.",
+  },
+  {
+    cls: "v-all",
+    tag: "A+B+C",
+    title: "Combinado",
+    desc: "Chips distintos + abas sublinhadas + poda por estado. Layout final proposto.",
+    note: "<b>Combinado:</b> cabe em views.css + um <code>if</code> em search.rs. Nada de markup novo além do rótulo de “limpar”.",
+  },
+];
+
+const cards = document.getElementById("cards");
+cards.innerHTML = VARIANTS.map(
+  (v) => `
+  <section class="card ${v.cls}">
+    <div class="card-head">
+      <h2><span>${v.tag}</span>${v.title}</h2>
+      <p>${v.desc}</p>
+    </div>
+    <div class="screen">
+      <div class="section-header">
+        <span class="section-subtitle">RESULTADOS DE PESQUISA</span>
+        <h1 class="section-title">Explorar Pesquisa</h1>
+      </div>
+      ${rows()}
+      ${tabs()}
+      ${landing()}
+      ${results()}
+    </div>
+    <p class="note">${v.note}</p>
+  </section>`
+).join("");
+
+const btnEmpty = document.getElementById("btn-empty");
+const btnResults = document.getElementById("btn-results");
+function setState(state) {
+  const on = state === "results";
+  document.body.classList.toggle("results-mode", on);
+  btnResults.setAttribute("aria-pressed", String(on));
+  btnEmpty.setAttribute("aria-pressed", String(!on));
+  const title = document.querySelectorAll(".section-title");
+  title.forEach((el) => {
+    el.textContent = on ? 'Resultados para "get lucky"' : "Explorar Pesquisa";
+  });
+  const subtitle = document.querySelectorAll(".section-subtitle");
+  subtitle.forEach((el) => (el.style.display = on ? "none" : "block"));
+}
+btnEmpty.addEventListener("click", () => setState("empty"));
+btnResults.addEventListener("click", () => setState("results"));
+</script>
+</body>
+</html>
