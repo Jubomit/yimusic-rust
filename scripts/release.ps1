@@ -1,5 +1,6 @@
 ﻿# Release: gate completo + auditoria + instalador NSIS + artefatos como os do app atual.
-# Saída em release\: o instalador, sbom.json, sbom-ui.json (CycloneDX) e SHA512SUMS.txt.
+# Saída em release\ (publicada): o instalador e SHA512SUMS.txt.
+# Saída em target\sbom\ (auditoria, não publicada): sbom.json e sbom-ui.json (CycloneDX).
 # Requer versões exatas: dioxus-cli 0.7.10, tauri-cli 2.12.6, cargo-audit 0.23.0,
 # cargo-deny 0.22.1 e cargo-cyclonedx 0.5.10 (todas com --locked).
 $ErrorActionPreference = "Stop"
@@ -34,7 +35,8 @@ $frontendDist = [System.IO.Path]::GetFullPath((Join-Path "src-tauri" $frontendDi
 Invoke-Step "segredos na UI" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Payload $frontendDist }
 
 $out = "release"
-New-Item -ItemType Directory -Force $out | Out-Null
+$sbomOut = "target\sbom"
+New-Item -ItemType Directory -Force $out, $sbomOut | Out-Null
 $setup = Get-ChildItem "target\release\bundle\nsis\*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Copy-Item $setup.FullName $out -Force
 Invoke-Step "segredos no instalador" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Installer $setup.FullName }
@@ -42,20 +44,18 @@ Invoke-Step "segredos no instalador" { powershell -NoProfile -File scripts\secur
 # src-tauri não inclui dependências da UI, que não é membro daquele pacote.
 Invoke-Step "SBOM" { cargo cyclonedx --format json --override-filename sbom --manifest-path src-tauri\Cargo.toml }
 Invoke-Step "SBOM (UI)" { cargo cyclonedx --format json --override-filename sbom-ui --manifest-path crates\yimusic-ui\Cargo.toml --target all }
-Move-Item "src-tauri\sbom.json" (Join-Path $out "sbom.json") -Force
-Move-Item "crates\yimusic-ui\sbom-ui.json" (Join-Path $out "sbom-ui.json") -Force
+Move-Item "src-tauri\sbom.json" (Join-Path $sbomOut "sbom.json") -Force
+Move-Item "crates\yimusic-ui\sbom-ui.json" (Join-Path $sbomOut "sbom-ui.json") -Force
 # O cargo-cyclonedx gera um SBOM por membro do workspace; só os dois acima
-# são publicados. Remove os auxiliares para não sujar o checkout.
+# são guardados. Remove os auxiliares para não sujar o checkout.
 Get-ChildItem "crates", "src-tauri" -Recurse -File -Include sbom.json, sbom-ui.json |
     Remove-Item -Force
-$uiSbom = Get-Content (Join-Path $out "sbom-ui.json") -Raw | ConvertFrom-Json
+$uiSbom = Get-Content (Join-Path $sbomOut "sbom-ui.json") -Raw | ConvertFrom-Json
 $uiNames = @($uiSbom.components | ForEach-Object { $_.name })
 if (-not ($uiNames -contains "dioxus" -or $uiNames -contains "web-sys")) {
     throw "SBOM da UI não contém dioxus/web-sys"
 }
-$sums = @($setup, (Get-Item (Join-Path $out "sbom.json")), (Get-Item (Join-Path $out "sbom-ui.json"))) | ForEach-Object {
-    "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA512).Hash.ToLower(), $_.Name
-}
+$sums = "{0}  {1}" -f (Get-FileHash $setup.FullName -Algorithm SHA512).Hash.ToLower(), $setup.Name
 $sums | Set-Content -Encoding ascii (Join-Path $out "SHA512SUMS.txt")
-Write-Host "Release em $out"
+Write-Host "Release em $out (SBOM em $sbomOut)"
 Get-ChildItem $out | Format-Table Name, Length
