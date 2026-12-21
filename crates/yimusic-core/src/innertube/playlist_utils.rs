@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 use yimusic_types::Track;
@@ -181,6 +181,60 @@ pub fn interpret_edit_response(data: Option<&Value>) -> EditResult {
         _ if data.is_none() => EditResult::Failed,
         _ => EditResult::Unknown,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddedVideo {
+    pub set_video_id: String,
+    pub video_id: String,
+}
+
+pub fn added_video_from_response(data: &Value) -> Option<AddedVideo> {
+    data.get("playlistEditResults")?
+        .as_array()?
+        .iter()
+        .find_map(|r| {
+            let added = r.get("playlistEditVideoAddedResultData")?;
+            let set_video_id = added.get("setVideoId")?.as_str()?;
+            let video_id = added.get("videoId")?.as_str()?;
+            (is_set_video_id(set_video_id) && is_video_id(video_id)).then(|| AddedVideo {
+                set_video_id: set_video_id.to_owned(),
+                video_id: video_id.to_owned(),
+            })
+        })
+}
+
+pub fn all_set_ids(tracks: &[Track]) -> HashSet<String> {
+    tracks
+        .iter()
+        .flat_map(|t| t.set_video_ids.iter().cloned())
+        .collect()
+}
+
+pub fn find_new_set<'a>(
+    tracks: &'a [Track],
+    video_id: &str,
+    versions: &[String],
+    before_sets: &HashSet<String>,
+) -> Option<(&'a Track, String)> {
+    tracks
+        .iter()
+        .filter(|t| t.id == video_id || versions.contains(&t.id))
+        .find_map(|t| {
+            t.set_video_ids
+                .iter()
+                .find(|set| !before_sets.contains(*set))
+                .map(|set| (t, set.clone()))
+        })
+}
+
+pub fn find_set<'a>(tracks: &'a [Track], expected_set: &str) -> Option<(&'a Track, String)> {
+    tracks.iter().find_map(|t| {
+        t.set_video_ids
+            .iter()
+            .find(|set| set.as_str() == expected_set)
+            .map(|set| (t, set.clone()))
+    })
 }
 
 pub fn set_video_id_from_add_response(data: &Value, video_id: &str) -> Option<String> {
@@ -440,6 +494,62 @@ mod tests {
         );
         let bad = json!({ "playlistEditResults": [{ "playlistEditVideoAddedResultData": { "videoId": A, "setVideoId": "a b" } }] });
         assert_eq!(set_video_id_from_add_response(&bad, A), None);
+    }
+
+    #[test]
+    fn add_response_accepts_listed_counterpart() {
+        let data = json!({ "status": "STATUS_SUCCEEDED", "playlistEditResults": [
+            { "playlistEditVideoAddedResultData": { "videoId": B, "setVideoId": "AAA111" } }
+        ]});
+        assert_eq!(
+            added_video_from_response(&data),
+            Some(AddedVideo {
+                set_video_id: "AAA111".into(),
+                video_id: B.into(),
+            })
+        );
+        let bad = json!({ "playlistEditResults": [
+            { "playlistEditVideoAddedResultData": { "videoId": "../x", "setVideoId": "AAA111" } }
+        ]});
+        assert_eq!(added_video_from_response(&bad), None);
+    }
+
+    #[test]
+    fn new_set_confirmation_ignores_preexisting_counterpart() {
+        let mut tracks = vec![
+            Track {
+                id: A.into(),
+                set_video_ids: vec!["OLD_A".into()],
+                ..Track::default()
+            },
+            Track {
+                id: B.into(),
+                set_video_ids: vec!["OLD_B".into()],
+                ..Track::default()
+            },
+        ];
+        let before = all_set_ids(&tracks);
+        let versions = vec![B.to_owned()];
+        assert!(find_new_set(&tracks, A, &versions, &before).is_none());
+
+        tracks[1].set_video_ids.push("NEW_B".into());
+        let (track, set) = find_new_set(&tracks, A, &versions, &before).unwrap();
+        assert_eq!(track.id, B);
+        assert_eq!(set, "NEW_B");
+        assert_eq!(before.len(), 2);
+    }
+
+    #[test]
+    fn expected_set_reports_actual_listed_counterpart() {
+        let tracks = vec![Track {
+            id: A.into(),
+            set_video_ids: vec!["OLD".into(), "NEW".into()],
+            ..Track::default()
+        }];
+        let (track, set) = find_set(&tracks, "NEW").unwrap();
+        assert_eq!(track.id, A);
+        assert_eq!(set, "NEW");
+        assert!(find_set(&tracks, "MISSING").is_none());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use yimusic_types::{
-    Account, AccountStatus, AppError, HomeData, LibraryData, PlaylistData, SearchResult,
+    Account, AccountStatus, AppError, HomeData, LibraryData, PlaylistData, SearchResult, Track,
 };
 use zeroize::Zeroizing;
 
@@ -72,11 +72,21 @@ pub(crate) struct PageCache {
     playlists: Arc<Mutex<HashMap<String, PageSlot<PlaylistData>>>>,
     locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     epoch: Arc<AtomicU64>,
+    playlist_epochs: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 impl PageCache {
     fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::Acquire)
+    }
+
+    fn playlist_epoch(&self, pid: &str) -> u64 {
+        self.playlist_epochs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(pid)
+            .copied()
+            .unwrap_or(0)
     }
 
     fn lock_for(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -89,6 +99,10 @@ impl PageCache {
 
     fn clear(&self) {
         self.epoch.fetch_add(1, Ordering::AcqRel);
+        self.playlist_epochs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         *self.home.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.library.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.playlists
@@ -98,6 +112,14 @@ impl PageCache {
     }
 
     fn invalidate_playlist(&self, pid: &str) {
+        {
+            let mut epochs = self
+                .playlist_epochs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let epoch = epochs.entry(pid.to_owned()).or_default();
+            *epoch = epoch.saturating_add(1);
+        }
         let prefix = format!("{pid}|");
         self.playlists
             .lock()
@@ -164,9 +186,16 @@ impl PageCache {
             })
     }
 
-    fn set_playlist(&self, epoch: u64, key: String, value: PlaylistData) {
+    fn set_playlist(
+        &self,
+        epoch: u64,
+        playlist_epoch: u64,
+        pid: &str,
+        key: String,
+        value: PlaylistData,
+    ) {
         let mut cache = self.playlists.lock().unwrap_or_else(|e| e.into_inner());
-        if epoch != self.epoch() {
+        if epoch != self.epoch() || playlist_epoch != self.playlist_epoch(pid) {
             return;
         }
         if cache.len() > PAGE_LOCKS_MAX {
@@ -189,6 +218,7 @@ pub(crate) struct Inner {
     pub(crate) revoked: bool,
     pub(crate) search_cache: VecDeque<(String, Instant, SearchResult)>,
     pub(crate) members: VecDeque<(String, Instant, Vec<yimusic_types::Track>)>,
+    pub(crate) added: HashMap<String, Vec<(Track, Instant)>>,
     pub(crate) removed: HashMap<String, HashMap<String, Instant>>,
     pub(crate) lyrics_cache: VecDeque<(String, yimusic_types::LyricsData)>,
     /// SYN-12: contagens alimentadas pelas páginas já carregadas; o status não
@@ -267,6 +297,7 @@ impl Ytm {
                 revoked: false,
                 search_cache: VecDeque::new(),
                 members: VecDeque::new(),
+                added: HashMap::new(),
                 removed: HashMap::new(),
                 lyrics_cache: VecDeque::new(),
                 synced_playlists: None,
@@ -294,6 +325,7 @@ impl Ytm {
         inner.revoked = false;
         inner.search_cache.clear();
         inner.members.clear();
+        inner.added.clear();
         inner.removed.clear();
         inner.lyrics_cache.clear();
         inner.synced_playlists = None;
@@ -660,7 +692,7 @@ impl Ytm {
         Ok(data)
     }
 
-    pub(crate) fn invalidate_playlist_page(&self, pid: &str) {
+    pub fn invalidate_playlist_page(&self, pid: &str) {
         self.pages.invalidate_playlist(pid);
     }
 
@@ -684,6 +716,7 @@ impl Ytm {
             if slot.at.elapsed() < PAGE_TTL * 10 {
                 let cache = self.pages.clone();
                 let epoch = cache.epoch();
+                let playlist_epoch = cache.playlist_epoch(pid);
                 let client = Arc::new(Client::new(self.session_cookie(), None)?);
                 let hidden = hidden.clone();
                 let task_key = key.clone();
@@ -698,7 +731,7 @@ impl Ytm {
                         return;
                     }
                     if let Ok(data) = pages::playlist(&client, &task_pid, &hidden).await {
-                        cache.set_playlist(epoch, task_key, data);
+                        cache.set_playlist(epoch, playlist_epoch, &task_pid, task_key, data);
                     }
                 });
                 return Ok(slot.value);
@@ -712,8 +745,10 @@ impl Ytm {
             }
         }
         let epoch = self.pages.epoch();
+        let playlist_epoch = self.pages.playlist_epoch(pid);
         let data = pages::playlist(client, pid, hidden).await?;
-        self.pages.set_playlist(epoch, key, data.clone());
+        self.pages
+            .set_playlist(epoch, playlist_epoch, pid, key, data.clone());
         Ok(data)
     }
 
@@ -971,6 +1006,70 @@ mod tests {
         assert!(cache.home().is_none());
         cache.set_home(epoch, HomeData::default());
         assert!(cache.home().is_none());
+    }
+
+    #[test]
+    fn page_cache_discards_stale_playlist_invalidation() {
+        let cache = PageCache::default();
+        let epoch = cache.epoch();
+        let pl1_epoch = cache.playlist_epoch("PL1");
+        let pl2_epoch = cache.playlist_epoch("PL2");
+        cache.invalidate_playlist("PL1");
+
+        cache.set_playlist(
+            epoch,
+            pl1_epoch,
+            "PL1",
+            "PL1|".into(),
+            PlaylistData::default(),
+        );
+        assert!(cache.playlist("PL1|").is_none());
+
+        let current = cache.playlist_epoch("PL1");
+        cache.set_playlist(
+            epoch,
+            current,
+            "PL1",
+            "PL1|".into(),
+            PlaylistData::default(),
+        );
+        cache.set_playlist(
+            epoch,
+            pl2_epoch,
+            "PL2",
+            "PL2|".into(),
+            PlaylistData::default(),
+        );
+        assert!(cache.playlist("PL1|").is_some());
+        assert!(cache.playlist("PL2|").is_some());
+    }
+
+    #[test]
+    fn global_clear_beats_current_playlist_epoch() {
+        let cache = PageCache::default();
+        let epoch = cache.epoch();
+        let playlist_epoch = cache.playlist_epoch("PL1");
+        cache.clear();
+        cache.set_playlist(
+            epoch,
+            playlist_epoch,
+            "PL1",
+            "PL1|".into(),
+            PlaylistData::default(),
+        );
+        assert!(cache.playlist("PL1|").is_none());
+    }
+
+    #[test]
+    fn session_change_clears_pending_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let mut inner = ytm.lock();
+        inner
+            .added
+            .insert("PL1".into(), vec![(Track::default(), Instant::now())]);
+        ytm.bump_session_locked(&mut inner);
+        assert!(inner.added.is_empty());
     }
 
     #[test]

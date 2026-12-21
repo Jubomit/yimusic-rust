@@ -18,6 +18,7 @@ use crate::userdata::UserData;
 const SONGS_ID: &str = "artist-songs";
 
 fn go_back(mut nav: Nav) {
+    nav.playlist_highlight.set(None);
     let back = nav.artist_return.peek().clone();
     let tab = match back {
         Some((Tab::PlaylistDetail, Some(pl))) => {
