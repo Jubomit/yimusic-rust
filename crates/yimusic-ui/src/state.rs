@@ -1,3 +1,4 @@
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use yimusic_types::{ArtistRef, PlaylistCard, Track};
 
@@ -40,20 +41,42 @@ pub struct Nav {
     pub sidebar_collapsed: Signal<bool>,
     pub show_shortcuts: Signal<bool>,
     pub playlist: Signal<Option<PlaylistCard>>,
+    pub playlist_highlight: Signal<Option<String>>,
     pub artist: Signal<Option<ArtistRef>>,
     pub artist_return: Signal<Option<(Tab, Option<PlaylistCard>)>>,
 }
 
 impl Nav {
     pub fn open_playlist(mut self, pl: PlaylistCard) {
+        self.playlist_highlight.set(None);
         self.playlist.set(Some(pl));
         self.tab.set(Tab::PlaylistDetail);
+    }
+
+    pub fn open_playlist_highlight(mut self, pl: PlaylistCard, set_video_id: String) {
+        let playlist_id = pl.id.clone();
+        self.open_playlist(pl);
+        if set_video_id.is_empty() {
+            return;
+        }
+        self.playlist_highlight.set(Some(set_video_id.clone()));
+        spawn_forever(async move {
+            crate::dom::sleep_ms(2_000).await;
+            let current_playlist = self.playlist.read().as_ref().map(|p| p.id.clone());
+            let current = self.playlist_highlight.read().clone();
+            if current_playlist.as_deref() == Some(playlist_id.as_str())
+                && current.as_deref() == Some(set_video_id.as_str())
+            {
+                self.playlist_highlight.set(None);
+            }
+        });
     }
 
     pub fn open_artist(mut self, artist: &ArtistRef) {
         if artist.id.is_empty() {
             return;
         }
+        self.playlist_highlight.set(None);
         let tab = *self.tab.peek();
         if tab != Tab::ArtistDetail {
             let pl = self.playlist.peek().clone();

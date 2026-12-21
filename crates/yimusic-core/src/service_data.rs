@@ -1,14 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use yimusic_types::{
-    AppError, ArtistData, HomeData, LibraryData, LyricsData, PlaylistData, RelatedData, Track,
+    AddOutcome, AppError, ArtistData, ExistingTrack, HomeData, LibraryData, LyricsData,
+    PlaylistData, RelatedData, Track, PLAYLIST_PENDING_TTL_MS,
 };
 
 use crate::innertube::playlist_utils::{
-    build_move_before, build_remove, copies_to_remove, find_duplicate,
-    set_video_id_from_add_response, Duplicate, EditResult,
+    added_video_from_response, all_set_ids, build_move_before, build_remove, copies_to_remove,
+    find_duplicate, find_new_set, find_set, set_video_id_from_add_response, AddedVideo, Duplicate,
+    EditResult,
 };
 use crate::innertube::{account, edit, next, pages, Client, InnertubeError};
 use crate::lyrics::{plain_lines, LrclibError};
@@ -16,6 +18,7 @@ use crate::service::Ytm;
 
 const MEMBERS_TTL: Duration = Duration::from_secs(60);
 const MEMBERS_MAX: usize = 20;
+const ADDED_TTL: Duration = Duration::from_millis(PLAYLIST_PENDING_TTL_MS);
 const REMOVED_TTL: Duration = Duration::from_secs(120);
 const LYRICS_CACHE_MAX: usize = 200;
 
@@ -42,6 +45,52 @@ fn msg(code: &str, message: &str) -> AppError {
     AppError::new(code, message)
 }
 
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
+}
+
+fn sanitize_input_track(raw: Option<&Track>, video_id: &str) -> Track {
+    let fallback = || Track {
+        id: video_id.to_owned(),
+        ..Track::default()
+    };
+    let Some(raw) = raw.filter(|t| t.id == video_id) else {
+        return fallback();
+    };
+    let Ok(value) = serde_json::to_value(raw) else {
+        return fallback();
+    };
+    let Some(track) = crate::downloads::sanitize_track(&value) else {
+        return fallback();
+    };
+    Track {
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        artists: track.artists,
+        kind: crate::service::clean_text(&raw.kind, 40),
+        album: track.album,
+        duration: track.duration as f64,
+        cover: track.cover,
+        color: track.color,
+        secondary_color: track.secondary_color,
+        ..Track::default()
+    }
+}
+
+fn new_added_video(data: &serde_json::Value, before: Option<&PlaylistData>) -> Option<AddedVideo> {
+    added_video_from_response(data).filter(|added| {
+        before.is_none_or(|p| {
+            !p.tracks
+                .iter()
+                .any(|t| t.set_video_ids.contains(&added.set_video_id))
+        })
+    })
+}
+
 /// SYN-13: só pula a leitura da playlist quando o `setVideoId` veio da UI e
 /// existe cache **não vazio** de membros; cache vazio/expirado lê e valida.
 fn needs_playlist_read(set_video_id: Option<&str>, cached_members: Option<&[Track]>) -> bool {
@@ -66,11 +115,16 @@ fn duplicate_error(dup: &Duplicate) -> AppError {
         Duplicate::Version(t) => (t, true),
     };
     let message = if version {
-        if track.title.is_empty() {
+        let kind = match track.kind.as_str() {
+            "video" => "videoclipe",
+            "song" => "música",
+            _ => "",
+        };
+        if track.title.is_empty() || kind.is_empty() {
             "Outra versão desta música já está nesta playlist.".to_owned()
         } else {
             format!(
-                "Outra versão desta música (\"{}\") já está nesta playlist.",
+                "A versão de {kind} desta faixa (\"{}\") já está nesta playlist.",
                 track.title
             )
         }
@@ -83,6 +137,11 @@ fn duplicate_error(dup: &Duplicate) -> AppError {
         duplicate: true,
         version,
         existing_title: track.title.clone(),
+        existing_track: Some(Box::new(ExistingTrack {
+            set_video_id: track.set_video_ids.last().cloned().unwrap_or_default(),
+            video_id: track.id.clone(),
+            cover: track.cover.clone(),
+        })),
         ..AppError::default()
     }
 }
@@ -119,6 +178,13 @@ impl Ytm {
 
     fn mark_removed(&self, pid: &str, set_ids: &[String]) {
         let mut inner = self.lock();
+        if let Some(pending) = inner.added.get_mut(pid) {
+            pending
+                .retain(|(track, _)| !track.set_video_ids.iter().any(|set| set_ids.contains(set)));
+        }
+        if inner.added.get(pid).is_some_and(Vec::is_empty) {
+            inner.added.remove(pid);
+        }
         let map = inner.removed.entry(pid.to_owned()).or_default();
         map.retain(|_, at| at.elapsed() <= REMOVED_TTL);
         for s in set_ids {
@@ -151,18 +217,89 @@ impl Ytm {
         }
     }
 
-    fn remember_added(&self, pid: &str, video_id: &str) {
-        self.invalidate_playlist_page(pid);
-        let mut inner = self.lock();
-        if let Some((_, _, tracks)) = inner.members.iter_mut().find(|(p, _, _)| p == pid) {
-            if !tracks.iter().any(|t| t.id == video_id) {
-                tracks.push(Track {
-                    id: video_id.to_owned(),
-                    copies: Some(1),
-                    ..Track::default()
-                });
+    fn remember_added(
+        &self,
+        pid: &str,
+        requested_video_id: &str,
+        added: &AddedVideo,
+        mut track: Track,
+    ) -> AddOutcome {
+        track.id = added.video_id.clone();
+        track.set_video_ids = vec![added.set_video_id.clone()];
+        track.copies = Some(1);
+        track.added_at = Some(now_ms());
+        self.forget_members(pid);
+        {
+            let mut inner = self.lock();
+            inner.added.retain(|_, entries| {
+                entries.retain(|(_, at)| at.elapsed() <= ADDED_TTL);
+                !entries.is_empty()
+            });
+            let entries = inner.added.entry(pid.to_owned()).or_default();
+            if let Some((current, at)) = entries
+                .iter_mut()
+                .find(|(t, _)| t.set_video_ids.iter().any(|s| s == &added.set_video_id))
+            {
+                *current = track.clone();
+                *at = Instant::now();
+            } else {
+                entries.push((track.clone(), Instant::now()));
             }
         }
+        let listed_as =
+            (track.id != requested_video_id && !track.title.is_empty()).then(|| track.clone());
+        AddOutcome {
+            set_video_id: added.set_video_id.clone(),
+            listed_video_id: track.id.clone(),
+            listed_as,
+        }
+    }
+
+    fn apply_pending_added(&self, pid: &str, tracks: &mut Vec<Track>, include_blank: bool) -> u32 {
+        let mut inner = self.lock();
+        let Some(pending) = inner.added.get_mut(pid) else {
+            return 0;
+        };
+        pending.retain(|(_, at)| at.elapsed() <= ADDED_TTL);
+        let mut copies: u32 = 0;
+        let mut index = 0;
+        while index < pending.len() {
+            let (track, _) = pending[index].clone();
+            let Some(set) = track.set_video_ids.first().cloned() else {
+                pending.remove(index);
+                continue;
+            };
+            if tracks
+                .iter()
+                .any(|t| t.set_video_ids.iter().any(|s| s == &set))
+            {
+                pending.remove(index);
+                continue;
+            }
+            if track.title.is_empty() && !include_blank {
+                index += 1;
+                continue;
+            }
+            if let Some(existing) = tracks.iter_mut().find(|t| t.id == track.id) {
+                existing.set_video_ids.push(set);
+                existing.copies = Some(existing.copies.unwrap_or(1).saturating_add(1));
+                copies = copies.saturating_add(1);
+            } else {
+                tracks.push(track);
+            }
+            index += 1;
+        }
+        if pending.is_empty() {
+            inner.added.remove(pid);
+        }
+        copies
+    }
+
+    pub fn with_pending_added(&self, mut data: PlaylistData) -> PlaylistData {
+        let pid = data.id.clone();
+        let copies = self.apply_pending_added(&pid, &mut data.tracks, false);
+        data.duplicates = data.duplicates.saturating_add(copies);
+        data
     }
 
     async fn lock_playlist(&self, pid: &str) -> tokio::sync::OwnedMutexGuard<()> {
@@ -212,13 +349,14 @@ impl Ytm {
         video_id: &str,
         fresh: bool,
     ) -> Option<AppError> {
-        let tracks = match self.known_members(client, pid, fresh).await {
+        let mut tracks = match self.known_members(client, pid, fresh).await {
             Ok(t) => t,
             Err(e) => {
                 tracing::warn!("leitura da playlist para checar duplicata falhou: {e}");
                 return None;
             }
         };
+        self.apply_pending_added(pid, &mut tracks, true);
         if let Some(d) = find_duplicate(&tracks, video_id, &[]) {
             return Some(duplicate_error(&d));
         }
@@ -304,27 +442,138 @@ impl Ytm {
         Ok(())
     }
 
+    async fn listed_track(
+        &self,
+        c: &Client,
+        requested_video_id: &str,
+        input: Option<&Track>,
+        before: Option<&PlaylistData>,
+        added: &AddedVideo,
+    ) -> Track {
+        let input = sanitize_input_track(input, requested_video_id);
+        let mut track = before
+            .and_then(|p| p.tracks.iter().find(|t| t.id == added.video_id).cloned())
+            .unwrap_or_else(|| {
+                if added.video_id == requested_video_id {
+                    input
+                } else {
+                    Track::default()
+                }
+            });
+        if track.id.is_empty() && added.video_id != requested_video_id {
+            if let Some(found) = next::track_from_link(c, &added.video_id).await {
+                track = found;
+            }
+        }
+        if track.id.is_empty() {
+            track.id = added.video_id.clone();
+        }
+        track
+    }
+
+    async fn confirm_added(
+        &self,
+        c: &Client,
+        pid: &str,
+        video_id: &str,
+        before: Option<&PlaylistData>,
+        expected: Option<&AddedVideo>,
+    ) -> Option<(AddedVideo, Track)> {
+        if expected.is_none() && before.is_none_or(|p| !p.complete) {
+            return None;
+        }
+        let before_sets = before.map(|p| all_set_ids(&p.tracks)).unwrap_or_default();
+        let versions = if expected.is_some() {
+            Vec::new()
+        } else {
+            next::version_ids_of(c, video_id).await
+        };
+        for attempt in 0..6 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let fresh = match pages::playlist(c, pid, &HashSet::new()).await {
+                Ok(data) => data,
+                Err(e) => {
+                    tracing::warn!("leitura para confirmar adição falhou: {e}");
+                    continue;
+                }
+            };
+            if expected.is_none() && !fresh.complete {
+                return None;
+            }
+            let found = match expected {
+                Some(expected) => find_set(&fresh.tracks, &expected.set_video_id),
+                None => find_new_set(&fresh.tracks, video_id, &versions, &before_sets),
+            };
+            if let Some((track, set_video_id)) = found {
+                let added = AddedVideo {
+                    set_video_id: set_video_id.clone(),
+                    video_id: track.id.clone(),
+                };
+                let mut listed = track.clone();
+                listed.set_video_ids = vec![set_video_id];
+                listed.copies = Some(1);
+                listed.added_at = Some(now_ms());
+                return Some((added, listed));
+            }
+        }
+        None
+    }
+
     pub async fn playlist_add(
         &self,
         playlist_id: &str,
         video_id: &str,
+        track: Option<&Track>,
         force: bool,
-    ) -> Result<(), AppError> {
+    ) -> Result<AddOutcome, AppError> {
         let pid = user_playlist_id(playlist_id).ok_or_else(AppError::invalid)?;
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
         if !force {
             if let Some(dup) = self.existing_copy(&c, &pid, video_id, false).await {
+                self.forget_members(&pid);
                 return Err(dup);
             }
         }
+        let before = match pages::playlist(&c, &pid, &HashSet::new()).await {
+            Ok(data) => Some(data),
+            Err(e) => {
+                tracing::warn!("leitura anterior à adição falhou: {e}");
+                None
+            }
+        };
         let action = add_action(video_id, force);
-        let (result, _) = edit::edit_playlist(&c, &pid, vec![action])
+        let (result, data) = edit::edit_playlist(&c, &pid, vec![action])
             .await
             .map_err(AppError::from)?;
         if result == EditResult::Ok {
-            self.remember_added(&pid, video_id);
-            return Ok(());
+            if let Some(added) = new_added_video(&data, before.as_ref()) {
+                if let Some((confirmed, listed)) = self
+                    .confirm_added(&c, &pid, video_id, before.as_ref(), Some(&added))
+                    .await
+                {
+                    return Ok(self.remember_added(&pid, video_id, &confirmed, listed));
+                }
+                let listed = self
+                    .listed_track(&c, video_id, track, before.as_ref(), &added)
+                    .await;
+                return Ok(self.remember_added(&pid, video_id, &added, listed));
+            }
+            if let Some((added, listed)) = self
+                .confirm_added(&c, &pid, video_id, before.as_ref(), None)
+                .await
+            {
+                return Ok(self.remember_added(&pid, video_id, &added, listed));
+            }
+            self.forget_members(&pid);
+            let message = if before.as_ref().is_some_and(|p| !p.complete) {
+                "A leitura da playlist é parcial; a adição pode ter sido concluída. Recarregue antes de tentar de novo."
+            } else {
+                "O YouTube aceitou o pedido, mas não foi possível confirmar a adição. Recarregue a playlist antes de tentar de novo."
+            };
+            return Err(msg("unconfirmed", message));
         }
         self.forget_members(&pid);
         if !force {
@@ -427,10 +676,7 @@ impl Ytm {
                 return Err(duplicate_error(&d));
             }
         }
-        let before: HashSet<String> = known
-            .and_then(|tracks| tracks.iter().find(|t| t.id == new_video_id))
-            .map(|t| t.set_video_ids.iter().cloned().collect())
-            .unwrap_or_default();
+        let before = known.map(all_set_ids).unwrap_or_default();
         self.forget_members(&pid);
         let add = add_action(new_video_id, force);
         let (result, data) = edit::edit_playlist(&c, &pid, vec![add])
@@ -458,16 +704,7 @@ impl Ytm {
             let fresh = pages::playlist(&c, &pid, &HashSet::new())
                 .await
                 .map_err(AppError::from)?;
-            new_set = fresh
-                .tracks
-                .iter()
-                .find(|t| t.id == new_video_id)
-                .and_then(|t| {
-                    t.set_video_ids
-                        .iter()
-                        .find(|s| !before.contains(*s))
-                        .cloned()
-                });
+            new_set = find_new_set(&fresh.tracks, new_video_id, &[], &before).map(|(_, set)| set);
         }
         let new_set = new_set.ok_or_else(|| {
             msg("error", "A nova música entrou na playlist, mas não deu para posicioná-la. Remova-a à mão se sobrar.")
@@ -750,12 +987,247 @@ mod tests {
     #[test]
     fn duplicate_messages() {
         let t = Track {
+            id: "dQw4w9WgXcQ".into(),
             title: "Bohemian Rhapsody".into(),
+            kind: "song".into(),
+            cover: "https://lh3.googleusercontent.com/cover".into(),
+            set_video_ids: vec!["SET1".into()],
             ..Track::default()
         };
         let e = duplicate_error(&Duplicate::Version(&t));
         assert!(e.duplicate && e.version && e.message.contains("Bohemian Rhapsody"));
+        assert!(e.message.contains("música"));
+        let existing = e.existing_track.as_deref().unwrap();
+        assert_eq!(existing.video_id, t.id);
+        assert_eq!(existing.set_video_id, "SET1");
+        assert_eq!(existing.cover, t.cover);
         let e = duplicate_error(&Duplicate::Exact(&t));
         assert!(e.duplicate && !e.version && e.message == "A faixa já está nesta playlist.");
+    }
+
+    #[test]
+    fn add_response_cannot_echo_a_preexisting_set() {
+        let response = |set: &str| {
+            serde_json::json!({ "playlistEditResults": [
+                { "playlistEditVideoAddedResultData": {
+                    "videoId": "BSTsnWoslP4",
+                    "setVideoId": set
+                } }
+            ]})
+        };
+        let before = PlaylistData {
+            tracks: vec![Track {
+                id: "BSTsnWoslP4".into(),
+                set_video_ids: vec!["OLD".into()],
+                ..Track::default()
+            }],
+            ..PlaylistData::default()
+        };
+        assert!(new_added_video(&response("OLD"), Some(&before)).is_none());
+        assert_eq!(
+            new_added_video(&response("NEW"), Some(&before))
+                .map(|added| added.set_video_id)
+                .as_deref(),
+            Some("NEW")
+        );
+        // A resposta explícita prova a adição mesmo se a leitura anterior falhar.
+        assert!(new_added_video(&response("OLD"), None).is_some());
+    }
+
+    #[test]
+    fn input_track_is_sanitized_and_must_match_video_id() {
+        let raw = Track {
+            id: "dQw4w9WgXcQ".into(),
+            title: "  Título\u{0}\n".into(),
+            cover: "javascript:alert(1)".into(),
+            ..Track::default()
+        };
+        let clean = sanitize_input_track(Some(&raw), "dQw4w9WgXcQ");
+        assert_eq!(clean.title, "Título");
+        assert!(clean.cover.is_empty());
+
+        let mismatched = sanitize_input_track(Some(&raw), "BSTsnWoslP4");
+        assert_eq!(mismatched.id, "BSTsnWoslP4");
+        assert!(mismatched.title.is_empty());
+    }
+
+    #[test]
+    fn outcome_reports_actual_listed_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET2".into(),
+            video_id: "BSTsnWoslP4".into(),
+        };
+        let outcome = ytm.remember_added(
+            "PL1",
+            "fJ9rUzIMcZQ",
+            &added,
+            Track {
+                id: added.video_id.clone(),
+                title: "Versão listada".into(),
+                ..Track::default()
+            },
+        );
+        assert_eq!(outcome.listed_video_id, "BSTsnWoslP4");
+        assert_eq!(
+            outcome.listed_as.map(|track| track.title).as_deref(),
+            Some("Versão listada")
+        );
+    }
+
+    #[test]
+    fn pending_add_is_presentational_and_leaves_after_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET1".into(),
+            video_id: "dQw4w9WgXcQ".into(),
+        };
+        let track = Track {
+            id: added.video_id.clone(),
+            title: "Song".into(),
+            ..Track::default()
+        };
+        let outcome = ytm.remember_added("PL1", &added.video_id, &added, track);
+        assert_eq!(outcome.set_video_id, "SET1");
+        assert!(outcome.listed_as.is_none());
+        assert!(ytm.lock().members.is_empty());
+
+        let raw = PlaylistData {
+            id: "PL1".into(),
+            complete: true,
+            ..PlaylistData::default()
+        };
+        let shown = ytm.with_pending_added(raw.clone());
+        assert_eq!(shown.tracks.len(), 1);
+        assert_eq!(shown.tracks[0].set_video_ids, vec!["SET1"]);
+        assert!(raw.tracks.is_empty());
+
+        let confirmed = PlaylistData {
+            tracks: vec![Track {
+                id: added.video_id.clone(),
+                title: "Song".into(),
+                set_video_ids: vec!["SET1".into()],
+                ..Track::default()
+            }],
+            ..raw.clone()
+        };
+        assert_eq!(ytm.with_pending_added(confirmed).tracks.len(), 1);
+        assert!(ytm.with_pending_added(raw).tracks.is_empty());
+    }
+
+    #[test]
+    fn blank_pending_is_only_used_for_duplicate_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET1".into(),
+            video_id: "dQw4w9WgXcQ".into(),
+        };
+        ytm.remember_added("PL1", &added.video_id, &added, Track::default());
+
+        let mut presentation = Vec::new();
+        ytm.apply_pending_added("PL1", &mut presentation, false);
+        assert!(presentation.is_empty());
+
+        let mut duplicates = Vec::new();
+        ytm.apply_pending_added("PL1", &mut duplicates, true);
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].id, added.video_id);
+    }
+
+    #[test]
+    fn pending_add_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET1".into(),
+            video_id: "dQw4w9WgXcQ".into(),
+        };
+        ytm.remember_added(
+            "PL1",
+            &added.video_id,
+            &added,
+            Track {
+                id: added.video_id.clone(),
+                title: "Song".into(),
+                ..Track::default()
+            },
+        );
+        {
+            let mut inner = ytm.lock();
+            inner.added.get_mut("PL1").unwrap()[0].1 =
+                Instant::now() - (ADDED_TTL + Duration::from_secs(1));
+        }
+        let shown = ytm.with_pending_added(PlaylistData {
+            id: "PL1".into(),
+            ..PlaylistData::default()
+        });
+        assert!(shown.tracks.is_empty());
+        assert!(!ytm.lock().added.contains_key("PL1"));
+    }
+
+    #[test]
+    fn removed_set_purges_pending_add() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET1".into(),
+            video_id: "dQw4w9WgXcQ".into(),
+        };
+        ytm.remember_added(
+            "PL1",
+            &added.video_id,
+            &added,
+            Track {
+                id: added.video_id.clone(),
+                title: "Song".into(),
+                ..Track::default()
+            },
+        );
+        ytm.mark_removed("PL1", &["SET1".into()]);
+
+        assert!(!ytm.lock().added.contains_key("PL1"));
+        let shown = ytm.with_pending_added(PlaylistData {
+            id: "PL1".into(),
+            ..PlaylistData::default()
+        });
+        assert!(shown.tracks.is_empty());
+    }
+
+    #[test]
+    fn pending_copy_merges_into_existing_video_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let added = AddedVideo {
+            set_video_id: "SET2".into(),
+            video_id: "dQw4w9WgXcQ".into(),
+        };
+        ytm.remember_added(
+            "PL1",
+            &added.video_id,
+            &added,
+            Track {
+                id: added.video_id.clone(),
+                title: "Song".into(),
+                ..Track::default()
+            },
+        );
+        let shown = ytm.with_pending_added(PlaylistData {
+            id: "PL1".into(),
+            tracks: vec![Track {
+                id: added.video_id.clone(),
+                title: "Song".into(),
+                copies: Some(1),
+                set_video_ids: vec!["SET1".into()],
+                ..Track::default()
+            }],
+            ..PlaylistData::default()
+        });
+        assert_eq!(shown.tracks.len(), 1);
+        assert_eq!(shown.tracks[0].copies, Some(2));
+        assert_eq!(shown.tracks[0].set_video_ids.len(), 2);
+        assert_eq!(shown.duplicates, 1);
     }
 }

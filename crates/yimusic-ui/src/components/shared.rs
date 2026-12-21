@@ -331,6 +331,13 @@ fn track_row_key(track: &Track, index: usize) -> String {
     format!("{}-{index}", track.id)
 }
 
+fn highlight_index(tracks: &[Track], set_video_id: Option<&str>) -> Option<usize> {
+    let set_video_id = set_video_id?;
+    tracks
+        .iter()
+        .position(|t| t.set_video_ids.iter().any(|set| set == set_video_id))
+}
+
 /// Marquee do título: o botão primário cobre a linha, então o hover é lido no
 /// contêiner e repassado ao título.
 fn toggle_title_marquee(e: &Event<MouseData>, on: bool) {
@@ -371,6 +378,7 @@ pub fn TrackRow(
     index: usize,
     total: usize,
     #[props(default)] row_ctx: Option<RowCtx>,
+    #[props(default)] highlighted: bool,
 ) -> Element {
     let mut player = use_context::<Player>();
     let data = use_context::<UserData>();
@@ -382,10 +390,16 @@ pub fn TrackRow(
     let (t1, t3, t4, t5) = (track.clone(), track.clone(), track.clone(), track.clone());
     let (c1, c2) = (row_ctx.clone(), row_ctx);
     let label = format!("Reproduzir {} de {}", track.title, track.artist);
+    let row_class = match (active, highlighted) {
+        (true, true) => "top-track-row is-active is-highlighted",
+        (true, false) => "top-track-row is-active",
+        (false, true) => "top-track-row is-highlighted",
+        (false, false) => "top-track-row",
+    };
     rsx! {
-        div { role: "listitem", "aria-setsize": "{total}", "aria-posinset": "{index + 1}",
+        div { id: highlighted.then(|| format!("track-row-{index}")), role: "listitem", "aria-setsize": "{total}", "aria-posinset": "{index + 1}",
             div {
-                class: if active { "top-track-row is-active" } else { "top-track-row" },
+                class: "{row_class}",
                 onmouseenter: move |e| toggle_title_marquee(&e, true),
                 onmouseleave: move |e| toggle_title_marquee(&e, false),
                 oncontextmenu: move |e| menu.open_at(&t3, &e, c1.clone()),
@@ -692,9 +706,13 @@ pub fn VirtualTrackList(
     queue: Rc<Vec<Track>>,
     #[props(default)] row_ctx: Option<RowCtx>,
 ) -> Element {
+    let nav = use_context::<Nav>();
     let total = tracks.len();
     let virtualize = total > VIRTUALIZE_THRESHOLD;
+    let highlight = nav.playlist_highlight.read().clone();
+    let highlighted_index = highlight_index(&tracks, highlight.as_deref());
     let mut range = use_signal(|| (0usize, total.min(32)));
+    let mut scroll_generation = use_signal(|| 0u64);
     let mut wrap = use_signal(|| None::<web_sys::Element>);
     let listeners = use_hook(|| Rc::new(RefCell::new(Vec::<Listener>::new())));
     let mut count = use_signal(|| total);
@@ -735,6 +753,55 @@ pub fn VirtualTrackList(
         }));
         ls.extend(Listener::window("resize", false, move |_| m2()));
     });
+    let effect_tracks = tracks.clone();
+    use_effect(move || {
+        let generation = {
+            let mut current = scroll_generation.write();
+            *current = current.saturating_add(1);
+            *current
+        };
+        let _ = count();
+        let highlight = nav.playlist_highlight.read().clone();
+        let Some(index) = highlight_index(&effect_tracks, highlight.as_deref()) else {
+            return;
+        };
+        let Some(scroller) = dom::element_by_id("main-scroll-area") else {
+            return;
+        };
+        let start = index.saturating_sub(OVERSCAN);
+        let end = (index + OVERSCAN + 1).min(total);
+        let offset = wrap()
+            .map(|el| {
+                el.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top()
+                    + f64::from(scroller.scroll_top())
+            })
+            .unwrap_or(0.0);
+        let view = match scroller.client_height() {
+            0 => 800.0,
+            h => f64::from(h),
+        };
+        let target = (offset + index as f64 * ROW_STRIDE - view / 2.0).max(0.0) as i32;
+        range.set((start, end));
+        scroller.set_scroll_top(target);
+        let mut target_range = range;
+        spawn(async move {
+            sleep_ms(80).await;
+            if *scroll_generation.peek() != generation {
+                return;
+            }
+            target_range.set((start, end));
+            if let Some(scroller) = dom::element_by_id("main-scroll-area") {
+                scroller.set_scroll_top(target);
+            }
+            sleep_ms(30).await;
+            if *scroll_generation.peek() != generation {
+                return;
+            }
+            if let Some(row) = dom::element_by_id(&format!("track-row-{index}")) {
+                dom::scroll_into_view_smooth(&row);
+            }
+        });
+    });
     use_drop(move || listeners.borrow_mut().clear());
 
     let label = format!("{total} {}", if total == 1 { "faixa" } else { "faixas" });
@@ -745,7 +812,15 @@ pub fn VirtualTrackList(
                     {
                         let key = track_row_key(t, i);
                         rsx! {
-                            TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: i, total, row_ctx: row_ctx.clone() }
+                            TrackRow {
+                                key: "{key}",
+                                track: t.clone(),
+                                queue: queue.clone(),
+                                index: i,
+                                total,
+                                row_ctx: row_ctx.clone(),
+                                highlighted: highlighted_index == Some(i)
+                            }
                         }
                     }
                 }
@@ -772,7 +847,15 @@ pub fn VirtualTrackList(
                     let at = start + i;
                     let key = track_row_key(t, at);
                     rsx! {
-                        TrackRow { key: "{key}", track: t.clone(), queue: queue.clone(), index: at, total, row_ctx: row_ctx.clone() }
+                        TrackRow {
+                            key: "{key}",
+                            track: t.clone(),
+                            queue: queue.clone(),
+                            index: at,
+                            total,
+                            row_ctx: row_ctx.clone(),
+                            highlighted: highlighted_index == Some(at)
+                        }
                     }
                 }
             }
@@ -1126,6 +1209,25 @@ mod tests {
         ] {
             assert_eq!(css_image_url(bad), "none", "{bad:?}");
         }
+    }
+
+    #[test]
+    fn highlight_uses_set_video_id() {
+        let tracks = vec![
+            Track {
+                id: "abc".into(),
+                set_video_ids: vec!["SET1".into()],
+                ..Track::default()
+            },
+            Track {
+                id: "abc".into(),
+                set_video_ids: vec!["SET2".into()],
+                ..Track::default()
+            },
+        ];
+        assert_eq!(highlight_index(&tracks, Some("SET2")), Some(1));
+        assert_eq!(highlight_index(&tracks, Some("MISSING")), None);
+        assert_eq!(highlight_index(&tracks, None), None);
     }
 
     #[test]

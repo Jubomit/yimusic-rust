@@ -5,7 +5,9 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde_json::json;
 use wasm_bindgen::JsCast;
-use yimusic_types::{AppError, LibraryData, SearchResult, Track};
+use yimusic_types::{
+    AddOutcome, AppError, LibraryData, SearchResult, Track, PLAYLIST_PENDING_TTL_MS,
+};
 
 use crate::bridge;
 use crate::cache::{self, use_ytm};
@@ -106,6 +108,13 @@ pub fn edit_error_text(e: &AppError, fallback: &str) -> String {
     }
 }
 
+fn invalidate_after_pending(pid: String) {
+    spawn_forever(async move {
+        dom::sleep_ms(PLAYLIST_PENDING_TTL_MS as i32).await;
+        cache::invalidate(&format!("playlist:{pid}"));
+    });
+}
+
 fn remove_from_playlist(track: Track, pid: String, toasts: Toasts) {
     spawn_forever(async move {
         let args = json!({ "playlistId": pid, "videoId": track.id, "setVideoId": track.set_video_ids.last() });
@@ -114,7 +123,7 @@ fn remove_from_playlist(track: Track, pid: String, toasts: Toasts) {
         match res {
             Ok(_) => {
                 let many = track.copies.is_some_and(|c| c > 1);
-                let (pid2, vid) = (pid.clone(), track.id.clone());
+                let (pid2, track2) = (pid.clone(), track.clone());
                 toasts.show_action(
                     if many {
                         "Uma cópia removida da playlist"
@@ -124,11 +133,20 @@ fn remove_from_playlist(track: Track, pid: String, toasts: Toasts) {
                     Kind::Info,
                     "Desfazer",
                     move || {
-                        let (pid, vid) = (pid2.clone(), vid.clone());
+                        let (pid, track) = (pid2.clone(), track2.clone());
                         spawn_forever(async move {
-                            let args = json!({ "playlistId": pid, "videoId": vid, "force": true });
-                            let res = bridge::invoke::<_, ()>("ytm_playlist_add", &args).await;
+                            let args = json!({
+                                "playlistId": pid.clone(),
+                                "videoId": track.id.clone(),
+                                "track": track.clone(),
+                                "force": true
+                            });
+                            let res =
+                                bridge::invoke::<_, AddOutcome>("ytm_playlist_add", &args).await;
                             cache::invalidate(&format!("playlist:{pid}"));
+                            if res.is_ok() {
+                                invalidate_after_pending(pid.clone());
+                            }
                             if let Err(e) = res {
                                 toasts.show(
                                     edit_error_text(&e, "Não foi possível adicionar de volta"),
@@ -421,13 +439,18 @@ struct Duplicate<T: Clone + PartialEq> {
     target: T,
     version: bool,
     existing_title: String,
+    existing_cover: String,
+    existing_set_video_id: String,
 }
 
 fn dup_from<T: Clone + PartialEq>(target: T, e: &AppError) -> Duplicate<T> {
+    let existing = e.existing_track.as_deref();
     Duplicate {
         target,
         version: e.version,
         existing_title: e.existing_title.clone(),
+        existing_cover: existing.map(|t| t.cover.clone()).unwrap_or_default(),
+        existing_set_video_id: existing.map(|t| t.set_video_id.clone()).unwrap_or_default(),
     }
 }
 
@@ -446,6 +469,7 @@ fn AddToPlaylistModal(track: Track) -> Element {
     let mut ctx = use_context::<TrackMenuCtx>();
     let data = use_context::<UserData>();
     let toasts = use_context::<Toasts>();
+    let nav = use_context::<Nav>();
     let mut busy = use_signal(|| None::<String>);
     let mut duplicate = use_signal(|| None::<Duplicate<yimusic_types::PlaylistCard>>);
     let mut creating = use_signal(|| false);
@@ -476,6 +500,7 @@ fn AddToPlaylistModal(track: Track) -> Element {
         .collect();
     let is_busy = busy().is_some();
     let vid = track.id.clone();
+    let add_track = track.clone();
 
     let pick = move |pl: yimusic_types::PlaylistCard, force: bool| {
         if busy.peek().is_some() {
@@ -483,29 +508,49 @@ fn AddToPlaylistModal(track: Track) -> Element {
         }
         busy.set(Some(pl.id.clone()));
         let vid = vid.clone();
+        let track = add_track.clone();
         spawn(async move {
-            let args = json!({ "playlistId": pl.id, "videoId": vid, "force": force });
-            match bridge::invoke::<_, ()>("ytm_playlist_add", &args).await {
-                Ok(()) => {
+            let args = json!({
+                "playlistId": pl.id.clone(),
+                "videoId": vid.clone(),
+                "track": track.clone(),
+                "force": force
+            });
+            match bridge::invoke::<_, AddOutcome>("ytm_playlist_add", &args).await {
+                Ok(outcome) => {
                     cache::invalidate(&format!("playlist:{}", pl.id));
                     // IDEIAS-A5: contagem e ordem da biblioteca/sidebar mudaram.
                     cache::invalidate("library");
-                    toasts.show(format!("Adicionada a \"{}\"", pl.title), Kind::Success);
+                    invalidate_after_pending(pl.id.clone());
+                    let AddOutcome {
+                        listed_video_id,
+                        listed_as,
+                        ..
+                    } = outcome;
+                    let message = if let Some(listed) = listed_as {
+                        format!("Adicionada a \"{}\" como \"{}\"", pl.title, listed.title)
+                    } else if listed_video_id != vid {
+                        format!("Adicionada a \"{}\" como outra versão", pl.title)
+                    } else {
+                        format!("Adicionada a \"{}\"", pl.title)
+                    };
+                    toasts.show(message, Kind::Success);
                     busy.set(None);
                     ctx.add_to.set(None);
                 }
                 Err(e) => {
                     busy.set(None);
+                    cache::invalidate(&format!("playlist:{}", pl.id));
                     if e.duplicate {
                         duplicate.set(Some(dup_from(pl, &e)));
                     } else {
-                        toasts.show(
-                            edit_error_text(
-                                &e,
-                                &format!("Não foi possível adicionar a \"{}\"", pl.title),
-                            ),
-                            Kind::Error,
-                        );
+                        let fallback = format!("Não foi possível adicionar a \"{}\"", pl.title);
+                        let message = if e.code == "unconfirmed" && !e.message.is_empty() {
+                            e.message.clone()
+                        } else {
+                            edit_error_text(&e, &fallback)
+                        };
+                        toasts.show(message, Kind::Error);
                     }
                 }
             }
@@ -570,9 +615,21 @@ fn AddToPlaylistModal(track: Track) -> Element {
                 }
                 if let Some(dup) = duplicate() {
                     div { class: "atp-confirm", role: "alert",
+                        if !dup.existing_cover.is_empty() || !dup.existing_title.is_empty() {
+                            div { class: "atp-track",
+                                CoverImage {
+                                    src: dup.existing_cover.clone(),
+                                    alt: dup.existing_title.clone(),
+                                    class: "atp-track-cover"
+                                }
+                                div { class: "atp-track-info",
+                                    span { class: "atp-track-title", "{dup.existing_title}" }
+                                }
+                            }
+                        }
                         p {
                             if dup.version {
-                                "Outra versão desta música{existing_suffix(&dup.existing_title)} já está em "
+                                "Outra versão desta música já está em "
                             } else {
                                 "Esta música já está em "
                             }
@@ -581,6 +638,17 @@ fn AddToPlaylistModal(track: Track) -> Element {
                         }
                         div { class: "atp-confirm-actions",
                             button { class: "btn btn--secondary am-btn", disabled: is_busy, onclick: move |_| duplicate.set(None), "Cancelar" }
+                            button {
+                                class: "btn btn--secondary am-btn",
+                                disabled: is_busy || dup.existing_set_video_id.is_empty(),
+                                onclick: move |_| {
+                                    if let Some(dup) = duplicate() {
+                                        nav.open_playlist_highlight(dup.target, dup.existing_set_video_id);
+                                        ctx.add_to.set(None);
+                                    }
+                                },
+                                "Mostrar na playlist"
+                            }
                             button {
                                 class: "btn am-btn am-btn-danger-solid",
                                 disabled: is_busy,
