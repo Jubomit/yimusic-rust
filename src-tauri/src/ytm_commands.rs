@@ -6,7 +6,8 @@ use yimusic_core::innertube::parse::{is_channel_id, is_video_id};
 use yimusic_core::innertube::playlist_utils::is_set_video_id;
 use yimusic_core::service::clean_text;
 use yimusic_types::{
-    AppError, ArtistData, HomeData, LibraryData, LyricsData, PlaylistData, RelatedData,
+    AddOutcome, AppError, ArtistData, HomeData, LibraryData, LyricsData, PlaylistData, RelatedData,
+    Track,
 };
 
 use crate::state::AppState;
@@ -42,6 +43,7 @@ async fn refresh_playlist_snapshot(
         if *delay > 0 {
             tokio::time::sleep(Duration::from_millis(*delay)).await;
         }
+        state.ytm.invalidate_playlist_page(playlist_id);
         let epoch = state.sync.playlist_epoch(playlist_id);
         let result = state.ytm.playlist(playlist_id).await;
         if let RefreshDecision::Mutated(data) = decide_refresh(result, expected) {
@@ -63,7 +65,10 @@ async fn refresh_playlist_snapshot(
 }
 
 enum PlaylistExpectation {
-    ContainsVideo(String),
+    ContainsCopy {
+        video_id: String,
+        set_video_id: String,
+    },
     AllVideos(Vec<String>),
     Removed {
         video_id: String,
@@ -99,9 +104,13 @@ fn decide_refresh(
 
 fn playlist_matches(data: &PlaylistData, expected: &PlaylistExpectation) -> bool {
     match expected {
-        PlaylistExpectation::ContainsVideo(video_id) => {
-            data.tracks.iter().any(|t| &t.id == video_id)
-        }
+        PlaylistExpectation::ContainsCopy {
+            video_id,
+            set_video_id,
+        } => data
+            .tracks
+            .iter()
+            .any(|t| &t.id == video_id && t.set_video_ids.iter().any(|set| set == set_video_id)),
         PlaylistExpectation::AllVideos(video_ids) => video_ids
             .iter()
             .all(|id| data.tracks.iter().any(|t| &t.id == id)),
@@ -202,7 +211,7 @@ pub async fn ytm_playlist(
     state
         .sync
         .record_playlist_snapshot_at(&data, "playlist", epoch);
-    Ok(data)
+    Ok(state.ytm.with_pending_added(data))
 }
 
 #[tauri::command]
@@ -264,22 +273,27 @@ pub async fn ytm_playlist_add(
     state: State<'_, AppState>,
     playlist_id: String,
     video_id: String,
+    track: Option<Track>,
     force: Option<bool>,
-) -> CmdResult<()> {
+) -> CmdResult<AddOutcome> {
     guard(&window, &state, "ytm_playlist_add")?;
     let vid = self::video_id(&video_id)?;
     let pid = browse_id(&playlist_id)?;
-    state
+    let track = track.filter(|t| t.id.as_str() == vid);
+    let outcome = state
         .ytm
-        .playlist_add(pid, vid, force == Some(true))
+        .playlist_add(pid, vid, track.as_ref(), force == Some(true))
         .await?;
     refresh_playlist_snapshot(
         &state,
         pid,
-        &PlaylistExpectation::ContainsVideo(vid.to_owned()),
+        &PlaylistExpectation::ContainsCopy {
+            video_id: outcome.listed_video_id.clone(),
+            set_video_id: outcome.set_video_id.clone(),
+        },
     )
     .await;
-    Ok(())
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -524,14 +538,14 @@ mod tests {
     fn refresh_decision_accepts_confirmed_complete_read() {
         let decision = decide_refresh(
             Ok(playlist(true, &["dQw4w9WgXcQ"])),
-            &PlaylistExpectation::ContainsVideo("dQw4w9WgXcQ".into()),
+            &PlaylistExpectation::AllVideos(vec!["dQw4w9WgXcQ".into()]),
         );
         assert!(matches!(decision, RefreshDecision::Mutated(_)));
     }
 
     #[test]
     fn refresh_decision_rejects_incomplete_and_failed_reads() {
-        let expected = PlaylistExpectation::ContainsVideo("dQw4w9WgXcQ".into());
+        let expected = PlaylistExpectation::AllVideos(vec!["dQw4w9WgXcQ".into()]);
         assert!(matches!(
             decide_refresh(Ok(playlist(false, &["dQw4w9WgXcQ"])), &expected),
             RefreshDecision::Pending
@@ -546,9 +560,35 @@ mod tests {
     fn refresh_decision_rejects_stale_read_without_expected_delta() {
         let decision = decide_refresh(
             Ok(playlist(true, &["9bZkp7q19f0"])),
-            &PlaylistExpectation::ContainsVideo("dQw4w9WgXcQ".into()),
+            &PlaylistExpectation::AllVideos(vec!["dQw4w9WgXcQ".into()]),
         );
         assert!(matches!(decision, RefreshDecision::Pending));
+    }
+
+    #[test]
+    fn add_refresh_requires_expected_set_and_complete_read() {
+        let mut data = playlist(true, &["dQw4w9WgXcQ"]);
+        data.tracks[0].set_video_ids = vec!["OLD".into()];
+        let expected = PlaylistExpectation::ContainsCopy {
+            video_id: "dQw4w9WgXcQ".into(),
+            set_video_id: "NEW".into(),
+        };
+        assert!(!playlist_matches(&data, &expected));
+        assert!(matches!(
+            decide_refresh(Ok(data.clone()), &expected),
+            RefreshDecision::Pending
+        ));
+
+        data.tracks[0].set_video_ids.push("NEW".into());
+        assert!(matches!(
+            decide_refresh(Ok(data.clone()), &expected),
+            RefreshDecision::Mutated(_)
+        ));
+        data.complete = false;
+        assert!(matches!(
+            decide_refresh(Ok(data), &expected),
+            RefreshDecision::Pending
+        ));
     }
 
     #[test]

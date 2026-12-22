@@ -384,6 +384,11 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                             span { class: "detail-duplicates", "{dup_label}" }
                         }
                     }
+                    if pd.as_ref().is_some_and(|d| !d.complete) {
+                        p { class: "detail-desc", role: "status",
+                            "Leitura parcial da playlist; faixas no fim podem não aparecer."
+                        }
+                    }
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
                             button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
