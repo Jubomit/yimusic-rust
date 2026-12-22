@@ -35,4 +35,8 @@ interface PlayerControls {
     fun toggleShuffle()
     fun setAudio(settings: AudioSettings)
     fun stop()
+    /** Minutos até pausar; 0 cancela; -1 no fim da faixa. */
+    fun setSleep(minutes: Int)
+    /** Liga o visualizador; `null` desliga. */
+    fun visualize(onBins: ((IntArray) -> Unit)?)
 }

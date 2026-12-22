@@ -1,5 +1,6 @@
 package com.yimusic.mobile.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,12 +46,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +120,7 @@ fun NowPlaying(model: AppModel) {
     val state = model.playerUi
     val track = state.track ?: return
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var bars by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize().testTag("nowPlaying")) {
         Column(
             Modifier
@@ -139,7 +148,7 @@ fun NowPlaying(model: AppModel) {
                 IconButton(onClick = { model.menuTrack = track }) { Icon(Icons.Filled.MoreVert, "Opções") }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().swipeTracks(model.player), contentAlignment = Alignment.Center) {
-                Cover(track.artworkUrl, minOf(maxWidth, maxHeight))
+                if (bars) Visualizer(model.player) else Cover(track.artworkUrl, minOf(maxWidth, maxHeight))
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -222,9 +231,52 @@ fun NowPlaying(model: AppModel) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 IconButton(onClick = model::openLyrics) { Icon(Icons.Filled.Lyrics, "Letra") }
                 IconButton(onClick = { model.open(Screen.Equalizer) }) { Icon(Icons.Filled.GraphicEq, "Equalizador") }
+                IconButton(onClick = { bars = !bars }) {
+                    Icon(Icons.Filled.BarChart, "Visualizador", tint = if (bars) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
+                SleepButton(model)
                 IconButton(onClick = { model.queueOpen = true }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Fila") }
             }
             Box(Modifier)
+        }
+    }
+}
+
+@Composable
+private fun SleepButton(model: AppModel) {
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { choosing = true }) { Icon(Icons.Filled.Bedtime, "Timer de sono") }
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            listOf(0 to "Desligado", 15 to "15 minutos", 30 to "30 minutos", 60 to "1 hora", -1 to "Fim da faixa")
+                .forEach { (minutes, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            choosing = false
+                            model.player.setSleep(minutes)
+                            model.message = if (minutes == 0) "Timer desligado" else "Timer de sono: $label"
+                        },
+                    )
+                }
+        }
+    }
+}
+
+/** Barras do espectro; não há dados para faixas baixadas. */
+@Composable
+private fun Visualizer(player: PlayerControls) {
+    var bins by remember { mutableStateOf(IntArray(32)) }
+    DisposableEffect(player) {
+        player.visualize { bins = it }
+        onDispose { player.visualize(null) }
+    }
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(180.dp).testTag("visualizer")) {
+        val width = size.width / bins.size.coerceAtLeast(1)
+        bins.forEachIndexed { i, value ->
+            val height = size.height * value / 255f
+            drawRect(color, Offset(i * width + 1, size.height - height), Size(width - 2, height))
         }
     }
 }

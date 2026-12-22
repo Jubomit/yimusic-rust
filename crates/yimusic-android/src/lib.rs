@@ -14,6 +14,9 @@ use yimusic_types::AppError;
 
 uniffi::setup_scaffolding!();
 
+mod downloads;
+pub use downloads::{OfflineFile, Progress, StreamPick};
+
 #[cfg(target_os = "android")]
 mod tls;
 
@@ -75,6 +78,7 @@ fn browse_id(id: &str) -> Result<(), CoreError> {
 pub struct Core {
     ytm: Ytm,
     store: Store,
+    downloads: downloads::Downloads,
 }
 
 #[uniffi::export]
@@ -89,6 +93,7 @@ impl Core {
         Ok(Arc::new(Self {
             ytm: Ytm::open(&dir, None)?,
             store: Store::open(&dir),
+            downloads: downloads::Downloads::open(&dir),
         }))
     }
 
@@ -98,6 +103,28 @@ impl Core {
 
     pub fn logout(&self) -> Result<(), CoreError> {
         Ok(self.ytm.logout()?)
+    }
+
+    /// `{ tracks, totalBytes }` da biblioteca offline.
+    pub fn downloads_list(&self) -> String {
+        self.downloads.list().to_string()
+    }
+
+    /// Arquivo local da faixa, se baixada.
+    pub fn download_file(&self, video_id: String) -> Option<OfflineFile> {
+        is_video_id(&video_id)
+            .then(|| self.downloads.file(&video_id))
+            .flatten()
+    }
+
+    pub fn download_remove(&self, video_id: String) {
+        if is_video_id(&video_id) {
+            self.downloads.remove(&video_id);
+        }
+    }
+
+    pub fn download_cancel(&self) {
+        self.downloads.cancel();
     }
 
     /// Valor salvo (JSON) ou `null`.
@@ -197,6 +224,34 @@ impl Core {
         Ok(())
     }
 
+    /// Baixa o stream escolhido, com capa e letra.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn download(
+        &self,
+        track_json: String,
+        pick: StreamPick,
+        user_agent: String,
+        progress: Box<dyn Progress>,
+    ) -> Result<(), CoreError> {
+        let raw: Value = serde_json::from_str(&track_json).map_err(|_| AppError::invalid())?;
+        let text = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
+        let (id, title, artist, album) = (text("id"), text("title"), text("artist"), text("album"));
+        check(is_video_id(&id))?;
+        let lyrics = self
+            .ytm
+            .lyrics(&id, &title, &artist, &album, pick.duration, true)
+            .await;
+        let quota = self
+            .store
+            .get(yimusic_types::store_keys::DOWNLOADS_QUOTA_GB)
+            .and_then(|v| v.as_u64())
+            .filter(|gb| *gb > 0);
+        Ok(self
+            .downloads
+            .download(&track_json, pick, &user_agent, quota, Some(lyrics), progress)
+            .await?)
+    }
+
     pub async fn playlist_create(
         &self,
         title: String,
@@ -215,6 +270,10 @@ impl Core {
         duration: f64,
     ) -> Out {
         check(is_video_id(&video_id))?;
+        // Faixa baixada: a letra salva vale mesmo sem internet.
+        if let Some(saved) = self.downloads.lyrics(&video_id) {
+            return json(&saved);
+        }
         json(
             &self
                 .ytm

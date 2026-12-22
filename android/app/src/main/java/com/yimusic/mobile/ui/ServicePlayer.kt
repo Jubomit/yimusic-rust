@@ -124,13 +124,23 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
 
     // EQ e volume interno não fazem parte do `Player`: vão direto ao motor, no mesmo processo.
     private fun applyAudio(settings: AudioSettings) {
-        val engine = PlaybackService.current?.engine ?: return
-        engine.apply(settings.copy(volume = engine.settings.volume, visualizer = engine.settings.visualizer))
+        val player = PlaybackService.current ?: return
+        player.apply(settings.copy(volume = player.settings.volume, visualizer = player.settings.visualizer))
     }
 
     override fun setAudio(settings: AudioSettings) {
         audio = settings
         applyAudio(settings)
+    }
+
+    override fun setSleep(minutes: Int) {
+        PlaybackService.current?.setSleep(minutes)
+    }
+
+    override fun visualize(onBins: ((IntArray) -> Unit)?) {
+        val player = PlaybackService.current ?: return
+        player.spectrum = onBins
+        player.apply(player.settings.copy(visualizer = onBins != null))
     }
 
     override fun stop() = run { c ->

@@ -21,16 +21,27 @@ import java.security.SecureRandom
 private val ALLOWED_HOSTS = setOf("music.youtube.com", "accounts.youtube.com", "consent.youtube.com", "accounts.google.com")
 
 /** WebView fora da tela que toca no player oficial do YouTube Music. Só na thread principal. */
-class WebEngine(private val context: Context, private val listener: Listener) {
+/** O que o [WebPlayer] precisa de um motor de áudio. */
+interface Engine {
+    var settings: AudioSettings
+    fun play()
+    fun pause()
+    fun seek(ms: Long)
+    fun apply(next: AudioSettings)
+    fun stop()
+    fun release()
+}
+
+class WebEngine(private val context: Context, private val listener: Listener) : Engine {
     interface Listener {
         fun onState(state: EngineState)
         fun onMediaAction(action: String)
         fun onEngineLost()
         fun onBroken()
+        fun onSpectrum(bins: IntArray) {}
     }
 
-    var settings = AudioSettings()
-        private set
+    override var settings = AudioSettings()
     private var autoplay = true
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private val token = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -51,18 +62,18 @@ class WebEngine(private val context: Context, private val listener: Listener) {
     }
 
     // `autoplay` também vale para uma página que ainda está carregando.
-    fun play() {
+    override fun play() {
         autoplay = true
         command("play", null)
     }
 
-    fun pause() {
+    override fun pause() {
         autoplay = false
         command("pause", null)
     }
-    fun seek(ms: Long) = command("seek", ms / 1000.0)
+    override fun seek(ms: Long) = command("seek", ms / 1000.0)
 
-    fun apply(next: AudioSettings) {
+    override fun apply(next: AudioSettings) {
         settings = next
         command("eq", org.json.JSONArray(next.eq.map { it.toDouble() }))
         command("preamp", next.preamp.toDouble())
@@ -73,11 +84,11 @@ class WebEngine(private val context: Context, private val listener: Listener) {
         command("visualizer", next.visualizer)
     }
 
-    fun stop() {
+    override fun stop() {
         web?.loadUrl("about:blank")
     }
 
-    fun release() {
+    override fun release() {
         web?.destroy()
         web = null
     }
@@ -148,14 +159,12 @@ class WebEngine(private val context: Context, private val listener: Listener) {
             "player_broken" -> listener.onBroken()
             "player_media_action" -> listener.onMediaAction(body.trim('"'))
             // Só a média do espectro, para conferir o EQ no log de debug.
-            "player_spectrum" -> if (debuggable && spectrumCount++ % 60 == 0) log.add("spectrum=$body")
+            "player_spectrum" -> {
+                val bins = body.split(',').mapNotNull { it.toIntOrNull()?.coerceIn(0, 255) }.take(64).toIntArray()
+                listener.onSpectrum(bins)
+                if (debuggable && spectrumCount++ % 60 == 0) log.add("spectrum=${bins.average().toInt()}")
+            }
         }
-    }
-
-    private fun desktopUserAgent(current: String): String {
-        val chrome = Regex("Chrome/(\\d+)").find(current)?.groupValues?.get(1) ?: "140"
-        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-            "Chrome/$chrome.0.0.0 Safari/537.36"
     }
 
     @SuppressLint("RequiresFeature")
@@ -164,4 +173,11 @@ class WebEngine(private val context: Context, private val listener: Listener) {
         val metadata = UserAgentMetadata.Builder().setPlatform("Windows").setMobile(false).build()
         WebSettingsCompat.setUserAgentMetadata(view.settings, metadata)
     }
+}
+
+/** A mesma versão do player do desktop: o YouTube Music entrega outra página para celular. */
+internal fun desktopUserAgent(current: String): String {
+    val chrome = Regex("Chrome/(\\d+)").find(current)?.groupValues?.get(1) ?: "140"
+    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/$chrome.0.0.0 Safari/537.36"
 }

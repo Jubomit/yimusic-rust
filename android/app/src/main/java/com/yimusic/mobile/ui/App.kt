@@ -30,6 +30,7 @@ class AppSlots(
     val downloads: @Composable () -> Unit = { Centered("Downloads chegam em breve.") },
     val trackActions: @Composable (close: () -> Unit, track: com.yimusic.mobile.player.Track) -> Unit = { _, _ -> },
     val settingsExtra: @Composable () -> Unit = {},
+    val downloadAll: ((List<com.yimusic.mobile.player.Track>) -> Unit)? = null,
 )
 
 private val ICONS = mapOf(
@@ -81,7 +82,7 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
                             Tab.LIBRARY -> LibraryScreen(model, slots.onSignIn)
                             Tab.DOWNLOADS -> slots.downloads()
                         }
-                        is Screen.Collection -> CollectionScreen(model, screen)
+                        is Screen.Collection -> CollectionScreen(model, screen, slots.downloadAll)
                         is Screen.Artist -> ArtistScreen(model, screen)
                         Screen.Settings -> SettingsScreen(model, slots.onSignIn, slots.version, slots.settingsExtra)
                         Screen.History -> HistoryScreen(model)

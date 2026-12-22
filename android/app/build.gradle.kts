@@ -49,6 +49,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.media3:media3-common:1.11.2")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

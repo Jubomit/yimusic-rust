@@ -79,4 +79,6 @@ class FakePlayer : PlayerControls {
     override fun toggleShuffle() { calls += "shuffle" }
     override fun setAudio(settings: AudioSettings) { calls += "audio ${settings.preamp}" }
     override fun stop() { calls += "stop" }
+    override fun setSleep(minutes: Int) { calls += "sleep $minutes" }
+    override fun visualize(onBins: ((IntArray) -> Unit)?) { calls += "visualize ${onBins != null}" }
 }

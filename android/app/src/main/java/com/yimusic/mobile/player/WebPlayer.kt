@@ -18,8 +18,49 @@ import com.google.common.util.concurrent.ListenableFuture
 private const val STALL_MS = 30_000L
 
 /** Expõe o [WebEngine] e a fila como um `Player` do Media3 (notificação, fone, tela de bloqueio). */
-class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), WebEngine.Listener {
-    val engine = WebEngine(context, this)
+class WebPlayer(
+    context: Context,
+    /** Arquivo baixado da faixa, se houver: aí quem toca é o ExoPlayer. */
+    private val offline: (String) -> OfflineAudio? = { null },
+) : SimpleBasePlayer(Looper.getMainLooper()), WebEngine.Listener {
+    private val web = WebEngine(context, this)
+    private val local = LocalEngine(context, this::onState) { fail(it) }
+    private var active: Engine = web
+    var settings = AudioSettings()
+        private set
+    /** Barras do visualizador (só quando ligado e tocando pela WebView). */
+    var spectrum: ((IntArray) -> Unit)? = null
+
+    /** Timer de sono: horário (elapsedRealtime) ou fim da faixa atual. */
+    var sleepAt = 0L
+        private set
+    var sleepAtTrackEnd = false
+        private set
+    private val sleep = Runnable {
+        sleepAt = 0
+        pause()
+    }
+
+    /** `minutes` > 0 programa; 0 cancela; -1 para no fim da faixa. */
+    fun setSleep(minutes: Int) {
+        handler.removeCallbacks(sleep)
+        sleepAt = 0
+        sleepAtTrackEnd = minutes < 0
+        if (minutes > 0) {
+            sleepAt = SystemClock.elapsedRealtime() + minutes * 60_000L
+            handler.postDelayed(sleep, minutes * 60_000L)
+        }
+    }
+
+    fun apply(next: AudioSettings) {
+        settings = next
+        web.apply(next)
+        local.apply(next)
+    }
+
+    override fun onSpectrum(bins: IntArray) {
+        spectrum?.invoke(bins)
+    }
     private val queue = PlayQueue()
     private val log = DebugLog(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -69,7 +110,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
             .setRepeatMode(repeat.ordinal)
             .setShuffleModeEnabled(queue.shuffled)
             .setContentPositionMs(
-                if (advancing) PositionSupplier.getExtrapolating(position, engine.settings.rate)
+                if (advancing) PositionSupplier.getExtrapolating(position, settings.rate)
                 else PositionSupplier.getConstant(position),
             )
             .setPlayerError(error?.let { PlaybackException(it, null, PlaybackException.ERROR_CODE_REMOTE_ERROR) })
@@ -77,7 +118,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
     }
 
     private fun loadCurrent(startMs: Long = 0) {
-        val entry = queue.current ?: return engine.stop()
+        val entry = queue.current ?: return active.stop()
         state = EngineState()
         started = false
         endHandled = false
@@ -85,10 +126,19 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         resumeAtMs = startMs
         if (!prepared) return
         log.add("carregando idx=${queue.index} id=${entry.track.id}")
-        engine.load(entry.track.id, wantPlaying)
         loadedKey = entry.key
         handler.removeCallbacks(stall)
-        handler.postDelayed(stall, STALL_MS)
+        val file = offline(entry.track.id)
+        if (file != null) {
+            if (active !== local) web.stop()
+            active = local
+            local.load(entry.track.id, file, wantPlaying)
+        } else {
+            if (active !== web) local.stop()
+            active = web
+            web.load(entry.track.id, wantPlaying)
+            handler.postDelayed(stall, STALL_MS)
+        }
     }
 
     /** Faixa com problema: avisa e segue, sem rodar a fila inteira em falhas seguidas. */
@@ -102,7 +152,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         } else {
             error = message
             wantPlaying = false
-            engine.pause()
+            active.pause()
         }
         invalidateState()
     }
@@ -115,7 +165,8 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         this.state = state
         if (state.ended) {
             endHandled = true
-            val next = queue.indexAfterEnd(repeat)
+            val next = queue.indexAfterEnd(repeat).takeUnless { sleepAtTrackEnd }
+            if (sleepAtTrackEnd) sleepAtTrackEnd = false
             if (next != null) {
                 queue.jumpTo(next)
                 loadCurrent()
@@ -126,22 +177,22 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
             // Anúncio não conta como começo da faixa; o relógio de travamento segue parado.
             handler.removeCallbacks(stall)
             // Anúncio que nasce parado trava a faixa. Só no começo: depois disso, pausa é pausa.
-            if (wantPlaying && !state.playing && !state.buffering && state.positionMs < 1_000) engine.play()
+            if (wantPlaying && !state.playing && !state.buffering && state.positionMs < 1_000) active.play()
         } else if (!started) {
             if (state.playing && !state.buffering) {
                 started = true
                 failures = 0
                 handler.removeCallbacks(stall)
-                if (resumeAtMs > 0) engine.seek(resumeAtMs)
-                if (!wantPlaying) engine.pause()
+                if (resumeAtMs > 0) active.seek(resumeAtMs)
+                if (!wantPlaying) active.pause()
             } else if (wantPlaying && state.durationMs > 0 && !state.buffering) {
-                engine.play()
+                active.play()
             }
         } else if (wantPlaying && isExternalPause(before, state)) {
             log.add("pausa vinda da página em ${state.positionMs / 1000}s")
             wantPlaying = false
         } else if (wantPlaying && !state.playing && !state.buffering && state.positionMs == 0L) {
-            engine.play()
+            active.play()
         } else if (state.playing) {
             wantPlaying = true
         }
@@ -185,9 +236,9 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         wantPlaying = playWhenReady
         if (playWhenReady) {
             error = null
-            if (endHandled) loadCurrent() else if (loadedKey == queue.current?.key) engine.play() else if (prepared) loadCurrent(resumeAtMs)
+            if (endHandled) loadCurrent() else if (loadedKey == queue.current?.key) active.play() else if (prepared) loadCurrent(resumeAtMs)
         } else {
-            engine.pause()
+            active.pause()
             state = state.copy(playing = false)
         }
         // Primeiro play de uma fila restaurada: o controlador não chama prepare().
@@ -213,7 +264,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         resumeAtMs = state.positionMs
         started = false
         loadedKey = null
-        engine.stop()
+        active.stop()
         return done()
     }
 
@@ -236,7 +287,8 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
 
     override fun handleRelease(): ListenableFuture<*> {
         handler.removeCallbacksAndMessages(null)
-        engine.release()
+        web.release()
+        local.release()
         return done()
     }
 
@@ -246,7 +298,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
             queue.jumpTo(mediaItemIndex)
             loadCurrent(position)
         } else if (started) {
-            engine.seek(position)
+            active.seek(position)
             state = state.copy(positionMs = position)
         } else {
             resumeAtMs = position

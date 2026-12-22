@@ -23,9 +23,7 @@ private val SHIM = """
         });
       }
       if (cmd === "player_spectrum") {
-        let sum = 0;
-        for (const v of data) sum += v;
-        post(cmd, String(data.length ? Math.round(sum / data.length) : 0));
+        post(cmd, data.join(","));
       } else if (data) {
         post(cmd, decoder.decode(data));
       }

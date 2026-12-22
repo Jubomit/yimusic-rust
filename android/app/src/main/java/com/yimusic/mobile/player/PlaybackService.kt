@@ -17,6 +17,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.yimusic.mobile.MainActivity
+import com.yimusic.mobile.data.Downloads
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -34,7 +35,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = WebPlayer(this)
+        val downloads = Downloads.get(this)
+        player = WebPlayer(this, downloads::file)
         current = player
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yimusic:playback")

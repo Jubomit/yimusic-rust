@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
@@ -204,9 +205,17 @@ fun LibraryScreen(model: AppModel, onSignIn: () -> Unit) {
 }
 
 @Composable
-fun CollectionScreen(model: AppModel, screen: Screen.Collection) {
+fun CollectionScreen(model: AppModel, screen: Screen.Collection, downloadAll: ((List<Track>) -> Unit)? = null) {
     Column(Modifier.fillMaxSize()) {
-        Header(screen.title, onBack = { model.back() })
+        Header(screen.title, onBack = { model.back() }) {
+            val tracks = (model.collection as? Load.Ready)?.value?.tracks.orEmpty()
+            if (downloadAll != null && tracks.isNotEmpty()) {
+                IconButton(onClick = {
+                    downloadAll(tracks)
+                    model.message = "Baixando ${tracks.size.coerceAtMost(200)} músicas"
+                }) { Icon(Icons.Filled.Download, "Baixar tudo") }
+            }
+        }
         Loaded(model.collection, model::retryDetail) { collection ->
             LazyColumn(Modifier.testTag("collection"), contentPadding = END_SPACE) {
                 item {
