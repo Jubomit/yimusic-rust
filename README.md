@@ -44,7 +44,7 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 |---|---|
 | `scripts\dev.ps1` | app em dev (`cargo tauri dev`: `dx serve` na porta 1420 + janela) |
 | `scripts\build.ps1` | gate (fmt, clippy, testes) + instalador NSIS |
-| `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe`, `sbom.json` (CycloneDX) e `SHA512SUMS.txt` |
+| `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe` e `SHA512SUMS.txt`; SBOM CycloneDX em `target\sbom\` |
 | `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos no repositório/instalador, CSP e capabilities |
 | `cargo test --workspace` | testes unitários e de fixtures |
 | `cargo tauri build --debug --no-bundle` | `target\debug\yimusic.exe` com a UI embutida (usado pelos E2E) |
@@ -103,7 +103,7 @@ Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta en
 
 ## Segurança
 
-CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com SBOM CycloneDX e checksums SHA-512. Achou uma falha? Abra uma issue sem expor credenciais.
+CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com checksums SHA-512 e SBOM CycloneDX guardado como artefato do CI. Cada tag `vX.Y.Z` exige `release-notes/vX.Y.Z.md`, que vira a descrição do release. Achou uma falha? Abra uma issue sem expor credenciais.
 
 ## Licença
 
