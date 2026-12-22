@@ -112,15 +112,8 @@ fn mini_state() -> std::sync::MutexGuard<'static, MiniState> {
 }
 
 #[tauri::command]
-pub fn window_set_mini(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    enable: bool,
-) -> CmdResult<bool> {
+pub fn window_set_mini(window: WebviewWindow, enable: bool) -> CmdResult<bool> {
     main_only(&window)?;
-    if enable {
-        crate::auth::ensure_unlocked(&state)?;
-    }
     set_mini(&window, enable)
 }
 

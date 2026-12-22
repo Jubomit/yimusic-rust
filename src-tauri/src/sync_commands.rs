@@ -7,7 +7,6 @@ type CmdResult<T> = Result<T, AppError>;
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
     crate::main_only(window)?;
-    crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(
             "rate_limited",

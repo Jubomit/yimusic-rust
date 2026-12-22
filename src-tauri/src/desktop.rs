@@ -8,7 +8,6 @@ use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_types::AppError;
 
-use crate::state::AppState;
 use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
@@ -44,16 +43,12 @@ impl Default for Desktop {
     }
 }
 
-fn locked(app: &AppHandle) -> bool {
-    app.state::<AppState>().lock().is_locked()
-}
-
 fn clean(s: &str, max: usize) -> String {
     yimusic_core::service::clean_text(s, max)
 }
 
 pub fn send_action(app: &AppHandle, action: &str) {
-    if !matches!(action, "play" | "pause" | "toggle" | "next" | "previous") || locked(app) {
+    if !matches!(action, "play" | "pause" | "toggle" | "next" | "previous") {
         return;
     }
     let _ = app.emit_to(MAIN_WINDOW, crate::player::events::MEDIA_ACTION, action);
@@ -105,14 +100,12 @@ impl Desktop {
         Self::refresh(app);
     }
 
-    fn update_tray(app: &AppHandle, p: &Playback, locked: bool) {
+    fn update_tray(app: &AppHandle, p: &Playback) {
         let Some(tray) = app.tray_by_id(TRAY_ID) else {
             return;
         };
-        let has = p.has_track && !locked;
-        let label = if locked {
-            "Bloqueado".to_owned()
-        } else if p.has_track {
+        let has = p.has_track;
+        let label = if p.has_track {
             if p.artist.is_empty() {
                 p.title.clone()
             } else {
@@ -150,14 +143,12 @@ impl Desktop {
         }
     }
 
-    fn update_progress(&self, app: &AppHandle, p: &Playback, locked: bool) {
+    fn update_progress(&self, app: &AppHandle, p: &Playback) {
         let Some(w) = app.get_webview_window(MAIN_WINDOW) else {
             return;
         };
-        let hide = !self.taskbar_progress.load(Ordering::Relaxed)
-            || !p.has_track
-            || p.progress < 0.0
-            || locked;
+        let hide =
+            !self.taskbar_progress.load(Ordering::Relaxed) || !p.has_track || p.progress < 0.0;
         let state = if hide {
             ProgressBarState {
                 status: Some(ProgressBarStatus::None),
@@ -179,10 +170,9 @@ impl Desktop {
     pub fn refresh(app: &AppHandle) {
         let d = app.state::<Desktop>();
         let p = d.snapshot();
-        let locked = locked(app);
-        Self::update_tray(app, &p, locked);
-        thumbar::update(app, p.has_track && !locked, p.playing);
-        d.update_progress(app, &p, locked);
+        Self::update_tray(app, &p);
+        thumbar::update(app, p.has_track, p.playing);
+        d.update_progress(app, &p);
     }
 }
 
@@ -217,12 +207,11 @@ pub fn desktop_playback(
         *p = next.clone();
         changed
     };
-    let locked = locked(&app);
     if changed {
-        Desktop::update_tray(&app, &next, locked);
-        thumbar::update(&app, next.has_track && !locked, next.playing);
+        Desktop::update_tray(&app, &next);
+        thumbar::update(&app, next.has_track, next.playing);
     }
-    d.update_progress(&app, &next, locked);
+    d.update_progress(&app, &next);
     Ok(())
 }
 
@@ -240,7 +229,7 @@ pub fn desktop_prefs(
     d.notifications
         .store(desktop_notifications, Ordering::Relaxed);
     let p = d.snapshot();
-    d.update_progress(&app, &p, locked(&app));
+    d.update_progress(&app, &p);
     Ok(())
 }
 
@@ -255,7 +244,6 @@ pub fn desktop_notify_track(
     main_only(&window)?;
     let title = clean(&title, 120);
     if !d.notifications.load(Ordering::Relaxed)
-        || locked(&app)
         || title.is_empty()
         || window.is_focused().unwrap_or(true)
             && window.is_visible().unwrap_or(false)
@@ -294,12 +282,10 @@ pub fn desktop_get_login_item(window: WebviewWindow) -> CmdResult<LoginItem> {
 #[tauri::command]
 pub fn desktop_set_login_item(
     window: WebviewWindow,
-    state: State<'_, AppState>,
     enabled: bool,
     minimized: bool,
 ) -> CmdResult<LoginItem> {
     main_only(&window)?;
-    crate::auth::ensure_unlocked(&state)?;
     login_item::set(enabled, enabled && minimized);
     Ok(login_item::get())
 }
