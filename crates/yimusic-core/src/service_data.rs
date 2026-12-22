@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn outcome_reports_actual_listed_version() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET2".into(),
             video_id: "BSTsnWoslP4".into(),
@@ -1079,7 +1079,7 @@ mod tests {
     #[test]
     fn pending_add_is_presentational_and_leaves_after_confirmation() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET1".into(),
             video_id: "dQw4w9WgXcQ".into(),
@@ -1120,7 +1120,7 @@ mod tests {
     #[test]
     fn blank_pending_is_only_used_for_duplicate_checks() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET1".into(),
             video_id: "dQw4w9WgXcQ".into(),
@@ -1140,7 +1140,7 @@ mod tests {
     #[test]
     fn pending_add_expires() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET1".into(),
             video_id: "dQw4w9WgXcQ".into(),
@@ -1171,7 +1171,7 @@ mod tests {
     #[test]
     fn removed_set_purges_pending_add() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET1".into(),
             video_id: "dQw4w9WgXcQ".into(),
@@ -1199,7 +1199,7 @@ mod tests {
     #[test]
     fn pending_copy_merges_into_existing_video_group() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let added = AddedVideo {
             set_video_id: "SET2".into(),
             video_id: "dQw4w9WgXcQ".into(),

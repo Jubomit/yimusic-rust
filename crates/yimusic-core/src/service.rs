@@ -903,7 +903,7 @@ mod tests {
     #[test]
     fn session_change_clears_pending_added() {
         let dir = tempfile::tempdir().unwrap();
-        let ytm = Ytm::open(dir.path(), None, false).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
         let mut inner = ytm.lock();
         inner
             .added
