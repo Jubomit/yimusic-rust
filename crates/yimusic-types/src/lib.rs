@@ -1,6 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExistingTrack {
+    pub set_video_id: String,
+    pub video_id: String,
+    pub cover: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppError {
     pub code: String,
     pub message: String,
@@ -16,6 +24,8 @@ pub struct AppError {
     pub version: bool,
     #[serde(default)]
     pub existing_title: String,
+    #[serde(default)]
+    pub existing_track: Option<Box<ExistingTrack>>,
     #[serde(default)]
     pub signed_out: bool,
 }
@@ -82,6 +92,16 @@ impl Track {
             ..Self::default()
         }
     }
+}
+
+pub const PLAYLIST_PENDING_TTL_MS: u64 = 120_000;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AddOutcome {
+    pub set_video_id: String,
+    pub listed_video_id: String,
+    pub listed_as: Option<Track>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

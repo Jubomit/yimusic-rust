@@ -154,6 +154,7 @@ pub fn App() -> Element {
         ),
         show_shortcuts: Signal::new(false),
         playlist: Signal::new(None),
+        playlist_highlight: Signal::new(None),
         artist: Signal::new(None),
         artist_return: Signal::new(None),
     });
