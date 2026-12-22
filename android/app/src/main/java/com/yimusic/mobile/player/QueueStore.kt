@@ -1,6 +1,5 @@
 package com.yimusic.mobile.player
 
-import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,10 +54,14 @@ fun Track.Companion.parse(o: JSONObject): Track? {
 }
 
 /** Fila salva no armazenamento privado do app. Gravação atômica. */
-class QueueStore(context: Context) {
-    private val file = File(context.filesDir, "session.json")
+class QueueStore(dir: File) {
+    // Não pode ser `session.json`: esse nome é do núcleo Rust, que o apaga ao gravar preferências.
+    private val file = File(dir, "queue.json")
+    private val old = File(dir, "session.json")
 
-    fun load(): SavedQueue? = runCatching { SavedQueue.parse(file.readText()) }.getOrNull()
+    fun load(): SavedQueue? = read(file) ?: read(old)
+
+    private fun read(from: File) = runCatching { SavedQueue.parse(from.readText()) }.getOrNull()
 
     fun save(queue: SavedQueue) {
         runCatching {

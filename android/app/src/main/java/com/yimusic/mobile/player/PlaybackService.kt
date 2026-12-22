@@ -45,7 +45,7 @@ class PlaybackService : MediaSessionService() {
         wifi = applicationContext.getSystemService(WifiManager::class.java)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "yimusic:playback")
             .apply { setReferenceCounted(false) }
-        val store = QueueStore(this)
+        val store = QueueStore(filesDir)
         store.load()?.let(player::restore)
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = holdLocks(playWhenReady)
@@ -108,7 +108,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        QueueStore(this).save(player.snapshot())
+        QueueStore(filesDir).save(player.snapshot())
         unregisterReceiver(noisy)
         holdLocks(false)
         session?.release()

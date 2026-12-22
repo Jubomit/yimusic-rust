@@ -79,6 +79,24 @@ class PlayQueueTest {
         assertEquals(3, q.index)
     }
 
+    /** O núcleo apaga `session.json` ao gravar preferências; a fila não pode ir junto. */
+    @Test
+    fun filaNaoDependeDoArquivoDoNucleo() {
+        val dir = java.nio.file.Files.createTempDirectory("fila").toFile()
+        try {
+            val saved = SavedQueue(tracks("aaaaaa", "bbbbbb"), 1, 42, Repeat.ALL)
+            val core = java.io.File(dir, "session.json")
+            core.writeText(saved.toJson())
+            val store = QueueStore(dir)
+            assertEquals("fila de versões antigas", saved, store.load())
+            store.save(saved.copy(index = 0))
+            core.delete()
+            assertEquals(saved.copy(index = 0), store.load())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun filaSalvaVoltaIgual() {
         val saved = SavedQueue(listOf(Track("aaaaaa", "T", "A", "https://x/y.jpg", 1000, "Al", "UC1")), 0, 42, Repeat.ALL)
