@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.yimusic.mobile.MainActivity
@@ -26,6 +27,7 @@ class PlaybackService : MediaSessionService() {
     /** Fone desconectado: pausa em vez de tocar no alto-falante. */
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            DebugLog(context).add("fone desconectado")
             player.pause()
         }
     }
@@ -54,6 +56,16 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
+                @Deprecated("Só para o diário: diz quem mandou cada comando")
+                override fun onPlayerCommandRequest(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    playerCommand: Int,
+                ): Int {
+                    DebugLog(this@PlaybackService).add("comando $playerCommand de ${controller.packageName}")
+                    return SessionResult.RESULT_SUCCESS
+                }
+
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,

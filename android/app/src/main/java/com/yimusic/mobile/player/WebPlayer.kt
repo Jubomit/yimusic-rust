@@ -2,6 +2,7 @@ package com.yimusic.mobile.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -131,6 +132,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
                 engine.play()
             }
         } else if (wantPlaying && isExternalPause(before, state)) {
+            log.add("pausa vinda da página em ${state.positionMs / 1000}s")
             wantPlaying = false
         } else if (wantPlaying && !state.playing && !state.buffering && state.positionMs == 0L) {
             engine.play()
@@ -172,6 +174,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        log.add("playWhenReady=$playWhenReady")
         wantPlaying = playWhenReady
         if (playWhenReady) {
             error = null
@@ -273,6 +276,8 @@ fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
         MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
+            .setAlbumTitle(album)
+            .setExtras(Bundle().apply { putString("artistId", artistId) })
             .setArtworkUri(artworkUrl?.let(Uri::parse))
             .setDurationMs(durationMs.takeIf { it > 0 })
             .build(),
@@ -285,4 +290,6 @@ fun MediaItem.toTrack() = Track(
     artist = mediaMetadata.artist?.toString().orEmpty(),
     artworkUrl = mediaMetadata.artworkUri?.toString(),
     durationMs = mediaMetadata.durationMs ?: 0,
+    album = mediaMetadata.albumTitle?.toString().orEmpty(),
+    artistId = mediaMetadata.extras?.getString("artistId").orEmpty(),
 )

@@ -42,6 +42,10 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.media3:media3-common:1.11.2")
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // Mesma versão do crate rustls-platform-verifier-android no Cargo.lock
+    implementation("org.rustls:rustls-platform-verifier:0.2.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")

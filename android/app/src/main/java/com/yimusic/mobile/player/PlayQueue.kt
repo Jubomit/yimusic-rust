@@ -10,6 +10,8 @@ data class Track(
     val artist: String = "",
     val artworkUrl: String? = null,
     val durationMs: Long = 0,
+    val album: String = "",
+    val artistId: String = "",
 )
 
 /** Entrada da fila: `key` distingue a mesma faixa repetida. */
