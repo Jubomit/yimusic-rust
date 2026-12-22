@@ -26,6 +26,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // O script do player é o mesmo do desktop: uma fonte só.
+    sourceSets["main"].assets.srcDir("../../crates/yimusic-player/src")
+    androidResources {
+        ignoreAssetsPatterns += "!*.rs"
+    }
 }
 
 dependencies {
@@ -33,6 +39,12 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.media3:media3-session:1.11.2")
+    implementation("androidx.media3:media3-common:1.11.2")
+    implementation("androidx.webkit:webkit:1.18.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20261213")
 
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

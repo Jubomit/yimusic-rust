@@ -1,0 +1,98 @@
+package com.yimusic.mobile.player
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.net.wifi.WifiManager
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.yimusic.mobile.MainActivity
+
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private lateinit var player: WebPlayer
+    private lateinit var wake: PowerManager.WakeLock
+    private lateinit var wifi: WifiManager.WifiLock
+
+    /** Fone desconectado: pausa em vez de tocar no alto-falante. */
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            player.pause()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        player = WebPlayer(this)
+        current = player
+        wake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yimusic:playback")
+            .apply { setReferenceCounted(false) }
+        @Suppress("DEPRECATION")
+        wifi = applicationContext.getSystemService(WifiManager::class.java)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "yimusic:playback")
+            .apply { setReferenceCounted(false) }
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = holdLocks(playWhenReady)
+        })
+        ContextCompat.registerReceiver(
+            this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(open)
+            .setCallback(object : MediaSession.Callback {
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>,
+                ): ListenableFuture<List<MediaItem>> = Futures.immediateFuture(mediaItems)
+            })
+            .build()
+    }
+
+    @Suppress("WakelockTimeout")
+    private fun holdLocks(hold: Boolean) {
+        if (hold) {
+            wake.acquire()
+            wifi.acquire()
+        } else {
+            if (wake.isHeld) wake.release()
+            if (wifi.isHeld) wifi.release()
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!player.playWhenReady) stopSelf()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(noisy)
+        holdLocks(false)
+        session?.release()
+        player.release()
+        current = null
+        session = null
+        super.onDestroy()
+    }
+
+    companion object {
+        /** Acesso no mesmo processo para ajustes que o `Player` não cobre (EQ, volume interno). */
+        var current: WebPlayer? = null
+            private set
+    }
+}
