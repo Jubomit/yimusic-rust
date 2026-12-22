@@ -41,7 +41,7 @@ import com.yimusic.mobile.player.Repeat
 object YiIcons {
     val Home = icon("M4 11.2 12 4.5l8 6.7V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z")
     val Search = icon("M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M16 16l4.5 4.5")
-    val Library = icon("M5 4.500v15M10 4.500v15M14.500 5.200l4.600 14")
+    val Library = icon("M4 6.500h10M4 11.500h7M4 16.500h4.500M11.900 16.800a2.400 2.400 0 1 0 4.800 0a2.400 2.400 0 1 0-4.800 0M16.700 16.800V7.200l3.500 1.400")
     val Download = icon("M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19.500h14")
     val Settings = icon("M4 7.500h9M18 7.500h2M4 16.500h2M11 16.500h9M13 7.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0M6 16.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0")
     val Back = icon("M14.500 5 8 12l6.500 7")
