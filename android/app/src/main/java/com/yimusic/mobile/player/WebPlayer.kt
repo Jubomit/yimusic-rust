@@ -34,6 +34,8 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
     private var lastLog = 0L
     private var failures = 0
     private var retried: Long? = null
+    /** Entrada da fila que está aberta na WebView. */
+    private var loadedKey: Long? = null
     private var error: String? = null
 
     private val stall = Runnable {
@@ -84,6 +86,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         if (!prepared) return
         log.add("carregando idx=${queue.index} id=${entry.track.id}")
         engine.load(entry.track.id, wantPlaying)
+        loadedKey = entry.key
         handler.removeCallbacks(stall)
         handler.postDelayed(stall, STALL_MS)
     }
@@ -122,6 +125,8 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         } else if (state.ad) {
             // Anúncio não conta como começo da faixa; o relógio de travamento segue parado.
             handler.removeCallbacks(stall)
+            // Anúncio que nasce parado trava a faixa. Só no começo: depois disso, pausa é pausa.
+            if (wantPlaying && !state.playing && !state.buffering && state.positionMs < 1_000) engine.play()
         } else if (!started) {
             if (state.playing && !state.buffering) {
                 started = true
@@ -170,6 +175,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
 
     override fun onEngineLost() {
         log.add("WebView encerrada pelo sistema; recarregando")
+        loadedKey = null
         loadCurrent(state.positionMs)
         invalidateState()
     }
@@ -179,7 +185,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         wantPlaying = playWhenReady
         if (playWhenReady) {
             error = null
-            if (endHandled) loadCurrent() else if (started) engine.play() else if (prepared) loadCurrent(resumeAtMs)
+            if (endHandled) loadCurrent() else if (loadedKey == queue.current?.key) engine.play() else if (prepared) loadCurrent(resumeAtMs)
         } else {
             engine.pause()
             state = state.copy(playing = false)
@@ -206,6 +212,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         handler.removeCallbacks(stall)
         resumeAtMs = state.positionMs
         started = false
+        loadedKey = null
         engine.stop()
         return done()
     }

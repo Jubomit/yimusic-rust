@@ -50,8 +50,16 @@ class WebEngine(private val context: Context, private val listener: Listener) {
         view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
     }
 
-    fun play() = command("play", null)
-    fun pause() = command("pause", null)
+    // `autoplay` também vale para uma página que ainda está carregando.
+    fun play() {
+        autoplay = true
+        command("play", null)
+    }
+
+    fun pause() {
+        autoplay = false
+        command("pause", null)
+    }
     fun seek(ms: Long) = command("seek", ms / 1000.0)
 
     fun apply(next: AudioSettings) {
