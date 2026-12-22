@@ -82,9 +82,9 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
     override fun play(tracks: List<Track>, start: Int, shuffle: Boolean) = run { c ->
         if (tracks.isEmpty()) return@run
         val first = if (shuffle) tracks.indices.random() else start
-        c.shuffleModeEnabled = false
-        c.setMediaItems(tracks.map { it.toMediaItem() }, first, 0)
+        // Antes da lista: assim a fila inteira é embaralhada, não só o que vem depois da sorteada.
         c.shuffleModeEnabled = shuffle
+        c.setMediaItems(tracks.map { it.toMediaItem() }, first, 0)
         c.prepare()
         c.play()
     }

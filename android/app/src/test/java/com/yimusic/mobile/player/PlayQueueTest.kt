@@ -66,6 +66,20 @@ class PlayQueueTest {
     }
 
     @Test
+    fun filaNovaComAleatorioLigadoTocaTodas() {
+        val ids = arrayOf("aaaaaa", "bbbbbb", "cccccc", "dddddd", "eeeeee")
+        val q = queue("zzzzzz")
+        q.setShuffle(true)
+        q.set(tracks(*ids), 3)
+        assertEquals("dddddd", q.current?.track?.id)
+        assertEquals(0, q.index)
+        assertEquals(ids.toSet(), q.ids().toSet())
+        q.setShuffle(false)
+        assertEquals(ids.toList(), q.ids())
+        assertEquals(3, q.index)
+    }
+
+    @Test
     fun filaSalvaVoltaIgual() {
         val saved = SavedQueue(listOf(Track("aaaaaa", "T", "A", "https://x/y.jpg", 1000, "Al", "UC1")), 0, 42, Repeat.ALL)
         assertEquals(saved, SavedQueue.parse(saved.toJson()))

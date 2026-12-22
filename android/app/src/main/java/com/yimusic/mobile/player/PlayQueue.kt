@@ -50,11 +50,19 @@ class PlayQueue {
         }
     }
 
-    fun set(tracks: List<Track>, start: Int) {
+    /** Com o aleatório ligado, a escolhida vai para o começo e todas as outras são embaralhadas. */
+    fun set(tracks: List<Track>, start: Int, random: kotlin.random.Random = kotlin.random.Random.Default) {
+        val shuffle = shuffled
         ordered = null
         list.clear()
         list.addAll(wrap(tracks))
         index = start.coerceIn(0, maxOf(0, list.size - 1))
+        if (shuffle && list.isNotEmpty()) {
+            ordered = list.mapTo(mutableListOf()) { it.key }
+            list.add(0, list.removeAt(index))
+            list.subList(1, list.size).shuffle(random)
+            index = 0
+        }
     }
 
     fun add(at: Int, tracks: List<Track>) {
