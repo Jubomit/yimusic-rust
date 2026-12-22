@@ -153,17 +153,6 @@
     "z-index": 0,
     "box-shadow": 0
   },
-  "lock-screen.css": {
-    "hex": 18,
-    "rgb": 6,
-    "font-size": 0,
-    "font-weight": 0,
-    "radius": 0,
-    "spacing": 0,
-    "duration": 0,
-    "z-index": 0,
-    "box-shadow": 0
-  },
   "lyrics.css": {
     "hex": 0,
     "rgb": 3,
@@ -242,7 +231,7 @@
     "box-shadow": 0
   },
   "security-panel.css": {
-    "hex": 2,
+    "hex": 0,
     "rgb": 0,
     "font-size": 0,
     "font-weight": 0,

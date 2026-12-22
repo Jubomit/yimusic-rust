@@ -69,7 +69,7 @@ pub fn drop_cache(prefix: &str) {
     CACHE.with_borrow_mut(|c| c.retain(|k, _| !k.starts_with(prefix)));
 }
 
-/// Esvazia o cache inteiro (troca de conta, bloqueio, sync da biblioteca).
+/// Esvazia o cache inteiro (troca de conta, sync da biblioteca).
 pub fn clear_all() {
     EPOCH.set(EPOCH.get() + 1);
     CACHE.with_borrow_mut(|c| c.clear());
