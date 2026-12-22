@@ -387,8 +387,6 @@ pub fn run() {
             desktop::desktop_notify_track,
             desktop::desktop_get_login_item,
             desktop::desktop_set_login_item,
-            desktop::window_hide_to_tray,
-            desktop::window_quit,
             sync_commands::sync_get_status,
             sync_commands::sync_set_url,
             sync_commands::sync_login_google,
@@ -411,21 +409,10 @@ pub fn run() {
             if window.label() != MAIN_WINDOW {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let desktop = window.state::<desktop::Desktop>();
-                match desktop.close_policy() {
-                    desktop::ClosePolicy::Quit => {}
-                    desktop::ClosePolicy::Hide => {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    }
-                    desktop::ClosePolicy::Ask => {
-                        api.prevent_close();
-                        if let Err(e) = window.emit_to(MAIN_WINDOW, events::CLOSE_REQUESTED, ()) {
-                            tracing::warn!("falha ao pedir confirmação de fechamento: {e}");
-                        }
-                    }
-                }
+            // Fechar a janela principal encerra o app. As janelas ocultas do
+            // player manteriam o processo vivo sem o `exit` explícito.
+            if let WindowEvent::CloseRequested { .. } = event {
+                window.app_handle().exit(0);
             }
             if let WindowEvent::Resized(_) = event {
                 let max = window.is_maximized().unwrap_or(false);

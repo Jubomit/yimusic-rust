@@ -6,7 +6,6 @@ use yimusic_types::{events, PlaylistData};
 use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
-use crate::components::close_confirm::CloseConfirm;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
 use crate::components::login::GoogleLoginScreen;
@@ -161,7 +160,6 @@ pub fn App() -> Element {
     let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
-    let mut close_prompt = desktop.show_close_prompt;
     let mut maximized = use_signal(|| false);
 
     use_effect(move || {
@@ -192,10 +190,6 @@ pub fn App() -> Element {
             let _ =
                 bridge::listen_forever(events::WINDOW_MAXIMIZED, move |m: bool| maximized.set(m))
                     .await;
-            let _ = bridge::listen_forever(events::CLOSE_REQUESTED, move |_: ()| {
-                close_prompt.set(true)
-            })
-            .await;
             let _ = bridge::invoke0::<()>("app_ready").await;
         });
     });
@@ -231,9 +225,6 @@ pub fn App() -> Element {
                 TitleBar { is_login: true, maximized }
                 GoogleLoginScreen {}
                 ToastHost {}
-            }
-            if close_prompt() {
-                CloseConfirm {}
             }
         };
     }
@@ -330,9 +321,6 @@ pub fn App() -> Element {
             if *player.show_account_modal.read() && !mini {
                 AccountModal {}
             }
-        }
-        if close_prompt() {
-            CloseConfirm {}
         }
     }
 }

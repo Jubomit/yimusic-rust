@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use yimusic_core::storage::StoreError;
 use yimusic_types::AppError;
 
@@ -17,7 +17,6 @@ fn window_err(e: tauri::Error) -> AppError {
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) -> CmdResult<()> {
     main_only(&window)?;
-    window.state::<crate::desktop::Desktop>().mark_ready();
     crate::show_main(&window);
     Ok(())
 }

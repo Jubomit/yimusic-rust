@@ -1,5 +1,5 @@
-// M7 no app Rust: cartão Windows nas Configurações, "Iniciar com o Windows" (registro, valor do debug), aviso ao fechar
-// (cancelar, minimizar para a bandeja, não perguntar, fechar de verdade), notificação só fora de foco, instância única
+// M7 no app Rust: cartão Windows nas Configurações, "Iniciar com o Windows" (registro, valor do debug), fechar a janela
+// (encerra o processo), notificação só fora de foco, instância única
 // (a 2ª abertura mostra a 1ª e sai), iniciar minimizado, bandeja/miniatura/progresso alimentados e recusados bloqueado.
 // Uso: node tests/e2e/m7-windows.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn, execFileSync } from "node:child_process";
@@ -46,7 +46,6 @@ const winState = (pid) =>
   execFileSync("powershell", ["-NoProfile", "-Command", "$ProcId = " + pid + "; " + WINLIST], { encoding: "utf8" })
     .split(String.fromCharCode(10))
     .find((l) => l.startsWith("YiMusic | Tauri Window")) || "sem-janela";
-const showWindow = () => app.js(`window.__TAURI__.core.invoke("plugin:window|show", { label: "main" }).then(() => true, () => false)`);
 
 async function launch(dataDir, port, args = [], singleInstance = canSingleInstance) {
   const env = { ...process.env, YIMUSIC_DATA_DIR: dataDir, YIMUSIC_LEGACY_DIR: legacyDir, ...(singleInstance ? { YIMUSIC_SINGLE_INSTANCE: "1" } : {}), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, YIMUSIC_MAIN_DEBUG_PORT: String(port) };
@@ -107,7 +106,7 @@ try {
   await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
   check("cartão Windows nas Configurações", !!(await app.waitFor(`[...document.querySelectorAll(".st-card-title")].some(h => h.textContent.includes("Windows"))`)));
   check("Sobre mostra a versão", !!(await app.waitFor(`[...document.querySelectorAll(".st-row-text strong")].some(s => /^YiMusic Pro v2\\.1\\.0$/.test(s.textContent))`)));
-  check("padrões: progresso ligado, pedir ao fechar e notificação desligada", (await app.swState("Progresso na barra de tarefas")) === true && (await app.js(`document.querySelector('select[aria-label="Ao fechar a janela"]')?.value`)) === "ask" && (await app.swState("Notificar faixas novas")) === false);
+  check("padrões: progresso ligado e notificação desligada", (await app.swState("Progresso na barra de tarefas")) === true && (await app.swState("Notificar faixas novas")) === false);
 
   await app.sw("Iniciar com o Windows");
   await sleep(800);
@@ -128,30 +127,15 @@ try {
   await app.sw("Notificar faixas novas");
   await sleep(800);
   const prefs = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).desktop_prefs;
-  check("preferências salvas", prefs?.askOnClose === true && prefs?.closeToTray === false && prefs?.desktopNotifications === true, JSON.stringify(prefs));
+  check("preferências salvas", prefs?.desktopNotifications === true, JSON.stringify(prefs));
   if (!mainRunning) {
     const focused = await app.call("desktop_notify_track", { title: "Teste", artist: "A" });
     const hasFocus = await app.js(`document.hasFocus()`);
     check("notificação segue o foco da janela", focused.ok && focused.v === !hasFocus, `foco=${hasFocus}`);
   }
 
-  await app.call("window_close");
-  check("X abre o aviso de fechamento", !!(await app.waitFor(`!!document.querySelector('#close-confirm-dialog')`, 5000)));
-  check("foco inicial em minimizar", await app.js(`document.activeElement?.textContent?.includes("Manter na bandeja")`));
-  await app.js(`[...document.querySelectorAll('#close-confirm-dialog button')].find(b => b.textContent.trim() === "Cancelar")?.click()`);
-  await sleep(300);
-  check("cancelar mantém a janela aberta", !(await app.js(`!!document.querySelector('#close-confirm-dialog')`)) && app.child.exitCode === null && /visivel=True/.test(winState(app.child.pid)), winState(app.child.pid));
-
-  await app.js(`(() => { const s = document.querySelector('select[aria-label="Ao fechar a janela"]'); s.value = "tray"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-  await sleep(900);
-  const prefsTray = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).desktop_prefs;
-  check("Configurações: minimizar sem perguntar", prefsTray?.askOnClose === false && prefsTray?.closeToTray === true, JSON.stringify(prefsTray));
-
-  await app.call("window_close");
+  await app.call("window_minimize");
   await sleep(1500);
-  const alive = app.child.exitCode === null;
-  const vis = winState(app.child.pid);
-  check("X minimizado silencioso: janela some e o app continua", alive && /visivel=False/.test(vis), vis);
   const hidden = await app.call("desktop_notify_track", { title: "YiMusic teste M7", artist: "Notificação de teste" });
   check("fora de foco: notifica", hidden.ok && hidden.v === true, JSON.stringify(hidden));
 
@@ -159,23 +143,9 @@ try {
     const second = spawn(exe, [], { env: { ...process.env, YIMUSIC_DATA_DIR: dir, YIMUSIC_SINGLE_INSTANCE: "1" }, stdio: "ignore" });
     const exited = await new Promise((r) => { second.on("exit", (c) => r(c)); setTimeout(() => r("viva"), 15000); });
     await sleep(1000);
-    const vis2 = await app.js(`document.visibilityState`);
-    check("2ª instância sai e mostra a 1ª", exited !== "viva" && vis2 === "visible", `saída=${exited} ${vis2}`);
-  } else {
-    await showWindow();
-    await sleep(1200);
-    check("janela escondida reabre sem instância única", /visivel=True/.test(winState(app.child.pid)), winState(app.child.pid));
+    const vis2 = winState(app.child.pid);
+    check("2ª instância sai e mostra a 1ª", exited !== "viva" && /min=False/.test(vis2), `saída=${exited} ${vis2}`);
   }
-
-  await app.js(`(() => { const s = document.querySelector('select[aria-label="Ao fechar a janela"]'); s.value = "ask"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-  await sleep(900);
-  const prefsAsk = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).desktop_prefs;
-  check("Configurações: voltar a perguntar", prefsAsk?.askOnClose === true, JSON.stringify(prefsAsk));
-  const directHide = await app.call("window_hide_to_tray");
-  await sleep(800);
-  check("comando de bandeja esconde a janela", directHide.ok && /visivel=False/.test(winState(app.child.pid)), `${JSON.stringify(directHide)} ${winState(app.child.pid)}`);
-  showWindow(app.child.pid);
-  await sleep(800);
 
   const bad = await app.js(`window.__TAURI__.core.invoke("desktop_playback", { playing: true }).then(() => "ok", () => "recusado")`);
   check("estado malformado recusado", bad === "recusado");
@@ -183,33 +153,8 @@ try {
   check("console limpo", errs.length === 0, errs.slice(0, 3).join(" | "));
 
   await app.call("window_close");
-  await app.waitFor(`!!document.querySelector('#close-confirm-dialog')`, 5000);
-  await app.js(`document.querySelector('#close-confirm-dialog input[type="checkbox"]')?.click()`);
-  await app.js(`[...document.querySelectorAll('#close-confirm-dialog button')].find(b => b.textContent.includes("Manter na bandeja"))?.click()`);
-  await sleep(1500);
-  const rememberPrefs = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")).desktop_prefs;
-  const rememberWin = winState(app.child.pid);
-  const rememberDialog = await app.js(`!!document.querySelector('#close-confirm-dialog')`);
-  check("não perguntar novamente + minimizar", app.child.exitCode === null && /visivel=False/.test(rememberWin) && rememberPrefs?.askOnClose === false && rememberPrefs?.closeToTray === true, `${JSON.stringify(rememberPrefs)} janela=${rememberWin} dialogo=${rememberDialog}`);
-
-  if (canSingleInstance) {
-    const second2 = spawn(exe, [], { env: { ...process.env, YIMUSIC_DATA_DIR: dir, YIMUSIC_SINGLE_INSTANCE: "1" }, stdio: "ignore" });
-    await new Promise((r) => { second2.on("exit", r); setTimeout(r, 15000); });
-    await sleep(1000);
-    check("minimizado: 2ª abertura mostra a janela", (await app.js(`document.visibilityState`)) === "visible", await app.js(`document.visibilityState`));
-  } else {
-    await showWindow();
-    await sleep(1200);
-    check("minimizado: janela reabre sem instância única", /visivel=True/.test(winState(app.child.pid)), winState(app.child.pid));
-  }
-
-  await app.js(`(() => { const s = document.querySelector('select[aria-label="Ao fechar a janela"]'); s.value = "ask"; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
-  await sleep(900);
-  await app.call("window_close");
-  await app.waitFor(`!!document.querySelector('#close-confirm-dialog')`, 5000);
-  await app.js(`[...document.querySelectorAll('#close-confirm-dialog button')].find(b => b.textContent.includes("Fechar o YiMusic"))?.click()`);
   for (let i = 0; i < 20 && app.child.exitCode === null; i++) await sleep(300);
-  check("Fechar o YiMusic encerra o processo", app.child.exitCode !== null, `código=${app.child.exitCode}`);
+  check("X encerra o processo", app.child.exitCode !== null, `código=${app.child.exitCode}`);
   app.close();
   await sleep(1000);
 
