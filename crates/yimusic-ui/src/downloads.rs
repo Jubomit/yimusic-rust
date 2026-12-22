@@ -641,14 +641,10 @@ impl Downloads {
 }
 
 #[component]
-pub fn DownloadsSync(locked: bool) -> Element {
+pub fn DownloadsSync() -> Element {
     let dl = use_context::<Downloads>();
     let player = use_context::<crate::state::Player>();
-    use_effect(use_reactive!(|locked| {
-        if !locked {
-            dl.refresh();
-        }
-    }));
+    use_effect(move || dl.refresh());
     let auto = *dl.auto.read();
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();
@@ -656,8 +652,8 @@ pub fn DownloadsSync(locked: bool) -> Element {
     // DAT-25-03: faixa apagada pela cota não volta pelo automático (loop
     // baixa → cota apaga → baixa).
     let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
-    use_effect(use_reactive!(|(auto, id, playing, ad, known, locked)| {
-        if !auto || locked || !playing || ad || id.is_empty() || known {
+    use_effect(use_reactive!(|(auto, id, playing, ad, known)| {
+        if !auto || !playing || ad || id.is_empty() || known {
             return;
         }
         spawn(async move {

@@ -7,8 +7,6 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use aes_gcm::aead::{Aead, Payload};
-use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,7 +15,6 @@ use yimusic_types::{
     is_video_id, store_keys, AppError, PlaylistCard, PlaylistData, SyncOutcome, SyncStatus,
     SyncUser, Track, SYNC_STATE_KEYS,
 };
-use zeroize::Zeroizing;
 
 use crate::security::open_external;
 use crate::storage::Store;
@@ -109,21 +106,11 @@ async fn limited_json(res: reqwest::Response) -> Result<Value, AppError> {
         .map_err(|e| AppError::new("sync", format!("Resposta inválida do sync: {e}")))
 }
 
-const SYNC_TOKEN_AAD: &[u8] = b"YiMusic sync token v1";
-
-#[derive(Clone, Serialize, Deserialize)]
-struct SealedToken {
-    nonce: String,
-    ciphertext: String,
-}
-
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct StoredSyncSecret {
     server_url: String,
     token: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sealed_token: Option<SealedToken>,
     user: Option<SyncUser>,
     last_sync_at: Option<f64>,
 }
@@ -132,49 +119,9 @@ impl std::fmt::Debug for StoredSyncSecret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StoredSyncSecret")
             .field("server_url", &self.server_url)
-            .field(
-                "has_token",
-                &(!self.token.is_empty() || self.sealed_token.is_some()),
-            )
+            .field("has_token", &!self.token.is_empty())
             .finish()
     }
-}
-
-fn seal_sync_token(token: &str, key: &[u8; 32]) -> Option<SealedToken> {
-    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
-    let mut nonce = [0u8; 12];
-    getrandom::getrandom(&mut nonce).ok()?;
-    let ciphertext = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: token.as_bytes(),
-                aad: SYNC_TOKEN_AAD,
-            },
-        )
-        .ok()?;
-    let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    Some(SealedToken {
-        nonce: enc.encode(nonce),
-        ciphertext: enc.encode(ciphertext),
-    })
-}
-
-fn open_sync_token(sealed: &SealedToken, key: &[u8; 32]) -> Option<Zeroizing<String>> {
-    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
-    let enc = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let nonce: [u8; 12] = enc.decode(&sealed.nonce).ok()?.try_into().ok()?;
-    let ciphertext = enc.decode(&sealed.ciphertext).ok()?;
-    let plain = cipher
-        .decrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: &ciphertext,
-                aad: SYNC_TOKEN_AAD,
-            },
-        )
-        .ok()?;
-    String::from_utf8(plain).ok().map(Zeroizing::new)
 }
 
 #[derive(Default, Clone)]
@@ -188,9 +135,6 @@ pub struct SyncClient {
     meta_path: PathBuf,
     http: reqwest::Client,
     secret: Mutex<StoredSyncSecret>,
-    /// Chave do cofre quando há PIN. Presente só com o app destravado; o token
-    /// em disco fica em `sealed_token`.
-    pin_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     meta: Arc<Mutex<HashMap<String, i64>>>,
     /// PFN-03: `store_set`/volume só marca o meta como sujo; um worker grava
     /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
@@ -406,7 +350,6 @@ impl SyncClient {
             meta_path,
             http,
             secret: Mutex::new(secret),
-            pin_key: Mutex::new(None),
             meta: Arc::new(Mutex::new(meta)),
             meta_dirty: Arc::new(AtomicBool::new(false)),
             meta_schedule: Arc::new(Mutex::new(false)),
@@ -433,81 +376,7 @@ impl SyncClient {
     }
 
     fn persist_secret(&self, secret: &StoredSyncSecret) -> Result<(), AppError> {
-        let mut disk = secret.clone();
-        if let Some(key) = self
-            .pin_key
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
-            if !disk.token.is_empty() {
-                disk.sealed_token = seal_sync_token(&disk.token, key);
-                disk.token.clear();
-            }
-        } else {
-            disk.sealed_token = None;
-        }
-        save_secret(&self.vault_path, &disk)
-    }
-
-    /// Recebe a chave do cofre depois do unlock. Com token selado, decifra e
-    /// passa a usá-lo; sem PIN, apenas guarda a chave.
-    pub fn unlock_with_key(&self, key: &[u8; 32]) -> Result<(), AppError> {
-        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = Some(Zeroizing::new(*key));
-        if guard.token.is_empty() {
-            if let Some(sealed) = guard.sealed_token.as_ref() {
-                guard.token = open_sync_token(sealed, key)
-                    .ok_or_else(|| {
-                        AppError::new(
-                            "sync_auth",
-                            "Não foi possível abrir o token de sincronização.",
-                        )
-                    })?
-                    .to_string();
-            }
-        }
-        self.persist_secret(&guard)
-    }
-
-    /// Bloqueia o token em memória; o arquivo continua com `sealed_token`.
-    pub fn lock_token(&self) {
-        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        let key = self
-            .pin_key
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|k| **k);
-        if let Some(key) = key {
-            if !guard.token.is_empty() {
-                guard.sealed_token = seal_sync_token(&guard.token, &key);
-                if let Err(e) = self.persist_secret(&guard) {
-                    tracing::warn!("sync: token não pôde ser selado no bloqueio: {e}");
-                    // Não deixar um token em claro no disco após o bloqueio.
-                    let _ = shred_file(&self.vault_path);
-                }
-            }
-            guard.token.clear();
-            *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        }
-    }
-
-    /// Remove o PIN: reabre o token selado com a chave e o grava só com DPAPI.
-    pub fn remove_pin_key(&self, key: &[u8; 32]) -> Result<(), AppError> {
-        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.token.is_empty() {
-            if let Some(sealed) = guard.sealed_token.as_ref() {
-                guard.token = open_sync_token(sealed, key)
-                    .ok_or_else(|| {
-                        AppError::new("sync_auth", "Token de sincronização ilegível sem o PIN.")
-                    })?
-                    .to_string();
-            }
-        }
-        guard.sealed_token = None;
-        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.persist_secret(&guard)
+        save_secret(&self.vault_path, secret)
     }
 
     fn history_clear_pending(&self) -> bool {
@@ -755,7 +624,6 @@ impl SyncClient {
         if guard.server_url != normalized {
             guard.server_url = normalized;
             guard.token.clear();
-            guard.sealed_token = None;
             guard.user = None;
             guard.last_sync_at = None;
             self.persist_secret(&guard)?;
@@ -1961,7 +1829,6 @@ impl SyncClient {
     fn clear_token(&self) {
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.token.clear();
-        guard.sealed_token = None;
         guard.user = None;
         if let Err(e) = self.persist_secret(&guard) {
             tracing::warn!("sync: token não pôde ser regravado; apagando cofre: {e}");
@@ -1978,7 +1845,6 @@ impl SyncClient {
         self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         guard.token.clear();
-        guard.sealed_token = None;
         guard.user = None;
         guard.last_sync_at = None;
         if guard.server_url.is_empty() {
@@ -1989,7 +1855,6 @@ impl SyncClient {
             return Err(e);
         }
         drop(guard);
-        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.forget_pending_likes();
         self.reset_dirty();
         Ok(self.status())
@@ -1998,7 +1863,6 @@ impl SyncClient {
     pub fn wipe(&self) -> bool {
         self.cancel_login();
         *self.secret.lock().unwrap_or_else(|e| e.into_inner()) = StoredSyncSecret::default();
-        *self.pin_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.meta.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.forget_pending_likes();
         self.reset_dirty();
@@ -2960,42 +2824,12 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn sync_token_is_sealed_by_pin_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = [7u8; 32];
-        let client = SyncClient::open(dir.path());
-        {
-            let mut secret = client.secret.lock().unwrap();
-            secret.server_url = "https://sync.example.com".into();
-            secret.token = "jwt-secreto".into();
-            client.persist_secret(&secret).unwrap();
-        }
-        client.unlock_with_key(&key).unwrap();
-        let reopened = SyncClient::open(dir.path());
-        assert!(!reopened.is_connected(), "token selado não abre sem PIN");
-        reopened.unlock_with_key(&key).unwrap();
-        assert_eq!(
-            reopened.secret.lock().unwrap().token.as_str(),
-            "jwt-secreto"
-        );
-        reopened.lock_token();
-        assert!(!reopened.is_connected());
-        reopened.unlock_with_key(&key).unwrap();
-        assert!(reopened.is_connected());
-        reopened.remove_pin_key(&key).unwrap();
-        let legacy = SyncClient::open(dir.path());
-        assert!(legacy.is_connected(), "sem PIN, token fica em DPAPI");
-    }
-
-    #[cfg(windows)]
-    #[test]
     fn sync_vault_dpapi_roundtrip_and_wipe() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SYNC_VAULT_FILE);
         let secret = StoredSyncSecret {
             server_url: "https://sync.example.com".into(),
             token: "jwt-secreto".into(),
-            sealed_token: None,
             user: Some(SyncUser {
                 id: 1,
                 google_sub: "sub-1".into(),

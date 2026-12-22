@@ -147,14 +147,6 @@ try {
     check("2ª instância sai e mostra a 1ª", exited !== "viva" && /min=False/.test(vis2), `saída=${exited} ${vis2}`);
   }
 
-  await app.call("security_set_pin", { pin: "segredo1", currentPin: null });
-  await app.call("security_lock");
-  const lockedLogin = await app.call("desktop_set_login_item", { enabled: true, minimized: false });
-  check("bloqueado: iniciar com o Windows recusado", !lockedLogin.ok && runValue() === "");
-  const lockedNotify = await app.call("desktop_notify_track", { title: "Segredo", artist: "x" });
-  check("bloqueado: sem notificação", lockedNotify.ok && lockedNotify.v === false);
-  await app.call("security_unlock", { pin: "segredo1" });
-  await app.call("security_remove_pin", { currentPin: "segredo1" });
   const bad = await app.js(`window.__TAURI__.core.invoke("desktop_playback", { playing: true }).then(() => "ok", () => "recusado")`);
   check("estado malformado recusado", bad === "recusado");
   const errs = app.errors.filter((e) => !/favicon/i.test(e));
