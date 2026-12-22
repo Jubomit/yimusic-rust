@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yimusic.mobile.core.Artist
 import com.yimusic.mobile.core.Card
+import com.yimusic.mobile.core.Collection
 import com.yimusic.mobile.core.Section
 import com.yimusic.mobile.player.Track
 
@@ -206,10 +208,10 @@ fun LibraryScreen(model: AppModel, onSignIn: () -> Unit) {
 }
 
 @Composable
-fun CollectionScreen(model: AppModel, screen: Screen.Collection, downloadAll: ((List<Track>) -> Unit)? = null) {
+fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Collection>, downloadAll: ((List<Track>) -> Unit)? = null) {
     Column(Modifier.fillMaxSize()) {
         Header(screen.title, onBack = { model.back() }) {
-            val tracks = (model.collection as? Load.Ready)?.value?.tracks.orEmpty()
+            val tracks = (state as? Load.Ready)?.value?.tracks.orEmpty()
             if (downloadAll != null && tracks.isNotEmpty()) {
                 IconButton(onClick = {
                     downloadAll(tracks)
@@ -217,7 +219,7 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, downloadAll: ((
                 }) { Icon(Icons.Filled.Download, "Baixar tudo") }
             }
         }
-        Loaded(model.collection, model::retryDetail) { collection ->
+        Loaded(state, model::retryDetail, { DetailSkeleton() }) { collection ->
             LazyColumn(Modifier.testTag("collection"), contentPadding = END_SPACE) {
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -249,10 +251,10 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, downloadAll: ((
 }
 
 @Composable
-fun ArtistScreen(model: AppModel, screen: Screen.Artist) {
+fun ArtistScreen(model: AppModel, screen: Screen.Artist, state: Load<Artist>) {
     Column(Modifier.fillMaxSize()) {
         Header(screen.name, onBack = { model.back() })
-        Loaded(model.artist, model::retryDetail) { artist ->
+        Loaded(state, model::retryDetail, { DetailSkeleton(round = true) }) { artist ->
             LazyColumn(Modifier.testTag("artist"), contentPadding = END_SPACE) {
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

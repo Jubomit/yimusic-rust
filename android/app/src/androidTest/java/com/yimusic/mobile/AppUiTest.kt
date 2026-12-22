@@ -1,7 +1,9 @@
 package com.yimusic.mobile
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +11,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import com.yimusic.mobile.data.LocalData
 import com.yimusic.mobile.player.Track
 import com.yimusic.mobile.ui.App
@@ -83,5 +90,66 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Opções de Primeira").performClick()
         compose.onNodeWithText("Adicionar à fila").performClick()
         assertEquals("add 1", player.calls.last())
+    }
+
+    private val fila = listOf("Uma", "Duas", "Tres", "Quatro").mapIndexed { i, t -> Track("faixa0$i", t, "A", durationMs = 60_000) }
+
+    private fun tocar(index: Int = 1) = compose.runOnUiThread {
+        model.onPlayer(PlayerUi(fila, index, playing = true, nextIndex = index + 1, previousIndex = index - 1))
+    }
+
+    @Test
+    fun arrastarACapaTrocaDeFaixa() {
+        show()
+        tocar()
+        compose.onNodeWithTag("mini").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals("next", player.calls.last())
+        compose.onNodeWithTag("mini").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals("previous", player.calls.last())
+        tocar(0)
+        compose.onAllNodesWithText("Uma").assertCountEquals(1)
+    }
+
+    @Test
+    fun puxarFechaEPuxarPoucoDevolve() {
+        show()
+        tocar()
+        compose.onNodeWithTag("mini").performClick()
+        compose.onNodeWithText("Tocando agora").performTouchInput { swipeDown(startY = centerY, endY = centerY + 60.dp.toPx(), durationMillis = 1500) }
+        compose.onNodeWithTag("nowPlaying").assertIsDisplayed()
+        compose.onNodeWithText("Tocando agora").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+        compose.onNodeWithTag("nowPlaying").assertDoesNotExist()
+        assertEquals(false, model.nowPlayingOpen)
+    }
+
+    @Test
+    fun arrastarNaFilaMoveUmaVezSo() {
+        show()
+        tocar()
+        compose.runOnUiThread { model.queueOpen = true }
+        compose.onAllNodesWithContentDescription("Arrastar para reordenar", useUnmergedTree = true)[0].performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 128.dp.toPx() + viewConfiguration.touchSlop, durationMillis = 1000)
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("move 0 2"), player.calls.filter { it.startsWith("move") })
+    }
+
+    @Test
+    fun entraEVoltaDaTelaDeAjustes() {
+        show()
+        compose.onNodeWithContentDescription("Configurações").performClick()
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        compose.onNodeWithTag("home").assertIsDisplayed()
+    }
+
+    @Test
+    fun menuSaiDepoisDaAcao() {
+        show()
+        compose.onNodeWithContentDescription("Opções de Primeira").performClick()
+        compose.onNodeWithText("Tocar em seguida").performClick()
+        compose.onNodeWithTag("trackMenu").assertDoesNotExist()
+        assertEquals(null, model.menuTrack)
     }
 }

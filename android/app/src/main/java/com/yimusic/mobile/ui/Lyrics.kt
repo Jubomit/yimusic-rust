@@ -1,5 +1,8 @@
 package com.yimusic.mobile.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,12 +13,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -29,7 +34,7 @@ fun LyricsScreen(model: AppModel) {
     Surface(Modifier.fillMaxSize().testTag("lyrics")) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Header(model.playerUi.track?.title ?: "Letra", onBack = { model.lyricsOpen = false })
-            Loaded(model.lyrics, model::openLyrics) { lyrics ->
+            Loaded(model.lyrics, model::openLyrics, { LyricsSkeleton() }) { lyrics ->
                 if (lyrics.lines.isEmpty()) {
                     Centered("Letra não encontrada.")
                     return@Loaded
@@ -41,15 +46,29 @@ fun LyricsScreen(model: AppModel) {
                 }
                 LazyColumn(state = list, contentPadding = PaddingValues(bottom = 200.dp)) {
                     itemsIndexed(lyrics.lines) { i, line ->
-                        Text(
+                        val sung = i == active || !lyrics.synced
+                        val color = animateColorAsState(
+                            if (sung) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tween(Motion.ENTER),
+                            label = "cor",
+                        )
+                        // O peso é fixo e a escala não mede de novo: nenhuma linha quebra ao ser cantada.
+                        val scale = animateFloatAsState(if (sung) 1f else 0.92f, Motion.settle(), label = "tamanho")
+                        BasicText(
                             line.text.ifEmpty { "♪" },
                             Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = lyrics.synced) { model.player.seek(line.timeMs) }
-                                .padding(horizontal = 24.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = if (i == active) FontWeight.Bold else FontWeight.Normal,
-                            color = if (i == active || !lyrics.synced) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                .padding(horizontal = 24.dp, vertical = 10.dp)
+                                .graphicsLayer {
+                                    scaleX = scale.value
+                                    scaleY = scale.value
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                },
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = if (lyrics.synced) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                            color = { color.value },
                         )
                     }
                 }

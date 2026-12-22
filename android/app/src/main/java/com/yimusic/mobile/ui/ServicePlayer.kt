@@ -62,6 +62,13 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
                 shuffle = c.shuffleModeEnabled,
                 error = c.playerError?.message,
                 ad = PlaybackService.current?.playingAd == true,
+                nextIndex = c.nextMediaItemIndex,
+                // Passados alguns segundos, "anterior" recomeça a própria faixa.
+                previousIndex = if (c.hasPreviousMediaItem() && c.currentPosition <= c.maxSeekToPreviousPosition) {
+                    c.previousMediaItemIndex
+                } else {
+                    c.currentMediaItemIndex
+                },
             ),
         )
     }

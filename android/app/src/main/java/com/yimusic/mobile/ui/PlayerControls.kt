@@ -17,8 +17,13 @@ data class PlayerUi(
     val error: String? = null,
     /** Anúncio do YouTube antes da faixa. */
     val ad: Boolean = false,
+    /** Para onde `next()` e `previous()` levam agora; -1 = lugar nenhum. */
+    val nextIndex: Int = -1,
+    val previousIndex: Int = -1,
 ) {
     val track: Track? get() = queue.getOrNull(index)
+    val upNext: Track? get() = queue.getOrNull(nextIndex)
+    val before: Track? get() = queue.getOrNull(previousIndex)
 }
 
 interface PlayerControls {
