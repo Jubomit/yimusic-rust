@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use serde_json::Value;
@@ -14,11 +14,9 @@ use crate::util::write_atomic;
 pub const VAULT_FILE: &str = "vault.rs.enc";
 pub const ELECTRON_VAULT_FILE: &str = "vault.enc";
 pub const ELECTRON_LOCAL_STATE: &str = "Local State";
-/// Cofre legado: apenas DPAPI (sem PIN).
+/// Um cofre antigo protegido por PIN usa outro cabeçalho (`YMV2`): aparece como
+/// ilegível e o próximo login o sobrescreve.
 const MAGIC_V1: &[u8; 4] = b"YMV1";
-/// Cofre com chave mestra embrulhada pelo PIN.
-const MAGIC_V2: &[u8; 4] = b"YMV2";
-const AAD_V2: &[u8] = b"YiMusic vault v2";
 
 const AUTH_COOKIE_MARKERS: [&str; 5] = [
     "SAPISID",
@@ -34,8 +32,6 @@ pub enum VaultError {
     Crypto,
     #[error("cofre ilegível")]
     Unreadable,
-    #[error("cofre protegido por PIN; desbloqueie o app")]
-    Locked,
     #[error("sessão inválida")]
     InvalidSession,
     #[error("erro de arquivo: {0}")]
@@ -45,10 +41,8 @@ pub enum VaultError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultKind {
     Missing,
-    /// Cofre antigo, somente DPAPI. Continua legível sem PIN.
+    /// Cofre cifrado com DPAPI.
     Legacy,
-    /// Cofre cifrado com chave mestra embrulhada pelo PIN.
-    PinProtected,
 }
 
 #[derive(Clone, PartialEq)]
@@ -206,8 +200,6 @@ fn read_raw(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
 fn kind_of(bytes: &[u8]) -> Result<VaultKind, VaultError> {
     if bytes.starts_with(MAGIC_V1) {
         Ok(VaultKind::Legacy)
-    } else if bytes.starts_with(MAGIC_V2) {
-        Ok(VaultKind::PinProtected)
     } else {
         Err(VaultError::Unreadable)
     }
@@ -216,27 +208,6 @@ fn kind_of(bytes: &[u8]) -> Result<VaultKind, VaultError> {
 fn decrypt_v1(blob: &[u8]) -> Result<Option<Session>, VaultError> {
     let plain = Zeroizing::new(dpapi::unprotect(blob).ok_or(VaultError::Unreadable)?);
     let text = std::str::from_utf8(&plain).map_err(|_| VaultError::Unreadable)?;
-    Session::parse(text).map(Some).ok_or(VaultError::Unreadable)
-}
-
-fn decrypt_v2(blob: &[u8], key: &[u8; 32]) -> Result<Option<Session>, VaultError> {
-    let plain = Zeroizing::new(dpapi::unprotect(blob).ok_or(VaultError::Unreadable)?);
-    if plain.len() < 12 + 16 {
-        return Err(VaultError::Unreadable);
-    }
-    let (nonce, ciphertext) = plain.split_at(12);
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| VaultError::Unreadable)?;
-    let opened = cipher
-        .decrypt(
-            Nonce::from_slice(nonce),
-            Payload {
-                msg: ciphertext,
-                aad: AAD_V2,
-            },
-        )
-        .map_err(|_| VaultError::Unreadable)?;
-    let opened = Zeroizing::new(opened);
-    let text = std::str::from_utf8(&opened).map_err(|_| VaultError::Unreadable)?;
     Session::parse(text).map(Some).ok_or(VaultError::Unreadable)
 }
 
@@ -276,71 +247,22 @@ impl Vault {
         kind_of(&bytes)
     }
 
-    /// Lê apenas o cofre legado (DPAPI). Um cofre protegido por PIN devolve
-    /// [`VaultError::Locked`] e exige [`Vault::load_with_key`].
     pub fn load(&self) -> Result<Option<Session>, VaultError> {
         let Some(bytes) = read_raw(&self.path)? else {
             return Ok(None);
         };
         match kind_of(&bytes)? {
             VaultKind::Legacy => decrypt_v1(&bytes[MAGIC_V1.len()..]),
-            VaultKind::PinProtected => Err(VaultError::Locked),
             VaultKind::Missing => Ok(None),
         }
     }
 
-    pub fn load_with_key(&self, key: &[u8; 32]) -> Result<Option<Session>, VaultError> {
-        let Some(bytes) = read_raw(&self.path)? else {
-            return Ok(None);
-        };
-        match kind_of(&bytes)? {
-            VaultKind::PinProtected => decrypt_v2(&bytes[MAGIC_V2.len()..], key),
-            VaultKind::Legacy => Err(VaultError::Locked),
-            VaultKind::Missing => Ok(None),
-        }
-    }
-
-    /// Grava o cofre legado, sem PIN. Use apenas quando não há PIN configurado.
-    /// Um cofre já protegido por PIN devolve [`VaultError::Locked`]; o downgrade
-    /// só existe em [`Vault::downgrade_to_legacy`], depois de verificar o PIN.
     pub fn save(&self, session: &Session) -> Result<(), VaultError> {
-        if self.kind()? == VaultKind::PinProtected {
-            return Err(VaultError::Locked);
-        }
-        self.save_legacy(session)
-    }
-
-    fn save_legacy(&self, session: &Session) -> Result<(), VaultError> {
         let text = session.serialize();
         if Session::parse(text).is_none() {
             return Err(VaultError::InvalidSession);
         }
         let out = dpapi_with_magic(MAGIC_V1, text.as_bytes())?;
-        write_atomic(&self.path, &out)?;
-        Ok(())
-    }
-
-    pub fn save_with_key(&self, session: &Session, key: &[u8; 32]) -> Result<(), VaultError> {
-        let text = session.serialize();
-        if Session::parse(text).is_none() {
-            return Err(VaultError::InvalidSession);
-        }
-        let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| VaultError::Crypto)?;
-        let mut nonce = [0u8; 12];
-        getrandom::getrandom(&mut nonce).map_err(|_| VaultError::Crypto)?;
-        let ciphertext = cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: text.as_bytes(),
-                    aad: AAD_V2,
-                },
-            )
-            .map_err(|_| VaultError::Crypto)?;
-        let mut plain = Zeroizing::new(Vec::with_capacity(nonce.len() + ciphertext.len()));
-        plain.extend_from_slice(&nonce);
-        plain.extend_from_slice(&ciphertext);
-        let out = dpapi_with_magic(MAGIC_V2, &plain)?;
         write_atomic(&self.path, &out)?;
         Ok(())
     }
@@ -375,63 +297,6 @@ impl Vault {
         }
     }
 
-    /// Migração explícita do cofre legado para o envelope com PIN.
-    pub fn migrate_to_pin(&self, key: &[u8; 32]) -> Result<Option<Session>, VaultError> {
-        let Some(bytes) = read_raw(&self.path)? else {
-            return Ok(None);
-        };
-        match kind_of(&bytes)? {
-            VaultKind::PinProtected => self.load_with_key(key),
-            VaultKind::Legacy => {
-                let session = decrypt_v1(&bytes[MAGIC_V1.len()..])?;
-                if let Some(session) = &session {
-                    self.save_with_key(session, key)?;
-                }
-                Ok(session)
-            }
-            VaultKind::Missing => Ok(None),
-        }
-    }
-
-    /// Reverte o envelope com PIN para o cofre legado DPAPI. Só deve ser usado
-    /// depois de verificar o PIN, antes de removê-lo.
-    pub fn downgrade_to_legacy(&self, key: &[u8; 32]) -> Result<Option<Session>, VaultError> {
-        let Some(bytes) = read_raw(&self.path)? else {
-            return Ok(None);
-        };
-        match kind_of(&bytes)? {
-            VaultKind::PinProtected => {
-                let session = decrypt_v2(&bytes[MAGIC_V2.len()..], key)?;
-                if let Some(session) = &session {
-                    self.save_legacy(session)?;
-                }
-                Ok(session)
-            }
-            VaultKind::Legacy => decrypt_v1(&bytes[MAGIC_V1.len()..]),
-            VaultKind::Missing => Ok(None),
-        }
-    }
-
-    /// Remove cópias legadas que ficam ao lado do cofre novo. Usado depois de
-    /// criar o envelope com PIN, para o arquivo DPAPI antigo não sobreviver.
-    pub fn shred_sibling_electron_credentials(&self) -> bool {
-        let Some(dir) = self.path.parent() else {
-            return false;
-        };
-        let mut ok = true;
-        for name in [
-            ELECTRON_VAULT_FILE,
-            ELECTRON_LOCAL_STATE,
-            crate::security::ELECTRON_SECURITY_FILE,
-        ] {
-            if let Err(e) = shred_file(&dir.join(name)) {
-                ok = false;
-                tracing::warn!("falha ao apagar credencial legada {name}: {e}");
-            }
-        }
-        ok
-    }
-
     pub fn migrate_from_electron(&self, legacy_dir: &Path) -> Option<Session> {
         if self.exists() {
             return None;
@@ -460,29 +325,6 @@ impl Vault {
             }
         }
     }
-
-    pub fn migrate_from_electron_with_key(
-        &self,
-        legacy_dir: &Path,
-        key: &[u8; 32],
-    ) -> Result<Option<Session>, VaultError> {
-        if self.exists() || self.path.parent().is_some_and(crate::migration::done) {
-            return Ok(None);
-        }
-        let Some(session) = read_electron_vault(legacy_dir) else {
-            return Ok(None);
-        };
-        self.save_with_key(&session, key)?;
-        // O cofre antigo não pode continuar legível por DPAPI depois que o
-        // envelope com PIN foi criado.
-        for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
-            if let Err(e) = shred_file(&legacy_dir.join(name)) {
-                tracing::warn!("falha ao apagar credencial legada {name}: {e}");
-            }
-        }
-        tracing::info!("sessão do app Electron importada e selada com o PIN");
-        Ok(Some(session))
-    }
 }
 
 /// Melhor esforço de remoção de um arquivo de credencial.
@@ -491,7 +333,7 @@ impl Vault {
 /// journal/USN e cópias de sombra, os clusters originais podem continuar
 /// recuperáveis. Este procedimento **não** apaga clusters físicos e não é um
 /// shred forense. Para proteção em repouso confie em BitLocker/EFS e na
-/// criptografia do cofre (DPAPI + AES-256-GCM).
+/// criptografia do cofre (DPAPI).
 pub fn shred_file(path: &Path) -> std::io::Result<()> {
     let size = match fs::metadata(path) {
         Ok(m) => m.len(),
@@ -581,72 +423,6 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn pin_vault_roundtrip_requires_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let v = Vault::new(dir.path());
-        let key = [9u8; 32];
-        let wrong = [8u8; 32];
-        v.save_with_key(&cookie("SAPISID=abc; SID=1"), &key)
-            .unwrap();
-        assert_eq!(v.kind().unwrap(), VaultKind::PinProtected);
-        assert!(matches!(v.load(), Err(VaultError::Locked)));
-        assert!(matches!(
-            v.load_with_key(&wrong),
-            Err(VaultError::Unreadable)
-        ));
-        assert_eq!(
-            v.load_with_key(&key).unwrap().unwrap().cookie(),
-            Some("SAPISID=abc; SID=1")
-        );
-        let raw = fs::read(dir.path().join(VAULT_FILE)).unwrap();
-        assert!(raw.starts_with(MAGIC_V2));
-        assert!(!String::from_utf8_lossy(&raw).contains("SAPISID"));
-        assert!(!String::from_utf8_lossy(&raw).contains("YMV1"));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn legacy_save_refuses_to_downgrade_pin_vault() {
-        let dir = tempfile::tempdir().unwrap();
-        let v = Vault::new(dir.path());
-        let key = [2u8; 32];
-        v.save_with_key(&cookie("SAPISID=abc; SID=1"), &key)
-            .unwrap();
-        let before = fs::read(dir.path().join(VAULT_FILE)).unwrap();
-        assert!(matches!(
-            v.save(&cookie("SAPISID=troca; SID=2")),
-            Err(VaultError::Locked)
-        ));
-        assert_eq!(fs::read(dir.path().join(VAULT_FILE)).unwrap(), before);
-        assert_eq!(v.kind().unwrap(), VaultKind::PinProtected);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn legacy_vault_migrates_explicitly_to_pin() {
-        let dir = tempfile::tempdir().unwrap();
-        let v = Vault::new(dir.path());
-        v.save(&cookie("SAPISID=abc; SID=1")).unwrap();
-        let key = [4u8; 32];
-        assert_eq!(
-            v.migrate_to_pin(&key).unwrap().unwrap().cookie(),
-            Some("SAPISID=abc; SID=1")
-        );
-        assert_eq!(v.kind().unwrap(), VaultKind::PinProtected);
-        assert!(matches!(v.load(), Err(VaultError::Locked)));
-        assert_eq!(
-            v.load_with_key(&key).unwrap().unwrap().cookie(),
-            Some("SAPISID=abc; SID=1")
-        );
-        assert_eq!(
-            v.downgrade_to_legacy(&key).unwrap().unwrap().cookie(),
-            Some("SAPISID=abc; SID=1")
-        );
-        assert_eq!(v.kind().unwrap(), VaultKind::Legacy);
-    }
-
-    #[cfg(windows)]
-    #[test]
     fn clear_shreds_legacy_vault_and_marks_migration() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join(ELECTRON_VAULT_FILE);
@@ -707,29 +483,13 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn legacy_migration_with_pin_imports_after_unlock() {
-        let data = tempfile::tempdir().unwrap();
-        let legacy = tempfile::tempdir().unwrap();
-        write_electron_fixture(legacy.path());
-        let vault = Vault::new(data.path());
-        let key = [3u8; 32];
-        let session = vault
-            .migrate_from_electron_with_key(legacy.path(), &key)
-            .unwrap()
-            .unwrap();
-        assert_eq!(session.cookie(), Some("SAPISID=abc; SID=1"));
-        assert!(!legacy.path().join(ELECTRON_VAULT_FILE).exists());
-        assert!(!legacy.path().join(ELECTRON_LOCAL_STATE).exists());
-        assert_eq!(vault.kind().unwrap(), VaultKind::PinProtected);
-        assert_eq!(
-            vault.load_with_key(&key).unwrap().unwrap().cookie(),
-            Some("SAPISID=abc; SID=1")
-        );
-        vault.mark_migration_done();
-        assert!(vault
-            .migrate_from_electron_with_key(legacy.path(), &key)
-            .unwrap()
-            .is_none());
+    fn old_pin_vault_is_unreadable_and_login_overwrites_it() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(VAULT_FILE), b"YMV2antigo").unwrap();
+        let v = Vault::new(dir.path());
+        assert!(matches!(v.load(), Err(VaultError::Unreadable)));
+        v.save(&cookie("SAPISID=abc; SID=1")).unwrap();
+        assert_eq!(v.kind().unwrap(), VaultKind::Legacy);
     }
 
     #[cfg(windows)]

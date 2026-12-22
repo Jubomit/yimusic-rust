@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use yimusic_core::storage::StoreError;
 use yimusic_types::AppError;
 
@@ -17,7 +17,6 @@ fn window_err(e: tauri::Error) -> AppError {
 #[tauri::command]
 pub fn app_ready(window: WebviewWindow) -> CmdResult<()> {
     main_only(&window)?;
-    window.state::<crate::desktop::Desktop>().mark_ready();
     crate::show_main(&window);
     Ok(())
 }
@@ -113,15 +112,8 @@ fn mini_state() -> std::sync::MutexGuard<'static, MiniState> {
 }
 
 #[tauri::command]
-pub fn window_set_mini(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    enable: bool,
-) -> CmdResult<bool> {
+pub fn window_set_mini(window: WebviewWindow, enable: bool) -> CmdResult<bool> {
     main_only(&window)?;
-    if enable {
-        crate::auth::ensure_unlocked(&state)?;
-    }
     set_mini(&window, enable)
 }
 

@@ -25,8 +25,7 @@
 .lyrics-modal-backdrop,
 .np-backdrop,
 .atp-backdrop,
-.account-modal-backdrop,
-.lock-screen{
+.account-modal-backdrop {
   -webkit-app-region: no-drag;
 }
 

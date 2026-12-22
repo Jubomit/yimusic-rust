@@ -36,13 +36,6 @@ pub struct TrackMenuCtx {
 }
 
 impl TrackMenuCtx {
-    /// Fecha menu de contexto, "adicionar à playlist" e "substituir faixa".
-    pub fn close_all(&mut self) {
-        self.menu.set(None);
-        self.add_to.set(None);
-        self.replace.set(None);
-    }
-
     pub fn new() -> Self {
         Self {
             menu: Signal::new(None),
