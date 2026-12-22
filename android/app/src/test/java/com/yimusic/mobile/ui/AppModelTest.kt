@@ -1,0 +1,118 @@
+package com.yimusic.mobile.ui
+
+import com.yimusic.mobile.core.LyricLine
+import com.yimusic.mobile.data.LocalData
+import com.yimusic.mobile.player.AudioSettings
+import com.yimusic.mobile.player.Track
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppModelTest {
+    private val source = FakeSource()
+    private val player = FakePlayer()
+    private val store = MemoryStore()
+    private val model = AppModel(source, player, LocalData(store), TestScope(UnconfinedTestDispatcher()), clock = { 42 })
+
+    @Test
+    fun carregaInicioEMostraErro() {
+        model.start()
+        assertTrue(model.home is Load.Ready)
+        source.fail = true
+        model.loadHome()
+        assertTrue(model.home is Load.Error)
+    }
+
+    @Test
+    fun voltarFechaUmaCoisaDeCadaVez() {
+        model.select(Tab.SEARCH)
+        model.open(Screen.Settings)
+        model.nowPlayingOpen = true
+        model.queueOpen = true
+        assertTrue(model.back())
+        assertFalse(model.queueOpen)
+        assertTrue(model.back())
+        assertFalse(model.nowPlayingOpen)
+        assertTrue(model.back())
+        assertTrue(model.stack.isEmpty())
+        assertTrue(model.back())
+        assertEquals(Tab.HOME, model.tab)
+        assertFalse(model.back())
+    }
+
+    @Test
+    fun buscaGravaOTermo() {
+        model.search("  rock ")
+        model.search("pop")
+        model.search("Rock")
+        assertEquals(listOf("Rock", "pop"), model.searches)
+        assertTrue(model.results is Load.Ready)
+    }
+
+    @Test
+    fun historicoGuardaSoOQueTocou() {
+        val queue = listOf(Track("aaaaaa", "T", "A", durationMs = 2000))
+        model.onPlayer(PlayerUi(queue, buffering = true))
+        assertTrue(model.history.isEmpty())
+        model.onPlayer(PlayerUi(queue, playing = true))
+        model.onPlayer(PlayerUi(queue, playing = true, positionMs = 500))
+        assertEquals(1, model.history.size)
+        assertEquals(42, model.history[0].playedAt)
+        model.clearHistory()
+        assertTrue(model.history.isEmpty())
+    }
+
+    @Test
+    fun curtirDesfazQuandoFalha() {
+        val track = Track("aaaaaa")
+        model.toggleLike(track)
+        assertTrue(model.liked.isEmpty())
+        source.signedIn = true
+        model.start()
+        model.toggleLike(track)
+        assertTrue("aaaaaa" in model.liked)
+        source.likeFails = true
+        model.toggleLike(track)
+        assertTrue("aaaaaa" in model.liked)
+    }
+
+    @Test
+    fun radioTocaAFaixaEAsParecidas() {
+        model.startRadio(Track("aaaaaa"))
+        assertEquals(listOf("aaaaaa", "ffffff"), player.played.map { it.id })
+    }
+
+    @Test
+    fun audioGravadoSemApagarOutrasPreferencias() {
+        store.map["prefs"] = """{"eqPreset":"rock"}"""
+        model.setAudioSettings(AudioSettings(eq = listOf(1f, 2f, 3f, 4f, 5f), preamp = -3f))
+        assertTrue("rock" in store.map.getValue("prefs"))
+        assertEquals(listOf(1f, 2f, 3f, 4f, 5f), LocalData(store).audio().eq)
+        assertEquals(listOf("audio -3.0"), player.calls)
+    }
+
+    @Test
+    fun sairLimpaAConta() {
+        source.signedIn = true
+        model.onSignedIn()
+        model.logout()
+        assertFalse(model.signedIn)
+        assertTrue(model.library is Load.Idle)
+        assertEquals("stop", player.calls.last())
+    }
+
+    @Test
+    fun linhaAtivaDaLetraETempo() {
+        val lines = listOf(LyricLine(500, "a"), LyricLine(1500, "b"))
+        assertEquals(-1, activeLine(lines, 0))
+        assertEquals(0, activeLine(lines, 1499))
+        assertEquals(1, activeLine(lines, 9000))
+        assertEquals("1:05", formatTime(65_000))
+        assertEquals("1:00:01", formatTime(3_601_000))
+    }
+}

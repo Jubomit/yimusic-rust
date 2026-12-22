@@ -27,6 +27,10 @@ android {
         compose = true
     }
 
+    // Os falsos dos testes unitários servem também aos testes de tela.
+    sourceSets["androidTest"].kotlin.srcDir("src/fakes/kotlin")
+    sourceSets["test"].kotlin.srcDir("src/fakes/kotlin")
+
     // O script do player é o mesmo do desktop: uma fonte só.
     sourceSets["main"].assets.srcDir("../../crates/yimusic-player/src")
     androidResources {
@@ -39,6 +43,10 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("androidx.media3:media3-common:1.11.2")
     implementation("androidx.webkit:webkit:1.18.0")
@@ -49,6 +57,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20261213")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

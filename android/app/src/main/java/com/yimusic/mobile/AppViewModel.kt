@@ -1,0 +1,52 @@
+package com.yimusic.mobile
+
+import android.app.Application
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.yimusic.mobile.core.CoreProvider
+import com.yimusic.mobile.data.CoreSource
+import com.yimusic.mobile.data.KeyValue
+import com.yimusic.mobile.data.LocalData
+import com.yimusic.mobile.data.MusicSource
+import com.yimusic.mobile.ui.AppModel
+import com.yimusic.mobile.ui.ServicePlayer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val core by lazy { CoreProvider.get(application) }
+    private val store = object : KeyValue {
+        override fun get(key: String) = core.storeGet(key)
+        override fun set(key: String, value: String) {
+            runCatching { core.storeSet(key, value) }
+        }
+    }
+    private lateinit var listener: AppModel
+    val player = ServicePlayer(application) { listener.onPlayer(it) }
+    private val source = object : MusicSource by CoreSource({ core }) {
+        override fun logout() {
+            core.logout()
+            CookieManager.getInstance().removeAllCookies(null)
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+    val model = AppModel(source, player, LocalData(store), viewModelScope).also { listener = it }
+
+    init {
+        model.start()
+        player.setAudio(model.audio)
+        viewModelScope.launch {
+            while (isActive) {
+                delay(500)
+                if (model.playerUi.playing || model.playerUi.buffering) player.publish()
+            }
+        }
+    }
+
+    override fun onCleared() {
+        player.release()
+    }
+}
