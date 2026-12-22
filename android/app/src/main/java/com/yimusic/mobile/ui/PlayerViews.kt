@@ -90,7 +90,7 @@ fun MiniPlayer(model: AppModel) {
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        track.artist,
+                        if (state.ad) "Anúncio do YouTube" else track.artist,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
@@ -161,7 +161,7 @@ fun NowPlaying(model: AppModel) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        track.artist,
+                        if (state.ad) "Anúncio do YouTube · a música vem em seguida" else track.artist,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -61,6 +61,7 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
                 repeat = Repeat.entries.getOrElse(c.repeatMode) { Repeat.OFF },
                 shuffle = c.shuffleModeEnabled,
                 error = c.playerError?.message,
+                ad = PlaybackService.current?.playingAd == true,
             ),
         )
     }

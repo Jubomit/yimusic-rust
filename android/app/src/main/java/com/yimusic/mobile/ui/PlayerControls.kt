@@ -15,6 +15,8 @@ data class PlayerUi(
     val repeat: Repeat = Repeat.OFF,
     val shuffle: Boolean = false,
     val error: String? = null,
+    /** Anúncio do YouTube antes da faixa. */
+    val ad: Boolean = false,
 ) {
     val track: Track? get() = queue.getOrNull(index)
 }

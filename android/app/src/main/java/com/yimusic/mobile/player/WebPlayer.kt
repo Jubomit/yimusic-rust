@@ -28,6 +28,8 @@ class WebPlayer(
     private var active: Engine = web
     var settings = AudioSettings()
         private set
+    val playingAd: Boolean get() = state.ad
+
     /** Barras do visualizador (só quando ligado e tocando pela WebView). */
     var spectrum: ((IntArray) -> Unit)? = null
 
@@ -96,7 +98,8 @@ class WebPlayer(
         val playbackState = when {
             playlist.isEmpty() || !prepared -> Player.STATE_IDLE
             endHandled && queue.indexAfterEnd(repeat) == null -> Player.STATE_ENDED
-            wantPlaying && (!started || state.buffering) -> Player.STATE_BUFFERING
+            // Durante o anúncio a página já toca: mostrar "carregando" esconderia o pausar.
+            wantPlaying && (state.buffering || (!started && !(state.ad && state.playing))) -> Player.STATE_BUFFERING
             else -> Player.STATE_READY
         }
         val position = if (started) state.positionMs else resumeAtMs
