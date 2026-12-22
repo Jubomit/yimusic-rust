@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,7 +32,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -55,12 +56,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.yimusic.mobile.core.Artist
 import com.yimusic.mobile.core.Collection
 import com.yimusic.mobile.player.Track
+import kotlin.math.roundToInt
 
 /** Partes que dependem do Android (login, downloads) entram por aqui. */
 class AppSlots(
@@ -82,8 +91,7 @@ private val ICONS = mapOf(
 /** Quanto a barra flutuante cobre do fim das telas. */
 val LocalBottomSpace = compositionLocalOf { 0.dp }
 
-private val DOCK_SHAPE = RoundedCornerShape(30.dp)
-private val TABS_HEIGHT = 66.dp
+private val TABS_HEIGHT = 52.dp
 private val DOCK_GAP = 8.dp
 
 @Composable
@@ -111,7 +119,7 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
         val playerVisible by remember { derivedStateOf { model.nowPlayingOpen || motion.progress.value > 0f } }
 
         val system = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val dock = TABS_HEIGHT + (if (model.playerUi.track != null) MINI_HEIGHT else 0.dp) + DOCK_GAP + system
+        val dock = TABS_HEIGHT + (if (model.playerUi.track != null) MINI_HEIGHT + DOCK_GAP else 0.dp) + DOCK_GAP + system
 
         CompositionLocalProvider(LocalContentColor provides Yi.colors.ink, LocalBottomSpace provides dock + 24.dp) {
             Box(Modifier.fillMaxSize().background(Yi.colors.ground)) {
@@ -136,39 +144,61 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
     }
 }
 
-/** Mini player e abas numa peça só, solta sobre a tela. */
+/** Mini player e abas, soltos sobre a tela. */
 @Composable
 private fun Dock(model: AppModel, motion: PlayerMotion, modifier: Modifier) {
     val ground = Yi.colors.ground
-    Box(
+    Column(
         modifier
             .fillMaxWidth()
-            // As listas somem atrás da barra em vez de serem cortadas por ela.
-            .background(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.75f to ground))
-            .padding(top = 40.dp)
+            // As listas somem atrás dos botões em vez de serem cortadas por eles.
+            .background(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.46f to ground))
+            .padding(top = 56.dp)
             .navigationBarsPadding()
-            .padding(start = 10.dp, end = 10.dp, bottom = DOCK_GAP),
+            .padding(start = 12.dp, end = 12.dp, bottom = DOCK_GAP),
+        verticalArrangement = Arrangement.spacedBy(DOCK_GAP),
     ) {
-        Column(Modifier.fillMaxWidth().clip(DOCK_SHAPE).background(Yi.colors.slab)) {
-            MiniPlayer(model, motion)
-            Row(Modifier.fillMaxWidth().height(TABS_HEIGHT).selectableGroup()) {
-                Tab.entries.forEach { tab ->
-                    val selected = model.tab == tab
-                    val color by animateColorAsState(if (selected) Yi.colors.pop else Yi.colors.dim, tween(Motion.FADE), label = "aba")
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("tab-${tab.name}")
-                            .selectable(selected, role = Role.Tab) { model.select(tab) },
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(ICONS.getValue(tab), null, tint = color)
-                        Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelMedium, color = color)
+        MiniPlayer(model, motion)
+        Row(Modifier.fillMaxWidth().height(TABS_HEIGHT).selectableGroup()) {
+            Tab.entries.forEach { tab -> TabButton(tab, model.tab == tab) { model.select(tab) } }
+        }
+    }
+}
+
+/** Só o ícone; a aba aberta se alarga numa cápsula com o nome. */
+@Composable
+private fun RowScope.TabButton(tab: Tab, selected: Boolean, onClick: () -> Unit) {
+    val open by animateFloatAsState(if (selected) 1f else 0f, Motion.settle(), label = "aba")
+    Row(
+        Modifier
+            .weight(1f + 1.3f * open)
+            .fillMaxHeight()
+            .testTag("tab-${tab.name}")
+            .clip(CircleShape)
+            .background(Yi.colors.lift.copy(alpha = open))
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = tab.label },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(ICONS.getValue(tab), null, Modifier.size(26.dp), tint = lerp(Yi.colors.dim, Yi.colors.ink, open))
+        if (open > 0f) {
+            Text(
+                tab.label,
+                Modifier
+                    .clearAndSetSemantics {}
+                    .clipToBounds()
+                    // O nome se abre junto com a cápsula, em vez de aparecer pronto.
+                    .layout { measurable, constraints ->
+                        val text = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                        val gap = 9.dp.roundToPx()
+                        layout(((text.width + gap) * open).roundToInt(), text.height) { text.place(gap, 0) }
                     }
-                }
-            }
+                    .graphicsLayer { alpha = open },
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
     }
 }

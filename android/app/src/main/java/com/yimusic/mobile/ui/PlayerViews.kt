@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -78,7 +77,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,7 +90,7 @@ import com.yimusic.mobile.player.Repeat
 import com.yimusic.mobile.player.Track
 import kotlinx.coroutines.launch
 
-val MINI_HEIGHT = 72.dp
+val MINI_HEIGHT = 68.dp
 
 @Composable
 fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
@@ -106,18 +104,19 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
             .onGloballyPositioned { motion.miniTop = it.positionInRoot().y }
             .fillMaxWidth()
             .height(MINI_HEIGHT)
+            .clip(CircleShape)
             .background(Yi.colors.lift)
             // O fundo se enche conforme a música anda.
             .drawBehind { drawRect(fill, size = size.copy(width = size.width * state.fraction)) }
             .swipeTracks(swipe)
             .clickable { model.nowPlayingOpen = true }
-            .padding(end = 8.dp),
+            .padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackPages(state, swipe, Modifier.weight(1f).clipToBounds()) { shown, current ->
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val place = if (current) Modifier.onGloballyPositioned { motion.miniCover = it.boundsInRoot() } else Modifier
-                Cover(shown.artworkUrl, 52.dp, place, corner = 20.dp)
+                Cover(shown.artworkUrl, 52.dp, place, round = true)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(shown.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -130,8 +129,8 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
                 }
             }
         }
-        PlayButton(state, model.player::toggle, DpSize(48.dp, 48.dp), 26.dp)
         IconButton(onClick = model.player::next) { Icon(YiIcons.Next, "Próxima") }
+        PlayButton(state, model.player::toggle, DpSize(48.dp, 48.dp), 26.dp)
     }
 }
 
@@ -288,10 +287,10 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                     }
                     Seek(state, model.player::seek)
                     Transport(state, model.player)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Shortcut("Letra", YiIcons.Lyrics, Modifier.weight(1f), model::openLyrics)
-                        Shortcut("Equalizador", YiIcons.Equalizer, Modifier.weight(1f), shown = "Som") { model.open(Screen.Equalizer) }
-                        Shortcut("Fila", YiIcons.Queue, Modifier.weight(1f)) { model.queueOpen = true }
+                    Row(Modifier.fillMaxWidth().offset(x = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UpNext(state, Modifier.weight(1f).offset(x = (-5).dp)) { model.queueOpen = true }
+                        IconButton(onClick = model::openLyrics) { Icon(YiIcons.Quote, "Letra", Modifier.size(26.dp)) }
+                        IconButton(onClick = { model.open(Screen.Equalizer) }) { Icon(YiIcons.Equalizer, "Equalizador", Modifier.size(26.dp)) }
                     }
                 }
             }
@@ -385,18 +384,29 @@ fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     ) { Icon(icon, label, tint = if (on) Yi.colors.onPop else Yi.colors.ink) }
 }
 
+/** A próxima faixa; tocar abre a fila. */
 @Composable
-private fun Shortcut(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) = Shortcut(label, icon, modifier, label, onClick)
-
-@Composable
-private fun Shortcut(label: String, icon: ImageVector, modifier: Modifier, shown: String, onClick: () -> Unit) {
+private fun UpNext(state: PlayerUi, modifier: Modifier, onClick: () -> Unit) {
+    val next = state.upNext
     Row(
-        modifier.height(52.dp).clip(RoundedCornerShape(18.dp)).background(Yi.colors.lift).clickable(role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Fila" },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, label, Modifier.size(20.dp))
-        Text(shown, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        if (next == null) {
+            Icon(YiIcons.Queue, null)
+            Text("Fila", style = MaterialTheme.typography.titleMedium)
+        } else {
+            Cover(next.artworkUrl, 44.dp, corner = 12.dp)
+            Column(Modifier.weight(1f)) {
+                Text("A seguir", style = MaterialTheme.typography.labelMedium, color = Yi.colors.soft)
+                Text(next.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

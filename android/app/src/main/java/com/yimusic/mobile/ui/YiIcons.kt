@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Save
@@ -62,7 +61,8 @@ object YiIcons {
     val Equalizer = icon("M6 4.500v15M12 4.500v15M18 4.500v15M4 14.500h4M10 8.500h4M16 12.500h4")
     val Bars = icon("M5 14v5M9.700 9v10M14.300 5v14M19 11v8", width = 2.6f)
     val Queue = icon("M4 6.500h16M4 12h16M4 17.500h9")
-    val Lyrics = icon("M4.500 6h15M4.500 10.700h9M4.500 15.300h12M4.500 20h6")
+    /** Aspas: a letra da música. */
+    val Quote = icon("M10 7c-3 .9-4.700 3-4.700 6v3.500H10V12H7.600M18.700 7c-3 .9-4.700 3-4.700 6v3.500h4.700V12h-2.400")
     val Moon = icon("M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z")
     val Retry = icon("M19 12a7 7 0 1 1-2.300-5.200M19 4v4h-4")
     val Save = icon("M4 6.500h12M4 12h8M4 17.500h6M17 12v7M13.500 15.500h7")
