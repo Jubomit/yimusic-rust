@@ -1,5 +1,6 @@
 package com.yimusic.mobile.player
 
+import androidx.media3.common.Player
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,6 +39,15 @@ data class EngineState(
         }
     }
 }
+
+/** Estado do `Player` do Media3, que só aceita erro (`failed`) com o player parado. */
+internal fun playbackState(hasItems: Boolean, prepared: Boolean, failed: Boolean, ended: Boolean, loading: Boolean): Int =
+    when {
+        !hasItems || !prepared || failed -> Player.STATE_IDLE
+        ended -> Player.STATE_ENDED
+        loading -> Player.STATE_BUFFERING
+        else -> Player.STATE_READY
+    }
 
 /**
  * Pausa vinda de fora (ligação, outro app tomando o áudio): a mesma mídia estava

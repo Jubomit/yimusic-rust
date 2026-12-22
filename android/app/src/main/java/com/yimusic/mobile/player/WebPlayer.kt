@@ -95,13 +95,14 @@ class WebPlayer(
                 .setIsSeekable(true)
                 .build()
         }
-        val playbackState = when {
-            playlist.isEmpty() || !prepared -> Player.STATE_IDLE
-            endHandled && queue.indexAfterEnd(repeat) == null -> Player.STATE_ENDED
+        val playbackState = playbackState(
+            hasItems = playlist.isNotEmpty(),
+            prepared = prepared,
+            failed = error != null,
+            ended = endHandled && queue.indexAfterEnd(repeat) == null,
             // Durante o anúncio a página já toca: mostrar "carregando" esconderia o pausar.
-            wantPlaying && (state.buffering || (!started && !(state.ad && state.playing))) -> Player.STATE_BUFFERING
-            else -> Player.STATE_READY
-        }
+            loading = wantPlaying && (state.buffering || (!started && !(state.ad && state.playing))),
+        )
         val position = if (started) state.positionMs else resumeAtMs
         val advancing = started && wantPlaying && state.playing && !state.ad
         return State.Builder()
@@ -121,11 +122,11 @@ class WebPlayer(
     }
 
     private fun loadCurrent(startMs: Long = 0) {
+        error = null
         val entry = queue.current ?: return active.stop()
         state = EngineState()
         started = false
         endHandled = false
-        error = null
         resumeAtMs = startMs
         if (!prepared) return
         log.add("carregando idx=${queue.index} id=${entry.track.id}")
@@ -153,8 +154,15 @@ class WebPlayer(
             queue.jumpTo(next)
             loadCurrent()
         } else {
+            handler.removeCallbacks(stall)
             error = message
             wantPlaying = false
+            // A página ficou quebrada: o próximo play recarrega a faixa de onde parou.
+            if (started) resumeAtMs = this.state.positionMs
+            started = false
+            loadedKey = null
+            retried = null
+            failures = 0
             active.pause()
         }
         invalidateState()
@@ -162,7 +170,7 @@ class WebPlayer(
 
     override fun onState(state: EngineState) {
         val current = queue.current ?: return
-        if (state.videoId != current.track.id || endHandled) return
+        if (error != null || state.videoId != current.track.id || endHandled) return
         if (state.unavailable) return fail(state.error)
         val before = this.state
         this.state = state
@@ -216,6 +224,7 @@ class WebPlayer(
     }
 
     override fun onBroken() {
+        if (error != null) return
         val entry = queue.current ?: return
         if (retried != entry.key) {
             retried = entry.key
@@ -230,6 +239,8 @@ class WebPlayer(
     override fun onEngineLost() {
         log.add("WebView encerrada pelo sistema; recarregando")
         loadedKey = null
+        // Com erro na tela, só o próximo play recarrega.
+        if (error != null) return
         loadCurrent(state.positionMs)
         invalidateState()
     }

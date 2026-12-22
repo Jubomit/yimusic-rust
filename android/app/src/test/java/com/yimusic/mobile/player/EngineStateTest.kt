@@ -1,5 +1,6 @@
 package com.yimusic.mobile.player
 
+import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,6 +23,17 @@ class EngineStateTest {
         assertEquals(0, s.positionMs)
         assertEquals(0, s.durationMs)
         assertNull(EngineState.parse("nao e json"))
+    }
+
+    /** O Media3 só aceita erro com o player parado; fora disso `getState` lança e o app fecha. */
+    @Test
+    fun comErroOPlayerFicaParado() {
+        for (ended in listOf(false, true)) {
+            for (loading in listOf(false, true)) {
+                assertEquals(Player.STATE_IDLE, playbackState(true, true, true, ended, loading))
+            }
+        }
+        assertEquals(Player.STATE_READY, playbackState(true, true, false, false, false))
     }
 
     @Test
