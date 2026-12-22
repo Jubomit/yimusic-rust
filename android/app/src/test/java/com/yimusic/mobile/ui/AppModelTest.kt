@@ -115,4 +115,11 @@ class AppModelTest {
         assertEquals("1:05", formatTime(65_000))
         assertEquals("1:00:01", formatTime(3_601_000))
     }
+
+    @Test
+    fun curtidasJaVemMarcadasComContaConectada() {
+        source.signedIn = true
+        model.start()
+        assertEquals(setOf("dddddd"), model.liked)
+    }
 }

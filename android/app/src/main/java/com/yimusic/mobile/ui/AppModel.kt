@@ -94,7 +94,22 @@ class AppModel(
         history = local.history()
         signedIn = source.signedIn
         loadHome()
-        if (signedIn) refreshAccount()
+        if (signedIn) {
+            refreshAccount()
+            loadLikes()
+        }
+    }
+
+    /** Para o coração já vir marcado. Sem aviso em caso de falha: a tela de curtidas mostra o erro. */
+    private fun loadLikes() {
+        scope.launch {
+            try {
+                liked = liked + source.liked().tracks.map { it.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun <T> load(set: (Load<T>) -> Unit, block: suspend () -> T) = scope.launch {
@@ -271,6 +286,7 @@ class AppModel(
         signedIn = true
         library = Load.Idle
         refreshAccount()
+        loadLikes()
         loadHome()
         loadLibrary()
     }

@@ -179,7 +179,8 @@ fun LibraryScreen(model: AppModel, onSignIn: () -> Unit) {
             Centered("Entre com sua conta do YouTube Music para ver curtidas e playlists.", "Entrar", onSignIn)
             return@Column
         }
-        Loaded(model.library, model::loadLibrary) { playlists ->
+        Loaded(model.library, model::loadLibrary) { all ->
+            val playlists = all.filterNot { it.id == "LM" || it.id == "VLLM" }
             LazyColumn(Modifier.testTag("library"), contentPadding = END_SPACE) {
                 item {
                     ListItem(
