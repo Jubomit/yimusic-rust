@@ -50,4 +50,26 @@ class PlayQueueTest {
         assertEquals(listOf("bbbbbb", "cccccc", "aaaaaa"), q.ids())
         assertEquals(2, q.index)
     }
+
+    @Test
+    fun aleatorioMantemAAtualEVoltaAOrdem() {
+        val q = queue("aaaaaa", "bbbbbb", "cccccc", "dddddd", "eeeeee", start = 1)
+        q.setShuffle(true, kotlin.random.Random(7))
+        assertEquals("bbbbbb", q.current?.track?.id)
+        assertEquals(listOf("aaaaaa", "bbbbbb"), q.ids().take(2))
+        q.add(q.entries.size, tracks("ffffff"))
+        q.jumpTo(3)
+        val playing = q.current?.track?.id
+        q.setShuffle(false)
+        assertEquals(listOf("aaaaaa", "bbbbbb", "cccccc", "dddddd", "eeeeee", "ffffff"), q.ids())
+        assertEquals(playing, q.current?.track?.id)
+    }
+
+    @Test
+    fun filaSalvaVoltaIgual() {
+        val saved = SavedQueue(listOf(Track("aaaaaa", "T", "A", "https://x/y.jpg", 1000, "Al", "UC1")), 0, 42, Repeat.ALL)
+        assertEquals(saved, SavedQueue.parse(saved.toJson()))
+        assertNull(SavedQueue.parse("lixo"))
+        assertEquals(0, SavedQueue.parse("""{"index":9,"tracks":[{"id":"../x"}]}""")!!.tracks.size)
+    }
 }

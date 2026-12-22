@@ -65,6 +65,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
             .setPlayWhenReady(wantPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(playbackState)
             .setRepeatMode(repeat.ordinal)
+            .setShuffleModeEnabled(queue.shuffled)
             .setContentPositionMs(
                 if (advancing) PositionSupplier.getExtrapolating(position, engine.settings.rate)
                 else PositionSupplier.getConstant(position),
@@ -183,6 +184,11 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
             engine.pause()
             state = state.copy(playing = false)
         }
+        // Primeiro play de uma fila restaurada: o controlador não chama prepare().
+        if (playWhenReady && !prepared && queue.current != null) {
+            prepared = true
+            loadCurrent(resumeAtMs)
+        }
         return done()
     }
 
@@ -202,6 +208,23 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
         started = false
         engine.stop()
         return done()
+    }
+
+    /** Fila, posição e modos, para voltar de onde parou. */
+    fun snapshot() = SavedQueue(
+        tracks = queue.entries.map { it.track },
+        index = queue.index,
+        positionMs = if (started && !state.ad) state.positionMs else resumeAtMs,
+        repeat = repeat,
+    )
+
+    /** Devolve a fila salva, parada: nada é carregado até o primeiro play. */
+    fun restore(saved: SavedQueue) {
+        if (queue.current != null || saved.tracks.isEmpty()) return
+        queue.set(saved.tracks, saved.index)
+        repeat = saved.repeat
+        resumeAtMs = saved.positionMs
+        invalidateState()
     }
 
     override fun handleRelease(): ListenableFuture<*> {
@@ -226,6 +249,11 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
         repeat = Repeat.entries.getOrElse(repeatMode) { Repeat.OFF }
+        return done()
+    }
+
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
+        queue.setShuffle(shuffleModeEnabled)
         return done()
     }
 
@@ -262,7 +290,7 @@ class WebPlayer(context: Context) : SimpleBasePlayer(Looper.getMainLooper()), We
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
                 Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT,
                 Player.COMMAND_SEEK_TO_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
-                Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                 Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
                 Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_RELEASE,
             )

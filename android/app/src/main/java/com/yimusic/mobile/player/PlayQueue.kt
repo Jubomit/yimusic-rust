@@ -12,7 +12,9 @@ data class Track(
     val durationMs: Long = 0,
     val album: String = "",
     val artistId: String = "",
-)
+) {
+    companion object
+}
 
 /** Entrada da fila: `key` distingue a mesma faixa repetida. */
 data class Entry(val key: Long, val track: Track)
@@ -29,7 +31,27 @@ class PlayQueue {
         private set
     val current: Entry? get() = list.getOrNull(index)
 
+    /** Ordem original enquanto o aleatório está ligado. */
+    private var ordered: MutableList<Long>? = null
+    val shuffled: Boolean get() = ordered != null
+
+    /** Liga: embaralha o que vem depois da atual. Desliga: volta à ordem original. */
+    fun setShuffle(on: Boolean, random: kotlin.random.Random = kotlin.random.Random.Default) {
+        if (on == shuffled) return
+        val playing = current?.key
+        if (on) {
+            ordered = list.mapTo(mutableListOf()) { it.key }
+            if (index + 1 < list.size) list.subList(index + 1, list.size).shuffle(random)
+        } else {
+            val position = ordered.orEmpty().withIndex().associate { it.value to it.index }
+            list.sortBy { position[it.key] ?: Int.MAX_VALUE }
+            ordered = null
+            index = list.indexOfFirst { it.key == playing }.coerceAtLeast(0)
+        }
+    }
+
     fun set(tracks: List<Track>, start: Int) {
+        ordered = null
         list.clear()
         list.addAll(wrap(tracks))
         index = start.coerceIn(0, maxOf(0, list.size - 1))
@@ -40,6 +62,7 @@ class PlayQueue {
         val added = wrap(tracks)
         if (list.isNotEmpty() && where <= index) index += added.size
         list.addAll(where, added)
+        ordered?.addAll(added.map { it.key })
     }
 
     /** Remove `[from, to)`. Devolve true se a faixa atual saiu. */
