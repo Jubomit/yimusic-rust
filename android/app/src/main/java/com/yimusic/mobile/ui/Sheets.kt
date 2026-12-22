@@ -2,6 +2,8 @@ package com.yimusic.mobile.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -161,8 +164,10 @@ fun TrackMenu(model: AppModel, track: Track, extra: @Composable (() -> Unit) -> 
         )
     }
 
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().testTag("trackMenu").padding(bottom = 16.dp)) {
+    // Aberto por inteiro e rolável: pela metade, "Baixar" ficava fora da tela.
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        val scroll = if (choosing) Modifier else Modifier.verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().testTag("trackMenu").then(scroll).padding(bottom = 16.dp)) {
             Text(
                 "${track.title} · ${track.artist}",
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

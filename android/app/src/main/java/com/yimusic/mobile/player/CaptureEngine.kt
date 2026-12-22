@@ -76,6 +76,22 @@ fun parsePoll(result: String?): Capture? {
     return Capture((0 until urls.length()).map(urls::getString), meta.toString())
 }
 
+/** Resumo para o diário: só parâmetros do formato, nunca a URL. */
+private fun describe(raw: String, seen: Capture?): String {
+    val urls = seen?.urls ?: runCatching {
+        val a = (JSONTokener(raw).nextValue() as JSONObject).getJSONArray("urls")
+        (0 until a.length()).map(a::getString)
+    }.getOrDefault(emptyList())
+    val formats = urls.map { url ->
+        val uri = android.net.Uri.parse(url)
+        listOf("itag", "clen", "mime", "sabr").joinToString("/") { key ->
+            if (uri.isHierarchical) uri.getQueryParameter(key).orEmpty() else ""
+        }
+    }.distinct().take(5)
+    val clens = seen?.let { JSONObject(it.metaJson).optJSONArray("clens") }
+    return "urls=${urls.size} formatos=$formats meta=${seen != null} clens=$clens"
+}
+
 /** WebView muda, só para descobrir a URL do áudio de uma faixa a baixar. */
 class CaptureEngine(private val context: Context) {
     val userAgent: String by lazy { desktopUserAgent(android.webkit.WebSettings.getDefaultUserAgent(context)) }
@@ -105,12 +121,16 @@ class CaptureEngine(private val context: Context) {
             )
             view.layout(0, 0, 1280, 720)
             view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
+            val log = DebugLog(context)
+            var polls = 0
             withTimeoutOrNull(45_000) {
                 var found: T? = null
                 while (found == null) {
                     delay(300)
                     val raw = suspendCancellableCoroutine { c -> view.evaluateJavascript(pollScript(videoId)) { c.resume(it) } }
-                    found = parsePoll(raw)?.let(pick)
+                    val seen = parsePoll(raw)
+                    if (polls++ % 30 == 0) log.add("coleta ${describe(raw, seen)}")
+                    found = seen?.let(pick)
                 }
                 found
             } ?: throw CaptureException("Tempo esgotado ao obter o áudio no YouTube Music.")
