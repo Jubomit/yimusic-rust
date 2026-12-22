@@ -9,7 +9,6 @@ use crate::components::account_modal::AccountModal;
 use crate::components::close_confirm::CloseConfirm;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
-use crate::components::lock_screen::LockScreen;
 use crate::components::login::GoogleLoginScreen;
 use crate::components::lyrics_modal::LyricsModal;
 use crate::components::miniplayer::MiniPlayer;
@@ -58,7 +57,7 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
         if matches!(e.code().as_str(), "Space" | "Enter") {
             dom::flash_keyboard_input();
         }
-        if e.repeat() || !session.valid() || session.locked() {
+        if e.repeat() || !session.valid() {
             return;
         }
         if let Some(t) = &target {
@@ -144,7 +143,7 @@ pub fn App() -> Element {
     let toasts = use_context_provider(Toasts::new);
     let mut data = use_context_provider(|| UserData::new(toasts));
     let player = use_context_provider(|| Player::new(data, toasts));
-    let menu = use_context_provider(TrackMenuCtx::new);
+    use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
         tab: Signal::new(Tab::Home),
         mood: Signal::new("all".to_owned()),
@@ -159,7 +158,7 @@ pub fn App() -> Element {
         artist: Signal::new(None),
         artist_return: Signal::new(None),
     });
-    let session = use_context_provider(|| Session::new(player, data, nav, menu, theme_ctx, toasts));
+    let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let mut close_prompt = desktop.show_close_prompt;
@@ -221,11 +220,10 @@ pub fn App() -> Element {
             div { class: "app-container", "aria-busy": "true" }
         };
     }
-    let locked = session.locked();
     let account_valid = session.valid();
     if !account_valid {
         return rsx! {
-            div { class: "app-container login-mode", inert: locked.then_some("true"),
+            div { class: "app-container login-mode",
                 div { class: "ambient-background",
                     div { class: "ambient-glow glow-1" }
                     div { class: "ambient-glow glow-2" }
@@ -233,9 +231,6 @@ pub fn App() -> Element {
                 TitleBar { is_login: true, maximized }
                 GoogleLoginScreen {}
                 ToastHost {}
-            }
-            if locked {
-                LockScreen {}
             }
             if close_prompt() {
                 CloseConfirm {}
@@ -273,7 +268,7 @@ pub fn App() -> Element {
     }));
 
     rsx! {
-        div { class: "{container_class}", style: "{theme_vars}", inert: locked.then_some("true"),
+        div { class: "{container_class}", style: "{theme_vars}",
             a {
                 class: "skip-link",
                 href: "#main-scroll-area",
@@ -306,7 +301,7 @@ pub fn App() -> Element {
             if likes_on {
                 LikesSync {}
             }
-            crate::downloads::DownloadsSync { locked }
+            crate::downloads::DownloadsSync {}
             crate::desktop::DesktopSync {}
             TrackMenuHost {}
             ToastHost {}
@@ -335,9 +330,6 @@ pub fn App() -> Element {
             if *player.show_account_modal.read() && !mini {
                 AccountModal {}
             }
-        }
-        if locked {
-            LockScreen {}
         }
         if close_prompt() {
             CloseConfirm {}

@@ -15,7 +15,6 @@ type CmdResult<T> = Result<T, AppError>;
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
     crate::main_only(window)?;
-    crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(
             "rate_limited",
@@ -460,7 +459,7 @@ pub async fn ytm_lyrics(
         .filter(|d| d.is_finite())
         .unwrap_or(0.0)
         .clamp(0.0, 24.0 * 3600.0);
-    let external = state.lock().lyrics_external();
+    let external = state.prefs().lyrics_external();
     Ok(state
         .ytm
         .lyrics(

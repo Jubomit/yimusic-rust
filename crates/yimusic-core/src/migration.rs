@@ -4,7 +4,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use yimusic_types::store_keys;
 
-/// Marcador de migração concluída. Impede que o cofre/PIN/preferências do app
+/// Marcador de migração concluída. Impede que o cofre/preferências do app
 /// Electron sejam reimportados depois de logout ou purga.
 pub const DONE_FILE: &str = "migration.done";
 

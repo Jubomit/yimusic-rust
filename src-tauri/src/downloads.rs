@@ -605,9 +605,6 @@ impl Downloads {
     /// PFN-02: `downloads:state` só em mudança estrutural (add/remove/fim de
     /// job/migração/cota). O progresso usa `emit_progress`.
     fn emit_state(&self, app: &AppHandle) {
-        if app.state::<AppState>().lock().is_locked() {
-            return;
-        }
         *self.last_progress.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         self.progress_pending.store(false, Ordering::Relaxed);
         let _ = app.emit_to(MAIN_WINDOW, STATE_EVENT, self.state());
@@ -615,9 +612,6 @@ impl Downloads {
 
     /// PFN-02: payload leve a cada ~500 ms; sem clonar/serializar a biblioteca.
     fn emit_progress(&self, app: &AppHandle) {
-        if app.state::<AppState>().lock().is_locked() {
-            return;
-        }
         let mut last = self.last_progress.lock().unwrap_or_else(|e| e.into_inner());
         let due = last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
         if due {
@@ -1401,7 +1395,7 @@ impl Downloads {
 
     async fn cache_lyrics(&self, app: &AppHandle, track: &DownloadTrack) -> bool {
         let state = app.state::<AppState>();
-        let external = state.lock().lyrics_external();
+        let external = state.prefs().lyrics_external();
         let data = state
             .ytm
             .lyrics(
@@ -1519,9 +1513,6 @@ fn media_window_label(label: &str) -> bool {
 }
 
 pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    if app.state::<AppState>().lock().is_locked() {
-        return plain(StatusCode::FORBIDDEN);
-    }
     let is_player = media_window_label(label);
     if !is_player && label != MAIN_WINDOW {
         return plain(StatusCode::FORBIDDEN);
@@ -1693,7 +1684,6 @@ pub fn queue_media(
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
     crate::main_only(window)?;
-    crate::auth::ensure_unlocked(state)?;
     if !state.rate.allow(command) {
         return Err(AppError::new(
             "rate_limited",
@@ -1860,7 +1850,7 @@ pub async fn downloads_export_lyrics(
     let data = match d.lyrics(&video_id) {
         Some(data) => data,
         None => {
-            let external = state.lock().lyrics_external();
+            let external = state.prefs().lyrics_external();
             let data = state
                 .ytm
                 .lyrics(&video_id, &title, &artist, "", 0.0, external)

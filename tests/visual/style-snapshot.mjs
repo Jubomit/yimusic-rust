@@ -110,20 +110,9 @@ const clickText = (sel, text) => `(() => { const e = [...document.querySelectorA
   if (!e) return "sem " + ${JSON.stringify(text)}; e.click(); return "ok"; })()`;
 const toTop = `(() => { document.querySelector(".main-scroll-area")?.scrollTo(0, 0); return "ok"; })()`;
 const shortcuts = `(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", code: "Slash", shiftKey: true, bubbles: true })); return "ok"; })()`;
-const lock = [
-  `(async () => { const inv = (c, a) => window.__TAURI__.core.invoke(c, a);
-    await inv("security_set_pin", { pin: "segredo1", currentPin: null }); await inv("security_lock"); return "ok"; })()`,
-  waitFor(".lock-screen")
-];
-const unlock = [
-  `(async () => { const inv = (c, a) => window.__TAURI__.core.invoke(c, a);
-    await inv("security_unlock", { pin: "segredo1" }); await inv("security_remove_pin", { currentPin: "segredo1" }); return "ok"; })()`
-];
-
 const LOGIN_SCENES = [
   { name: "login", steps: [waitFor(".google-login-viewport")] },
-  { name: "login-avancado", steps: [click(".lg-advanced-toggle"), waitFor(".lg-cookie-form")], after: [click(".lg-advanced-toggle")] },
-  { name: "bloqueio", steps: lock, after: unlock }
+  { name: "login-avancado", steps: [click(".lg-advanced-toggle"), waitFor(".lg-cookie-form")], after: [click(".lg-advanced-toggle")] }
 ];
 const APP_SCENES = [
   { name: "inicio", steps: [nav("Início"), waitFor(".quick-pick-item"), toTop] },
@@ -153,8 +142,7 @@ const APP_SCENES = [
     name: "config-seguranca",
     steps: [waitFor(".sp-panel"), `(() => { const p = document.querySelector(".sp-panel"); if (!p) return "sem .sp-panel"; p.scrollIntoView({ block: "center" }); return "ok"; })()`]
   },
-  { name: "config-fim", steps: [`(() => { const a = document.querySelector(".main-scroll-area"); if (!a) return "sem scroll"; a.scrollTo(0, a.scrollHeight); return "ok"; })()`] },
-  { name: "bloqueio", steps: [toTop, ...lock], after: unlock }
+  { name: "config-fim", steps: [`(() => { const a = document.querySelector(".main-scroll-area"); if (!a) return "sem scroll"; a.scrollTo(0, a.scrollHeight); return "ok"; })()`] }
 ];
 
 // ---- coleta de estilos ----
