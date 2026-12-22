@@ -1,30 +1,24 @@
 package com.yimusic.mobile.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yimusic.mobile.data.Downloads
@@ -39,20 +33,20 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
     Column(Modifier.fillMaxSize()) {
         Header("Downloads") {
             if (tracks.isNotEmpty()) {
-                IconButton(onClick = { model.player.play(tracks, shuffle = true) }) { Icon(Icons.Filled.Shuffle, "Aleatório") }
+                IconButton(onClick = { model.player.play(tracks, shuffle = true) }) { Icon(YiIcons.Shuffle, "Aleatório") }
             }
         }
         if (tracks.isEmpty() && downloads.jobs.isEmpty()) {
-            Centered("Nada baixado. Use \"Baixar\" no menu de uma música.")
+            Centered("Nenhuma música baixada. Abra as opções de uma faixa e toque em Baixar.")
             return@Column
         }
         Text(
-            "${tracks.size} músicas · ${size(downloads.totalBytes)}",
-            Modifier.padding(horizontal = 16.dp),
+            "${tracks.size} músicas, ${size(downloads.totalBytes)}. Tocam sem internet.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Yi.colors.dim,
         )
-        LazyColumn(Modifier.testTag("downloads"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.testTag("downloads"), contentPadding = endSpace()) {
             items(downloads.jobs, key = { "job-${it.track.id}" }) { job ->
                 ListItem(
                     headlineContent = { Text(job.track.title, maxLines = 1) },
@@ -72,9 +66,9 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
                     },
                     trailingContent = {
                         if (job.status == JobStatus.ERROR) {
-                            IconButton(onClick = { downloads.add(listOf(job.track)) }) { Icon(Icons.Filled.Refresh, "Tentar de novo") }
+                            IconButton(onClick = { downloads.add(listOf(job.track)) }) { Icon(YiIcons.Retry, "Tentar de novo") }
                         } else {
-                            IconButton(onClick = { downloads.cancel(job.track.id) }) { Icon(Icons.Filled.Close, "Cancelar") }
+                            IconButton(onClick = { downloads.cancel(job.track.id) }) { Icon(YiIcons.Close, "Cancelar") }
                         }
                     },
                 )
@@ -95,13 +89,8 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
 @Composable
 fun DownloadAction(downloads: Downloads, track: Track, close: () -> Unit) {
     val saved = downloads.has(track.id)
-    ListItem(
-        headlineContent = { Text(if (saved) "Remover download" else "Baixar") },
-        leadingContent = { Icon(if (saved) Icons.Filled.Delete else Icons.Filled.Download, null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable {
-            if (saved) downloads.remove(track.id) else downloads.add(listOf(track))
-            close()
-        },
-    )
+    LineItem(if (saved) "Remover download" else "Baixar") {
+        if (saved) downloads.remove(track.id) else downloads.add(listOf(track))
+        close()
+    }
 }

@@ -24,6 +24,7 @@ import com.yimusic.mobile.ui.FakePlayer
 import com.yimusic.mobile.ui.FakeSource
 import com.yimusic.mobile.ui.MemoryStore
 import com.yimusic.mobile.ui.PlayerUi
+import com.yimusic.mobile.ui.Tab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -81,7 +82,7 @@ class AppUiTest {
         compose.onNodeWithTag("nowPlaying").assertIsDisplayed()
         compose.onNodeWithContentDescription("Fila").performClick()
         compose.onNodeWithTag("queue").assertIsDisplayed()
-        assertEquals(1, compose.onAllNodesWithText("Fila (1)").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("1 música").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -101,6 +102,8 @@ class AppUiTest {
     @Test
     fun arrastarACapaTrocaDeFaixa() {
         show()
+        // Fora do início, que também mostra o nome da faixa atual.
+        compose.runOnUiThread { model.select(Tab.LIBRARY) }
         tocar()
         compose.onNodeWithTag("mini").performTouchInput { swipeLeft() }
         compose.waitForIdle()
@@ -117,9 +120,9 @@ class AppUiTest {
         show()
         tocar()
         compose.onNodeWithTag("mini").performClick()
-        compose.onNodeWithText("Tocando agora").performTouchInput { swipeDown(startY = centerY, endY = centerY + 60.dp.toPx(), durationMillis = 1500) }
+        compose.onNodeWithTag("nowPlaying").performTouchInput { swipeDown(startY = centerY, endY = centerY + 60.dp.toPx(), durationMillis = 1500) }
         compose.onNodeWithTag("nowPlaying").assertIsDisplayed()
-        compose.onNodeWithText("Tocando agora").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+        compose.onNodeWithTag("nowPlaying").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
         compose.onNodeWithTag("nowPlaying").assertDoesNotExist()
         assertEquals(false, model.nowPlayingOpen)
     }
@@ -130,7 +133,7 @@ class AppUiTest {
         tocar()
         compose.runOnUiThread { model.queueOpen = true }
         compose.onAllNodesWithContentDescription("Arrastar para reordenar", useUnmergedTree = true)[0].performTouchInput {
-            swipeDown(startY = centerY, endY = centerY + 128.dp.toPx() + viewConfiguration.touchSlop, durationMillis = 1000)
+            swipeDown(startY = centerY, endY = centerY + 144.dp.toPx() + viewConfiguration.touchSlop, durationMillis = 1000)
         }
         compose.waitForIdle()
         assertEquals(listOf("move 0 2"), player.calls.filter { it.startsWith("move") })

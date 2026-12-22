@@ -22,6 +22,9 @@ object Motion {
     const val EXIT = 180
     const val FADE = 160
 
+    /** O app inteiro muda de cor quando a capa muda. */
+    const val COLOR = 500
+
     /** Para o que segue o dedo: aceita a velocidade do gesto e não passa do ponto. */
     fun <T> settle(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 420f)
     fun <T> leave(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 700f)

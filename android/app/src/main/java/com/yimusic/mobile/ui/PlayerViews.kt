@@ -15,49 +15,39 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,12 +59,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
@@ -83,73 +77,87 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.core.graphics.scale
+import com.yimusic.mobile.core.Artist
 import com.yimusic.mobile.player.Repeat
+import com.yimusic.mobile.player.Track
 import kotlinx.coroutines.launch
+
+val MINI_HEIGHT = 72.dp
 
 @Composable
 fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
     val state = model.playerUi
-    val track = state.track ?: return
+    if (state.track == null) return
     val swipe = rememberTrackSwipe(state, model.player)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(
-            Modifier
-                .testTag("mini")
-                .onGloballyPositioned { motion.miniTop = it.positionInRoot().y }
-                .swipeTracks(swipe)
-                .clickable { model.nowPlayingOpen = true },
-        ) {
-            LinearProgressIndicator(
-                progress = { if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                drawStopIndicator = {},
-                gapSize = 0.dp,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TrackPages(state, swipe, Modifier.weight(1f).clipToBounds()) { shown, current ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val place = if (current) Modifier.onGloballyPositioned { motion.miniCover = it.boundsInRoot() } else Modifier
-                        Cover(shown.artworkUrl, 44.dp, place)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(shown.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (current && state.ad) "Anúncio do YouTube" else shown.artist,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+    val fill = Yi.colors.fill
+    Row(
+        Modifier
+            .testTag("mini")
+            .onGloballyPositioned { motion.miniTop = it.positionInRoot().y }
+            .fillMaxWidth()
+            .height(MINI_HEIGHT)
+            .background(Yi.colors.lift)
+            // O fundo se enche conforme a música anda.
+            .drawBehind { drawRect(fill, size = size.copy(width = size.width * state.fraction)) }
+            .swipeTracks(swipe)
+            .clickable { model.nowPlayingOpen = true }
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackPages(state, swipe, Modifier.weight(1f).clipToBounds()) { shown, current ->
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val place = if (current) Modifier.onGloballyPositioned { motion.miniCover = it.boundsInRoot() } else Modifier
+                Cover(shown.artworkUrl, 52.dp, place, corner = 20.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(shown.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (current && state.ad) "Anúncio do YouTube" else shown.artist,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Yi.colors.soft,
+                    )
                 }
-                PlayPause(state, model.player::toggle)
-                IconButton(onClick = model.player::next) { Icon(Icons.Filled.SkipNext, "Próxima") }
             }
         }
+        PlayButton(state, model.player::toggle, DpSize(48.dp, 48.dp), 26.dp)
+        IconButton(onClick = model.player::next) { Icon(YiIcons.Next, "Próxima") }
     }
 }
 
+/** Quanto da faixa já tocou, de 0 a 1. */
+val PlayerUi.fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+/** Botão principal: claro sobre a cor da capa, com o play da marca. */
 @Composable
-private fun PlayPause(state: PlayerUi, toggle: () -> Unit) {
+fun PlayButton(state: PlayerUi, toggle: () -> Unit, size: DpSize, glyph: Dp, modifier: Modifier = Modifier) {
     val touch = remember { MutableInteractionSource() }
-    IconButton(onClick = toggle, Modifier.pressScale(touch), interactionSource = touch) {
-        PlayPauseIcon(state, 24.dp, 24.dp, 2.dp, MaterialTheme.colorScheme.primary)
-    }
+    Box(
+        modifier
+            .pressScale(touch)
+            .size(size)
+            .clip(CircleShape)
+            .background(Yi.colors.pop)
+            .clickable(touch, ripple(color = Yi.colors.onPop), role = Role.Button, onClick = toggle),
+        contentAlignment = Alignment.Center,
+    ) { PlayPauseIcon(state, glyph) }
 }
 
 /** Encolhe sob o dedo e volta com mola. */
 @Composable
 private fun Modifier.pressScale(touch: MutableInteractionSource): Modifier {
     val pressed by touch.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(90) else Motion.bouncy(), label = "toque")
+    val scale = animateFloatAsState(if (pressed) 0.94f else 1f, if (pressed) tween(90) else Motion.bouncy(), label = "toque")
     return graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value
@@ -159,7 +167,7 @@ private fun Modifier.pressScale(touch: MutableInteractionSource): Modifier {
 private enum class PlayIcon { PLAY, PAUSE, WAIT }
 
 @Composable
-private fun PlayPauseIcon(state: PlayerUi, size: Dp, waitSize: Dp, stroke: Dp, waitColor: Color) {
+fun PlayPauseIcon(state: PlayerUi, size: Dp) {
     val icon = when {
         state.buffering -> PlayIcon.WAIT
         state.playing -> PlayIcon.PAUSE
@@ -175,15 +183,15 @@ private fun PlayPauseIcon(state: PlayerUi, size: Dp, waitSize: Dp, stroke: Dp, w
         label = "tocar",
     ) {
         when (it) {
-            PlayIcon.WAIT -> CircularProgressIndicator(Modifier.size(waitSize), color = waitColor, strokeWidth = stroke)
-            PlayIcon.PAUSE -> Icon(Icons.Filled.Pause, "Pausar", Modifier.size(size))
-            PlayIcon.PLAY -> Icon(Icons.Filled.PlayArrow, "Tocar", Modifier.size(size))
+            PlayIcon.WAIT -> CircularProgressIndicator(Modifier.size(size), color = Yi.colors.onPop, strokeWidth = size / 9)
+            PlayIcon.PAUSE -> Icon(YiIcons.Pause, "Pausar", Modifier.size(size), tint = Yi.colors.onPop)
+            PlayIcon.PLAY -> PlayGlyph(size, Yi.colors.onPop, Yi.colors.pop, Modifier.semantics { contentDescription = "Tocar" })
         }
     }
 }
 
 @Composable
-private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
+fun LikeButton(liked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scale = remember { Animatable(1f) }
     // Só o toque da pessoa pula; curtidas que chegam da conta apenas mudam a cor.
     var touched by remember { mutableStateOf(false) }
@@ -195,10 +203,13 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
             scale.snapTo(1f)
         }
     }
-    IconButton(onClick = {
-        touched = true
-        onClick()
-    }) {
+    IconButton(
+        onClick = {
+            touched = true
+            onClick()
+        },
+        modifier,
+    ) {
         Crossfade(
             liked,
             Modifier.graphicsLayer {
@@ -209,9 +220,10 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
             label = "curtir",
         ) {
             Icon(
-                if (it) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (it) YiIcons.HeartFull else YiIcons.Heart,
                 if (it) "Descurtir" else "Curtir",
-                tint = if (it) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                Modifier.size(28.dp),
+                tint = if (it) Yi.colors.heart else Yi.colors.ink,
             )
         }
     }
@@ -221,7 +233,6 @@ private fun LikeButton(liked: Boolean, onClick: () -> Unit) {
 fun NowPlaying(model: AppModel, motion: PlayerMotion) {
     val state = model.playerUi
     val track = state.track ?: return
-    var dragging by remember { mutableStateOf<Float?>(null) }
     var bars by remember { mutableStateOf(false) }
     val swipe = rememberTrackSwipe(state, model.player)
     var panel by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -229,7 +240,7 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
     val reveal = Modifier.graphicsLayer { alpha = ((motion.progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) }
     // O gesto fica fora do painel, que anda com o dedo.
     Box(Modifier.fillMaxSize().pullToClose(model, motion)) {
-        Surface(
+        Box(
             Modifier
                 .fillMaxSize()
                 .testTag("nowPlaying")
@@ -238,127 +249,154 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                     translationY = (1 - p) * motion.closedTop(size.height)
                     alpha = (p / 0.2f).coerceIn(0f, 1f)
                 }
-                .onGloballyPositioned { panel = it },
+                .onGloballyPositioned { panel = it }
+                .background(Yi.colors.field)
+                // O que está por baixo não recebe toques.
+                .pointerInput(Unit) { detectTapGestures {} },
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .safeDrawingPadding()
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(Modifier.fillMaxWidth().then(reveal), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { model.nowPlayingOpen = false }) { Icon(Icons.Filled.KeyboardArrowDown, "Fechar") }
-                    Text(
-                        "Tocando agora",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    IconButton(onClick = { model.menuTrack = track }) { Icon(Icons.Filled.MoreVert, "Opções") }
-                }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().swipeTracks(swipe), contentAlignment = Alignment.Center) {
-                    val side = minOf(maxWidth, maxHeight)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().swipeTracks(swipe), contentAlignment = Alignment.BottomCenter) {
                     if (bars) {
-                        Box(reveal) { Visualizer(model.player) }
+                        Box(reveal.padding(horizontal = 24.dp, vertical = 32.dp)) { Visualizer(model.player) }
                     } else {
                         TrackPages(
                             state,
                             swipe,
                             Modifier
-                                .fillMaxWidth()
-                                .height(side)
+                                .fillMaxSize()
                                 .onGloballyPositioned { at -> panel?.let { motion.cover = it.localBoundingBoxOf(at, clipBounds = false) } }
                                 .graphicsLayer { growFromMini(motion) },
-                        ) { shown, _ -> Cover(shown.artworkUrl, side) }
+                        ) { shown, _ -> Art(shown.artworkUrl, Modifier.fillMaxSize().dissolveBottom(0.6f to 1f, 1f to 0f)) }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().then(reveal), verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedContent(
-                        track,
-                        Modifier.weight(1f),
-                        transitionSpec = { fadeIn(tween(Motion.ENTER)) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) { _, _ -> snap() } },
-                        contentKey = { it.id },
-                        label = "título",
-                    ) { shown ->
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                shown.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                if (state.ad) "Anúncio do YouTube · a música vem em seguida" else shown.artist,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(enabled = shown.artistId.isNotEmpty()) {
-                                    model.open(Screen.Artist(shown.artistId, shown.artist))
-                                },
-                            )
-                        }
-                    }
-                    key(track.id) { LikeButton(track.id in model.liked) { model.toggleLike(track) } }
-                }
-                val duration = state.durationMs.coerceAtLeast(1)
-                val position = dragging?.let { (it * duration).toLong() } ?: state.positionMs
-                Slider(
-                    value = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f),
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        dragging?.let { model.player.seek((it * duration).toLong()) }
-                        dragging = null
-                    },
-                    modifier = reveal,
-                )
-                Row(Modifier.fillMaxWidth().then(reveal), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(position), style = MaterialTheme.typography.bodySmall)
-                    Text(formatTime(state.durationMs), style = MaterialTheme.typography.bodySmall)
-                }
-                Row(
-                    Modifier.fillMaxWidth().then(reveal).padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(reveal)
+                        .navigationBarsPadding()
+                        .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
                 ) {
-                    val on = MaterialTheme.colorScheme.primary
-                    val off = MaterialTheme.colorScheme.onSurfaceVariant
-                    IconButton(onClick = model.player::toggleShuffle) {
-                        Icon(Icons.Filled.Shuffle, "Aleatório", tint = if (state.shuffle) on else off)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AnimatedContent(
+                            track,
+                            Modifier.weight(1f),
+                            transitionSpec = { fadeIn(tween(Motion.ENTER)) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) { _, _ -> snap() } },
+                            contentKey = { it.id },
+                            label = "título",
+                        ) { shown -> Names(model, shown, state.ad) }
+                        key(track.id) { LikeButton(track.id in model.liked, Modifier.offset(x = 10.dp)) { model.toggleLike(track) } }
                     }
-                    IconButton(onClick = model.player::previous, Modifier.size(56.dp)) {
-                        Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(36.dp))
-                    }
-                    val touch = remember { MutableInteractionSource() }
-                    FilledIconButton(onClick = model.player::toggle, Modifier.size(72.dp).pressScale(touch), interactionSource = touch) {
-                        PlayPauseIcon(state, 40.dp, 40.dp, 4.dp, MaterialTheme.colorScheme.onPrimary)
-                    }
-                    IconButton(onClick = model.player::next, Modifier.size(56.dp)) {
-                        Icon(Icons.Filled.SkipNext, "Próxima", Modifier.size(36.dp))
-                    }
-                    IconButton(onClick = model.player::cycleRepeat) {
-                        Icon(
-                            if (state.repeat == Repeat.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            "Repetir",
-                            tint = if (state.repeat == Repeat.OFF) off else on,
-                        )
+                    Seek(state, model.player::seek)
+                    Transport(state, model.player)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Shortcut("Letra", YiIcons.Lyrics, Modifier.weight(1f), model::openLyrics)
+                        Shortcut("Equalizador", YiIcons.Equalizer, Modifier.weight(1f), shown = "Som") { model.open(Screen.Equalizer) }
+                        Shortcut("Fila", YiIcons.Queue, Modifier.weight(1f)) { model.queueOpen = true }
                     }
                 }
-                Row(Modifier.fillMaxWidth().then(reveal).padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    IconButton(onClick = model::openLyrics) { Icon(Icons.Filled.Lyrics, "Letra") }
-                    IconButton(onClick = { model.open(Screen.Equalizer) }) { Icon(Icons.Filled.GraphicEq, "Equalizador") }
-                    IconButton(onClick = { bars = !bars }) {
-                        Icon(Icons.Filled.BarChart, "Visualizador", tint = if (bars) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                    SleepButton(model)
-                    IconButton(onClick = { model.queueOpen = true }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Fila") }
-                }
-                Box(Modifier)
+            }
+            Box(reveal) { StatusScrim() }
+            Row(Modifier.fillMaxWidth().then(reveal).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundButton(YiIcons.Down, "Fechar") { model.nowPlayingOpen = false }
+                Spacer(Modifier.weight(1f))
+                RoundButton(YiIcons.Bars, "Visualizador", on = bars) { bars = !bars }
+                SleepButton(model)
+                RoundButton(YiIcons.More, "Opções") { model.menuTrack = track }
             }
         }
+    }
+}
+
+@Composable
+private fun Names(model: AppModel, track: Track, ad: Boolean) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            track.title,
+            // Títulos do YouTube costumam ser longos: os que não cabem em destaque ficam menores.
+            style = if (track.title.length <= 34) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            if (ad) "Anúncio do YouTube, a música vem em seguida" else track.artist,
+            Modifier
+                .padding(top = 4.dp)
+                .clickable(enabled = track.artistId.isNotEmpty()) { model.open(Screen.Artist(track.artistId, track.artist)) },
+            style = MaterialTheme.typography.bodyLarge,
+            color = Yi.colors.soft,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun Seek(state: PlayerUi, seek: (Long) -> Unit) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val duration = state.durationMs.coerceAtLeast(1)
+    BarSlider(
+        dragging ?: state.fraction,
+        { dragging = it },
+        Modifier.padding(top = 10.dp).semantics { contentDescription = "Posição na música" },
+        onDone = {
+            dragging?.let { seek((it * duration).toLong()) }
+            dragging = null
+        },
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val style = MaterialTheme.typography.bodySmall.steady
+        Text(formatTime(dragging?.let { (it * duration).toLong() } ?: state.positionMs), style = style, color = Yi.colors.soft)
+        Text(formatTime(state.durationMs), style = style, color = Yi.colors.soft)
+    }
+}
+
+@Composable
+private fun Transport(state: PlayerUi, player: PlayerControls) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundButton(YiIcons.Shuffle, "Aleatório", on = state.shuffle, clear = true, onClick = player::toggleShuffle)
+        IconButton(onClick = player::previous, Modifier.size(56.dp)) { Icon(YiIcons.Previous, "Anterior", Modifier.size(34.dp)) }
+        PlayButton(state, player::toggle, DpSize(116.dp, 76.dp), 46.dp)
+        IconButton(onClick = player::next, Modifier.size(56.dp)) { Icon(YiIcons.Next, "Próxima", Modifier.size(34.dp)) }
+        RoundButton(
+            if (state.repeat == Repeat.ONE) YiIcons.RepeatOne else YiIcons.Repeat,
+            "Repetir",
+            on = state.repeat != Repeat.OFF,
+            clear = true,
+            onClick = player::cycleRepeat,
+        )
+    }
+}
+
+/** Ícone num círculo. `clear` só pinta o círculo quando está ligado. */
+@Composable
+fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, clear: Boolean = false, onClick: () -> Unit) {
+    val back = when {
+        on -> Yi.colors.pop
+        clear -> Color.Transparent
+        else -> Yi.colors.field
+    }
+    Box(
+        modifier.size(48.dp).clip(CircleShape).background(back).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = if (on) Yi.colors.onPop else Yi.colors.ink) }
+}
+
+@Composable
+private fun Shortcut(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) = Shortcut(label, icon, modifier, label, onClick)
+
+@Composable
+private fun Shortcut(label: String, icon: ImageVector, modifier: Modifier, shown: String, onClick: () -> Unit) {
+    Row(
+        modifier.height(52.dp).clip(RoundedCornerShape(18.dp)).background(Yi.colors.lift).clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, label, Modifier.size(20.dp))
+        Text(shown, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium, maxLines = 1)
     }
 }
 
@@ -411,7 +449,7 @@ private fun Modifier.pullToClose(model: AppModel, motion: PlayerMotion): Modifie
 private fun SleepButton(model: AppModel) {
     var choosing by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { choosing = true }) { Icon(Icons.Filled.Bedtime, "Timer de sono") }
+        RoundButton(YiIcons.Moon, "Timer de sono") { choosing = true }
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
             listOf(0 to "Desligado", 15 to "15 minutos", 30 to "30 minutos", 60 to "1 hora", -1 to "Fim da faixa")
                 .forEach { (minutes, label) ->
@@ -436,12 +474,12 @@ private fun Visualizer(player: PlayerControls) {
         player.visualize { bins = it }
         onDispose { player.visualize(null) }
     }
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().height(180.dp).testTag("visualizer")) {
+    val color = Yi.colors.pop
+    Canvas(Modifier.fillMaxWidth().height(220.dp).testTag("visualizer")) {
         val width = size.width / bins.size.coerceAtLeast(1)
         bins.forEachIndexed { i, value ->
             val height = size.height * value / 255f
-            drawRect(color, Offset(i * width + 1, size.height - height), Size(width - 2, height))
+            drawRoundRect(color, Offset(i * width + 1.dp.toPx(), size.height - height), Size(width - 2.dp.toPx(), height), CornerRadius(width / 3))
         }
     }
 }
