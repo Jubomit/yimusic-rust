@@ -7,3 +7,4 @@ local.properties
 # gerados pelo scripts/android.ps1
 app/src/main/jniLibs/
 app/src/main/java/uniffi/
+keystore.properties

@@ -38,11 +38,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         model.start()
         player.setAudio(model.audio)
+        refreshVault()
         viewModelScope.launch {
             while (isActive) {
                 delay(500)
                 if (model.playerUi.playing || model.playerUi.buffering) player.publish()
             }
+        }
+    }
+
+    /**
+     * O Google troca cookies da sessão com o uso. Os novos ficam no pote das WebViews;
+     * aqui eles voltam para o cofre. Se a conferência falhar, o cofre antigo é mantido.
+     */
+    private fun refreshVault() {
+        if (!model.signedIn) return
+        val cookie = CookieManager.getInstance().getCookie("https://music.youtube.com").orEmpty()
+        if ("SAPISID=" !in cookie) return
+        viewModelScope.launch {
+            runCatching { source.importCookie(cookie) }
         }
     }
 
