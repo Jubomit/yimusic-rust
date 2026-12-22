@@ -8,7 +8,6 @@ use yimusic_types::{
 
 use crate::bridge;
 use crate::cache;
-use crate::components::trackmenu::TrackMenuCtx;
 use crate::state::{Nav, Player, Tab};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
@@ -53,40 +52,16 @@ struct StoredAccount {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct LockState {
-    pub locked: bool,
-    pub has_pin: bool,
-    pub auto_lock_minutes: u32,
-    pub auto_lock_options: Vec<u32>,
+pub struct Prefs {
     pub lyrics_external: bool,
-    pub unreadable: bool,
-    pub pin_min: usize,
-    pub pin_max: usize,
 }
 
-impl Default for LockState {
+impl Default for Prefs {
     fn default() -> Self {
         Self {
-            locked: false,
-            has_pin: false,
-            auto_lock_minutes: 0,
-            auto_lock_options: vec![0, 1, 5, 15, 30, 60],
             lyrics_external: true,
-            unreadable: false,
-            pin_min: 8,
-            pin_max: 32,
         }
     }
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LockResult {
-    pub success: bool,
-    pub error: Option<String>,
-    pub retry_after_ms: Option<f64>,
-    pub needs_pin: bool,
-    pub state: Option<LockState>,
 }
 
 #[derive(Clone, Copy)]
@@ -95,14 +70,13 @@ pub struct Session {
     pub notice: Signal<String>,
     pub syncing: Signal<bool>,
     pub ready: Signal<bool>,
-    pub lock: Signal<LockState>,
+    pub prefs: Signal<Prefs>,
     pub last_sync: Signal<String>,
     pub cloud_sync: Signal<SyncStatus>,
     epoch: Signal<u32>,
     player: Player,
     data: UserData,
     nav: Nav,
-    menu: TrackMenuCtx,
     theme: ThemeCtx,
     toasts: Toasts,
 }
@@ -129,34 +103,22 @@ fn persist_account(a: &Account) {
 }
 
 impl Session {
-    pub fn new(
-        player: Player,
-        data: UserData,
-        nav: Nav,
-        menu: TrackMenuCtx,
-        theme: ThemeCtx,
-        toasts: Toasts,
-    ) -> Self {
+    pub fn new(player: Player, data: UserData, nav: Nav, theme: ThemeCtx, toasts: Toasts) -> Self {
         Self {
             account: Signal::new(None),
             notice: Signal::new(String::new()),
             syncing: Signal::new(false),
             ready: Signal::new(false),
-            lock: Signal::new(LockState::default()),
+            prefs: Signal::new(Prefs::default()),
             last_sync: Signal::new("Agora mesmo".into()),
             cloud_sync: Signal::new(SyncStatus::default()),
             epoch: Signal::new(0),
             player,
             data,
             nav,
-            menu,
             theme,
             toasts,
         }
-    }
-
-    pub fn locked(&self) -> bool {
-        self.lock.read().locked
     }
 
     pub fn valid(&self) -> bool {
@@ -189,7 +151,7 @@ impl Session {
 
     fn apply_account_ok(&self) {
         let mut p = self.player;
-        p.account_ok.set(self.valid() && !self.lock.peek().locked);
+        p.account_ok.set(self.valid());
     }
 
     pub fn connect(mut self, acc: Account) -> bool {
@@ -268,7 +230,6 @@ impl Session {
             return;
         }
         match res.reason.as_str() {
-            "app-locked" => {}
             _ if res.is_connected => {
                 if let Some(acc) = res.account {
                     self.connect(acc);
@@ -303,40 +264,16 @@ impl Session {
     pub fn install(self) {
         spawn_forever(async move {
             let mut this = self;
-            match bridge::invoke0::<LockState>("security_get_state").await {
-                Ok(s) => this.lock.set(s),
-                Err(_) => this.lock.set(LockState {
-                    locked: true,
-                    unreadable: true,
-                    ..LockState::default()
-                }),
-            }
+            this.refresh_prefs().await;
             this.ready.set(true);
             this.apply_account_ok();
-            let _ = bridge::listen_forever("security:locked", move |locked: bool| {
-                let mut s = this;
-                s.lock.write().locked = locked;
-                s.apply_account_ok();
-                if locked {
-                    s.on_locked();
-                } else {
-                    cache::invalidate_all();
-                    spawn_forever(async move {
-                        s.verify().await;
-                        s.sync_cloud_silent().await;
-                    });
-                }
-            })
-            .await;
-            if !this.lock.peek().locked {
-                this.verify().await;
-                this.sync_cloud_silent().await;
-            }
+            this.verify().await;
+            this.sync_cloud_silent().await;
         });
         spawn_forever(async move {
             loop {
                 crate::dom::sleep_ms(RECHECK_MS).await;
-                if self.account.peek().is_some() && !self.lock.peek().locked {
+                if self.account.peek().is_some() {
                     self.verify().await;
                 }
             }
@@ -355,40 +292,20 @@ impl Session {
         });
     }
 
-    fn on_locked(&self) {
-        let mut p = self.player;
-        p.show_lyrics.set(false);
-        p.show_visualizer.set(false);
-        p.show_equalizer.set(false);
-        p.show_queue.set(false);
-        p.show_now_playing.set(false);
-        p.mini.set(false);
-        p.show_account_modal.set(false);
-        let mut n = self.nav;
-        n.show_shortcuts.set(false);
-        let mut m = self.menu;
-        m.close_all();
+    pub async fn set_lyrics_external(mut self, enabled: bool) -> Result<(), String> {
+        let prefs = bridge::invoke::<Value, Prefs>(
+            "security_set_lyrics_external",
+            &json!({ "enabled": enabled }),
+        )
+        .await
+        .map_err(|e| e.message)?;
+        self.prefs.set(prefs);
+        Ok(())
     }
 
-    pub async fn security(mut self, cmd: &str, args: Value) -> LockResult {
-        let res = bridge::invoke::<Value, LockResult>(cmd, &args)
-            .await
-            .unwrap_or_else(|e| LockResult {
-                error: Some(e.message),
-                ..LockResult::default()
-            });
-        if let Some(s) = res.state.clone() {
-            self.lock.set(s);
-        } else if cmd == "security_unlock" && res.success {
-            self.lock.write().locked = false;
-        }
-        self.apply_account_ok();
-        res
-    }
-
-    pub async fn refresh_lock(mut self) {
-        if let Ok(s) = bridge::invoke0::<LockState>("security_get_state").await {
-            self.lock.set(s);
+    pub async fn refresh_prefs(mut self) {
+        if let Ok(p) = bridge::invoke0::<Prefs>("security_get_state").await {
+            self.prefs.set(p);
         }
     }
 
@@ -447,9 +364,6 @@ impl Session {
     }
 
     async fn reload_from_store(self) {
-        if self.lock.peek().locked {
-            return;
-        }
         if let Ok(Value::Object(state)) = bridge::invoke0::<Value>("store_get_all").await {
             theme::load_from_store(self.theme, &state);
             self.data.load(&state);

@@ -272,18 +272,9 @@ pub fn run() {
     migrate_local_storage(&data_dir, legacy);
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
-    let security = yimusic_core::security::Lock::open(&data_dir, legacy);
-    let pin_active = security.has_pin();
-    // Com PIN no primeiro boot, o cofre do Electron só pode ser importado
-    // depois do unlock (a chave ainda não existe). Não marca a migração como
-    // concluída para não perder essa importação.
-    let deferred_legacy = pin_active
-        && !yimusic_core::vault::Vault::new(&data_dir).exists()
-        && !yimusic_core::migration::done(&data_dir);
-    let legacy_for_vault = legacy_candidate
-        .as_deref()
-        .filter(|_| fresh_install || deferred_legacy);
-    let ytm = match Ytm::open(&data_dir, legacy_for_vault, pin_active) {
+    let security = yimusic_core::security::PrefsStore::open(&data_dir, legacy);
+    let legacy_for_vault = legacy_candidate.as_deref().filter(|_| fresh_install);
+    let ytm = match Ytm::open(&data_dir, legacy_for_vault) {
         Ok(ytm) => Arc::new(ytm),
         Err(e) => {
             let message = format!("falha ao criar clientes HTTP na inicialização: {e}");
@@ -304,9 +295,7 @@ pub fn run() {
     let sync = Arc::new(yimusic_core::sync::SyncClient::open(&data_dir));
     let bg_sync = Arc::clone(&sync);
     let bg_sync_store = Arc::clone(&store);
-    if !deferred_legacy {
-        yimusic_core::migration::mark_done(&data_dir);
-    }
+    yimusic_core::migration::mark_done(&data_dir);
 
     let mut builder = tauri::Builder::default();
     if !cfg!(debug_assertions) || std::env::var_os("YIMUSIC_SINGLE_INSTANCE").is_some() {
@@ -358,12 +347,6 @@ pub fn run() {
             auth::auth_browser_login,
             auth::auth_cancel_browser_login,
             auth::security_get_state,
-            auth::security_lock,
-            auth::security_unlock,
-            auth::security_retry_load,
-            auth::security_set_pin,
-            auth::security_remove_pin,
-            auth::security_set_auto_lock,
             auth::security_set_lyrics_external,
             commands::app_open_external,
             ytm_commands::ytm_search,
@@ -404,8 +387,6 @@ pub fn run() {
             desktop::desktop_notify_track,
             desktop::desktop_get_login_item,
             desktop::desktop_set_login_item,
-            desktop::window_hide_to_tray,
-            desktop::window_quit,
             sync_commands::sync_get_status,
             sync_commands::sync_set_url,
             sync_commands::sync_login_google,
@@ -428,21 +409,10 @@ pub fn run() {
             if window.label() != MAIN_WINDOW {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let desktop = window.state::<desktop::Desktop>();
-                match desktop.close_policy() {
-                    desktop::ClosePolicy::Quit => {}
-                    desktop::ClosePolicy::Hide => {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    }
-                    desktop::ClosePolicy::Ask => {
-                        api.prevent_close();
-                        if let Err(e) = window.emit_to(MAIN_WINDOW, events::CLOSE_REQUESTED, ()) {
-                            tracing::warn!("falha ao pedir confirmação de fechamento: {e}");
-                        }
-                    }
-                }
+            // Fechar a janela principal encerra o app. As janelas ocultas do
+            // player manteriam o processo vivo sem o `exit` explícito.
+            if let WindowEvent::CloseRequested { .. } = event {
+                window.app_handle().exit(0);
             }
             if let WindowEvent::Resized(_) = event {
                 let max = window.is_maximized().unwrap_or(false);
@@ -470,7 +440,6 @@ pub fn run() {
             });
             let main = create_main_window(app)?;
             player::Player::start_rotation(app.handle().clone());
-            auth::start_auto_lock(app.handle().clone());
             downloads::Downloads::start(app.handle().clone());
             desktop::Desktop::install_tray(app.handle());
             let fallback = main.clone();
@@ -493,10 +462,7 @@ pub fn run() {
                 let mut wait = SYNC_LOOP_MIN;
                 loop {
                     tokio::time::sleep(wait).await;
-                    if bg_sync.is_dirty()
-                        && bg_sync.is_connected()
-                        && auth::ensure_unlocked(&sync_handle.state::<AppState>()).is_ok()
-                    {
+                    if bg_sync.is_dirty() && bg_sync.is_connected() {
                         match bg_sync.sync_now(&bg_sync_store).await {
                             Ok(out) => {
                                 wait = SYNC_LOOP_MIN;

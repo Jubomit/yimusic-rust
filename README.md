@@ -12,8 +12,8 @@ Port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium emb
 - **Player**: fila, letras, mini player, equalizador (Web Audio), visualizador de espectro, atalhos de teclado, controles de mídia do Windows (SMTC), bandeja e barra de tarefas.
 - **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
 - **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
-- **Privacidade**: bloqueio por PIN (Argon2id), token de sincronização selado pelo PIN, logs com segredos redigidos, CSP restrita, capabilities mínimas.
-- **Migração**: importa sessão, PIN, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
+- **Privacidade**: logs com segredos redigidos, CSP restrita, capabilities mínimas.
+- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
 
 ## Requisitos
 
@@ -44,7 +44,7 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 |---|---|
 | `scripts\dev.ps1` | app em dev (`cargo tauri dev`: `dx serve` na porta 1420 + janela) |
 | `scripts\build.ps1` | gate (fmt, clippy, testes) + instalador NSIS |
-| `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe`, `sbom.json` (CycloneDX) e `SHA512SUMS.txt` |
+| `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe` e `SHA512SUMS.txt`; SBOM CycloneDX em `target\sbom\` |
 | `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos no repositório/instalador, CSP e capabilities |
 | `cargo test --workspace` | testes unitários e de fixtures |
 | `cargo tauri build --debug --no-bundle` | `target\debug\yimusic.exe` com a UI embutida (usado pelos E2E) |
@@ -56,7 +56,7 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 ```
 crates/
 ├── yimusic-types    contrato backend ↔ UI (nativo + WASM)
-├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, PIN, Innertube, downloads, log, migração
+├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, Innertube, downloads, log, migração
 ├── yimusic-player   script da janela oculta do player (EQ/Web Audio, fim de faixa, MediaSession/SMTC)
 └── yimusic-ui       UI Dioxus; public/ é copiado como está (CSS, fontes)
 src-tauri/           janelas, comandos, protocolo yimusic-media, bandeja/barra de tarefas, capabilities, instalador
@@ -75,14 +75,14 @@ Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 | testes | `YIMUSIC_DATA_DIR` (só honrado no debug) | `<YIMUSIC_DATA_DIR>\local` |
 
 Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI no release), `session.json` (fila e posição; cifrado no release),
-`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (PIN), `downloads\` (mesmo layout do app atual),
+`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app atual),
 `logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
 
 ## Migração do app 1.2.5
 
 Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\YiMusic`:
 
-- sessão (`vault.enc`) e PIN/preferências de privacidade (`security.enc`) via DPAPI → arquivos `*.rs.enc` próprios;
+- sessão (`vault.enc`) e preferências de privacidade (`security.enc`) via DPAPI → arquivos `*.rs.enc` próprios;
 - `localStorage` do Chromium (LevelDB, lido de uma cópia) → `state.json` (preferências, curtidas, histórico, tema, cota e "Baixar ao ouvir");
 - `downloads\` e `index.json` reaproveitados como estão.
 
@@ -103,7 +103,7 @@ Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta en
 
 ## Segurança
 
-CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com SBOM CycloneDX e checksums SHA-512. Achou uma falha? Abra uma issue sem expor credenciais.
+CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com checksums SHA-512 e SBOM CycloneDX guardado como artefato do CI. Cada tag `vX.Y.Z` exige `release-notes/vX.Y.Z.md`, que vira a descrição do release. Achou uma falha? Abra uma issue sem expor credenciais.
 
 ## Licença
 

@@ -260,7 +260,6 @@ pub mod store_keys {
 
 pub mod events {
     pub const WINDOW_MAXIMIZED: &str = "window:maximized";
-    pub const CLOSE_REQUESTED: &str = "desktop:close-requested";
     /// O sync em segundo plano aplicou um bundle no store; a UI deve reler.
     pub const SYNC_CHANGED: &str = "sync:changed";
 }

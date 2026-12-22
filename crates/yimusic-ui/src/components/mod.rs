@@ -1,8 +1,6 @@
 pub mod account_modal;
-pub mod close_confirm;
 pub mod equalizer;
 pub mod header;
-pub mod lock_screen;
 pub mod login;
 pub mod lyrics_modal;
 pub mod miniplayer;

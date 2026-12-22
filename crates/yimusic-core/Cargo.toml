@@ -15,10 +15,6 @@ thiserror.workspace = true
 tracing.workspace = true
 base64 = "0.22"
 aes-gcm = "0.10"
-# PIN do bloqueio (mesmos parâmetros do app atual) e sal aleatório
-scrypt = { version = "0.11", default-features = false }
-# KDF forte para o PIN (Argon2id) e envelope do cofre
-argon2 = "0.5"
 zeroize = { version = "1", features = ["std"] }
 getrandom = "0.2"
 sha1 = "0.10"
