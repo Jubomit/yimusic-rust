@@ -51,8 +51,9 @@
 .logo-badge {
   width: 26px;
   height: 26px;
-  border-radius: 50%;
-  background: var(--accent-red);
+  border-radius: 21.875%;
+  background: transparent;
+  overflow: hidden;
   color: var(--on-media);
   display: flex;
   align-items: center;
