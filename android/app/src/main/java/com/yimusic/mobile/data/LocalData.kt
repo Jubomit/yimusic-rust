@@ -67,11 +67,8 @@ class LocalData(private val store: KeyValue) {
 
     fun audio(): AudioSettings {
         val p = prefs()
-        val gains = p.optJSONArray("eqGains")
         fun num(key: String, fallback: Double) = p.optDouble(key, fallback).takeIf(Double::isFinite) ?: fallback
         return AudioSettings(
-            eq = List(5) { (gains?.optDouble(it, 0.0) ?: 0.0).coerceIn(-12.0, 12.0).toFloat() },
-            preamp = num("eqPreamp", 0.0).coerceIn(-12.0, 12.0).toFloat(),
             normalize = p.optBoolean("normalize", true),
             rate = num("rate", 1.0).coerceIn(0.5, 2.0).toFloat(),
             compressor = p.optBoolean("compressor", false),
@@ -81,8 +78,6 @@ class LocalData(private val store: KeyValue) {
     /** Mantém as demais preferências que o desktop grava no mesmo objeto. */
     fun setAudio(settings: AudioSettings) {
         val p = prefs()
-            .put("eqGains", JSONArray(settings.eq.map { it.toDouble() }))
-            .put("eqPreamp", settings.preamp.toDouble())
             .put("normalize", settings.normalize)
             .put("rate", settings.rate.toDouble())
             .put("compressor", settings.compressor)

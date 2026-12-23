@@ -37,6 +37,17 @@ class EngineStateTest {
     }
 
     @Test
+    fun soAPosicaoAndando() {
+        val antes = EngineState(videoId = "aaaaaa", playing = true, positionMs = 40_000, durationMs = 200_000)
+        val agora = antes.copy(positionMs = 41_000)
+        assertTrue(onlyAdvanced(antes, agora, 41_200))
+        assertFalse(onlyAdvanced(antes, agora, 45_000))
+        assertFalse(onlyAdvanced(antes, agora.copy(durationMs = 201_000), 41_000))
+        assertFalse(onlyAdvanced(antes, agora.copy(playing = false), 41_000))
+        assertFalse(onlyAdvanced(antes.copy(ad = true), agora.copy(ad = true), 41_000))
+    }
+
+    @Test
     fun separaPausaDeForaDaVoltaDoAnuncio() {
         val tocando = EngineState(playing = true, positionMs = 40_000, durationMs = 200_000)
         assertTrue(isExternalPause(tocando, tocando.copy(playing = false, positionMs = 40_200)))

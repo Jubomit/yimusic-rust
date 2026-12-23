@@ -1,7 +1,6 @@
 package com.yimusic.mobile.player
 
 import androidx.media3.common.Player
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Estado enviado pelo preload.js (mesmo formato do `PlayerState` do Rust). */
@@ -59,9 +58,12 @@ fun isExternalPause(before: EngineState, now: EngineState): Boolean =
         now.positionMs > 0 && kotlin.math.abs(now.positionMs - before.positionMs) < 3_000 &&
         now.positionMs < now.durationMs - 1_500
 
+/** Só a posição andou, e perto do que o `Player` já calcula sozinho: nada a publicar. */
+fun onlyAdvanced(before: EngineState, now: EngineState, shownMs: Long): Boolean =
+    now.playing && !now.ad && before.copy(positionMs = now.positionMs) == now &&
+        kotlin.math.abs(shownMs - now.positionMs) < 500
+
 data class AudioSettings(
-    val eq: List<Float> = List(5) { 0f },
-    val preamp: Float = 0f,
     val volume: Float = 1f,
     val normalize: Boolean = true,
     val rate: Float = 1f,
@@ -69,8 +71,6 @@ data class AudioSettings(
     val visualizer: Boolean = false,
 ) {
     fun toJson(autoplay: Boolean): JSONObject = JSONObject()
-        .put("eq", JSONArray(eq.map { it.toDouble() }))
-        .put("preamp", preamp.toDouble())
         .put("volume", volume.toDouble())
         .put("normalize", normalize)
         .put("rate", rate.toDouble())

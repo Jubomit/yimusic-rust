@@ -227,7 +227,15 @@ impl Ytm {
     }
 
     pub async fn home(&self) -> Result<HomeData, AppError> {
-        match self.cached_home().await {
+        self.home_with(|_| {}).await
+    }
+
+    /// `first` recebe a primeira página assim que chega, quando não há cache.
+    pub async fn home_with(
+        &self,
+        first: impl FnOnce(HomeData) + Send,
+    ) -> Result<HomeData, AppError> {
+        match self.cached_home(first).await {
             Ok(h) => Ok(h),
             Err(e) => Err(self.to_app_error(e).await),
         }

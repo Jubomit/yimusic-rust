@@ -12,6 +12,7 @@ import com.yimusic.mobile.data.LocalData
 import com.yimusic.mobile.data.MusicSource
 import com.yimusic.mobile.ui.AppModel
 import com.yimusic.mobile.ui.ServicePlayer
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -26,9 +27,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     private lateinit var listener: AppModel
     val player = ServicePlayer(application) { listener.onPlayer(it) }
-    private val source = object : MusicSource by CoreSource({ core }) {
+    private val catalog = CoreSource(File(application.filesDir, "home.json")) { core }
+    private val source = object : MusicSource by catalog {
         override fun logout() {
-            core.logout()
+            catalog.logout()
             CookieManager.getInstance().removeAllCookies(null)
             WebStorage.getInstance().deleteAllData()
         }
@@ -42,10 +44,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (isActive) {
                 delay(500)
-                if (model.playerUi.playing || model.playerUi.buffering) player.publish()
+                if (visible && (model.playerUi.playing || model.playerUi.buffering)) player.publish()
             }
         }
     }
+
+    /** Fora da tela, a posição não precisa andar; ao voltar, é lida na hora. */
+    var visible = false
+        set(value) {
+            field = value
+            if (value) player.publish()
+        }
 
     /**
      * O Google troca cookies da sessão com o uso. Os novos ficam no pote das WebViews;

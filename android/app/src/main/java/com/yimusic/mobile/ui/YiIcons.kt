@@ -58,7 +58,6 @@ object YiIcons {
     val Close = icon("M6.500 6.500l11 11M17.500 6.500l-11 11")
     val Grip = icon("M5 9.500h14M5 14.500h14")
     val History = icon("M4.500 12a7.500 7.500 0 1 0 15 0a7.500 7.500 0 1 0-15 0M12 7.500V12l3 2")
-    val Equalizer = icon("M6 4.500v15M12 4.500v15M18 4.500v15M4 14.500h4M10 8.500h4M16 12.500h4")
     val Bars = icon("M5 14v5M9.700 9v10M14.300 5v14M19 11v8", width = 2.6f)
     val Queue = icon("M4 6.500h16M4 12h16M4 17.500h9")
     /** Aspas: a letra da música. */

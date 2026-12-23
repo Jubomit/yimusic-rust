@@ -130,7 +130,7 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
 
     override fun toggleShuffle() = run { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
-    // EQ e volume interno não fazem parte do `Player`: vão direto ao motor, no mesmo processo.
+    // Normalização e volume interno não fazem parte do `Player`: vão direto ao motor, no mesmo processo.
     private fun applyAudio(settings: AudioSettings) {
         val player = PlaybackService.current ?: return
         player.apply(settings.copy(volume = player.settings.volume, visualizer = player.settings.visualizer))

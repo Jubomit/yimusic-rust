@@ -30,7 +30,7 @@ class DownloadsTest {
 
     @Test
     fun ganhoSoAtenua() {
-        assertEquals(1f, localGain(AudioSettings(preamp = 6f), -20.0), 0.001f)
+        assertEquals(1f, localGain(AudioSettings(), -20.0), 0.001f)
         assertEquals(0.501f, localGain(AudioSettings(), -8.0), 0.001f)
         assertEquals(1f, localGain(AudioSettings(normalize = false), -8.0), 0.001f)
     }

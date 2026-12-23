@@ -27,6 +27,10 @@ class PlayQueue {
     private val list = mutableListOf<Entry>()
 
     val entries: List<Entry> get() = list
+
+    /** Muda sempre que o conteúdo ou a ordem da fila muda. */
+    var version = 0
+        private set
     var index = 0
         private set
     val current: Entry? get() = list.getOrNull(index)
@@ -38,6 +42,7 @@ class PlayQueue {
     /** Liga: embaralha o que vem depois da atual. Desliga: volta à ordem original. */
     fun setShuffle(on: Boolean, random: kotlin.random.Random = kotlin.random.Random.Default) {
         if (on == shuffled) return
+        version++
         val playing = current?.key
         if (on) {
             ordered = list.mapTo(mutableListOf()) { it.key }
@@ -52,6 +57,7 @@ class PlayQueue {
 
     /** Com o aleatório ligado, a escolhida vai para o começo e todas as outras são embaralhadas. */
     fun set(tracks: List<Track>, start: Int, random: kotlin.random.Random = kotlin.random.Random.Default) {
+        version++
         val shuffle = shuffled
         ordered = null
         list.clear()
@@ -66,6 +72,7 @@ class PlayQueue {
     }
 
     fun add(at: Int, tracks: List<Track>) {
+        version++
         val where = at.coerceIn(0, list.size)
         val added = wrap(tracks)
         if (list.isNotEmpty() && where <= index) index += added.size
@@ -75,6 +82,7 @@ class PlayQueue {
 
     /** Remove `[from, to)`. Devolve true se a faixa atual saiu. */
     fun remove(from: Int, to: Int): Boolean {
+        version++
         val a = from.coerceIn(0, list.size)
         val b = to.coerceIn(a, list.size)
         val lostCurrent = index in a until b
@@ -89,6 +97,7 @@ class PlayQueue {
 
     /** Move `[from, to)` para que o bloco comece em `newFrom`. */
     fun move(from: Int, to: Int, newFrom: Int) {
+        version++
         val a = from.coerceIn(0, list.size)
         val b = to.coerceIn(a, list.size)
         val playing = current?.key

@@ -75,8 +75,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
 
     override fun apply(next: AudioSettings) {
         settings = next
-        command("eq", org.json.JSONArray(next.eq.map { it.toDouble() }))
-        command("preamp", next.preamp.toDouble())
         command("volume", next.volume.toDouble())
         command("normalize", next.normalize)
         command("rate", next.rate.toDouble())
@@ -158,7 +156,7 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
             "player_state" -> EngineState.parse(body)?.let(listener::onState)
             "player_broken" -> listener.onBroken()
             "player_media_action" -> listener.onMediaAction(body.trim('"'))
-            // Só a média do espectro, para conferir o EQ no log de debug.
+            // Só a média do espectro, para conferir o som no log de debug.
             "player_spectrum" -> {
                 val bins = body.split(',').mapNotNull { it.toIntOrNull()?.coerceIn(0, 255) }.take(64).toIntArray()
                 listener.onSpectrum(bins)

@@ -229,7 +229,6 @@ private fun Places(model: AppModel, slots: AppSlots, modifier: Modifier) {
                 is Screen.Artist -> ArtistScreen(model, screen, held(model.artist, leaving))
                 Screen.Settings -> SettingsScreen(model, slots.onSignIn, slots.version, slots.settingsExtra)
                 Screen.History -> HistoryScreen(model)
-                Screen.Equalizer -> EqualizerScreen(model)
             }
         }
     }

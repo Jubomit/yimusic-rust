@@ -130,7 +130,7 @@ class LoginActivity : ComponentActivity() {
         status = "Conferindo a conta..."
         lifecycleScope.launch {
             try {
-                CoreSource { CoreProvider.get(applicationContext) }.importCookie(cookie)
+                CoreSource(null) { CoreProvider.get(applicationContext) }.importCookie(cookie)
                 // O player usa o mesmo pote de cookies das WebViews.
                 if (fromPaste) shareWithPlayer(cookie)
                 CookieManager.getInstance().flush()

@@ -427,7 +427,10 @@ impl Ytm {
         self.lock().synced_likes = Some(count);
     }
 
-    pub(crate) async fn cached_home(&self) -> Result<HomeData, InnertubeError> {
+    pub(crate) async fn cached_home(
+        &self,
+        first: impl FnOnce(HomeData) + Send,
+    ) -> Result<HomeData, InnertubeError> {
         if let Some(slot) = self.pages.home() {
             if slot.at.elapsed() < PAGE_TTL {
                 return Ok(slot.value);
@@ -462,7 +465,7 @@ impl Ytm {
         }
         let epoch = self.pages.epoch();
         let client = self.client()?;
-        let data = pages::home(&client).await?;
+        let data = pages::home_with(&client, first).await?;
         self.pages.set_home(epoch, data.clone());
         Ok(data)
     }

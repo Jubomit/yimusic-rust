@@ -290,7 +290,6 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                     Row(Modifier.fillMaxWidth().offset(x = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         UpNext(state, Modifier.weight(1f).offset(x = (-5).dp)) { model.queueOpen = true }
                         IconButton(onClick = model::openLyrics) { Icon(YiIcons.Quote, "Letra", Modifier.size(26.dp)) }
-                        IconButton(onClick = { model.open(Screen.Equalizer) }) { Icon(YiIcons.Equalizer, "Equalizador", Modifier.size(26.dp)) }
                     }
                 }
             }

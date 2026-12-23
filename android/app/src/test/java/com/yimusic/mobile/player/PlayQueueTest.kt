@@ -1,6 +1,7 @@
 package com.yimusic.mobile.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,5 +104,23 @@ class PlayQueueTest {
         assertEquals(saved, SavedQueue.parse(saved.toJson()))
         assertNull(SavedQueue.parse("lixo"))
         assertEquals(0, SavedQueue.parse("""{"index":9,"tracks":[{"id":"../x"}]}""")!!.tracks.size)
+    }
+
+    @Test
+    fun versaoMudaComAFilaENaoComAFaixa() {
+        val q = PlayQueue()
+        val seen = mutableSetOf(q.version)
+        q.set(listOf(Track("aaaaaa"), Track("bbbbbb"), Track("cccccc")), 0)
+        assertTrue(seen.add(q.version))
+        q.add(3, listOf(Track("dddddd")))
+        assertTrue(seen.add(q.version))
+        q.move(0, 1, 2)
+        assertTrue(seen.add(q.version))
+        q.setShuffle(true)
+        assertTrue(seen.add(q.version))
+        q.remove(0, 1)
+        assertTrue(seen.add(q.version))
+        q.jumpTo(1)
+        assertFalse(seen.add(q.version))
     }
 }

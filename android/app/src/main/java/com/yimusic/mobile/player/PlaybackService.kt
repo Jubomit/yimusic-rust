@@ -51,6 +51,8 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = holdLocks(playWhenReady)
 
             override fun onEvents(player: Player, events: Player.Events) {
+                // A faixa nova pode ser baixada (sem Wi-Fi) ou da internet.
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) holdLocks(player.playWhenReady)
                 if (events.containsAny(
                         Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
@@ -92,13 +94,8 @@ class PlaybackService : MediaSessionService() {
 
     @Suppress("WakelockTimeout")
     private fun holdLocks(hold: Boolean) {
-        if (hold) {
-            wake.acquire()
-            wifi.acquire()
-        } else {
-            if (wake.isHeld) wake.release()
-            if (wifi.isHeld) wifi.release()
-        }
+        if (hold) wake.acquire() else if (wake.isHeld) wake.release()
+        if (hold && player.streaming) wifi.acquire() else if (wifi.isHeld) wifi.release()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -119,7 +116,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        /** Acesso no mesmo processo para ajustes que o `Player` não cobre (EQ, volume interno). */
+        /** Acesso no mesmo processo para ajustes que o `Player` não cobre (normalização, volume interno). */
         var current: WebPlayer? = null
             private set
     }

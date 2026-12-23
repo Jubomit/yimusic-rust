@@ -30,6 +30,9 @@ class WebPlayer(
         private set
     val playingAd: Boolean get() = state.ad
 
+    /** A faixa atual vem da internet, não de um arquivo baixado. */
+    val streaming: Boolean get() = active === web
+
     /** Barras do visualizador (só quando ligado e tocando pela WebView). */
     var spectrum: ((IntArray) -> Unit)? = null
 
@@ -85,16 +88,29 @@ class WebPlayer(
         if (wantPlaying && !started) fail("O player do YouTube Music não respondeu.")
     }
 
-    override fun getState(): State {
-        val playlist = queue.entries.map { entry ->
-            val t = entry.track
-            val duration = if (entry.key == queue.current?.key && state.durationMs > 0) state.durationMs else t.durationMs
-            MediaItemData.Builder(entry.key)
-                .setMediaItem(t.toMediaItem())
-                .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET)
-                .setIsSeekable(true)
-                .build()
+    private var playlist: List<MediaItemData> = emptyList()
+    private var playlistKey: Any? = null
+
+    /** A lista do Media3 só é refeita quando a fila, a faixa ou a duração dela mudam. */
+    private fun playlist(): List<MediaItemData> {
+        val key = Triple(queue.version, queue.current?.key, state.durationMs)
+        if (key != playlistKey) {
+            playlist = queue.entries.map { entry ->
+                val t = entry.track
+                val duration = if (entry.key == queue.current?.key && state.durationMs > 0) state.durationMs else t.durationMs
+                MediaItemData.Builder(entry.key)
+                    .setMediaItem(t.toMediaItem())
+                    .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET)
+                    .setIsSeekable(true)
+                    .build()
+            }
+            playlistKey = key
         }
+        return playlist
+    }
+
+    override fun getState(): State {
+        val playlist = playlist()
         val playbackState = playbackState(
             hasItems = playlist.isNotEmpty(),
             prepared = prepared,
@@ -173,6 +189,7 @@ class WebPlayer(
         if (error != null || state.videoId != current.track.id || endHandled) return
         if (state.unavailable) return fail(state.error)
         val before = this.state
+        val quiet = started && wantPlaying && onlyAdvanced(before, state, contentPosition)
         this.state = state
         if (state.ended) {
             endHandled = true
@@ -211,7 +228,7 @@ class WebPlayer(
             lastLog = SystemClock.elapsedRealtime()
             log.add("idx=${queue.index} id=${state.videoId} playing=${state.playing} pos=${state.positionMs / 1000} dur=${state.durationMs / 1000} ad=${state.ad}")
         }
-        invalidateState()
+        if (!quiet) invalidateState()
     }
 
     override fun onMediaAction(action: String) {

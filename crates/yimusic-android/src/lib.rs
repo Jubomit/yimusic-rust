@@ -27,6 +27,12 @@ pub trait Keystore: Send + Sync {
     fn decrypt(&self, data: Vec<u8>) -> Option<Vec<u8>>;
 }
 
+/// Recebe o começo do Início (JSON) enquanto o resto ainda está chegando.
+#[uniffi::export(callback_interface)]
+pub trait HomeFirst: Send + Sync {
+    fn show(&self, json: String);
+}
+
 #[cfg(not(windows))]
 struct KeystoreProtector(Box<dyn Keystore>);
 
@@ -161,8 +167,13 @@ impl Core {
         json(&self.ytm.search(&query).await.map_err(AppError::from)?)
     }
 
-    pub async fn home(&self) -> Out {
-        json(&self.ytm.home().await?)
+    pub async fn home(&self, first: Box<dyn HomeFirst>) -> Out {
+        let show = move |data| {
+            if let Ok(text) = json(&data) {
+                first.show(text);
+            }
+        };
+        json(&self.ytm.home_with(show).await?)
     }
 
     pub async fn library(&self) -> Out {

@@ -1,6 +1,7 @@
 package com.yimusic.mobile.ui
 
 import com.yimusic.mobile.core.LyricLine
+import com.yimusic.mobile.core.Section
 import com.yimusic.mobile.data.LocalData
 import com.yimusic.mobile.player.AudioSettings
 import com.yimusic.mobile.player.Track
@@ -26,6 +27,26 @@ class AppModelTest {
         source.fail = true
         model.loadHome()
         assertTrue(model.home is Load.Error)
+    }
+
+    @Test
+    fun inicioSalvoFicaQuandoARedeFalha() {
+        val saved = listOf(Section("Salvo", listOf(Track("aaaaaa")), emptyList()))
+        source.saved = saved
+        source.fail = true
+        model.start()
+        assertEquals(Load.Ready(saved), model.home)
+        source.fail = false
+        model.loadHome()
+        assertEquals("Para você", (model.home as Load.Ready).value.first().title)
+    }
+
+    @Test
+    fun comecoDoInicioFicaQuandoORestoFalha() {
+        source.first = listOf(Section("Começo", listOf(Track("aaaaaa")), emptyList()))
+        source.fail = true
+        model.start()
+        assertEquals(Load.Ready(source.first), model.home)
     }
 
     @Test
@@ -90,10 +111,10 @@ class AppModelTest {
     @Test
     fun audioGravadoSemApagarOutrasPreferencias() {
         store.map["prefs"] = """{"eqPreset":"rock"}"""
-        model.setAudioSettings(AudioSettings(eq = listOf(1f, 2f, 3f, 4f, 5f), preamp = -3f))
+        model.setAudioSettings(AudioSettings(compressor = true))
         assertTrue("rock" in store.map.getValue("prefs"))
-        assertEquals(listOf(1f, 2f, 3f, 4f, 5f), LocalData(store).audio().eq)
-        assertEquals(listOf("audio -3.0"), player.calls)
+        assertTrue(LocalData(store).audio().compressor)
+        assertEquals(listOf("audio true"), player.calls)
     }
 
     @Test

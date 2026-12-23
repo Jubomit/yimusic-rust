@@ -14,6 +14,15 @@ private val SHIM = """
   if (!bridge) return;
   const decoder = new TextDecoder();
   const post = (cmd, body) => bridge.postMessage(JSON.stringify({ cmd, body }));
+  // O app calcula a posição sozinho: se só ela andou, um aviso por segundo basta.
+  let lastKey = "", lastAt = 0, lastTime = 0;
+  const repeated = (body) => {
+    const { currentTime, ...rest } = JSON.parse(body);
+    const key = JSON.stringify(rest), now = performance.now();
+    if (key === lastKey && now - lastAt < 900 && Math.abs(currentTime - lastTime) < 2) return true;
+    lastKey = key; lastAt = now; lastTime = currentTime;
+    return false;
+  };
   window.__TAURI_INTERNALS__ = {
     invoke(cmd, data) {
       if (cmd === "player_ready") {
@@ -25,7 +34,8 @@ private val SHIM = """
       if (cmd === "player_spectrum") {
         post(cmd, data.join(","));
       } else if (data) {
-        post(cmd, decoder.decode(data));
+        const body = decoder.decode(data);
+        if (cmd !== "player_state" || !repeated(body)) post(cmd, body);
       }
       return Promise.resolve();
     },

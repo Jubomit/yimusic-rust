@@ -31,7 +31,6 @@ sealed interface Screen {
     data class Artist(val id: String, val name: String) : Screen
     data object Settings : Screen
     data object History : Screen
-    data object Equalizer : Screen
 
     enum class Kind { PLAYLIST, ALBUM, LIKED }
 }
@@ -83,6 +82,7 @@ class AppModel(
     var audio by mutableStateOf(AudioSettings())
         private set
 
+    private var homeJob: Job? = null
     private var searchJob: Job? = null
     private var detailJob: Job? = null
     private var lyricsJob: Job? = null
@@ -93,7 +93,7 @@ class AppModel(
         searches = local.searches()
         history = local.history()
         signedIn = source.signedIn
-        loadHome()
+        loadHome(saved = true)
         if (signedIn) {
             refreshAccount()
             loadLikes()
@@ -199,8 +199,23 @@ class AppModel(
         }
     }
 
-    fun loadHome() {
-        load({ home = it }) { source.home() }
+    fun loadHome() = loadHome(saved = false)
+
+    /** `saved`: mostra o último Início enquanto o novo não chega (e se ele não chegar). */
+    private fun loadHome(saved: Boolean) {
+        homeJob?.cancel()
+        homeJob = scope.launch {
+            home = Load.Loading
+            val old = if (saved) source.savedHome() else emptyList()
+            if (old.isNotEmpty()) home = Load.Ready(old)
+            try {
+                home = Load.Ready(source.home { if (home is Load.Loading && it.isNotEmpty()) home = Load.Ready(it) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (home !is Load.Ready) home = Load.Error(e.userMessage())
+            }
+        }
     }
 
     fun loadLibrary() {

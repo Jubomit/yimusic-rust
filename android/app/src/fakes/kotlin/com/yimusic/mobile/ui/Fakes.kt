@@ -29,7 +29,11 @@ class FakeSource : MusicSource {
         if (fail) throw RuntimeException("falhou")
     }
 
-    override suspend fun home(): List<Section> {
+    var saved = emptyList<Section>()
+    var first = emptyList<Section>()
+    override suspend fun savedHome() = saved
+    override suspend fun home(onFirst: (List<Section>) -> Unit): List<Section> {
+        onFirst(first)
         check()
         return listOf(Section("Para você", listOf(Track("aaaaaa", "Primeira", "A"), Track("bbbbbb", "Segunda", "B")), emptyList()))
     }
@@ -77,7 +81,7 @@ class FakePlayer : PlayerControls {
     override fun move(from: Int, to: Int) { calls += "move $from $to" }
     override fun cycleRepeat() { calls += "repeat" }
     override fun toggleShuffle() { calls += "shuffle" }
-    override fun setAudio(settings: AudioSettings) { calls += "audio ${settings.preamp}" }
+    override fun setAudio(settings: AudioSettings) { calls += "audio ${settings.compressor}" }
     override fun stop() { calls += "stop" }
     override fun setSleep(minutes: Int) { calls += "sleep $minutes" }
     override fun visualize(onBins: ((IntArray) -> Unit)?) { calls += "visualize ${onBins != null}" }

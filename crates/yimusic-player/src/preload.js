@@ -183,6 +183,7 @@
   }
 
   function applySettings() {
+    wireGraph();
     applyVolume();
     if (graphOk()) scheduleEndMute(true);
     if (video && Number.isFinite(settings.rate) && settings.rate > 0 && video.playbackRate !== settings.rate) {
@@ -282,18 +283,28 @@
       f.frequency.value = freq;
       return f;
     });
-    preampNode.connect(filters[0]);
-    let last = filters[0];
-    filters.slice(1).forEach((f) => {
-      last.connect(f);
-      last = f;
-    });
-    last.connect(compressorNode);
-    compressorNode.connect(normNode);
     normNode.connect(volGain);
     volGain.connect(endGain);
-    endGain.connect(analyser);
-    analyser.connect(ctx.destination);
+    wireGraph();
+  }
+
+  // Só entram no caminho do som os efeitos em uso: parados, eles gastam CPU do mesmo jeito.
+  let wired = "";
+  function wireGraph() {
+    if (!ctx) return;
+    const eqOn = settings.eq.some((g) => Number(g) !== 0);
+    const key = `${eqOn}|${settings.compressor === true}|${settings.visualizer === true}`;
+    if (key === wired) return;
+    wired = key;
+    for (const node of [preampNode, ...filters, compressorNode, endGain, analyser]) node.disconnect();
+    const chain = [preampNode, ...(eqOn ? filters : []), ...(settings.compressor === true ? [compressorNode] : []), normNode];
+    chain.slice(1).forEach((node, i) => chain[i].connect(node));
+    if (settings.visualizer === true) {
+      endGain.connect(analyser);
+      analyser.connect(ctx.destination);
+    } else {
+      endGain.connect(ctx.destination);
+    }
   }
 
   function attach(el) {
@@ -451,13 +462,25 @@
     heartbeat = null;
   }
 
-  setInterval(() => {
-    if (!settings.visualizer || !analyser || !video || video.paused || preloaded) return;
+  function sendSpectrum() {
+    if (!analyser || !video || video.paused || preloaded) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(data);
     // Uint8Array vira corpo IPC binário (Raw), sem array JSON.
     if (data.length <= 256) invoke("player_spectrum", data).catch(() => {});
-  }, 33);
+  }
+  // O timer só existe com o visualizador ligado: 30 despertares por segundo gastam bateria.
+  let spectrumTimer = null;
+  function syncSpectrum() {
+    wireGraph();
+    if (!!settings.visualizer === (spectrumTimer !== null)) return;
+    if (settings.visualizer) {
+      spectrumTimer = setInterval(sendSpectrum, 33);
+    } else {
+      clearInterval(spectrumTimer);
+      spectrumTimer = null;
+    }
+  }
 
   function onCommand(cmd) {
     if (!cmd || typeof cmd.type !== "string") return;
@@ -507,14 +530,17 @@
         break;
       case "compressor":
         settings.compressor = cmd.value === true;
+        wireGraph();
         applyCompressor();
         break;
       case "visualizer":
         settings.visualizer = cmd.value === true;
+        syncSpectrum();
         break;
       case "activate": {
         const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};
         settings = sanitizeSettings(settings, next);
+        syncSpectrum();
         preloaded = false;
         silenced = false;
         endedSent = false;
@@ -577,6 +603,7 @@
       const initial = await invoke("player_ready");
       if (initial) {
         settings = sanitizeSettings(settings, initial);
+        syncSpectrum();
         preloaded = initial.preloaded === true;
       }
     } catch {
