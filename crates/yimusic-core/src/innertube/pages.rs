@@ -156,6 +156,14 @@ pub fn home_sections(pages: &[Vec<Value>]) -> Vec<Section> {
 }
 
 pub async fn home(client: &Client) -> Result<HomeData, InnertubeError> {
+    home_with(client, |_| {}).await
+}
+
+/// Como `home`, mas entrega a primeira página a `first` antes de buscar as demais.
+pub async fn home_with(
+    client: &Client,
+    first: impl FnOnce(HomeData) + Send,
+) -> Result<HomeData, InnertubeError> {
     let res = client
         .post("browse", json!({ "browseId": "FEmusic_home" }))
         .await?;
@@ -166,6 +174,11 @@ pub async fn home(client: &Client) -> Result<HomeData, InnertubeError> {
         .cloned()
         .unwrap_or_default()];
     let mut next = continuation_of(list);
+    if next.is_some() {
+        first(HomeData {
+            sections: home_sections(&pages),
+        });
+    }
     for _ in 0..HOME_MAX_PAGES {
         let Some(c) = next.take() else { break };
         match fetch_continuation(client, &c).await {

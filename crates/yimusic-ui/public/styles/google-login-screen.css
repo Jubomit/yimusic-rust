@@ -131,12 +131,13 @@
 .lg-logo {
   width: 60px;
   height: 60px;
-  border-radius: 50%;
+  border-radius: 21.875%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: #fff;
-  background: linear-gradient(135deg, #ff0033 0%, #b30026 100%);
+  background: transparent;
+  overflow: hidden;
   box-shadow: 0 0 36px rgba(255, 0, 51, 0.5);
   margin-bottom: var(--space-2_5);
 }

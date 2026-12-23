@@ -150,13 +150,30 @@ pub(crate) mod dpapi {
     }
 }
 
+/// Cifra do sistema fora do Windows: o app Android registra o Android Keystore.
+/// Sem registro, nada é gravado (o cofre recusa em vez de salvar em claro).
+#[cfg(not(windows))]
+pub trait Protector: Send + Sync {
+    fn protect(&self, data: &[u8]) -> Option<Vec<u8>>;
+    fn unprotect(&self, data: &[u8]) -> Option<Vec<u8>>;
+}
+
+#[cfg(not(windows))]
+static PROTECTOR: std::sync::OnceLock<Box<dyn Protector>> = std::sync::OnceLock::new();
+
+/// Só o primeiro registro vale.
+#[cfg(not(windows))]
+pub fn set_protector(protector: Box<dyn Protector>) {
+    let _ = PROTECTOR.set(protector);
+}
+
 #[cfg(not(windows))]
 pub(crate) mod dpapi {
-    pub fn protect(_: &[u8]) -> Option<Vec<u8>> {
-        None
+    pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
+        super::PROTECTOR.get()?.protect(data)
     }
-    pub fn unprotect(_: &[u8]) -> Option<Vec<u8>> {
-        None
+    pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+        super::PROTECTOR.get()?.unprotect(data)
     }
 }
 

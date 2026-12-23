@@ -207,7 +207,7 @@ pub fn GoogleLoginScreen() -> Element {
             }
             main { class: "lg-card animate-fade-in",
                 div { class: "lg-brand",
-                    div { class: "lg-logo", Icon { svg: icons::PLAY, size: 26, fill: "currentColor", stroke_width: 0.0 } }
+                    div { class: "lg-logo", svg { xmlns: "http://www.w3.org/2000/svg", view_box: "0 0 64 64", width: "60", height: "60", "aria-hidden": "true", dangerous_inner_html: r##"<defs><linearGradient id="yi_lg_bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff3b5c"/><stop offset="55%" stop-color="#e60032"/><stop offset="100%" stop-color="#9e0022"/></linearGradient><radialGradient id="yi_lg_glow" cx="28%" cy="18%" r="70%"><stop offset="0%" stop-color="#ff8fa3" stop-opacity="0.38"/><stop offset="100%" stop-color="#ff0033" stop-opacity="0"/></radialGradient><mask id="yi_lg_cut"><rect width="64" height="64" fill="#fff"/><path d="M18.5 14.5L32.8 31.8V49" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M41.5 21.5L32.8 31.8" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round"/></mask></defs><rect width="64" height="64" rx="14" fill="url(#yi_lg_bg)"/><rect width="64" height="64" rx="14" fill="url(#yi_lg_glow)"/><path d="M20.5 16c0-2.3 2.5-3.7 4.4-2.5l24.5 15.8c1.8 1.2 1.8 3.8 0 5L24.9 50.1c-1.9 1.2-4.4-.2-4.4-2.5V16z" fill="#fff" mask="url(#yi_lg_cut)"/>"## } }
                     h1 { "YiMusic" }
                     p { "Seu YouTube Music, no desktop." }
                 }

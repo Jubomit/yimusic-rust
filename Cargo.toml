@@ -5,6 +5,7 @@ members = [
     "crates/yimusic-core",
     "crates/yimusic-player",
     "crates/yimusic-ui",
+    "crates/yimusic-android",
     "src-tauri",
 ]
 
@@ -55,6 +56,13 @@ opt-level = 1
 
 [profile.server-dev]
 inherits = "dev"
+
+# Biblioteca do app Android: o UniFFI captura panics, então precisa de unwind
+[profile.android-release]
+inherits = "release"
+panic = "unwind"
+# O uniffi-bindgen lê os símbolos; o Gradle remove ao empacotar
+strip = false
 
 [profile.android-dev]
 inherits = "dev"
