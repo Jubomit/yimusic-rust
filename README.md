@@ -1,19 +1,22 @@
 # YiMusic
 
-Player desktop não oficial para o **YouTube Music**, escrito em Rust. Backend [Tauri 2](https://tauri.app), interface [Dioxus](https://dioxuslabs.com) (WASM), Windows 10/11.
+Player não oficial para o **YouTube Music**, com núcleo em Rust. São dois apps:
 
-Port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium embutido.
+- **Windows 10/11**: backend [Tauri 2](https://tauri.app), interface [Dioxus](https://dioxuslabs.com) (WASM).
+- **Android 8+** (em desenvolvimento): Kotlin e Jetpack Compose, em `android/`. Veja [Android](#android).
+
+O app de Windows é o port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium embutido.
 
 > Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
 
-## Recursos
+## Recursos (Windows)
 
 - **Biblioteca**: início, explorar, busca (músicas, vídeos, artistas, playlists), páginas de artista e playlist, curtidas e histórico.
 - **Player**: fila, letras, mini player, equalizador (Web Audio), visualizador de espectro, atalhos de teclado, controles de mídia do Windows (SMTC), bandeja e barra de tarefas.
 - **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
 - **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
 - **Privacidade**: logs com segredos redigidos, CSP restrita, capabilities mínimas.
-- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
+- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5.
 
 ## Requisitos
 
@@ -57,14 +60,31 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 crates/
 ├── yimusic-types    contrato backend ↔ UI (nativo + WASM)
 ├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, Innertube, downloads, log, migração
-├── yimusic-player   script da janela oculta do player (EQ/Web Audio, fim de faixa, MediaSession/SMTC)
+├── yimusic-player   script da janela oculta do player (EQ/Web Audio, fim de faixa, MediaSession/SMTC); usado também no Android
+├── yimusic-android  ponte UniFFI entre o core e o app Android
 └── yimusic-ui       UI Dioxus; public/ é copiado como está (CSS, fontes)
+android/             app Android (Kotlin + Compose)
 src-tauri/           janelas, comandos, protocolo yimusic-media, bandeja/barra de tarefas, capabilities, instalador
 tests/               fixtures, E2E (CDP), comparação visual, perf
 scripts/             dev, build, release, checagem de segurança
 ```
 
 Builds de release (instalador e Android) usam `%ProgramData%\yimusic-cargo` como `CARGO_HOME`, para o binário não levar `C:\Users\<nome>`; a primeira baixa as dependências de novo.
+
+## Android
+
+Precisa de JDK 17 (Microsoft), Android SDK com NDK 28.2.13676358 e [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk).
+
+```powershell
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked
+scripts\android.ps1 testDebugUnitTest assembleDebug
+```
+
+O script compila o núcleo Rust, gera as ligações Kotlin e roda o Gradle. O padrão é `arm64-v8a`; `YIMUSIC_ABIS` muda a lista.
+Para assinar o APK de release, crie a chave uma vez com `scripts\criar-chave.ps1` e rode `scripts\android.ps1 assembleRelease`.
+
+## Comandos Tauri
 
 Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 
@@ -88,7 +108,7 @@ Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\Yi
 - `localStorage` do Chromium (LevelDB, lido de uma cópia) → `state.json` (preferências, curtidas, histórico, tema, cota e "Baixar ao ouvir");
 - `downloads\` e `index.json` reaproveitados como estão.
 
-Os arquivos do app antigo nunca são alterados. No debug a importação só acontece com `YIMUSIC_LEGACY_DIR`.
+A importação lê os arquivos do app antigo sem alterá-los, com uma exceção: no release, depois de importar a sessão, o cofre antigo (`vault.enc`) e o `Local State` são apagados, e o 1.2.5 pede login de novo. A pasta `downloads\` passa a ser usada pelo app novo. No debug a importação só acontece com `YIMUSIC_LEGACY_DIR`.
 Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta entrar de novo; os downloads continuam.
 "Iniciar com o Windows" usa outro item no registro: religue nas Configurações depois de migrar.
 
@@ -105,8 +125,10 @@ Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta en
 
 ## Segurança
 
-CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com checksums SHA-512 e SBOM CycloneDX guardado como artefato do CI. Cada tag `vX.Y.Z` exige `release-notes/vX.Y.Z.md`, que vira a descrição do release. Achou uma falha? Abra uma issue sem expor credenciais.
+`scripts\release.ps1` só gera o instalador depois de `cargo audit`, `cargo deny` e `security-check -Strict`, e cria o checksum SHA-512 e o SBOM CycloneDX. Os workflows em `.github/workflows` fazem o mesmo quando o GitHub Actions está ligado; neles, cada tag `vX.Y.Z` exige `release-notes/vX.Y.Z.md`, que vira a descrição do release. Achou uma falha? Abra uma issue sem expor credenciais.
 
 ## Licença
 
 Sem licença definida (`UNLICENSED`): todos os direitos reservados ao autor.
+
+As fontes têm licença própria (SIL Open Font License 1.1), com o texto ao lado dos arquivos: Outfit e Plus Jakarta Sans em `crates/yimusic-ui/public/fonts/`, Host Grotesk em `android/HostGrotesk-OFL.txt`.
