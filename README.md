@@ -131,4 +131,4 @@ Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta en
 
 Sem licença definida (`UNLICENSED`): todos os direitos reservados ao autor.
 
-As fontes têm licença própria (SIL Open Font License 1.1), com o texto ao lado dos arquivos: Outfit e Plus Jakarta Sans em `crates/yimusic-ui/public/fonts/`, Host Grotesk em `android/HostGrotesk-OFL.txt`.
+As fontes têm licença própria (SIL Open Font License 1.1), com o texto incluído em cada app: Outfit e Plus Jakarta Sans em `crates/yimusic-ui/public/fonts/`, Host Grotesk em `android/app/src/main/assets/licenses/`.

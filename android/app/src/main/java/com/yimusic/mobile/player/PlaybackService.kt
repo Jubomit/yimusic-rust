@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -23,6 +25,22 @@ import com.yimusic.mobile.R
 import com.yimusic.mobile.data.Downloads
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+
+/**
+ * O serviço é exportado porque o sistema precisa dele (notificação, fone, tela de bloqueio).
+ * Só entram o próprio app e quem o Android autoriza a controlar mídia; outro app instalado, não.
+ */
+internal fun mayControl(ownUid: Boolean, trusted: Boolean, legacyUnknown: Boolean, sdk: Int): Boolean =
+    ownUid || trusted || (legacyUnknown && sdk < Build.VERSION_CODES.P)
+
+/** Antes do Android 9 o sistema não diz quem mandou o comando: recusar aí mataria o botão do fone. */
+private fun accepts(controller: MediaSession.ControllerInfo) = mayControl(
+    ownUid = controller.uid == Process.myUid(),
+    trusted = controller.isTrusted,
+    legacyUnknown = controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION &&
+        controller.packageName == MediaSession.ControllerInfo.LEGACY_CONTROLLER_PACKAGE_NAME,
+    sdk = Build.VERSION.SDK_INT,
+)
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -83,6 +101,15 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(open)
             .setBitmapLoader(CacheBitmapLoader(CoverLoader(this, scope)))
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    if (accepts(controller)) return super.onConnect(session, controller)
+                    DebugLog(this@PlaybackService).add("controle recusado: ${controller.packageName}")
+                    return MediaSession.ConnectionResult.reject()
+                }
+
                 @Deprecated("Só para o diário: diz quem mandou cada comando")
                 override fun onPlayerCommandRequest(
                     mediaSession: MediaSession,
