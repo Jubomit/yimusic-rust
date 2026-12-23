@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 private const val STALL_MS = 30_000L
+private const val AD_LABEL = "Anúncio do YouTube"
 
 /** Expõe o [WebEngine] e a fila como um `Player` do Media3 (notificação, fone, tela de bloqueio). */
 class WebPlayer(
@@ -91,15 +92,19 @@ class WebPlayer(
     private var playlist: List<MediaItemData> = emptyList()
     private var playlistKey: Any? = null
 
-    /** A lista do Media3 só é refeita quando a fila, a faixa ou a duração dela mudam. */
+    /** A lista do Media3 só é refeita quando a fila, a faixa, a duração dela ou o anúncio mudam. */
     private fun playlist(): List<MediaItemData> {
-        val key = Triple(queue.version, queue.current?.key, state.durationMs)
+        val key = listOf(queue.version, queue.current?.key, state.durationMs, state.ad)
         if (key != playlistKey) {
             playlist = queue.entries.map { entry ->
                 val t = entry.track
                 val duration = if (entry.key == queue.current?.key && state.durationMs > 0) state.durationMs else t.durationMs
+                val item = t.toMediaItem()
+                // Só o que a notificação mostra muda: a faixa em si (`MediaItem`) segue com o artista.
+                val ad = state.ad && entry.key == queue.current?.key
                 MediaItemData.Builder(entry.key)
-                    .setMediaItem(t.toMediaItem())
+                    .setMediaItem(item)
+                    .setMediaMetadata(if (ad) item.mediaMetadata.buildUpon().setArtist(AD_LABEL).build() else null)
                     .setDurationUs(if (duration > 0) duration * 1000 else C.TIME_UNSET)
                     .setIsSeekable(true)
                     .build()

@@ -11,16 +11,22 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.yimusic.mobile.MainActivity
+import com.yimusic.mobile.R
 import com.yimusic.mobile.data.Downloads
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private val scope = MainScope()
     private lateinit var player: WebPlayer
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
@@ -70,8 +76,12 @@ class PlaybackService : MediaSessionService() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_notification) },
+        )
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
+            .setBitmapLoader(CacheBitmapLoader(CoverLoader(this, scope)))
             .setCallback(object : MediaSession.Callback {
                 @Deprecated("Só para o diário: diz quem mandou cada comando")
                 override fun onPlayerCommandRequest(
@@ -110,6 +120,7 @@ class PlaybackService : MediaSessionService() {
         holdLocks(false)
         session?.release()
         player.release()
+        scope.cancel()
         current = null
         session = null
         super.onDestroy()
