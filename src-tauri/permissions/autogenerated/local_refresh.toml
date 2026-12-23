@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-refresh"
+description = "Enables the local_refresh command without any pre-configured scope."
+commands.allow = ["local_refresh"]
+
+[[permission]]
+identifier = "deny-local-refresh"
+description = "Denies the local_refresh command without any pre-configured scope."
+commands.deny = ["local_refresh"]

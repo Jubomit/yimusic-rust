@@ -4,12 +4,11 @@ use serde_json::{json, Map, Value};
 use yimusic_types::store_keys;
 
 use crate::bridge;
-use crate::components::shared::{open_external, ThemeToggle};
+use crate::components::shared::{open_external, EmptyState};
 use crate::downloads::{format_bytes, DlState};
-use crate::icons::{self, Icon};
+use crate::icons;
 use crate::toast::{Kind, Toasts};
 
-const YTM_URL: &str = "https://music.youtube.com/";
 const DEVICES_URL: &str = "https://myaccount.google.com/device-activity";
 
 #[derive(Deserialize, Default)]
@@ -26,7 +25,8 @@ struct Purge {
     browser_profiles: bool,
 }
 
-const LIBRARY_KEYS: [&str; 6] = [
+const LIBRARY_KEYS: [&str; 7] = [
+    store_keys::YOUTUBE_LINKS,
     store_keys::HISTORY,
     store_keys::LIKED,
     store_keys::PRIVATE_PLAYLISTS,
@@ -49,7 +49,7 @@ impl Erase {
         match self {
             Self::Session => "Apaga deste computador a sessão antiga, o histórico, as curtidas e as playlists locais. Não dá para desfazer. A sessão no Google só termina pela página de dispositivos da sua conta.",
             Self::Downloads => "Apaga deste computador todas as faixas baixadas. Não dá para desfazer.",
-            Self::Library => "Apaga deste computador o histórico, as curtidas e as playlists locais. Não dá para desfazer. Se você usa a sincronização, a limpeza pode valer também para os outros aparelhos quando ela voltar.",
+            Self::Library => "Apaga deste computador o histórico, as curtidas, as playlists locais e os links do YouTube. Não dá para desfazer. Se você usa a sincronização, a limpeza pode valer também para os outros aparelhos quando ela voltar.",
         }
     }
 
@@ -183,8 +183,10 @@ fn StoredRow(
 }
 
 #[component]
-pub fn ContainedScreen() -> Element {
+pub fn StoredView() -> Element {
     let toasts = use_context::<Toasts>();
+    let data = use_context::<crate::userdata::UserData>();
+    let player = use_context::<crate::state::Player>();
     let mut vault = use_signal(|| false);
     let mut library = use_signal(|| false);
     let mut downloads = use_signal(|| (0usize, 0u64));
@@ -210,6 +212,11 @@ pub fn ContainedScreen() -> Element {
         busy.set(true);
         spawn(async move {
             let result = run_erase(what).await;
+            if result.is_ok() && what != Erase::Downloads {
+                data.reset();
+                let mut links = player.links.list;
+                links.set(Vec::new());
+            }
             refresh().await;
             match result {
                 Ok(()) => toasts.show(what.done(), Kind::Success),
@@ -222,57 +229,43 @@ pub fn ContainedScreen() -> Element {
 
     let (count, bytes) = downloads();
     rsx! {
-        div { class: "contained", id: "contained-screen",
-            div { class: "contained-brand", "aria-hidden": "true",
-                Icon { svg: icons::PLAY, size: 940, fill: "currentColor", class: "contained-mark" }
+        div { class: "stored-view", id: "stored-view",
+            div { class: "section-header",
+                div {
+                    h1 { class: "section-title", "Dados antigos" }
+                    p { class: "youtube-lead",
+                        "O app não entra mais na sua conta Google nem baixa músicas do YouTube. O que versões anteriores guardaram fica aqui até você apagar."
+                    }
+                }
             }
-            main { class: "contained-main custom-scrollbar",
-                div { class: "contained-body",
-                    h1 { "O YiMusic está mudando para as APIs oficiais" }
-                    p { class: "contained-lead",
-                        "Até a mudança terminar, login, reprodução, downloads e sincronização ficam desligados. Suas músicas continuam no YouTube Music."
-                    }
-                    button {
-                        r#type: "button",
-                        class: "contained-cta",
-                        id: "btn-open-ytm",
-                        onclick: move |_| open_external(YTM_URL.into()),
-                        Icon { svg: icons::EXTERNAL_LINK, size: 20 }
-                        "Abrir o YouTube Music no navegador"
-                    }
-                    if vault() || count > 0 || library() {
-                        section { class: "contained-stored", "aria-labelledby": "contained-stored-title",
-                            h2 { id: "contained-stored-title", "Guardado neste computador" }
-                            ul {
-                                if vault() {
-                                    StoredRow { what: Erase::Session, title: "Sessão antiga do Google", asking, busy, on_erase: erase,
-                                        "Criptografada. O app não usa mais. "
-                                        button {
-                                            r#type: "button",
-                                            class: "contained-link",
-                                            onclick: move |_| open_external(DEVICES_URL.into()),
-                                            "Encerrar também no Google"
-                                        }
-                                    }
+            if vault() || count > 0 || library() {
+                section { class: "contained-stored", "aria-label": "Guardado neste computador",
+                    ul {
+                        if vault() {
+                            StoredRow { what: Erase::Session, title: "Sessão antiga do Google", asking, busy, on_erase: erase,
+                                "Criptografada. O app não usa mais. "
+                                button {
+                                    r#type: "button",
+                                    class: "contained-link",
+                                    onclick: move |_| open_external(DEVICES_URL.into()),
+                                    "Encerrar também no Google"
                                 }
-                                if count > 0 {
-                                    StoredRow { what: Erase::Downloads, title: downloads_label(count), asking, busy, on_erase: erase,
-                                        "{format_bytes(bytes)}. Não tocam nesta versão."
-                                    }
-                                }
-                                if library() {
-                                    StoredRow { what: Erase::Library, title: "Histórico, curtidas e playlists", asking, busy, on_erase: erase,
-                                        "Ficam só aqui até você apagar."
-                                    }
-                                }
+                            }
+                        }
+                        if count > 0 {
+                            StoredRow { what: Erase::Downloads, title: downloads_label(count), asking, busy, on_erase: erase,
+                                "{format_bytes(bytes)}. Não tocam mais no app."
+                            }
+                        }
+                        if library() {
+                            StoredRow { what: Erase::Library, title: "Histórico, curtidas e playlists", asking, busy, on_erase: erase,
+                                "Inclui o que você ouve e curte agora e os links do YouTube. Ficam só aqui até você apagar."
                             }
                         }
                     }
                 }
-                footer { class: "contained-footer",
-                    p { "App independente, sem vínculo com o Google ou o YouTube." }
-                    ThemeToggle {}
-                }
+            } else {
+                EmptyState { icon: icons::SHIELD_CHECK, title: "Nada guardado", text: "Não há sessão, downloads nem listas de versões antigas neste computador." }
             }
         }
     }

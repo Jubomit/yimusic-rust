@@ -9,7 +9,7 @@
 <p align="center">
   <img src=".github/assets/badge-windows.svg" alt="Windows 10 e 11" height="30">
   <img src=".github/assets/badge-rust.svg" alt="Feito em Rust" height="30">
-  <img src=".github/assets/badge-android.svg" alt="Android em desenvolvimento" height="30">
+  <img src=".github/assets/badge-status.svg" alt="Em migração" height="30">
 </p>
 
 <p align="center">
@@ -19,7 +19,12 @@
   <a href="#para-desenvolvedores">Para desenvolvedores</a>
 </p>
 
+> [!IMPORTANT]
+> **Nesta versão, login, reprodução, downloads e sincronização estão desativados** enquanto o app migra para as APIs oficiais. Por enquanto, ele abre o YouTube Music no navegador e permite apagar os dados guardados por versões anteriores.
+
 ## Recursos
+
+Pausados durante a migração:
 
 <table>
   <tr>
@@ -31,7 +36,7 @@
     <td width="50%" valign="top">
       <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
       <strong>Ouvir</strong><br>
-      Fila de reprodução, letras, mini player e atalhos de teclado.
+      Fila de reprodução, letras e mini player.
     </td>
   </tr>
   <tr>
@@ -50,7 +55,7 @@
     <td width="50%" valign="top">
       <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
       <strong>Ouvir offline</strong><br>
-      Baixe faixas uma a uma ou automaticamente ao ouvir.
+      Download de faixas para tocar sem internet.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-windows.svg" alt="" width="44" height="44"><br>
@@ -62,7 +67,7 @@
 
 ## Como abrir
 
-Ainda não há instalador publicado. Para usar o app no Windows, é preciso compilar:
+Ainda não há instalador publicado. Para usar o app, é preciso compilar:
 
 **1. Prepare o ambiente**
 
@@ -83,34 +88,24 @@ git clone https://github.com/Jubomit/yimusic-rust.git
 
 Na pasta `yimusic-rust`, dê dois cliques em `Abrir YiMusic.bat`. A primeira vez leva alguns minutos. Depois disso, o mesmo arquivo abre o app direto.
 
-**4. Entre na sua conta**
-
-Use o login do Google pelo navegador.
-
 ## Seus dados
 
 | Assunto | O que saber |
 |---|---|
 | **Onde ficam** | Em `%APPDATA%\YiMusic`, no seu computador. As faixas baixadas ficam na subpasta `downloads`. |
-| **Sessão do Google** | Fica criptografada pelo Windows e só abre no seu usuário deste computador. |
-| **Como sair** | Na janela da conta, clique em **Desconectar**. As faixas baixadas continuam no computador. |
-| **Como apagar tudo** | Na janela da conta, clique em **Purga de pânico**. Ela apaga sessão, preferências, histórico e downloads, e não pode ser desfeita. |
+| **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
+| **Downloads antigos** | Continuam no disco, mas não tocam nesta versão. |
+| **Como apagar** | Quando há sessão ou downloads guardados, a tela inicial mostra os botões para apagá-los. A ação não pode ser desfeita. |
 
-### Vindo do app antigo
-
-Na primeira abertura, o YiMusic importa sessão, preferências, curtidas, histórico e downloads da versão antiga (Electron).
-
-> [!WARNING]
-> Depois de importar a sessão, o YiMusic apaga a cópia do app antigo, que vai pedir login de novo. A pasta de downloads passa a ser usada pelo app novo.
-
-Se a sessão não vier, basta entrar de novo. "Iniciar com o Windows" precisa ser religado nas Configurações.
+> [!NOTE]
+> Apagar a sessão no app não encerra o acesso no Google. Para isso, use a página de [dispositivos da sua conta](https://myaccount.google.com/device-activity).
 
 ## Para desenvolvedores
 
-Os dois apps usam o mesmo núcleo em Rust. O de Windows é feito com [Tauri 2](https://tauri.app) e [Dioxus](https://dioxuslabs.com) (WASM), e o ambiente é o mesmo de [Como abrir](#como-abrir). O de Android é feito com Kotlin e Jetpack Compose.
+O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.com) (WASM) na interface. O ambiente é o mesmo de [Como abrir](#como-abrir).
 
 <details>
-<summary><strong>Comandos do Windows</strong></summary>
+<summary><strong>Comandos</strong></summary>
 
 | Comando | O que faz |
 |---|---|
@@ -122,32 +117,15 @@ Os dois apps usam o mesmo núcleo em Rust. O de Windows é feito com [Tauri 2](h
 </details>
 
 <details>
-<summary><strong>Android (em desenvolvimento)</strong></summary>
-
-Requer Android 8 ou mais recente no aparelho. Para compilar, instale o JDK 17 da Microsoft e o Android SDK com o NDK 28.2.13676358. Depois:
-
-```powershell
-rustup target add aarch64-linux-android
-cargo install cargo-ndk --locked
-scripts\android.ps1 testDebugUnitTest assembleDebug
-```
-
-Para gerar o APK de release, crie a chave uma vez com `scripts\criar-chave.ps1` e rode `scripts\android.ps1 assembleRelease`.
-
-</details>
-
-<details>
 <summary><strong>Estrutura do projeto</strong></summary>
 
 | Pasta | Conteúdo |
 |---|---|
-| `crates/yimusic-ui` | Interface do Windows |
+| `crates/yimusic-ui` | Interface |
 | `crates/yimusic-core` | Armazenamento, rede, downloads e migração |
-| `crates/yimusic-player` | Script do player, usado nos dois apps |
+| `crates/yimusic-player` | Script do player |
 | `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
-| `crates/yimusic-android` | Ponte entre o núcleo e o app Android |
-| `android` | App Android |
-| `src-tauri` | Janelas, comandos e instalador do Windows |
+| `src-tauri` | Janelas, comandos e instalador |
 | `tests` | Testes de ponta a ponta, visuais e de desempenho |
 
 </details>
@@ -161,7 +139,6 @@ Abra uma [issue](https://github.com/Jubomit/yimusic-rust/issues). Nunca inclua s
 <p align="center">
   <sub>
     Todos os direitos reservados ao autor. O código não tem licença de uso aberta.<br>
-    As fontes Outfit, Plus Jakarta Sans e Host Grotesk usam a SIL Open Font License 1.1, incluída em cada app.<br>
     Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
   </sub>
 </p>

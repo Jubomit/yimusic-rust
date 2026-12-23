@@ -5,9 +5,11 @@ mod history;
 mod home;
 mod library;
 mod liked;
+mod local;
 mod playlist;
 mod search;
 mod settings;
+mod youtube;
 
 use dioxus::prelude::*;
 
@@ -21,6 +23,9 @@ pub fn ActiveView(tab: Tab) -> Element {
     match tab {
         Tab::Home => rsx! { home::HomeView {} },
         Tab::Explore => rsx! { explore::ExploreView {} },
+        Tab::Local => rsx! { local::LocalView {} },
+        Tab::YouTube => rsx! { youtube::YouTubeView {} },
+        Tab::Stored => rsx! { crate::components::contained::StoredView {} },
         Tab::Search => rsx! { search::SearchView {} },
         Tab::Library => rsx! { library::LibraryView {} },
         Tab::Liked => rsx! { liked::LikedView {} },

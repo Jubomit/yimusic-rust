@@ -11,20 +11,19 @@ use tauri::{
     AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use yimusic_core::downloads::{
-    candidate_from_url, choose_candidate, content_range_header, download_audio, migration_complete,
-    offline_player_html, plan_media_slice, read_slice, safe_file_stem, sanitize_track,
-    stage_library_copy, DlError, DownloadTrack, Entry, Library, StreamMeta, DEFAULT_QUOTA_GB,
-    GB_BYTES, MAX_ENQUEUE,
+    candidate_from_url, choose_candidate, download_audio, migration_complete, safe_file_stem,
+    sanitize_track, stage_library_copy, DlError, DownloadTrack, Entry, Library, StreamMeta,
+    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
 use yimusic_core::paths;
 use yimusic_core::util::write_atomic;
-use yimusic_player::is_player_url;
 use yimusic_types::{AppError, LyricsData};
 
-use crate::player::{self, Player};
+use crate::player::Player;
 use crate::state::AppState;
+use crate::webview;
 use crate::MAIN_WINDOW;
 
 type CmdResult<T> = Result<T, AppError>;
@@ -36,9 +35,6 @@ pub const PROGRESS_EVENT: &str = "downloads:progress";
 /// Faixas apagadas pela cota (`{ ids, quotaGb }`), para a UI
 /// avisar e não re-baixar automaticamente.
 pub const EVICTED_EVENT: &str = "downloads:evicted";
-/// Quanto tempo um áudio servido ao player fica protegido da cota.
-const SERVED_PROTECT: Duration = Duration::from_secs(600);
-
 const QUEUE_FILE: &str = "queue.json";
 /// Teto da fila restaurada (soma de vários `enqueue`, não um lote só).
 const MAX_PERSISTED_QUEUE: usize = 2_000;
@@ -52,17 +48,6 @@ fn restorable_tracks(raw: &[Value], downloaded: impl Fn(&str) -> bool) -> Vec<Do
         .collect()
 }
 
-fn recent_ids(
-    served: &std::collections::HashMap<String, Instant>,
-    now: Instant,
-    window: Duration,
-) -> Vec<String> {
-    served
-        .iter()
-        .filter(|(_, at)| now.saturating_duration_since(**at) < window)
-        .map(|(id, _)| id.clone())
-        .collect()
-}
 const WORKER_LABEL: &str = "downloader";
 const WATCH_URL: &str = "https://music.youtube.com/watch?v=";
 const WORKER_IDLE: Duration = Duration::from_secs(15);
@@ -326,7 +311,6 @@ pub struct Downloads {
     quota_gb: AtomicU64,
     /// Ids servidos pelo protocolo de mídia (instante do último
     /// pedido). Áudio aberto há pouco não sai pela cota.
-    served: Mutex<std::collections::HashMap<String, Instant>>,
     /// Serializa "foto da fila + gravação do queue.json": uma foto antiga não
     /// sobrescreve uma mais nova.
     queue_io: Mutex<()>,
@@ -336,7 +320,6 @@ pub struct Downloads {
     wake: tokio::sync::Notify,
     http: reqwest::Client,
     cover_http: reqwest::Client,
-    cookie_sig: Mutex<Option<u64>>,
     epoch: AtomicU64,
     token: String,
     last_progress: Mutex<Option<Instant>>,
@@ -421,7 +404,7 @@ struct Poll {
 
 impl Downloads {
     pub fn new() -> Result<Self, AppError> {
-        let ua = player::chrome_user_agent();
+        let ua = webview::chrome_user_agent();
         let build = |timeout: u64| -> CmdResult<reqwest::Client> {
             reqwest::Client::builder()
                 .user_agent(ua.clone())
@@ -449,15 +432,13 @@ impl Downloads {
             queue: Mutex::new(Vec::new()),
             active: Mutex::new(None),
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
-            served: Mutex::new(std::collections::HashMap::new()),
             queue_io: Mutex::new(()),
             queue_frozen: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
             http: build(60)?,
             cover_http: build(8)?,
-            cookie_sig: Mutex::new(None),
             epoch: AtomicU64::new(0),
-            token: player::random_token(),
+            token: webview::random_token(),
             last_progress: Mutex::new(None),
             progress_pending: AtomicBool::new(false),
             library_version: AtomicU64::new(0),
@@ -524,10 +505,6 @@ impl Downloads {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|(id, _)| id.clone())
-    }
-
-    pub fn is_offline(&self, id: &str) -> bool {
-        self.lib().audio_file(id).is_some()
     }
 
     fn library_changed(&self) {
@@ -709,20 +686,6 @@ impl Downloads {
         restored
     }
 
-    fn note_served(&self, id: &str) {
-        let mut served = self.served.lock().unwrap_or_else(|e| e.into_inner());
-        served.retain(|_, at| at.elapsed() < SERVED_PROTECT);
-        served.insert(id.to_owned(), Instant::now());
-    }
-
-    fn recently_served(&self) -> Vec<String> {
-        recent_ids(
-            &self.served.lock().unwrap_or_else(|e| e.into_inner()),
-            Instant::now(),
-            SERVED_PROTECT,
-        )
-    }
-
     fn quota_bytes(&self) -> u64 {
         self.quota_gb.load(Ordering::Relaxed) * GB_BYTES
     }
@@ -733,11 +696,7 @@ impl Downloads {
         let quota = self.quota_bytes();
         let removed = {
             let mut lib = self.lib();
-            // Foto dos servidos sob a trava da biblioteca: o `handle_media`
-            // registra o servido na mesma seção crítica do lookup.
-            let recent = self.recently_served();
             let mut protected: Vec<&str> = vec![playing.as_str(), active.as_str()];
-            protected.extend(recent.iter().map(String::as_str));
             protected.retain(|s| !s.is_empty());
             let removed = lib.apply_quota(quota, &protected);
             // Cota sem remoção não pode gerar escrita/fsync; o lote do
@@ -917,7 +876,6 @@ impl Downloads {
         if let Some(w) = app.get_webview_window(WORKER_LABEL) {
             let _ = w.destroy();
         }
-        *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     pub fn wipe_all(&self, app: &AppHandle) -> bool {
@@ -1190,43 +1148,25 @@ impl Downloads {
                     .focused(false)
                     .data_directory(paths::local_dir().join("webview-downloader"))
                     .incognito(true)
-                    .additional_browser_args(player::BROWSER_ARGS)
-                    .user_agent(&player::chrome_user_agent())
+                    .additional_browser_args(webview::BROWSER_ARGS)
+                    .user_agent(&webview::chrome_user_agent())
                     .initialization_script(observer_script(&self.token))
                     .on_navigation(|url| {
                         url.as_str() == "about:blank"
-                            || is_player_url(url.scheme(), url.host_str().unwrap_or(""))
+                            || webview::is_player_url(url.scheme(), url.host_str().unwrap_or(""))
                     })
                     .on_new_window(|_, _| NewWindowResponse::Deny)
                     .on_download(|_, _| false)
                     .build()
                     .map_err(|e| failed(e.to_string()))?;
-                *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 let w2 = w.clone();
-                tauri::async_runtime::spawn_blocking(move || player::native::set_muted(&w2, true))
+                tauri::async_runtime::spawn_blocking(move || webview::set_muted(&w2, true))
                     .await
                     .map_err(|e| failed(e.to_string()))?
                     .map_err(failed)?;
                 w
             }
         };
-        let cookie = app
-            .state::<AppState>()
-            .ytm
-            .session_cookie()
-            .unwrap_or_default();
-        let want = player::sig(&cookie);
-        if *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) != Some(want) {
-            let w2 = w.clone();
-            let pairs = yimusic_player::parse_cookie_string(&cookie);
-            tauri::async_runtime::spawn_blocking(move || {
-                player::native::replace_cookies(&w2, &pairs)
-            })
-            .await
-            .map_err(|e| failed(e.to_string()))?
-            .map_err(failed)?;
-            *self.cookie_sig.lock().unwrap_or_else(|e| e.into_inner()) = Some(want);
-        }
         Ok(w)
     }
 
@@ -1270,10 +1210,9 @@ impl Downloads {
                 }));
             }
             let (w2, js2) = (w.clone(), js.clone());
-            let Ok(Ok(raw)) = tauri::async_runtime::spawn_blocking(move || {
-                player::native::execute_script(&w2, &js2)
-            })
-            .await
+            let Ok(Ok(raw)) =
+                tauri::async_runtime::spawn_blocking(move || webview::execute_script(&w2, &js2))
+                    .await
             else {
                 continue;
             };
@@ -1442,32 +1381,22 @@ fn respond(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
         .unwrap_or_default()
 }
 
+fn jpeg(bytes: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", "image/jpeg")
+        .header("Cache-Control", "private, max-age=3600")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(bytes)
+        .unwrap_or_default()
+}
+
 fn plain(status: StatusCode) -> Response<Vec<u8>> {
     respond(
         status,
         "text/plain",
         status.canonical_reason().unwrap_or("").as_bytes().to_vec(),
     )
-}
-
-fn query_value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
-    query.split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k == key && !v.is_empty()).then_some(v)
-    })
-}
-
-fn token_matches(expected: Option<&str>, provided: Option<&str>) -> bool {
-    match (expected, provided) {
-        (Some(a), Some(b)) => {
-            a.len() == b.len()
-                && a.bytes()
-                    .zip(b.bytes())
-                    .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-                    == 0
-        }
-        _ => false,
-    }
 }
 
 /// Origem declarada precisa ser local quando existe; WebView2 pode omitir
@@ -1492,30 +1421,8 @@ fn origin_allowed(headers: &tauri::http::HeaderMap) -> bool {
         || (cfg!(debug_assertions) && (host == "localhost" || host == "127.0.0.1"))
 }
 
-fn is_media_origin(headers: &tauri::http::HeaderMap) -> bool {
-    let value = headers
-        .get("origin")
-        .or_else(|| headers.get("referer"))
-        .and_then(|v| v.to_str().ok());
-    let Some(value) = value else {
-        return true;
-    };
-    if value.eq_ignore_ascii_case("null") {
-        return true;
-    }
-    Url::parse(value)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .is_some_and(|host| host == "yimusic-media.localhost")
-}
-
-fn media_window_label(label: &str) -> bool {
-    label.starts_with(player::LABEL_PREFIX)
-}
-
 pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let is_player = media_window_label(label);
-    if !is_player && label != MAIN_WINDOW {
+    if label != MAIN_WINDOW || !origin_allowed(req.headers()) {
         return plain(StatusCode::FORBIDDEN);
     }
     let uri = req.uri();
@@ -1523,11 +1430,6 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let d = app.state::<Downloads>();
 
     if let Some(id) = path.strip_prefix("/cover/") {
-        // Capas só para a UI local; a página remota do player não
-        // recebe nem o token nem o caminho de capa.
-        if label != MAIN_WINDOW || !origin_allowed(req.headers()) {
-            return plain(StatusCode::FORBIDDEN);
-        }
         if !is_video_id(id) {
             return plain(StatusCode::NOT_FOUND);
         }
@@ -1537,93 +1439,17 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
             return plain(StatusCode::NOT_FOUND);
         }
         return match std::fs::read(&file) {
-            Ok(bytes) => Response::builder()
-                .status(StatusCode::OK)
-                .header("Content-Type", "image/jpeg")
-                .header("Cache-Control", "private, max-age=3600")
-                .header("X-Content-Type-Options", "nosniff")
-                .body(bytes)
-                .unwrap_or_default(),
+            Ok(bytes) => jpeg(bytes),
             Err(_) => plain(StatusCode::NOT_FOUND),
         };
     }
-    if !is_player {
-        return plain(StatusCode::FORBIDDEN);
+    if let Some(id) = path.strip_prefix("/local-cover/") {
+        let library = app.state::<yimusic_core::local::SharedLibrary>();
+        return library
+            .cover(id)
+            .map_or_else(|| plain(StatusCode::NOT_FOUND), jpeg);
     }
-    if path != "/player" && !path.starts_with("/audio/") {
-        return plain(StatusCode::NOT_FOUND);
-    }
-    let query = uri.query().unwrap_or("");
-    let token = query_value(query, "t");
-    let expected = app.state::<Player>().media_token(label);
-    if !token_matches(expected.as_deref(), token) || !is_media_origin(req.headers()) {
-        return plain(StatusCode::FORBIDDEN);
-    }
-    if path == "/player" {
-        let id = query_value(query, "v")
-            .filter(|id| is_video_id(id))
-            .unwrap_or("");
-        let lib = d.lib();
-        return match lib.audio_file(id) {
-            Some((_, e)) => respond(
-                StatusCode::OK,
-                "text/html; charset=utf-8",
-                offline_player_html(e, token.unwrap_or("")).into_bytes(),
-            ),
-            None => plain(StatusCode::NOT_FOUND),
-        };
-    }
-    let Some(id) = path.strip_prefix("/audio/").filter(|id| is_video_id(id)) else {
-        return plain(StatusCode::NOT_FOUND);
-    };
-    let found = {
-        let lib = d.lib();
-        let found = lib.audio_file(id).map(|(p, e)| (p, e.mime()));
-        if found.is_some() {
-            d.note_served(id);
-        }
-        found
-    };
-    let Some((file, mime)) = found else {
-        return plain(StatusCode::NOT_FOUND);
-    };
-    let total = std::fs::metadata(&file).map_or(0, |m| m.len());
-    if total == 0 {
-        return plain(StatusCode::NOT_FOUND);
-    }
-    let range = req.headers().get("range").and_then(|v| v.to_str().ok());
-    let slice = plan_media_slice(range, total);
-    if slice.status == 416 {
-        return Response::builder()
-            .status(StatusCode::RANGE_NOT_SATISFIABLE)
-            .header("Content-Range", format!("bytes */{total}"))
-            .body(Vec::new())
-            .unwrap_or_default();
-    }
-    let Ok(buf) = read_slice(&file, slice.start, slice.end) else {
-        return plain(StatusCode::INTERNAL_SERVER_ERROR);
-    };
-    if buf.is_empty() {
-        return plain(StatusCode::INTERNAL_SERVER_ERROR);
-    }
-    let mut res = Response::builder()
-        .status(if slice.status == 200 {
-            StatusCode::OK
-        } else {
-            StatusCode::PARTIAL_CONTENT
-        })
-        .header("Content-Type", mime)
-        .header("Accept-Ranges", "bytes")
-        .header("Content-Length", buf.len().to_string())
-        .header("X-Content-Type-Options", "nosniff")
-        .header("Cache-Control", "no-store");
-    if slice.status == 206 {
-        let Some(range) = content_range_header(slice.start, buf.len(), total) else {
-            return plain(StatusCode::INTERNAL_SERVER_ERROR);
-        };
-        res = res.header("Content-Range", range);
-    }
-    res.body(buf).unwrap_or_default()
+    plain(StatusCode::NOT_FOUND)
 }
 
 struct MediaJob {
@@ -1918,16 +1744,6 @@ mod tests {
     }
 
     #[test]
-    fn recently_served_audio_is_protected_for_a_window() {
-        let now = Instant::now();
-        let mut served = std::collections::HashMap::new();
-        served.insert("aaaaaaaaaaa".to_owned(), now);
-        served.insert("bbbbbbbbbbb".to_owned(), now - Duration::from_secs(700));
-        let ids = recent_ids(&served, now, SERVED_PROTECT);
-        assert_eq!(ids, vec!["aaaaaaaaaaa".to_owned()]);
-    }
-
-    #[test]
     fn progress_payload_has_no_tracks() {
         let payload = DownloadsProgress {
             queue: Vec::new(),
@@ -1997,28 +1813,21 @@ mod tests {
     }
 
     #[test]
-    fn media_tokens_and_routes_are_window_scoped() {
-        assert_eq!(query_value("v=abc&t=deadbeef", "t"), Some("deadbeef"));
-        assert_eq!(query_value("v=abc&t=", "t"), None);
-        assert_eq!(query_value("v=abc", "t"), None);
-        assert!(token_matches(Some("abc"), Some("abc")));
-        assert!(!token_matches(Some("abc"), Some("abd")));
-        assert!(!token_matches(Some("abc"), None));
-        assert!(!token_matches(None, Some("abc")));
-        assert!(media_window_label("player-1"));
-        assert!(!media_window_label("main"));
-    }
-
-    #[test]
     fn media_origin_rejects_remote_page() {
         let mut local = tauri::http::HeaderMap::new();
         local.insert("origin", "http://yimusic-media.localhost".parse().unwrap());
-        assert!(is_media_origin(&local));
+        assert!(origin_allowed(&local));
+        let mut embed = tauri::http::HeaderMap::new();
+        embed.insert(
+            "origin",
+            "http://yimusic-youtube.localhost".parse().unwrap(),
+        );
+        assert!(!origin_allowed(&embed));
         let mut remote = tauri::http::HeaderMap::new();
         remote.insert("origin", "https://music.youtube.com".parse().unwrap());
-        assert!(!is_media_origin(&remote));
+        assert!(!origin_allowed(&remote));
         let empty = tauri::http::HeaderMap::new();
-        assert!(is_media_origin(&empty));
+        assert!(origin_allowed(&empty));
         assert!(origin_allowed(&empty));
         assert!(!origin_allowed(&remote));
     }

@@ -8,6 +8,7 @@ mod downloads;
 mod engine;
 mod eq;
 mod icons;
+mod local;
 mod lyrics;
 mod playlist_io;
 mod queue;
@@ -20,6 +21,7 @@ mod toast;
 mod tracklist;
 mod userdata;
 mod views;
+mod youtube;
 
 fn main() {
     std::panic::set_hook(Box::new(|info| {

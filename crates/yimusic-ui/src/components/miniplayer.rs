@@ -10,7 +10,10 @@ use crate::timeline::use_timeline_drag;
 use crate::userdata::UserData;
 
 pub fn set_mini(mut player: Player, on: bool) {
-    let on = on && *player.account_ok.peek() && !player.current.peek().id.is_empty();
+    let on = on
+        && !*player.video_open.peek()
+        && *player.account_ok.peek()
+        && !player.current.peek().id.is_empty();
     player.mini.set(on);
     dioxus::core::spawn_forever(async move {
         // Alinha a UI ao estado real da janela: se o backend recusar (
@@ -94,6 +97,7 @@ pub fn MiniPlayer() -> Element {
                                 onclick: move |_| data.toggle_like(&t1),
                                 Icon { svg: icons::HEART, size: 18, fill: heart_fill }
                             }
+                            if !yimusic_types::containment::LOCAL_ONLY {
                             button {
                                 r#type: "button",
                                 class: "mini-like-btn",
@@ -105,6 +109,7 @@ pub fn MiniPlayer() -> Element {
                                     menu.open_add_to_playlist(&t2);
                                 },
                                 Icon { svg: icons::LIST_PLUS, size: 18 }
+                            }
                             }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
                                 Icon { svg: icons::SKIP_BACK, size: 20 }

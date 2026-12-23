@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::SyncStatus;
+use yimusic_types::{containment, SyncStatus};
 
 use crate::bridge;
 use crate::components::security_panel::SecurityPanel;
@@ -51,6 +51,103 @@ fn post_login_sync_toast(action: &str, result: &Result<(), String>) -> (String, 
             format!("{action}, mas a sincronização falhou: {e}"),
             Kind::Error,
         ),
+    }
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioDevice {
+    id: String,
+    name: String,
+    is_default: bool,
+}
+
+const BLENDS: [(&str, &str); 3] = [
+    ("linear", "Linear"),
+    ("smooth", "Suave"),
+    ("bass", "Troca de graves"),
+];
+
+#[component]
+fn DeviceSetting() -> Element {
+    let mut player = use_context::<Player>();
+    let mut devices = use_signal(Vec::<AudioDevice>::new);
+    use_hook(move || {
+        spawn(async move {
+            if let Ok(list) = bridge::invoke0::<Vec<AudioDevice>>("player_devices").await {
+                devices.set(list);
+            }
+        });
+    });
+    let chosen = player.device.read().clone();
+    let missing = !chosen.is_empty() && !devices.read().iter().any(|d| d.id == chosen);
+    let main = devices
+        .read()
+        .iter()
+        .find(|d| d.is_default)
+        .map_or(String::new(), |d| format!(" ({})", d.name));
+    rsx! {
+        select {
+            class: "st-select st-select--wide",
+            id: "audio-device",
+            "aria-label": "Saída de áudio",
+            onchange: move |e| player.set_device(&e.value()),
+            option { value: "", selected: chosen.is_empty(), "Padrão do Windows{main}" }
+            for d in devices.read().iter() {
+                option { key: "{d.id}", value: "{d.id}", selected: d.id == chosen, "{d.name}" }
+            }
+            if missing {
+                option { value: "{chosen}", selected: true, "Desconectada" }
+            }
+        }
+    }
+}
+
+#[component]
+fn CrossfadeSetting() -> Element {
+    let mut player = use_context::<Player>();
+    let secs = *player.crossfade.read();
+    let blend = player.blend.read().clone();
+    let shown = if secs == 0.0 {
+        "Desligado".to_owned()
+    } else {
+        format!("{secs} s")
+    };
+    rsx! {
+        div { class: "st-inline",
+            input {
+                r#type: "range",
+                id: "crossfade",
+                class: "st-range",
+                min: "0",
+                max: "12",
+                step: "1",
+                value: "{secs}",
+                "aria-label": "Duração do crossfade",
+                "aria-valuetext": "{shown}",
+                oninput: move |e| {
+                    if let Ok(v) = e.value().parse::<f64>() {
+                        player.crossfade.set(v);
+                    }
+                },
+                onchange: move |e| {
+                    if let Ok(v) = e.value().parse::<f64>() {
+                        player.set_crossfade(v);
+                    }
+                },
+            }
+            span { class: "st-range-value", "{shown}" }
+            select {
+                class: "st-select",
+                id: "crossfade-style",
+                "aria-label": "Estilo do crossfade",
+                disabled: secs == 0.0,
+                onchange: move |e| player.set_blend(&e.value()),
+                for (key, label) in BLENDS {
+                    option { key: "{key}", value: key, selected: blend == key, "{label}" }
+                }
+            }
+        }
     }
 }
 
@@ -378,6 +475,9 @@ pub fn SettingsView() -> Element {
     let auto_radio = *player.auto_radio.read();
     let normalize = *player.normalize.read();
     let compressor = *player.compressor.read();
+    let gapless = *player.gapless.read();
+    let skip_silence = *player.skip_silence.read();
+    let keep_pitch = *player.keep_pitch.read();
     let history_paused = !*player.history_enabled.read();
     let dl = use_context::<crate::downloads::Downloads>();
     let desktop = use_context::<crate::desktop::Desktop>();
@@ -406,14 +506,41 @@ pub fn SettingsView() -> Element {
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::RADIO, size: 16 } "Reprodução" }
+                if !containment::LOCAL_ONLY {
                 Row {
                     title: "Continuar com músicas parecidas",
                     desc: "Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar.",
                     Switch { checked: auto_radio, label: "Continuar com músicas parecidas", on_change: move |v| player.set_auto_radio(v) }
                 }
+                }
+                Row {
+                    title: "Saída de áudio",
+                    desc: "Onde suas músicas tocam. Se o aparelho desconectar, volta para o padrão do Windows.",
+                    DeviceSetting {}
+                }
+                Row {
+                    title: "Sem pausa entre as faixas",
+                    desc: "Emenda uma música na outra sem silêncio, como em discos ao vivo.",
+                    Switch { checked: gapless, label: "Sem pausa entre as faixas", on_change: move |v| player.set_gapless(v) }
+                }
+                Row {
+                    title: "Crossfade",
+                    desc: "Mistura o fim de uma música com o começo da próxima.",
+                    CrossfadeSetting {}
+                }
+                Row {
+                    title: "Pular silêncio no fim",
+                    desc: "Passa para a próxima assim que a música termina de verdade.",
+                    Switch { checked: skip_silence, label: "Pular silêncio no fim", on_change: move |v| player.set_skip_silence(v) }
+                }
+                Row {
+                    title: "Manter o tom ao mudar a velocidade",
+                    desc: "Desligado, a voz fica mais aguda ou mais grave junto com a velocidade.",
+                    Switch { checked: keep_pitch, label: "Manter o tom ao mudar a velocidade", on_change: move |v| player.set_keep_pitch(v) }
+                }
                 Row {
                     title: "Normalizar volume",
-                    desc: "Abaixa as faixas gravadas mais altas para todas soarem parecidas (alvo de -14 LKFS). Não aumenta as baixas.",
+                    desc: "Deixa todas as músicas com volume parecido (alvo de -14 LUFS). Usa o ReplayGain do arquivo quando existe.",
                     Switch { checked: normalize, label: "Normalizar volume", on_change: move |v| player.set_normalize(v) }
                 }
                 Row {
@@ -466,6 +593,7 @@ pub fn SettingsView() -> Element {
                     Switch { checked: dp.desktop_notifications, label: "Notificar faixas novas", on_change: move |v| desktop.update(|p| p.desktop_notifications = v) }
                 }
             }
+            if !containment::LOCAL_ONLY {
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::DOWNLOAD, size: 16 } "Downloads" }
                 Row {
@@ -491,6 +619,7 @@ pub fn SettingsView() -> Element {
                 h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
                 SecurityPanel {}
             }
+            }
             if CLOUD_SYNC_UI {
                 CloudSyncCard {}
             }
@@ -499,7 +628,7 @@ pub fn SettingsView() -> Element {
                 div { class: "st-row",
                     div { class: "st-row-text",
                         strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
-                        span { "Player desktop para YouTube Music • por Junior" }
+                        span { "Player de música para Windows • por Junior" }
                     }
                 }
             }

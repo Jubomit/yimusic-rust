@@ -2,10 +2,15 @@ mod auth;
 mod commands;
 mod desktop;
 mod downloads;
+mod local;
 pub mod manifest;
 mod player;
+#[cfg(windows)]
+mod smtc;
 mod state;
 mod sync_commands;
+mod webview;
+mod youtube;
 mod ytm_commands;
 
 use std::io::Write;
@@ -207,8 +212,9 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         .filter(|p| cfg!(debug_assertions) && p.parse::<u16>().is_ok())
     {
         Some(port) => builder.additional_browser_args(&format!(
-            "{} --remote-debugging-port={port}",
-            player::BROWSER_ARGS
+            "--autoplay-policy=no-user-gesture-required \
+             --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+             --remote-debugging-port={port}"
         )),
         None => builder,
     };
@@ -314,9 +320,12 @@ pub fn run() {
             rate: yimusic_core::rate::RateLimiter::default(),
             security: std::sync::Mutex::new(security),
             maximized: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
             store_lock: tokio::sync::Mutex::new(()),
         })
-        .manage(player::Player::new())
+        .manage(Arc::new(yimusic_core::local::Library::open(
+            paths::local_dir().join("library"),
+        )))
         .manage(auth::AuthFlows::default())
         .manage(downloads)
         .manage(desktop::Desktop::default())
@@ -327,6 +336,9 @@ pub fn run() {
                 req,
                 responder,
             );
+        })
+        .register_uri_scheme_protocol("yimusic-youtube", |ctx, req| {
+            youtube::serve(ctx.webview_label(), &req)
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -372,10 +384,12 @@ pub fn run() {
             player::player_load,
             player::player_preload,
             player::player_cmd,
-            player::player_ready,
-            player::player_state,
-            player::player_spectrum,
-            player::player_media_action,
+            player::player_devices,
+            local::local_list,
+            local::local_add,
+            local::local_refresh,
+            local::local_remove,
+            local::local_lyrics,
             downloads::downloads_list,
             downloads::downloads_add,
             downloads::downloads_remove,
@@ -400,25 +414,22 @@ pub fn run() {
             sync_commands::sync_now,
         ])
         .on_window_event(|window, event| {
-            if window.label().starts_with(player::LABEL_PREFIX) {
-                if let WindowEvent::Destroyed = event {
-                    window
-                        .state::<player::Player>()
-                        .forget_window(window.label());
-                }
-                return;
-            }
             if window.label() != MAIN_WINDOW {
                 return;
             }
-            // Fechar a janela principal encerra o app. As janelas ocultas do
-            // player manteriam o processo vivo sem o `exit` explícito.
             if let WindowEvent::CloseRequested { .. } = event {
                 window.app_handle().exit(0);
             }
             if let WindowEvent::Resized(_) = event {
                 let max = window.is_maximized().unwrap_or(false);
                 let state = window.state::<AppState>();
+                let hidden = window.is_minimized().unwrap_or(false);
+                if state.hidden.swap(hidden, Ordering::Relaxed) != hidden {
+                    let _ = window.emit_to(MAIN_WINDOW, events::WINDOW_HIDDEN, hidden);
+                    if let Some(main) = window.app_handle().get_webview_window(MAIN_WINDOW) {
+                        webview::set_visible(&main, !hidden);
+                    }
+                }
                 if state.maximized.swap(max, Ordering::Relaxed) != max {
                     let _ = window.emit_to(MAIN_WINDOW, events::WINDOW_MAXIMIZED, max);
                 }
@@ -440,9 +451,17 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(3600));
                 yimusic_core::browser_login::cleanup_stale_profiles();
             });
+            app.manage(player::Player::new(app.handle().clone()));
             let main = create_main_window(app)?;
-            if containment::YOUTUBE_PRIVATE_ENABLED {
-                player::Player::start_rotation(app.handle().clone());
+            youtube::identify(&main);
+            if cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_MUTE").is_some() {
+                let window = main.clone();
+                std::thread::spawn(move || webview::set_muted(&window, true));
+            }
+            #[cfg(windows)]
+            {
+                app.manage(smtc::Controls::default());
+                smtc::Controls::install(app.handle());
             }
             downloads::Downloads::start(app.handle().clone());
             desktop::Desktop::install_tray(app.handle());
@@ -504,7 +523,7 @@ pub fn run() {
 
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
-            app.state::<player::Player>().destroy(app);
+            app.state::<player::Player>().stop();
             let downloads = app.state::<downloads::Downloads>();
             downloads.freeze_queue();
             downloads.stop_worker(app);

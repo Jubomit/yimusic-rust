@@ -6,7 +6,8 @@ use dioxus::prelude::*;
 use serde_json::json;
 use wasm_bindgen::JsCast;
 use yimusic_types::{
-    AddOutcome, AppError, LibraryData, SearchResult, Track, PLAYLIST_PENDING_TTL_MS,
+    containment, is_local_id, AddOutcome, AppError, LibraryData, SearchResult, Track,
+    PLAYLIST_PENDING_TTL_MS,
 };
 
 use crate::bridge;
@@ -272,6 +273,10 @@ fn TrackMenu(state: MenuState) -> Element {
     let dl = use_context::<crate::downloads::Downloads>();
     let (dl_downloaded, dl_queued) = (dl.is_downloaded(&track.id), dl.is_queued(&track.id));
     let td = track.clone();
+    let local = use_context::<crate::local::Local>();
+    let gone = track.clone();
+    let on_disk = is_local_id(&track.id);
+    let saved = on_disk || player.links.list.read().iter().any(|t| t.id == track.id);
     rsx! {
         div {
             class: "track-menu",
@@ -315,6 +320,7 @@ fn TrackMenu(state: MenuState) -> Element {
                 Icon { svg: icons::LIST_END, size: 16 }
                 span { "Adicionar à fila" }
             }
+            if !containment::LOCAL_ONLY {
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
                     close();
@@ -330,6 +336,7 @@ fn TrackMenu(state: MenuState) -> Element {
                 },
                 Icon { svg: icons::LIST_PLUS, size: 16 }
                 span { "Adicionar à playlist" }
+            }
             }
             if let Some(row) = editable {
                 {
@@ -354,7 +361,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     }
                 }
             }
-            if let Some(a) = artist {
+            if let Some(a) = artist.filter(|_| !containment::LOCAL_ONLY) {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -372,7 +379,22 @@ fn TrackMenu(state: MenuState) -> Element {
                 Icon { svg: icons::HEART, size: 16, fill: heart_fill }
                 span { if liked { "Remover das curtidas" } else { "Curtir" } }
             }
-            if dl_downloaded {
+            if containment::LOCAL_ONLY {
+                if saved {
+                    button { r#type: "button", role: "menuitem", id: "menu-forget",
+                        onclick: move |_| {
+                            close();
+                            if is_local_id(&gone.id) {
+                                local.remove(&gone);
+                            } else {
+                                player.links.remove(&gone.id);
+                            }
+                        },
+                        Icon { svg: icons::TRASH2, size: 16 }
+                        span { if on_disk { "Tirar da biblioteca" } else { "Tirar da lista" } }
+                    }
+                }
+            } else if dl_downloaded {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -400,6 +422,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     span { "Baixar para ouvir offline" }
                 }
             }
+            if !on_disk {
             div { class: "track-menu-sep", role: "separator" }
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
@@ -423,6 +446,7 @@ fn TrackMenu(state: MenuState) -> Element {
                 },
                 Icon { svg: icons::EXTERNAL_LINK, size: 16 }
                 span { "Abrir no YouTube Music" }
+            }
             }
         }
     }

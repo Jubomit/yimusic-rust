@@ -318,7 +318,6 @@ async fn finish_browser_login(
     if let Err(e) = state.ytm.save_cookie(cookie, generation) {
         return login_fail("vault-failed", e.message);
     }
-    crate::player::Player::session_changed(app);
     LoginResult {
         success: true,
         account: Some(account),
@@ -367,7 +366,7 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
         revoke && !(cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_NO_REVOKE").is_some());
     let to_revoke = if revoke { state.ytm.session() } else { None };
     let vault = state.ytm.logout().is_ok();
-    crate::player::Player::destroy_all(app);
+    app.state::<crate::player::Player>().stop();
     let downloads = app.state::<crate::downloads::Downloads>();
     let mut report = PurgeReport {
         vault,
