@@ -139,6 +139,7 @@
   --radius-10: 10px;
   --radius-12: 12px;
   --radius-16: 16px;
+  --radius-logo: 21.875%;
 
   /* Camadas. Valores iguais aos que já existiam: a ordem de empilhamento não muda.
      0..3 são locais (dentro do próprio contexto de empilhamento). */
