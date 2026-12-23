@@ -83,9 +83,6 @@ jobs:
       - name: testes
         run: cargo test --workspace --locked
 
-      - name: testes JS (preload do player)
-        run: node tests/unit/preload-settings.mjs
-
       # Budget de literais do CSS: falha se algum literal com token voltar.
       # (scripts/css-equiv.mjs precisa de uma ref de base; não roda aqui.)
       - name: css-audit (literais do design system)

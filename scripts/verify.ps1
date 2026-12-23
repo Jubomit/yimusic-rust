@@ -34,11 +34,10 @@ try {
     Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
     Invoke-Step "testes" { cargo test --workspace --locked }
     if (Test-Tool "node") {
-        Invoke-Step "testes JS (preload)" { node tests/unit/preload-settings.mjs }
         Invoke-Step "css-audit (literais do design system)" { node scripts/css-audit.mjs }
         Invoke-Step "compliance-guard" { node scripts/compliance-guard.mjs }
     } else {
-        Write-Host "(node ausente: testes JS do preload, css-audit e compliance-guard nao rodaram)"
+        Write-Host "(node ausente: css-audit e compliance-guard nao rodaram)"
     }
 
     $auditArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\audit-ignores.ps1")

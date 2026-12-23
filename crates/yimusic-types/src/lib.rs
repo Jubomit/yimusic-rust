@@ -241,8 +241,9 @@ pub mod store_keys {
     pub const DOWNLOADS_QUOTA_GB: &str = "downloads_quota_gb";
     pub const AUTO_DOWNLOAD: &str = "auto_download";
     pub const DEV_ERROR_SOUND: &str = "dev_error_sound";
+    pub const YOUTUBE_LINKS: &str = "youtube_links";
 
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 15] = [
         PREFS,
         SESSION,
         LIKED,
@@ -257,11 +258,17 @@ pub mod store_keys {
         DOWNLOADS_QUOTA_GB,
         AUTO_DOWNLOAD,
         DEV_ERROR_SOUND,
+        YOUTUBE_LINKS,
     ];
 }
 
 pub mod events {
     pub const WINDOW_MAXIMIZED: &str = "window:maximized";
+    pub const WINDOW_HIDDEN: &str = "window:hidden";
+    pub const LOCAL_CHANGED: &str = "local:changed";
+    pub const LOCAL_PROGRESS: &str = "local:progress";
+    pub const PLAYER_ADVANCED: &str = "player:advanced";
+    pub const PLAYER_SLEPT: &str = "player:slept";
     /// O sync em segundo plano aplicou um bundle no store; a UI deve reler.
     pub const SYNC_CHANGED: &str = "sync:changed";
 }
@@ -278,6 +285,17 @@ pub fn is_video_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+pub const LOCAL_PREFIX: &str = "local-";
+
+pub fn is_local_id(id: &str) -> bool {
+    id.strip_prefix(LOCAL_PREFIX)
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+pub fn is_track_id(id: &str) -> bool {
+    is_video_id(id) || is_local_id(id)
 }
 
 /// Valida um ID de canal do YouTube (`UC` + 22 caracteres URL-safe).

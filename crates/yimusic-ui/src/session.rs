@@ -143,7 +143,7 @@ impl Session {
 
     fn apply_account_ok(&self) {
         let mut p = self.player;
-        p.account_ok.set(self.valid());
+        p.account_ok.set(containment::LOCAL_ONLY || self.valid());
     }
 
     pub fn connect(mut self, acc: Account) -> bool {
@@ -269,7 +269,7 @@ impl Session {
         spawn_forever(async move {
             loop {
                 crate::dom::sleep_ms(RECHECK_MS).await;
-                if self.account.peek().is_some() {
+                if containment::YOUTUBE_PRIVATE_ENABLED && self.account.peek().is_some() {
                     self.verify().await;
                 }
             }

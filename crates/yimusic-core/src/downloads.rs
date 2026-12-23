@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -1074,82 +1074,6 @@ async fn stream_audio(
     Ok(offset)
 }
 
-#[derive(Debug, PartialEq)]
-pub struct MediaSlice {
-    pub status: u16,
-    pub start: u64,
-    pub end: u64,
-    pub total: u64,
-}
-
-pub fn plan_media_slice(range: Option<&str>, total: u64) -> MediaSlice {
-    let bad = MediaSlice {
-        status: 416,
-        start: 0,
-        end: 0,
-        total,
-    };
-    let Some(range) = range else {
-        let end = (total - 1).min(MEDIA_CHUNK_BYTES * 4 - 1);
-        let status = if end + 1 == total { 200 } else { 206 };
-        return MediaSlice {
-            status,
-            start: 0,
-            end,
-            total,
-        };
-    };
-    let Some((a, b)) = range
-        .trim()
-        .strip_prefix("bytes=")
-        .and_then(|r| r.split_once('-'))
-    else {
-        return bad;
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    if !digits(a) || !(b.is_empty() || digits(b)) {
-        return bad;
-    }
-    let Ok(start) = a.parse::<u64>() else {
-        return bad;
-    };
-    if start >= total {
-        return bad;
-    }
-    let wanted = if b.is_empty() {
-        total - 1
-    } else {
-        b.parse::<u64>().unwrap_or(u64::MAX).min(total - 1)
-    };
-    if wanted < start {
-        return bad;
-    }
-    let end = wanted.min(start + MEDIA_CHUNK_BYTES - 1);
-    MediaSlice {
-        status: 206,
-        start,
-        end,
-        total,
-    }
-}
-
-pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
-    if end < start {
-        return Err(std::io::Error::other("faixa de bytes inválida"));
-    }
-    let len = end
-        .checked_sub(start)
-        .and_then(|d| d.checked_add(1))
-        .ok_or_else(|| std::io::Error::other("faixa de bytes grande demais"))?;
-    let len =
-        usize::try_from(len).map_err(|_| std::io::Error::other("faixa de bytes grande demais"))?;
-    let mut f = fs::File::open(path)?;
-    f.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity(len);
-    f.take(len as u64).read_to_end(&mut buf)?;
-    Ok(buf)
-}
-
 /// Início declarado em `Content-Range: bytes <start>-<end>/<total>`.
 fn content_range_start(header: &str) -> Option<u64> {
     header
@@ -1160,55 +1084,7 @@ fn content_range_start(header: &str) -> Option<u64> {
         .ok()
 }
 
-/// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
-/// buffer veio vazio ou fora do arquivo, evitando o underflow de `len - 1`.
-pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String> {
-    let len = u64::try_from(len).ok()?;
-    let last = len.checked_sub(1)?;
-    let end = start.checked_add(last)?;
-    (end < total).then(|| format!("bytes {start}-{end}/{total}"))
-}
-
 pub use yimusic_types::safe_file_stem;
-
-fn escape_html_attr(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '"' => out.push_str("&quot;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// Página do player offline. Título, artista e álbum vão em `data-*` para o
-/// preload preencher o `MediaSession` (controles de mídia do Windows); a capa
-/// fica de fora porque a rota `/cover/` é só da janela principal (TAU-03).
-pub fn offline_player_html(e: &Entry, token: &str) -> String {
-    let lkfs = e
-        .lkfs
-        .filter(|v| v.is_finite())
-        .map(|v| v.to_string())
-        .unwrap_or_default();
-    let dur = Some(e.precise_duration)
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .map(|v| v.to_string())
-        .unwrap_or_default();
-    format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
-         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
-         data-duration=\"{dur}\" data-title=\"{title}\" data-artist=\"{artist}\"          data-album=\"{album}\" preload=\"auto\"></video></body></html>",
-        id = e.id,
-        token = token,
-        title = escape_html_attr(&e.title),
-        artist = escape_html_attr(&e.artist),
-        album = escape_html_attr(&e.album),
-    )
-}
 
 fn read_index(dir: &Path) -> Option<IndexFile> {
     let bytes = fs::read(dir.join("index.json")).ok()?;
@@ -1553,36 +1429,6 @@ mod tests {
     }
 
     #[test]
-    fn media_ranges() {
-        let mb = 1024 * 1024;
-        assert_eq!(
-            plan_media_slice(Some("bytes=0-"), 10 * mb),
-            MediaSlice {
-                status: 206,
-                start: 0,
-                end: 2 * mb - 1,
-                total: 10 * mb
-            }
-        );
-        assert_eq!(plan_media_slice(Some("bytes=100-199"), 1000).end, 199);
-        assert_eq!(plan_media_slice(Some("bytes=999-"), 1000).end, 999);
-        assert_eq!(plan_media_slice(Some("bytes=1000-"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("bytes=-500"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("bytes=5-2"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("items=0-1"), 1000).status, 416);
-        assert_eq!(
-            plan_media_slice(None, 1000),
-            MediaSlice {
-                status: 200,
-                start: 0,
-                end: 999,
-                total: 1000
-            }
-        );
-        assert_eq!(plan_media_slice(None, 20 * mb).status, 206);
-    }
-
-    #[test]
     fn library_roundtrip_sweeps_orphans_and_junk() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("downloads");
@@ -1741,23 +1587,6 @@ mod tests {
         assert_eq!(t.duration, 165);
         assert_eq!(t.cover, "http://yimusic-media.localhost/cover/BSTsnWoslP4");
         assert!(!t.has_lyrics);
-        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap(), "tok123");
-        assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
-        assert!(html.contains("/audio/BSTsnWoslP4?t=tok123"));
-    }
-
-    #[test]
-    fn offline_html_escapes_metadata() {
-        let mut e = entry("aaaaaaaaaaa", 100, 1);
-        e.title = "Track \"A\" & <B>".into();
-        e.artist = "Artista".into();
-        e.album = "Álbum".into();
-        e.has_cover = true;
-        let html = offline_player_html(&e, "tok");
-        assert!(html.contains("data-title=\"Track &quot;A&quot; &amp; &lt;B&gt;\""));
-        assert!(html.contains("data-artist=\"Artista\""));
-        assert!(html.contains("data-album=\"Álbum\""));
-        assert!(!html.contains("/cover/"));
     }
 
     #[test]
@@ -1770,17 +1599,6 @@ mod tests {
         assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
         assert_eq!(safe_file_stem("...", "id"), "id");
         assert_eq!(safe_file_stem(&"x".repeat(120), "id").len(), 80);
-    }
-
-    #[test]
-    fn content_range_rejects_empty_and_overflow() {
-        assert_eq!(
-            content_range_header(10, 5, 100).as_deref(),
-            Some("bytes 10-14/100")
-        );
-        assert_eq!(content_range_header(10, 0, 100), None);
-        assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
-        assert_eq!(content_range_header(100, 1, 100), None);
     }
 
     #[test]
@@ -1900,15 +1718,6 @@ mod tests {
         assert!(migrate_library_dir(&legacy, &target).unwrap());
         assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
         assert!(!legacy.exists());
-    }
-
-    #[test]
-    fn slices_are_read_and_closed() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("a.webm");
-        fs::write(&p, b"0123456789").unwrap();
-        assert_eq!(read_slice(&p, 2, 5).unwrap(), b"2345");
-        fs::remove_file(&p).unwrap();
     }
 
     #[test]

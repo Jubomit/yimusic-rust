@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use yimusic_types::containment;
 
 use crate::components::shared::{ArtistLink, CoverImage};
 use crate::components::trackmenu::TrackMenuCtx;
@@ -22,9 +23,7 @@ pub fn PlayerBar() -> Element {
     let vol = player.shown_volume();
     let vol_pct = (vol * 100.0).round();
     let has_track = !track.id.is_empty();
-    let title = if *player.is_ad.read() {
-        "Anúncio do YouTube Music…".to_owned()
-    } else if *player.buffering.read() {
+    let title = if *player.buffering.read() {
         format!("{} (carregando…)", track.title)
     } else {
         track.title.clone()
@@ -50,15 +49,14 @@ pub fn PlayerBar() -> Element {
         *player.show_queue.read(),
     );
     let mini = *player.mini.read();
+    let video = *player.video_open.read();
     let heart_fill = if liked { "currentColor" } else { "none" };
     let thumb_class = if playing {
         "player-thumb playing"
     } else {
         "player-thumb"
     };
-    let live = if *player.is_ad.read() {
-        "Anúncio do YouTube Music".to_owned()
-    } else if has_track {
+    let live = if has_track {
         format!("Tocando agora: {} — {}", track.title, track.artist)
     } else {
         String::new()
@@ -72,11 +70,11 @@ pub fn PlayerBar() -> Element {
             // Clique abre "Tocando agora"; clique direito abre o menu da faixa (como nas listas).
             // Botões e o link do artista param a propagação, então não disparam isto.
             div { class: if has_track { "player-track-info has-track" } else { "player-track-info" },
-                onclick: move |_| if has_track { player.show_now_playing.set(true) },
+                onclick: move |_| if has_track && !video { player.show_now_playing.set(true) },
                 oncontextmenu: move |e| menu.open_at(&menu_track, &e, None),
                 div { class: "player-thumb-wrapper",
                     CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: thumb_class }
-                    button { class: "thumb-expand-btn", title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |e| { e.stop_propagation(); player.show_now_playing.set(true) },
+                    button { class: "thumb-expand-btn", disabled: video, title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |e| { e.stop_propagation(); player.show_now_playing.set(true) },
                         Icon { svg: icons::MAXIMIZE2, size: 13 }
                     }
                 }
@@ -100,10 +98,12 @@ pub fn PlayerBar() -> Element {
                         onclick: move |_| data.toggle_like(&like_track),
                         Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
+                    if !containment::LOCAL_ONLY {
                     button { class: "icon-btn quick-pip-btn", title: "Adicionar à playlist", "aria-label": "Adicionar {track.title} a uma playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
                         Icon { svg: icons::LIST_PLUS, size: 18 }
                     }
-                    button { class: "icon-btn quick-pip-btn quick-pip-secondary", title: "Alternar Mini-Player", "aria-label": "Alternar Mini-Player", "aria-pressed": "{mini}", onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
+                    }
+                    button { class: "icon-btn quick-pip-btn quick-pip-secondary", title: "Alternar Mini-Player", "aria-label": "Alternar Mini-Player", "aria-pressed": "{mini}", disabled: video, onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
                         Icon { svg: icons::PICTURE_IN_PICTURE2, size: 17 }
                     }
                 }
@@ -158,13 +158,13 @@ pub fn PlayerBar() -> Element {
                         "{rate}×"
                     }
                 }
-                button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", "aria-label": "Visualizador de áudio", "aria-pressed": "{show_vis}", onclick: move |_| player.show_visualizer.set(!show_vis),
+                button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", "aria-label": "Visualizador de áudio", disabled: video, "aria-pressed": "{show_vis}", onclick: move |_| player.show_visualizer.set(!show_vis),
                     Icon { svg: icons::ACTIVITY, size: 18 }
                 }
-                button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
+                button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", disabled: video, "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
                     Icon { svg: icons::MIC2, size: 18 }
                 }
-                button { class: tool_class(show_eq), title: "Equalizador DSP", "aria-label": "Equalizador", "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
+                button { class: tool_class(show_eq), title: "Equalizador DSP", "aria-label": "Equalizador", disabled: video, "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
                     Icon { svg: icons::SLIDERS_HORIZONTAL, size: 18 }
                 }
                 button { class: tool_class(show_q), title: "Fila de Reprodução", "aria-label": "Fila de reprodução", "aria-pressed": "{show_q}", onclick: move |_| player.show_queue.set(!show_q),

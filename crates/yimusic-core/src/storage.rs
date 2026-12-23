@@ -360,7 +360,8 @@ pub fn validate(key: &str, value: &Value) -> Result<(), StoreError> {
         | store_keys::HISTORY
         | store_keys::SEARCH_HISTORY
         | store_keys::PRIVATE_PLAYLISTS
-        | store_keys::SAVED_PLAYLISTS => value.is_array(),
+        | store_keys::SAVED_PLAYLISTS
+        | store_keys::YOUTUBE_LINKS => value.is_array(),
         _ => value.is_object(),
     };
     if ok {

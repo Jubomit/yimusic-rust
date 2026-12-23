@@ -4,7 +4,9 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use yimusic_types::{is_video_id, store_keys, LyricLine, LyricsData, StoreSetArgs};
+use yimusic_types::{
+    containment, is_local_id, is_track_id, store_keys, LyricLine, LyricsData, StoreSetArgs,
+};
 
 use crate::bridge;
 use crate::state::{is_hex_color, Player};
@@ -43,7 +45,7 @@ pub fn parse_offsets(v: Option<&Value>) -> Vec<(String, f64)> {
                     Some((k.clone(), n))
                 })
                 .filter(|(k, v)| {
-                    is_video_id(k) && v.is_finite() && *v != 0.0 && v.abs() <= OFFSET_LIMIT
+                    is_track_id(k) && v.is_finite() && *v != 0.0 && v.abs() <= OFFSET_LIMIT
                 })
                 .collect()
         })
@@ -54,7 +56,7 @@ pub fn parse_offsets(v: Option<&Value>) -> Vec<(String, f64)> {
 }
 
 pub fn set_offset(list: &mut Vec<(String, f64)>, id: &str, value: f64) {
-    if !is_video_id(id) {
+    if !is_track_id(id) {
         return;
     }
     let v = (value.clamp(-OFFSET_LIMIT, OFFSET_LIMIT) * 100.0).round() / 100.0;
@@ -126,11 +128,47 @@ impl Player {
         self.save_prefs();
     }
 
+    fn local_lyrics(self, id: String) {
+        let mut lyrics = self.lyrics;
+        lyrics.set(LyricsState {
+            id: id.clone(),
+            loading: true,
+            ..LyricsState::default()
+        });
+        spawn_forever(async move {
+            let found =
+                bridge::invoke::<_, Option<LyricsData>>("local_lyrics", &json!({ "id": id }))
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+            if lyrics.peek().id == id {
+                lyrics.set(LyricsState {
+                    id,
+                    lines: Rc::new(found.lines),
+                    synced: found.synced,
+                    loading: false,
+                });
+            }
+        });
+    }
+
     pub fn track_changed(self) {
         let track = self.current.peek().clone();
         let mut lyrics = self.lyrics;
         if track.id.is_empty() || !*self.account_ok.peek() {
             lyrics.set(LyricsState::default());
+            return;
+        }
+        if is_local_id(&track.id) {
+            self.local_lyrics(track.id);
+            return;
+        }
+        if containment::LOCAL_ONLY {
+            lyrics.set(LyricsState {
+                id: track.id,
+                ..LyricsState::default()
+            });
             return;
         }
         lyrics.set(LyricsState {

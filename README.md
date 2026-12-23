@@ -1,110 +1,144 @@
-# YiMusic
+<p align="center">
+  <img src=".github/assets/banner.svg" alt="YiMusic, player de música para Windows" width="100%">
+</p>
 
-Player desktop não oficial para o **YouTube Music**, escrito em Rust. Backend [Tauri 2](https://tauri.app), interface [Dioxus](https://dioxuslabs.com) (WASM), Windows 10/11.
+<p align="center">
+  Player não oficial para o <strong>YouTube Music</strong>, em português.
+</p>
 
-Port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium embutido.
+<p align="center">
+  <img src=".github/assets/badge-windows.svg" alt="Windows 10 e 11" height="30">
+  <img src=".github/assets/badge-rust.svg" alt="Feito em Rust" height="30">
+  <img src=".github/assets/badge-status.svg" alt="Em migração" height="30">
+</p>
 
-> Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
+<p align="center">
+  <a href="#recursos">Recursos</a> ·
+  <a href="#como-abrir">Como abrir</a> ·
+  <a href="#seus-dados">Seus dados</a> ·
+  <a href="#para-desenvolvedores">Para desenvolvedores</a>
+</p>
+
+> [!IMPORTANT]
+> **Nesta versão, login, reprodução, downloads e sincronização estão desativados** enquanto o app migra para as APIs oficiais. Por enquanto, ele abre o YouTube Music no navegador e permite apagar os dados guardados por versões anteriores.
 
 ## Recursos
 
-- **Biblioteca**: início, explorar, busca (músicas, vídeos, artistas, playlists), páginas de artista e playlist, curtidas e histórico.
-- **Player**: fila, letras, mini player, equalizador (Web Audio), visualizador de espectro, atalhos de teclado, controles de mídia do Windows (SMTC), bandeja e barra de tarefas.
-- **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
-- **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
-- **Privacidade**: logs com segredos redigidos, CSP restrita, capabilities mínimas.
-- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5 sem alterar os arquivos originais.
+Pausados durante a migração:
 
-## Requisitos
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
+      <strong>Descobrir</strong><br>
+      Início, explorar e busca por músicas, vídeos, artistas e playlists.
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
+      <strong>Ouvir</strong><br>
+      Fila de reprodução, letras e mini player.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-som.svg" alt="" width="44" height="44"><br>
+      <strong>Ajustar o som</strong><br>
+      Equalizador e visualizador de espectro.
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-organizar.svg" alt="" width="44" height="44"><br>
+      <strong>Organizar</strong><br>
+      Curtidas, histórico e playlists.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
+      <strong>Ouvir offline</strong><br>
+      Download de faixas para tocar sem internet.
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/icon-windows.svg" alt="" width="44" height="44"><br>
+      <strong>Integração com o Windows</strong><br>
+      Teclas de mídia, bandeja e barra de tarefas.
+    </td>
+  </tr>
+</table>
 
-- Windows 10/11 com WebView2
-- Rust 1.90+ (`rust-toolchain.toml` já fixa a versão)
+## Como abrir
+
+Ainda não há instalador publicado. Para usar o app, é preciso compilar:
+
+**1. Prepare o ambiente**
+
+Instale o [Rust](https://rustup.rs), com as ferramentas de C++ do Visual Studio que ele pede, e o [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), que já vem no Windows 11. Depois:
 
 ```powershell
-rustup target add wasm32-unknown-unknown
 cargo install dioxus-cli --version 0.7.10 --locked
 cargo install tauri-cli --version "~2.12" --locked
-# só para release: auditoria e SBOM
-cargo install --locked cargo-audit cargo-deny cargo-cyclonedx
 ```
 
-## Início rápido
+**2. Baixe o projeto**
 
 ```powershell
 git clone https://github.com/Jubomit/yimusic-rust.git
-cd yimusic-rust
-scripts\dev.ps1            # modo dev
 ```
 
-Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app.
+**3. Abra o app**
 
-## Comandos
+Na pasta `yimusic-rust`, dê dois cliques em `Abrir YiMusic.bat`. A primeira vez leva alguns minutos. Depois disso, o mesmo arquivo abre o app direto.
 
-| Comando | Efeito |
+## Seus dados
+
+| Assunto | O que saber |
 |---|---|
-| `scripts\dev.ps1` | app em dev (`cargo tauri dev`: `dx serve` na porta 1420 + janela) |
-| `scripts\build.ps1` | gate (fmt, clippy, testes) + instalador NSIS |
-| `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe` e `SHA512SUMS.txt`; SBOM CycloneDX em `target\sbom\` |
-| `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos no repositório/instalador, CSP e capabilities |
-| `cargo test --workspace` | testes unitários e de fixtures |
-| `cargo tauri build --debug --no-bundle` | `target\debug\yimusic.exe` com a UI embutida (usado pelos E2E) |
-| `node tests/e2e/<fase>.mjs <exe> <tmp> <pasta do app atual>` | E2E via CDP do WebView2 (dados em pasta temporária) |
-| `node tests/visual/compare.mjs <react> <exe> <saída> <fase>` + `python -I tests/visual/sidebyside.py <saída>` | mesmas telas no app atual e no Rust, com a diferença por região |
+| **Onde ficam** | Em `%APPDATA%\YiMusic`, no seu computador. As faixas baixadas ficam na subpasta `downloads`. |
+| **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
+| **Downloads antigos** | Continuam no disco, mas não tocam nesta versão. |
+| **Como apagar** | Quando há sessão ou downloads guardados, a tela inicial mostra os botões para apagá-los. A ação não pode ser desfeita. |
 
-## Arquitetura
+> [!NOTE]
+> Apagar a sessão no app não encerra o acesso no Google. Para isso, use a página de [dispositivos da sua conta](https://myaccount.google.com/device-activity).
 
-```
-crates/
-├── yimusic-types    contrato backend ↔ UI (nativo + WASM)
-├── yimusic-core     lógica nativa sem Tauri: armazenamento, cofre, Innertube, downloads, log, migração
-├── yimusic-player   script da janela oculta do player (EQ/Web Audio, fim de faixa, MediaSession/SMTC)
-└── yimusic-ui       UI Dioxus; public/ é copiado como está (CSS, fontes)
-src-tauri/           janelas, comandos, protocolo yimusic-media, bandeja/barra de tarefas, capabilities, instalador
-tests/               fixtures, E2E (CDP), comparação visual, perf
-scripts/             dev, build, release, checagem de segurança
-```
+## Para desenvolvedores
 
-Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
+O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.com) (WASM) na interface. O ambiente é o mesmo de [Como abrir](#como-abrir).
 
-## Dados
+<details>
+<summary><strong>Comandos</strong></summary>
 
-| Build | Dados | Perfis WebView2 |
-|---|---|---|
-| release | `%APPDATA%\YiMusic` (mesma pasta do app Electron) | `%LOCALAPPDATA%\YiMusic-rust` |
-| debug | `%APPDATA%\YiMusic-rust-dev` | `%LOCALAPPDATA%\YiMusic-rust-dev` |
-| testes | `YIMUSIC_DATA_DIR` (só honrado no debug) | `<YIMUSIC_DATA_DIR>\local` |
-
-Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI no release), `session.json` (fila e posição; cifrado no release),
-`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app atual),
-`logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
-
-## Migração do app 1.2.5
-
-Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\YiMusic`:
-
-- sessão (`vault.enc`) e preferências de privacidade (`security.enc`) via DPAPI → arquivos `*.rs.enc` próprios;
-- `localStorage` do Chromium (LevelDB, lido de uma cópia) → `state.json` (preferências, curtidas, histórico, tema, cota e "Baixar ao ouvir");
-- `downloads\` e `index.json` reaproveitados como estão.
-
-Os arquivos do app antigo nunca são alterados. No debug a importação só acontece com `YIMUSIC_LEGACY_DIR`.
-Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta entrar de novo; os downloads continuam.
-"Iniciar com o Windows" usa outro item no registro: religue nas Configurações depois de migrar.
-
-## Variáveis de diagnóstico (só debug)
-
-| Variável | Efeito |
+| Comando | O que faz |
 |---|---|
-| `YIMUSIC_DATA_DIR` | pasta de dados alternativa |
-| `YIMUSIC_LEGACY_DIR` | pasta do app 1.2.5 a importar |
-| `YIMUSIC_SHOW_PLAYER` | mostra as janelas ocultas do player/downloads |
-| `YIMUSIC_PLAYER_DEBUG_PORT` | porta CDP da janela do player |
-| `YIMUSIC_TEST_NO_REVOKE` | sair sem revogar a sessão no Google |
-| `YIMUSIC_SINGLE_INSTANCE` | liga a instância única (no debug fica desligada) |
+| `scripts\dev.ps1` | Abre o app em modo de desenvolvimento, com dados separados |
+| `cargo test --workspace` | Roda os testes |
+| `scripts\verify.ps1` | Roda as verificações do CI (requer Node.js, `cargo-audit` e `cargo-deny`) |
+| `scripts\build.ps1` | Verifica o código e gera o instalador em `target\release\bundle\nsis` |
 
-## Segurança
+</details>
 
-CI em `.github/workflows/ci.yml`; releases passam por `cargo audit`, `cargo deny` e `security-check -Strict`, com checksums SHA-512 e SBOM CycloneDX guardado como artefato do CI. Cada tag `vX.Y.Z` exige `release-notes/vX.Y.Z.md`, que vira a descrição do release. Achou uma falha? Abra uma issue sem expor credenciais.
+<details>
+<summary><strong>Estrutura do projeto</strong></summary>
 
-## Licença
+| Pasta | Conteúdo |
+|---|---|
+| `crates/yimusic-ui` | Interface |
+| `crates/yimusic-core` | Armazenamento, rede, downloads e migração |
+| `crates/yimusic-player` | Script do player |
+| `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
+| `src-tauri` | Janelas, comandos e instalador |
+| `tests` | Testes de ponta a ponta, visuais e de desempenho |
 
-Sem licença definida (`UNLICENSED`): todos os direitos reservados ao autor.
+</details>
+
+## Problemas e sugestões
+
+Abra uma [issue](https://github.com/Jubomit/yimusic-rust/issues). Nunca inclua senhas, cookies ou outros dados da sua conta.
+
+---
+
+<p align="center">
+  <sub>
+    Todos os direitos reservados ao autor. O código não tem licença de uso aberta.<br>
+    Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
+  </sub>
+</p>

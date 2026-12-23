@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::LibraryData;
+use yimusic_types::{containment, LibraryData};
 
 use crate::cache::use_ytm;
 use crate::components::shared::CoverImage;
@@ -37,12 +37,16 @@ pub fn Sidebar() -> Element {
     let mut nav = use_context::<Nav>();
     let data = use_context::<UserData>();
     let collapsed = *nav.sidebar_collapsed.read();
-    let likes_badge = if *data.likes_loading.read() {
+    let likes_badge = if !containment::LOCAL_ONLY && *data.likes_loading.read() {
         "–".to_owned()
     } else {
         data.liked.read().len().to_string()
     };
-    let q = use_ytm::<LibraryData>(Some("library".into()), "ytm_library", json!({}));
+    let q = use_ytm::<LibraryData>(
+        (!containment::LOCAL_ONLY).then(|| "library".into()),
+        "ytm_library",
+        json!({}),
+    );
     let playlists: Vec<_> = q
         .data
         .as_ref()
@@ -71,16 +75,27 @@ pub fn Sidebar() -> Element {
                 Icon { svg: if collapsed { icons::PANEL_LEFT_OPEN } else { icons::PANEL_LEFT_CLOSE }, size: 18 }
             }
             nav { class: "nav-group",
-                NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
-                NavItem { tab: Tab::Explore, label: "Explorar", title: "Explorar", svg: icons::COMPASS }
-                NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
+                if containment::LOCAL_ONLY {
+                    NavItem { tab: Tab::Local, label: "Suas músicas", title: "Suas músicas", svg: icons::MUSIC }
+                    NavItem { tab: Tab::YouTube, label: "YouTube", title: "YouTube", svg: icons::LINK2 }
+                } else {
+                    NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
+                    NavItem { tab: Tab::Explore, label: "Explorar", title: "Explorar", svg: icons::COMPASS }
+                    NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
+                }
                 NavItem { tab: Tab::Liked, label: "Curtidas", title: "Músicas Curtidas", svg: icons::HEART,
                     span { class: "nav-badge", "{likes_badge}" }
                 }
                 NavItem { tab: Tab::History, label: "Histórico", title: "Histórico", svg: icons::HISTORY }
-                NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
+                if !containment::LOCAL_ONLY {
+                    NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
+                }
                 NavItem { tab: Tab::Settings, label: "Configurações", title: "Configurações", svg: icons::SETTINGS }
+                if containment::LOCAL_ONLY {
+                    NavItem { tab: Tab::Stored, label: "Dados antigos", title: "Dados antigos", svg: icons::SHIELD_CHECK }
+                }
             }
+            if !containment::LOCAL_ONLY {
             div { class: "sidebar-section-header", span { "Playlists" } }
             div { class: "playlists-list custom-scrollbar",
                 if q.data.is_some() && playlists.is_empty() {
@@ -113,6 +128,7 @@ pub fn Sidebar() -> Element {
                         }
                     }
                 }
+            }
             }
         }
     }
