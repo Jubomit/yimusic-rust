@@ -328,11 +328,7 @@ impl Vault {
                 // O cofre antigo não pode continuar legível por DPAPI depois
                 // que a sessão foi importada. Falha aqui é reportada, mas não
                 // invalida a sessão já gravada.
-                for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
-                    if let Err(e) = shred_file(&legacy_dir.join(name)) {
-                        tracing::warn!("falha ao apagar credencial legada {name}: {e}");
-                    }
-                }
+                self.shred_imported_electron(legacy_dir);
                 tracing::info!("sessão do app Electron importada para o cofre");
                 Some(session)
             }
@@ -341,6 +337,34 @@ impl Vault {
                 None
             }
         }
+    }
+
+    /// Apaga o cofre Electron importado só quando ele mora na pasta deste
+    /// cofre (o release usa a mesma pasta do app Electron). Uma pasta legada
+    /// externa (debug/E2E com `YIMUSIC_LEGACY_DIR`) é de outro app e só é
+    /// lida: apagar ali derrubava a sessão do app instalado. O marcador de
+    /// migração já impede reimportar depois de um `clear`.
+    fn shred_imported_electron(&self, legacy_dir: &Path) {
+        let own = self
+            .path
+            .parent()
+            .is_some_and(|dir| same_dir(dir, legacy_dir));
+        if !own {
+            tracing::info!("cofre do app Electron em pasta externa: mantido intacto");
+            return;
+        }
+        for name in [ELECTRON_VAULT_FILE, ELECTRON_LOCAL_STATE] {
+            if let Err(e) = shred_file(&legacy_dir.join(name)) {
+                tracing::warn!("falha ao apagar credencial legada {name}: {e}");
+            }
+        }
+    }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 
@@ -507,6 +531,32 @@ mod tests {
         assert!(matches!(v.load(), Err(VaultError::Unreadable)));
         v.save(&cookie("SAPISID=abc; SID=1")).unwrap();
         assert_eq!(v.kind().unwrap(), VaultKind::Legacy);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn legacy_import_shreds_only_its_own_folder() {
+        // Release: o app Electron e o novo dividem a pasta; o cofre antigo some.
+        let shared = tempfile::tempdir().unwrap();
+        write_electron_fixture(shared.path());
+        let vault = Vault::new(shared.path());
+        assert!(vault.migrate_from_electron(shared.path()).is_some());
+        assert!(!shared.path().join(ELECTRON_VAULT_FILE).exists());
+        assert!(!shared.path().join(ELECTRON_LOCAL_STATE).exists());
+
+        // Debug/E2E: pasta legada de outro app (o instalado) fica intacta.
+        let data = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        write_electron_fixture(external.path());
+        let before = fs::read(external.path().join(ELECTRON_VAULT_FILE)).unwrap();
+        assert!(Vault::new(data.path())
+            .migrate_from_electron(external.path())
+            .is_some());
+        assert_eq!(
+            fs::read(external.path().join(ELECTRON_VAULT_FILE)).unwrap(),
+            before
+        );
+        assert!(external.path().join(ELECTRON_LOCAL_STATE).exists());
     }
 
     #[cfg(windows)]

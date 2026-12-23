@@ -20,7 +20,7 @@ const child = spawn(exe, [], {
     ...process.env,
     YIMUSIC_DATA_DIR: dataDir,
     YIMUSIC_LEGACY_DIR: legacyDir,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`, YIMUSIC_MAIN_DEBUG_PORT: String(PORT),
     YIMUSIC_PLAYER_DEBUG_PORT: String(PLAYER_PORT)
   },
   stdio: "ignore"
