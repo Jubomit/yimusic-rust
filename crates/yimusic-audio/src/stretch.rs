@@ -213,6 +213,11 @@ impl Stretch {
                 let used = (self.frac as usize).saturating_sub(1).min(have);
                 self.head += used;
                 self.frac -= used as f64;
+                if ended && done < want {
+                    self.input.clear();
+                    self.head = 0;
+                    self.frac = 0.0;
+                }
             }
             Mode::Tempo => {
                 while done < want {
@@ -254,6 +259,7 @@ mod tests {
             });
             all.extend(buf[..n * 2].iter().step_by(2));
             if n == 0 && ended {
+                assert_eq!(s.held(), 0, "{rate} {keep}");
                 return all;
             }
         }

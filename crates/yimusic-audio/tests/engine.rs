@@ -63,6 +63,28 @@ fn plays_advances_and_ends() {
 }
 
 #[test]
+fn every_speed_advances_and_ends() {
+    let cases = [0.5, 0.75, 1.25, 1.5, 2.0]
+        .into_iter()
+        .flat_map(|rate| [(rate, false), (rate, true)]);
+    std::thread::scope(|scope| {
+        for (rate, keep) in cases {
+            scope.spawn(move || {
+                let (e, rx) = start();
+                e.set(Setting::Rate(rate));
+                e.set(Setting::KeepPitch(keep));
+                e.load(song(1, "tone.flac", 2.5), true);
+                e.stage(Some(song(2, "tone.mp3", 2.5)));
+                wait(&rx, &format!("troca em {rate} {keep}"), |e| {
+                    matches!(e, Event::Advanced { token: 2, .. })
+                });
+                state(&rx, &format!("fim em {rate} {keep}"), |s| s.ended);
+            });
+        }
+    });
+}
+
+#[test]
 fn fifty_seeks_land_on_the_last() {
     let (e, rx) = start();
     e.load(song(1, "tone.webm", 0.0), true);
