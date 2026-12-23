@@ -546,10 +546,19 @@ pub fn TrackToolbar(
 ) -> Element {
     let mut local = use_signal(|| query.clone());
     let mut generation = use_signal(|| 0u32);
+    let mut applied = use_signal(|| query.clone());
+    use_effect(use_reactive!(|query| {
+        if *applied.peek() != query {
+            applied.set(query.clone());
+            local.set(query);
+            generation += 1;
+        }
+    }));
     let mut apply = move |value: String, immediate: bool| {
         local.set(value.clone());
         generation += 1;
         if immediate {
+            applied.set(value.clone());
             on_query.call(value);
             return;
         }
@@ -557,6 +566,7 @@ pub fn TrackToolbar(
         spawn(async move {
             sleep_ms(200).await;
             if *generation.peek() == mine {
+                applied.set(value.clone());
                 on_query.call(value);
             }
         });

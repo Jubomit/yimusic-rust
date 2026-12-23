@@ -28,20 +28,23 @@ use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
 use crate::views::ActiveView;
 
-fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
-    // Space em link/aba/opção/chave pertence ao elemento, não ao
-    // atalho global de play/pause (ex.: `ArtistLink` é `role="link"`).
-    const ROLES: [&str; 8] = [
-        "button", "menuitem", "link", "tab", "option", "switch", "checkbox", "slider",
-    ];
-    matches!(
-        tag.to_ascii_lowercase().as_str(),
-        "button" | "a" | "input" | "select" | "summary"
-    ) || ROLES.iter().any(|r| role.eq_ignore_ascii_case(r))
+fn shortcut_reaches(code: &str, tag: &str, role: &str, clicked: bool) -> bool {
+    let tag = tag.to_ascii_lowercase();
+    let role = role.to_ascii_lowercase();
+    match (tag.as_str(), role.as_str()) {
+        (_, "menuitem" | "option" | "tab" | "radio") | ("select", _) => false,
+        (_, "slider") => !matches!(code, "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"),
+        (_, "switch" | "checkbox") | ("input" | "summary", _) => code != "Space",
+        _ => code != "Space" || clicked,
+    }
 }
 
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
+    dom::track_clicked_control();
     dom::on_window_keydown(move |e| {
+        if e.code() == "Tab" {
+            dom::forget_clicked_control();
+        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -61,14 +64,16 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             return;
         }
         if let Some(t) = &target {
-            let role = t.get_attribute("role").unwrap_or_default();
-            if is_interactive_shortcut_target(&t.tag_name(), &role)
-                || t.closest("button, a, select, summary, [role='button'], [role='menuitem'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']")
-                    .ok()
-                    .flatten()
-                    .is_some()
-            {
-                return;
+            if let Some(owner) = dom::interactive_owner(t) {
+                let role = if owner.get_attribute("type").as_deref() == Some("range") {
+                    "slider".to_owned()
+                } else {
+                    owner.get_attribute("role").unwrap_or_default()
+                };
+                let clicked = dom::was_clicked(&owner);
+                if !shortcut_reaches(&e.code(), &owner.tag_name(), &role, clicked) {
+                    return;
+                }
             }
             if t.closest("[data-no-media-keys]").ok().flatten().is_some() {
                 return;
@@ -323,17 +328,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn space_shortcut_ignores_interactive_targets() {
-        assert!(is_interactive_shortcut_target("BUTTON", ""));
-        assert!(is_interactive_shortcut_target("button", ""));
-        assert!(is_interactive_shortcut_target("A", ""));
-        assert!(is_interactive_shortcut_target("DIV", "button"));
-        assert!(is_interactive_shortcut_target("DIV", "MENUITEM"));
-        assert!(!is_interactive_shortcut_target("DIV", ""));
-        // `ArtistLink` (span role=link) e abas não disparam play/pause.
-        assert!(is_interactive_shortcut_target("SPAN", "link"));
-        assert!(is_interactive_shortcut_target("DIV", "tab"));
-        assert!(is_interactive_shortcut_target("SELECT", ""));
-        assert!(!is_interactive_shortcut_target("BODY", "presentation"));
+    fn space_belongs_to_the_control_unless_it_was_clicked() {
+        for (tag, role) in [
+            ("BUTTON", ""),
+            ("a", ""),
+            ("DIV", "button"),
+            ("SPAN", "link"),
+        ] {
+            assert!(!shortcut_reaches("Space", tag, role, false), "{tag} {role}");
+            assert!(shortcut_reaches("Space", tag, role, true), "{tag} {role}");
+            assert!(shortcut_reaches("KeyM", tag, role, false), "{tag} {role}");
+            assert!(
+                shortcut_reaches("ArrowRight", tag, role, false),
+                "{tag} {role}"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_keep_the_keys_they_use() {
+        assert!(shortcut_reaches("Space", "DIV", "slider", false));
+        assert!(!shortcut_reaches("ArrowRight", "DIV", "slider", true));
+        assert!(!shortcut_reaches("Space", "BUTTON", "switch", true));
+        assert!(shortcut_reaches("KeyM", "INPUT", "", true));
+        assert!(!shortcut_reaches("Space", "INPUT", "", true));
+        for role in ["menuitem", "OPTION", "tab", "radio"] {
+            assert!(!shortcut_reaches("KeyM", "BUTTON", role, true), "{role}");
+        }
+        assert!(!shortcut_reaches("Space", "SELECT", "", true));
     }
 }
