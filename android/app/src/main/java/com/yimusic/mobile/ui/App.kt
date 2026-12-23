@@ -5,7 +5,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -36,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -43,8 +44,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,7 +55,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,14 +69,22 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.yimusic.mobile.core.Artist
 import com.yimusic.mobile.core.Collection
 import com.yimusic.mobile.player.Track
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 
 /** Partes que dependem do Android (login, downloads) entram por aqui. */
 class AppSlots(
@@ -118,8 +132,13 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
         val motion = remember { PlayerMotion(model.nowPlayingOpen) }
         LaunchedEffect(model.nowPlayingOpen, motion.releases) {
             val open = model.nowPlayingOpen
-            motion.progress.animateTo(if (open) 1f else 0f, if (open) Motion.settle() else Motion.leave(), motion.takeVelocity())
+            val thrown = motion.takeVelocity()
+            motion.progress.animateTo(if (open) 1f else 0f, Motion.player(open, thrown != 0f), if (thrown != 0f) thrown else motion.progress.velocity)
         }
+        val scope = rememberCoroutineScope()
+        val tabs = remember { TabMotion(model.tab.ordinal, Tab.entries.lastIndex, scope) }
+        LaunchedEffect(model.tab, tabs.releases) { tabs.settle(model.tab.ordinal) }
+        LaunchedEffect(tabs) { tabs.trail() }
         // O gesto de voltar já mostra o player descendo; desistir o devolve.
         PredictiveBackHandler(model.nowPlayingOpen && !model.lyricsOpen && !model.queueOpen && model.menuTrack == null) { gesture ->
             try {
@@ -130,15 +149,16 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
                 throw e
             }
         }
-        val playerVisible by remember { derivedStateOf { model.nowPlayingOpen || motion.progress.value > 0f } }
+        val playerVisible by remember { derivedStateOf { model.nowPlayingOpen || motion.progress.value != 0f } }
 
         val system = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val dock = TABS_HEIGHT + (if (model.playerUi.track != null) MINI_HEIGHT + DOCK_GAP else 0.dp) + DOCK_GAP + system
 
         CompositionLocalProvider(LocalContentColor provides Yi.colors.ink, LocalBottomSpace provides dock + 24.dp) {
-            Box(Modifier.fillMaxSize().background(Yi.colors.ground)) {
-                Places(model, slots, Modifier.fillMaxSize())
-                Dock(model, motion, Modifier.align(Alignment.BottomCenter))
+            val ground = Yi.colors.ground
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(lerp(ground, Color.Black, (motion.shown * 4).coerceAtMost(1f))) }) {
+                Places(model, slots, tabs, Modifier.fillMaxSize().graphicsLayer { recede(motion.shown) })
+                Dock(model, motion, tabs, Modifier.align(Alignment.BottomCenter))
                 if (!covered && !model.queueOpen) {
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = dock))
                 }
@@ -158,18 +178,31 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
     }
 }
 
+private const val RECEDE = 0.08f
+private val RECEDE_CORNER = 30.dp
+private val TABS_DROP = 100.dp
+
+private fun GraphicsLayerScope.recede(p: Float) {
+    if (p == 0f) return
+    scaleX = 1 - RECEDE * p
+    scaleY = scaleX
+    clip = true
+    shape = RoundedCornerShape(RECEDE_CORNER * (p * 4).coerceAtMost(1f))
+}
+
 /** Mini player e abas, soltos sobre a tela. */
 @Composable
-private fun Dock(model: AppModel, motion: PlayerMotion, modifier: Modifier) {
+private fun Dock(model: AppModel, motion: PlayerMotion, tabs: TabMotion, modifier: Modifier) {
     val ground = Yi.colors.ground
+    val fade = remember(ground) { Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.46f to ground) }
     Column(
         modifier
             .fillMaxWidth()
             // As listas somem atrás dos botões em vez de serem cortadas por eles.
-            .background(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.46f to ground))
+            .drawBehind { drawRect(fade, alpha = 1 - motion.shown) }
             .padding(top = 56.dp)
             .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, bottom = DOCK_GAP),
+            .padding(start = DOCK_SIDE, end = DOCK_SIDE, bottom = DOCK_GAP),
         verticalArrangement = Arrangement.spacedBy(DOCK_GAP),
     ) {
         AnimatedVisibility(
@@ -177,39 +210,81 @@ private fun Dock(model: AppModel, motion: PlayerMotion, modifier: Modifier) {
             enter = slideInVertically(Motion.settle()) { it / 2 } + fadeIn(tween(Motion.ENTER)),
             exit = ExitTransition.None,
         ) { MiniPlayer(model, motion) }
-        Tabs(model.tab, model::select)
+        Tabs(
+            model,
+            tabs,
+            Modifier.graphicsLayer {
+                translationY = motion.shown * TABS_DROP.toPx()
+                alpha = 1 - ramp(motion.shown, 0.1f, 0.5f)
+            },
+        )
     }
 }
 
-/** Ícones parados; a cápsula desliza por trás deles até a aba aberta. */
+/** A cápsula segue o dedo ou desliza até a aba aberta. */
 @Composable
-private fun Tabs(current: Tab, select: (Tab) -> Unit) {
-    val place = animateFloatAsState(current.ordinal.toFloat(), Motion.settle(), label = "cápsula")
+private fun Tabs(model: AppModel, tabs: TabMotion, modifier: Modifier) {
     val capsule = Yi.colors.lift
+    val haptic = LocalHapticFeedback.current
+    val grab = animateFloatAsState(if (tabs.held) 1f else 0f, Motion.settle(), label = "pega")
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(TABS_HEIGHT)
+            .testTag("tabs")
+            .systemGestureExclusion()
+            .dragTabs(
+                tabs,
+                Tab.entries.size,
+                onSeen = { model.prepare(Tab.entries[it]) },
+                onCross = { haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) },
+                onDrop = { if (it != model.tab.ordinal) model.select(Tab.entries[it]) },
+            )
             .drawBehind {
                 val slot = size.width / Tab.entries.size
-                val gap = 3.dp.toPx()
-                drawRoundRect(capsule, Offset(place.value * slot + gap, 0f), Size(slot - 2 * gap, size.height), CornerRadius(size.height / 2))
+                val gap = 3.dp.toPx() - 2.dp.toPx() * grab.value
+                val tail = tabs.stretch
+                val tall = size.height * (1 + 0.06f * grab.value - 0.35f * abs(tail))
+                drawRoundRect(
+                    capsule,
+                    Offset((tabs.shown + minOf(tail, 0f)) * slot + gap, (size.height - tall) / 2),
+                    Size(slot * (1 + abs(tail)) - 2 * gap, tall),
+                    CornerRadius(tall / 2),
+                )
             }
             .selectableGroup(),
     ) {
         Tab.entries.forEach { tab ->
-            val selected = tab == current
-            // Anima a mistura, não a cor: a paleta já muda sozinha com a capa.
-            val lit by animateFloatAsState(if (selected) 1f else 0f, tween(Motion.FADE), label = "aba")
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .testTag("tab-${tab.name}")
                     .clip(CircleShape)
-                    .selectable(selected, role = Role.Tab) { select(tab) },
+                    .selectable(tab == model.tab, interactionSource = null, indication = null, role = Role.Tab) { model.select(tab) },
                 contentAlignment = Alignment.Center,
-            ) { Icon(ICONS.getValue(tab), tab.label, Modifier.size(26.dp), tint = lerp(Yi.colors.dim, Yi.colors.ink, lit)) }
+            ) {
+                val lifted = Modifier.graphicsLayer {
+                    val lift = tabs.near(tab.ordinal) * grab.value
+                    translationY = -8.dp.toPx() * lift
+                    scaleX = 1 + 0.06f * lift
+                    scaleY = scaleX
+                }
+                Icon(ICONS.getValue(tab), tab.label, lifted.size(26.dp), tint = Yi.colors.dim)
+                Icon(ICONS.getValue(tab), null, lifted.graphicsLayer { alpha = tabs.near(tab.ordinal) }.size(26.dp), tint = Yi.colors.ink)
+                Text(
+                    tab.label,
+                    Modifier
+                        .graphicsLayer {
+                            val lift = tabs.near(tab.ordinal) * grab.value
+                            translationY = lerp(20.dp.toPx(), 13.dp.toPx(), lift)
+                            alpha = ramp(lift, 0.35f, 1f)
+                        }
+                        .clearAndSetSemantics {},
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -217,24 +292,41 @@ private fun Tabs(current: Tab, select: (Tab) -> Unit) {
 /** Onde a pessoa está. A profundidade distingue a mesma tela aberta duas vezes. */
 private data class Place(val tab: Tab, val screen: Screen?, val depth: Int)
 
-/** Avançar entra pela direita, voltar sai por ela; trocar de aba só dissolve. */
+/** As abas lado a lado, presas à cápsula. */
 @Composable
-private fun Places(model: AppModel, slots: AppSlots, modifier: Modifier) {
+private fun Places(model: AppModel, slots: AppSlots, tabs: TabMotion, modifier: Modifier) {
     // Rolagem e o que mais a tela lembrava, enquanto ela estiver na pilha.
     val memory = rememberSaveableStateHolder()
+    Box(modifier.clipToBounds()) {
+        Tab.entries.forEach { tab ->
+            key(tab) {
+                val slot = tab.ordinal
+                val shown by remember { derivedStateOf { tabs.shows(slot) || (tabs.touched && abs(slot - model.tab.ordinal) <= 1) } }
+                if (shown) {
+                    val shift = remember(tabs) { { slot - tabs.page } }
+                    CompositionLocalProvider(LocalPageShift provides shift) {
+                        TabPlaces(model, slots, tab, memory, Modifier.fillMaxSize().graphicsLayer { translationX = shift() * size.width })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Avançar entra pela direita, voltar sai por ela. */
+@Composable
+private fun TabPlaces(model: AppModel, slots: AppSlots, tab: Tab, memory: SaveableStateHolder, modifier: Modifier) {
+    val last = remember { arrayOf(Place(tab, null, 0)) }
+    val current = model.tab == tab
+    if (current) last[0] = Place(tab, model.stack.lastOrNull(), model.stack.size)
     AnimatedContent(
-        Place(model.tab, model.stack.lastOrNull(), model.stack.size),
-        modifier.clipToBounds(),
+        last[0],
+        modifier,
         transitionSpec = {
             val deeper = targetState.depth > initialState.depth
             val change = when {
                 // A de baixo fica inteira até o fim: com as duas meio transparentes, a tela escurecia no meio.
-                targetState.tab != initialState.tab || targetState.depth == initialState.depth ->
-                    if (targetState.depth < initialState.depth) {
-                        EnterTransition.None togetherWith fadeOut(tween(Motion.EXIT))
-                    } else {
-                        fadeIn(tween(Motion.EXIT)) togetherWith fadeOut(snap(Motion.EXIT))
-                    }
+                targetState.depth == initialState.depth -> fadeIn(tween(Motion.EXIT)) togetherWith fadeOut(snap(Motion.EXIT))
                 deeper ->
                     slideInHorizontally(Motion.slide(Motion.ENTER)) { it } togetherWith
                         slideOutHorizontally(Motion.slide(Motion.ENTER)) { -it / 4 }
@@ -247,7 +339,7 @@ private fun Places(model: AppModel, slots: AppSlots, modifier: Modifier) {
         },
         label = "telas",
     ) { place ->
-        val leaving = transition.targetState == EnterExitState.PostExit
+        val leaving = !current || transition.targetState == EnterExitState.PostExit
         val key = place.toString()
         memory.SaveableStateProvider(key) {
             DisposableEffect(key) {
