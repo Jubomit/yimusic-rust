@@ -7750,7 +7750,7 @@ dependencies = [
 
 [[package]]
 name = "yimusic-android"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "jni 0.22.4",
  "reqwest 0.13.5",

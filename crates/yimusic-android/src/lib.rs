@@ -217,7 +217,10 @@ impl Core {
     ) -> Result<(), CoreError> {
         browse_id(&playlist_id)?;
         check(is_video_id(&video_id))?;
-        Ok(self.ytm.playlist_add(&playlist_id, &video_id, force).await?)
+        Ok(self
+            .ytm
+            .playlist_add(&playlist_id, &video_id, force)
+            .await?)
     }
 
     pub async fn playlist_remove(
@@ -245,7 +248,12 @@ impl Core {
         progress: Box<dyn Progress>,
     ) -> Result<(), CoreError> {
         let raw: Value = serde_json::from_str(&track_json).map_err(|_| AppError::invalid())?;
-        let text = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
+        let text = |key: &str| {
+            raw.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
         let (id, title, artist, album) = (text("id"), text("title"), text("artist"), text("album"));
         check(is_video_id(&id))?;
         let lyrics = self
@@ -259,7 +267,14 @@ impl Core {
             .filter(|gb| *gb > 0);
         Ok(self
             .downloads
-            .download(&track_json, pick, &user_agent, quota, Some(lyrics), progress)
+            .download(
+                &track_json,
+                pick,
+                &user_agent,
+                quota,
+                Some(lyrics),
+                progress,
+            )
             .await?)
     }
 
