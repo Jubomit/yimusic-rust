@@ -266,6 +266,9 @@ impl Player {
             if let Some(v) = b("historyEnabled") {
                 self.history_enabled.set(v);
             }
+            if let Some(v) = b("coverSpin") {
+                self.cover_spin.set(v);
+            }
             self.eq.set(crate::eq::EqState::from_prefs(p));
             self.refs().prefs = p.clone();
         }
@@ -430,6 +433,7 @@ impl Player {
         p.insert("historyEnabled".into(), json!(*self.history_enabled.peek()));
         self.eq.peek().write_prefs(&mut p);
         p.insert("lyricsFontSize".into(), json!(*self.lyrics_font.peek()));
+        p.insert("coverSpin".into(), json!(*self.cover_spin.peek()));
         self.refs().prefs = p.clone();
         store_set(store_keys::PREFS, Value::Object(p));
     }
@@ -1041,6 +1045,12 @@ impl Player {
     pub fn set_repeat(&mut self, r: Repeat) {
         self.repeat.set(r);
         self.check_preload();
+        self.save_prefs();
+    }
+
+    pub fn toggle_cover_spin(&mut self) {
+        let on = !*self.cover_spin.peek();
+        self.cover_spin.set(on);
         self.save_prefs();
     }
 

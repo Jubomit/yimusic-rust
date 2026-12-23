@@ -1,11 +1,12 @@
 use dioxus::prelude::*;
 use serde_json::Value;
 use wasm_bindgen::JsCast;
-use yimusic_types::{events, PlaylistData};
+use yimusic_types::{containment, events, PlaylistData};
 
 use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
+use crate::components::contained::ContainedScreen;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
 use crate::components::login::GoogleLoginScreen;
@@ -181,7 +182,9 @@ pub fn App() -> Element {
                 player.load_lyrics_prefs(&state);
                 downloads.load(&state);
                 desktop.load(&state);
-                session.load(&state);
+                if containment::YOUTUBE_PRIVATE_ENABLED {
+                    session.load(&state);
+                }
             }
             session.install();
             downloads.install();
@@ -224,7 +227,11 @@ pub fn App() -> Element {
                     div { class: "ambient-glow glow-2" }
                 }
                 TitleBar { is_login: true, maximized }
-                GoogleLoginScreen {}
+                if containment::YOUTUBE_PRIVATE_ENABLED {
+                    GoogleLoginScreen {}
+                } else {
+                    ContainedScreen {}
+                }
                 ToastHost {}
             }
         };

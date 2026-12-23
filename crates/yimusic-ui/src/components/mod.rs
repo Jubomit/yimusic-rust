@@ -1,4 +1,5 @@
 pub mod account_modal;
+pub mod contained;
 pub mod equalizer;
 pub mod header;
 pub mod login;

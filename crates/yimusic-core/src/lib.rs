@@ -1,4 +1,5 @@
 pub mod browser_login;
+pub mod containment;
 pub mod cover;
 pub mod downloads;
 pub mod innertube;

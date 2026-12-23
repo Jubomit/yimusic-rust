@@ -91,6 +91,9 @@ jobs:
       - name: css-audit (literais do design system)
         run: node scripts/css-audit.mjs
 
+      - name: compliance-guard (contenção Google/YouTube)
+        run: node scripts/compliance-guard.mjs
+
       - name: security-check
         shell: pwsh
         run: ./scripts/security-check.ps1 -Strict

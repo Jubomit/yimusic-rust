@@ -12,6 +12,7 @@ function Invoke-Step($name, [scriptblock]$cmd) {
     if ($LASTEXITCODE -ne 0) { throw "$name falhou (código $LASTEXITCODE)" }
 }
 
+Invoke-Step "compliance-guard" { node scripts/compliance-guard.mjs --release }
 Invoke-Step "fmt" { cargo fmt --all --check }
 Invoke-Step "clippy" { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }

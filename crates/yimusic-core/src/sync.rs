@@ -1417,6 +1417,7 @@ impl SyncClient {
     }
 
     pub async fn login_google(&self) -> Result<SyncStatus, AppError> {
+        crate::containment::sync()?;
         let server_url = {
             let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
             self.effective_url(&guard)
