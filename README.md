@@ -46,7 +46,7 @@
     <td width="50%" valign="top">
       <img src=".github/assets/icon-organizar.svg" alt="" width="44" height="44"><br>
       <strong>Organizar</strong><br>
-      Capas, letras <code>.lrc</code>, curtidas, histórico, fila e timer de desligar.
+      Playlists, curtidas, histórico, fila, letras <code>.lrc</code> e timer de desligar. As cores do app seguem a capa da música.
     </td>
   </tr>
   <tr>
@@ -88,17 +88,19 @@ git clone https://github.com/Jubomit/yimusic-rust.git
 
 Na pasta `yimusic-rust`, dê dois cliques em `Abrir YiMusic.bat`. A primeira vez leva alguns minutos. Depois disso, o mesmo arquivo abre o app direto.
 
-Em **Suas músicas**, clique em **Adicionar pasta** e escolha onde elas estão.
+No **Início**, clique em **Adicionar pasta** e escolha onde estão suas músicas. Depois, elas ficam em **Biblioteca**.
+
+Mini player, espectro e velocidade ficam no botão **…** da tela **Tocando agora**, que abre ao clicar na música da barra de baixo.
 
 ## Seus dados
 
 | Assunto | O que saber |
 |---|---|
 | **Suas músicas** | O app só lê os arquivos. Tirar uma música da biblioteca não apaga o arquivo. |
-| **Onde ficam os dados** | Preferências, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
+| **Onde ficam os dados** | Preferências, playlists, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
 | **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
 | **Downloads antigos** | Continuam no disco, mas não tocam mais no app. |
-| **Como apagar** | Em **Dados antigos**, no menu lateral. A ação não pode ser desfeita. |
+| **Como apagar** | Em **Ajustes**, na parte **Privacidade**, clique em **Ver dados**. A ação não pode ser desfeita. |
 
 > [!NOTE]
 > Apagar a sessão no app não encerra o acesso no Google. Para isso, use a página de [dispositivos da sua conta](https://myaccount.google.com/device-activity).
