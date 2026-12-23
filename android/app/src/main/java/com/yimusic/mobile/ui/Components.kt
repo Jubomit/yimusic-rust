@@ -1,8 +1,10 @@
 package com.yimusic.mobile.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -42,19 +44,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,10 +101,19 @@ fun Art(url: String?, modifier: Modifier = Modifier) {
         Icon(YiIcons.Note, null, tint = Yi.colors.soft)
         if (!url.isNullOrEmpty()) {
             val context = LocalContext.current
-            val request = remember(url, context) { ImageRequest.Builder(context).data(url).crossfade(Motion.ENTER).build() }
+            val request = remember(url, context) { 
+                // A versão pequena que já está na memória segura o lugar enquanto a grande abre.
+                ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(url).crossfade(Motion.FADE).build()
+            }
             AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
+}
+
+/** Imagem que muda no mesmo lugar: a nova aparece sobre a antiga, sem piscar o fundo. */
+@Composable
+fun SwapArt(url: String?, modifier: Modifier = Modifier) {
+    Crossfade(url, modifier, animationSpec = tween(Motion.ENTER), label = "capa") { Art(it, Modifier.fillMaxSize()) }
 }
 
 @Composable
@@ -103,11 +122,17 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, round: Boolean 
 }
 
 /** Some aos poucos até o fundo; cada par é altura (0 a 1) e opacidade. */
-fun Modifier.dissolveBottom(vararg stops: Pair<Float, Float>): Modifier {
+fun Modifier.dissolveBottom(vararg stops: Pair<Float, Float>, strength: () -> Float = { 1f }): Modifier {
     val fade = Brush.verticalGradient(*stops.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray())
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
-        drawRect(fade, blendMode = BlendMode.DstIn)
+        val amount = strength()
+        if (amount >= 1f) {
+            drawRect(fade, blendMode = BlendMode.DstIn)
+        } else if (amount > 0f) {
+            val part = stops.map { (at, alpha) -> at to Color.Black.copy(alpha = 1 - (1 - alpha) * amount) }.toTypedArray()
+            drawRect(Brush.verticalGradient(*part), blendMode = BlendMode.DstIn)
+        }
     }
 }
 
@@ -210,13 +235,16 @@ fun LineItem(text: String, icon: ImageVector? = null, detail: String? = null, on
     }
 }
 
-/** Barra grossa que se enche até o dedo, sem bolinha. Tocar pula, arrastar acompanha. */
+/** Barra grossa que se enche até o dedo, sem bolinha. Tocar pula, arrastar acompanha e a barra engrossa. */
 @Composable
-fun BarSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onDone: () -> Unit = {}) {
+fun BarSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onCancel: () -> Unit = {}, onDone: () -> Unit = {}) {
     val pop = Yi.colors.pop
     val lift = Yi.colors.lift
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
+    val cancel by rememberUpdatedState(onCancel)
+    var held by remember { mutableStateOf(false) }
+    val thick = animateDpAsState(if (held) 22.dp else 14.dp, Motion.settle(), label = "barra")
     Box(
         modifier
             .fillMaxWidth()
@@ -236,16 +264,30 @@ fun BarSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modi
                 }
             }
             .pointerInput(Unit) {
-                detectHorizontalDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { touch, _ ->
+                detectHorizontalDragGestures(
+                    onDragStart = { held = true },
+                    onDragEnd = {
+                        held = false
+                        done()
+                    },
+                    // O sistema tomou o gesto: a música fica onde está.
+                    onDragCancel = {
+                        held = false
+                        cancel()
+                    },
+                ) { touch, _ ->
                     touch.consume()
                     change((touch.position.x / size.width).coerceIn(0f, 1f))
                 }
             },
-        contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape)) {
-            drawRect(lift)
-            drawRect(pop, size = size.copy(width = size.width * value.coerceIn(0f, 1f)))
+        Canvas(Modifier.fillMaxSize()) {
+            val height = thick.value.toPx()
+            val bar = Rect(0f, (size.height - height) / 2, size.width, (size.height + height) / 2)
+            clipPath(Path().apply { addRoundRect(RoundRect(bar, CornerRadius(height / 2))) }) {
+                drawRect(lift, bar.topLeft, bar.size)
+                drawRect(pop, bar.topLeft, Size(bar.width * value.coerceIn(0f, 1f), height))
+            }
         }
     }
 }
@@ -297,12 +339,12 @@ fun <T> Loaded(
 
 /** Pulsa o desenho inteiro de uma vez e o anuncia como um só item. */
 @Composable
-private fun Skeleton(content: @Composable () -> Unit) {
+fun Skeleton(content: @Composable () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "esqueleto")
         .animateFloat(1f, 0.45f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "pulso")
     Box(
         Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .clipToBounds()
             .graphicsLayer { alpha = pulse.value }
             .clearAndSetSemantics {
@@ -331,16 +373,6 @@ fun ListSkeleton() {
                 }
             }
         }
-    }
-}
-
-/** Capa de borda a borda no alto, como em playlist e artista. */
-@Composable
-fun DetailSkeleton() {
-    Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
-        Bone(Modifier.fillMaxWidth().height(380.dp).dissolveBottom(0.34f to 1f, 0.92f to 0f), RectangleShape)
-        Spacer(Modifier.height(24.dp))
-        ListSkeleton()
     }
 }
 

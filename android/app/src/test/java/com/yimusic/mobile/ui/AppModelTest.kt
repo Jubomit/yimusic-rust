@@ -67,6 +67,30 @@ class AppModelTest {
     }
 
     @Test
+    fun voltarNaoCarregaDeNovoMasAbrirSim() {
+        val lista = Screen.Collection(Screen.Kind.PLAYLIST, "PL1", "Lista")
+        model.open(lista)
+        model.open(Screen.Artist("UC1", "Artista"))
+        source.fail = true
+        model.back()
+        assertTrue(model.collection is Load.Ready)
+        assertEquals(1, source.playlistCalls)
+        model.back()
+        model.open(lista)
+        assertEquals(2, source.playlistCalls)
+    }
+
+    @Test
+    fun tocarNaAbaAbertaVoltaAoTopoSoNaRaiz() {
+        model.open(Screen.Settings)
+        model.select(Tab.HOME)
+        assertTrue(model.stack.isEmpty())
+        assertEquals(0, model.topRequests)
+        model.select(Tab.HOME)
+        assertEquals(1, model.topRequests)
+    }
+
+    @Test
     fun buscaGravaOTermo() {
         model.search("  rock ")
         model.search("pop")

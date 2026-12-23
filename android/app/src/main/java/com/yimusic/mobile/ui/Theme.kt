@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.yimusic.mobile.R
+import kotlin.math.roundToInt
 
 enum class Look { DARK, BLACK, LIGHT }
 
@@ -154,6 +156,8 @@ private val TYPE = Typography().run {
 /** Algarismos de largura igual: o tempo não treme enquanto a música anda. */
 val TextStyle.steady get() = copy(fontFeatureSettings = "tnum")
 
+private const val COLOR_STEPS = 16f
+
 /** `coverUrl` é a capa que está tocando: dela sai a cor do app inteiro. */
 @Composable
 fun YiTheme(theme: String, coverUrl: String? = null, content: @Composable () -> Unit) {
@@ -161,7 +165,9 @@ fun YiTheme(theme: String, coverUrl: String? = null, content: @Composable () -> 
     var from by remember { mutableStateOf(target) }
     var to by remember { mutableStateOf(target) }
     val step = remember { Animatable(1f) }
-    val shown = mix(from, to, step.value)
+    // Cada passo redesenha o app inteiro, bem na hora em que a capa desliza: 16 passos bastam para o olho.
+    val part by remember { derivedStateOf { (step.value * COLOR_STEPS).roundToInt() / COLOR_STEPS } }
+    val shown = remember(from, to, part) { mix(from, to, part) }
     val latest by rememberUpdatedState(shown)
     LaunchedEffect(target) {
         if (target == to) return@LaunchedEffect

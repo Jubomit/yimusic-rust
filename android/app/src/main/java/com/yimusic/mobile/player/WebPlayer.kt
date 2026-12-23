@@ -226,7 +226,11 @@ class WebPlayer(
                 started = true
                 failures = 0
                 handler.removeCallbacks(stall)
-                if (resumeAtMs > 0) active.seek(resumeAtMs)
+                if (resumeAtMs > 0) {
+                    active.seek(resumeAtMs)
+                    // Até a página confirmar o pulo, a barra já fica no ponto certo em vez de passar pelo zero.
+                    this.state = state.copy(positionMs = resumeAtMs)
+                }
                 if (!wantPlaying) active.pause()
             } else if (wantPlaying && state.durationMs > 0 && !state.buffering) {
                 active.play()
@@ -286,7 +290,8 @@ class WebPlayer(
             if (endHandled) loadCurrent() else if (loadedKey == queue.current?.key) active.play() else if (prepared) loadCurrent(resumeAtMs)
         } else {
             active.pause()
-            state = state.copy(playing = false)
+            // A página avisa a posição uma vez por segundo; sem isto a barra voltaria até lá ao pausar.
+            state = state.copy(playing = false, positionMs = if (started && !state.ad) contentPosition else state.positionMs)
         }
         // Primeiro play de uma fila restaurada: o controlador não chama prepare().
         if (playWhenReady && !prepared && queue.current != null) {

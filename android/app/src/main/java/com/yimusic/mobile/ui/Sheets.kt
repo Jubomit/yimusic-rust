@@ -3,6 +3,7 @@ package com.yimusic.mobile.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -114,7 +116,7 @@ fun QueueSheet(model: AppModel, snackbar: SnackbarHostState) {
                                         .padding(10.dp)
                                         .pointerInput(reorder, row.key) {
                                             detectDragGestures(
-                                                onDragStart = { reorder.start(row) },
+                                                onDragStart = { reorder.start(row, rowPx) },
                                                 onDragEnd = { reorder.drop(row) },
                                                 onDragCancel = { reorder.drop(row) },
                                             ) { change, amount ->
@@ -171,6 +173,7 @@ private class Reorder(
         private set
     var dragged by mutableStateOf<String?>(null)
         private set
+    private var dropping = false
     val offset = Animatable(0f)
 
     /** As posições da tela ainda não são as do player. */
@@ -178,11 +181,28 @@ private class Reorder(
 
     private var distance = 0f
 
-    fun start(row: QueueRow) {
+    fun start(row: QueueRow, rowPx: Float) {
         if (busy) return
         distance = 0f
         dragged = row.key
         scope.launch { offset.snapTo(0f) }
+        scope.launch { scrollAtEdges(row, rowPx) }
+    }
+
+    /** Perto da borda a lista rola sozinha, tanto mais depressa quanto mais fundo o dedo entra nela. */
+    private suspend fun scrollAtEdges(row: QueueRow, rowPx: Float) {
+        while (dragged == row.key && !dropping) {
+            withFrameNanos {}
+            val layout = list.layoutInfo
+            val item = layout.visibleItemsInfo.firstOrNull { it.key == row.key } ?: continue
+            val top = item.offset + distance
+            val above = layout.viewportStartOffset + rowPx / 2 - top
+            val below = top + item.size - (layout.viewportEndOffset - rowPx / 2)
+            val push = if (above > 0) -above else if (below > 0) below else continue
+            val moved = list.scrollBy(push.coerceIn(-rowPx, rowPx) * 0.12f)
+            // A linha fica sob o dedo enquanto as outras passam por ela.
+            if (moved != 0f && !dropping) drag(row, moved, rowPx)
+        }
     }
 
     fun drag(row: QueueRow, amount: Float, rowPx: Float) {
@@ -203,10 +223,12 @@ private class Reorder(
 
     fun drop(row: QueueRow) {
         if (dragged != row.key) return
+        dropping = true
         scope.launch {
             offset.animateTo(0f, Motion.settle())
             val to = order.indexOfFirst { it.key == row.key }
             dragged = null
+            dropping = false
             if (to == row.index) {
                 order = original
                 return@launch

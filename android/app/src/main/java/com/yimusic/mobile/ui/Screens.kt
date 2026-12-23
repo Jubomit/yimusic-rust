@@ -1,5 +1,8 @@
 package com.yimusic.mobile.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,13 +38,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +93,17 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () 
     }
 }
 
+/** Rolagem da lista principal de uma aba; tocar na aba já aberta volta ao topo. */
+@Composable
+fun rememberTabList(model: AppModel, tab: Tab): LazyListState {
+    val list = rememberLazyListState()
+    val first = remember { model.topRequests }
+    LaunchedEffect(model.topRequests) {
+        if (model.topRequests != first && model.tab == tab) list.animateScrollToItem(0)
+    }
+    return list
+}
+
 @Composable
 private fun Cards(model: AppModel, cards: List<Card>, posters: Boolean = false) {
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -94,12 +113,14 @@ private fun Cards(model: AppModel, cards: List<Card>, posters: Boolean = false) 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.tracks(model: AppModel, list: List<Track>) {
-    itemsIndexed(list) { index, track ->
+/** `appear`: as linhas entram aos poucos quando a lista chega depois da tela. */
+private fun androidx.compose.foundation.lazy.LazyListScope.tracks(model: AppModel, list: List<Track>, appear: Boolean = false) {
+    itemsIndexed(list, key = if (appear) { i, _ -> "faixa-$i" } else null) { index, track ->
         TrackRow(
             track,
             onClick = { model.player.play(list, index) },
             onMenu = { model.menuTrack = track },
+            modifier = if (appear) Modifier.animateItem(fadeInSpec = tween(Motion.ENTER), placementSpec = null, fadeOutSpec = null) else Modifier,
             active = model.playerUi.track?.id == track.id,
         )
     }
@@ -130,33 +151,34 @@ private fun HomeActions(model: AppModel) {
 private fun Hero(model: AppModel, track: Track) {
     val state = model.playerUi
     Box(Modifier.fillMaxWidth()) {
-        Art(track.artworkUrl, Modifier.fillMaxWidth().height(430.dp).dissolveBottom(0.34f to 1f, 0.68f to 0.2f, 0.92f to 0f))
+        SwapArt(track.artworkUrl, Modifier.fillMaxWidth().height(430.dp).dissolveBottom(0.34f to 1f, 0.68f to 0.2f, 0.92f to 0f))
         Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(40.dp)
             Spacer(Modifier.weight(1f))
             HomeActions(model)
         }
-        // O texto cresce para baixo: um título de duas linhas não sobe para cima da capa.
+        // O lugar do título é fixo: a lista embaixo não pula quando a faixa muda.
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 296.dp)) {
-            Text(
-                track.title,
-                style = if (track.title.length <= 34) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val left = state.durationMs - state.positionMs
-            Text(
-                when {
-                    state.ad -> "Anúncio do YouTube"
-                    state.durationMs > 0 && left > 0 -> "${track.artist}, faltam ${formatTime(left)}"
-                    else -> track.artist
-                },
-                Modifier.padding(top = 4.dp, bottom = 16.dp),
-                style = MaterialTheme.typography.bodyLarge.steady,
-                color = Yi.colors.dim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(track, transitionSpec = { replaceText() }, contentAlignment = Alignment.BottomStart, contentKey = { it.id }, label = "destaque") { shown ->
+                Column(Modifier.fillMaxWidth()) {
+                    SongTitle(shown.title)
+                    val left = state.durationMs - state.positionMs
+                    Text(
+                        when {
+                            // A que está saindo não mostra o tempo da que entra.
+                            shown.id != track.id -> shown.artist
+                            state.ad -> "Anúncio do YouTube"
+                            state.durationMs > 0 && left > 0 -> "${shown.artist}, faltam ${formatTime(left)}"
+                            else -> shown.artist
+                        },
+                        Modifier.padding(top = 4.dp, bottom = 16.dp),
+                        style = MaterialTheme.typography.bodyLarge.steady,
+                        color = Yi.colors.dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier
@@ -164,12 +186,13 @@ private fun Hero(model: AppModel, track: Track) {
                         .clip(CircleShape)
                         .background(Yi.colors.pop)
                         .clickable(role = Role.Button, onClick = model.player::toggle)
+                        .animateContentSize(Motion.settle())
                         .padding(start = 18.dp, end = 26.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.clearAndSetSemantics {}) { PlayPauseIcon(state, 28.dp) }
-                    Text(if (state.playing) "Pausar" else "Continuar", style = MaterialTheme.typography.labelLarge, color = Yi.colors.onPop)
+                    Text(if (state.active) "Pausar" else "Continuar", style = MaterialTheme.typography.labelLarge, color = Yi.colors.onPop)
                 }
                 key(track.id) {
                     LikeButton(track.id in model.liked, Modifier.size(56.dp).background(Yi.colors.slab, CircleShape)) { model.toggleLike(track) }
@@ -197,7 +220,7 @@ private fun HomeContent(model: AppModel, track: Track?, ready: Boolean) {
             if (sections.isEmpty()) {
                 Centered("Nada por aqui ainda. Use a busca.", "Recarregar", model::loadHome)
             } else {
-                LazyColumn(Modifier.testTag("home"), contentPadding = endSpace()) {
+                LazyColumn(Modifier.testTag("home"), rememberTabList(model, Tab.HOME), contentPadding = endSpace()) {
                     if (track != null) item(key = "hero") { Hero(model, track) }
                     sections(model, sections, posters = true)
                 }
@@ -288,10 +311,10 @@ fun LibraryScreen(model: AppModel, onSignIn: () -> Unit) {
         }
         Loaded(model.library, model::loadLibrary) { all ->
             val playlists = all.filterNot { it.id == "LM" || it.id == "VLLM" }
-            LazyColumn(Modifier.testTag("library"), contentPadding = endSpace()) {
+            LazyColumn(Modifier.testTag("library"), rememberTabList(model, Tab.LIBRARY), contentPadding = endSpace()) {
                 item {
                     LikedTile(all.firstOrNull { it.id == "LM" || it.id == "VLLM" }?.cover) {
-                        model.open(Screen.Collection(Screen.Kind.LIKED, "LM", "Músicas curtidas"))
+                        model.open(Screen.Collection(Screen.Kind.LIKED, "LM", "Músicas curtidas", all.firstOrNull { it.id == "LM" || it.id == "VLLM" }?.cover.orEmpty()))
                     }
                 }
                 item { SectionTitle("Playlists") }
@@ -340,7 +363,7 @@ private fun LikedTile(cover: String?, onClick: () -> Unit) {
 @Composable
 private fun CoverHeader(cover: String?, title: String, subtitle: String?, content: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxWidth()) {
-        Art(cover, Modifier.fillMaxWidth().height(380.dp).dissolveBottom(0.34f to 1f, 0.68f to 0.2f, 0.92f to 0f))
+        SwapArt(cover, Modifier.fillMaxWidth().height(380.dp).dissolveBottom(0.34f to 1f, 0.68f to 0.2f, 0.92f to 0f))
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 262.dp, bottom = 16.dp)) {
             Text(
                 title,
@@ -367,21 +390,32 @@ private fun FloatingActions(onBack: () -> Unit, actions: @Composable () -> Unit 
 @Composable
 fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Collection>, downloadAll: ((List<Track>) -> Unit)? = null) {
     Box(Modifier.fillMaxSize()) {
-        Loaded(state, model::retryDetail, { DetailSkeleton() }) { collection ->
+        if (state is Load.Error) {
+            Centered(state.message, "Tentar de novo", model::retryDetail)
+        } else {
+            val tracks = (state as? Load.Ready)?.value?.tracks
+            // Nome e capa vêm de quem abriu a tela: só a lista espera a rede.
             LazyColumn(Modifier.testTag("collection"), contentPadding = endSpace()) {
-                item {
+                item(key = "capa") {
+                    val loaded = (state as? Load.Ready)?.value?.cover.orEmpty()
                     // Curtidas não têm capa própria: usa a da primeira música.
-                    val cover = collection.cover.ifEmpty { collection.tracks.firstOrNull()?.artworkUrl }
-                    CoverHeader(cover, screen.title, if (collection.tracks.size == 1) "1 música" else "${collection.tracks.size} músicas") {
-                        val some = collection.tracks.isNotEmpty()
+                    val cover = loaded.ifEmpty { screen.cover }.ifEmpty { tracks?.firstOrNull()?.artworkUrl }
+                    val count = when (tracks?.size) {
+                        null -> "Carregando"
+                        1 -> "1 música"
+                        else -> "${tracks.size} músicas"
+                    }
+                    CoverHeader(cover, screen.title, count) {
+                        val some = !tracks.isNullOrEmpty()
                         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { model.player.play(collection.tracks) }, Modifier.weight(1f).height(56.dp), enabled = some) {
-                                PlayGlyph(28.dp, Yi.colors.onPop, Yi.colors.pop)
+                            Button(onClick = { model.player.play(tracks.orEmpty()) }, Modifier.weight(1f).height(56.dp), enabled = some) {
+                                // Desligado, o botão é cinza: o recorte do Y precisa da mesma cor que está atrás.
+                                PlayGlyph(28.dp, LocalContentColor.current, if (some) Yi.colors.pop else Yi.colors.ground)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Tocar")
                             }
                             Button(
-                                onClick = { model.player.play(collection.tracks, shuffle = true) },
+                                onClick = { model.player.play(tracks.orEmpty(), shuffle = true) },
                                 Modifier.weight(1f).height(56.dp),
                                 enabled = some,
                                 colors = ButtonDefaults.buttonColors(containerColor = Yi.colors.slab, contentColor = Yi.colors.ink),
@@ -393,7 +427,7 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Col
                         }
                     }
                 }
-                tracks(model, collection.tracks)
+                if (tracks == null) item(key = "esqueleto") { Skeleton { ListSkeleton() } } else tracks(model, tracks, appear = true)
             }
         }
         StatusScrim()
@@ -412,12 +446,19 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Col
 @Composable
 fun ArtistScreen(model: AppModel, screen: Screen.Artist, state: Load<Artist>) {
     Box(Modifier.fillMaxSize()) {
-        Loaded(state, model::retryDetail, { DetailSkeleton() }) { artist ->
+        if (state is Load.Error) {
+            Centered(state.message, "Tentar de novo", model::retryDetail)
+        } else {
+            val artist = (state as? Load.Ready)?.value
             LazyColumn(Modifier.testTag("artist"), contentPadding = endSpace()) {
-                item { CoverHeader(artist.cover, screen.name, null) }
-                if (artist.tracks.isNotEmpty()) item { SectionTitle("Músicas") }
-                tracks(model, artist.tracks)
-                sections(model, artist.sections)
+                item(key = "capa") { CoverHeader(artist?.cover.orEmpty().ifEmpty { screen.cover }, screen.name, null) }
+                if (artist == null) {
+                    item(key = "esqueleto") { Skeleton { ListSkeleton() } }
+                } else {
+                    if (artist.tracks.isNotEmpty()) item { SectionTitle("Músicas") }
+                    tracks(model, artist.tracks, appear = true)
+                    sections(model, artist.sections)
+                }
             }
         }
         StatusScrim()
