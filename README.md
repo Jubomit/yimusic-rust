@@ -45,7 +45,7 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 | `scripts\dev.ps1` | app em dev (`cargo tauri dev`: `dx serve` na porta 1420 + janela) |
 | `scripts\build.ps1` | gate (fmt, clippy, testes) + instalador NSIS |
 | `scripts\release.ps1` | gate + `cargo audit`/`cargo deny` + `security-check -Strict` + instalador; `release\` com o `.exe` e `SHA512SUMS.txt`; SBOM CycloneDX em `target\sbom\` |
-| `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos no repositório/instalador, CSP e capabilities |
+| `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos e pastas pessoais no repositório/binários, CSP e capabilities |
 | `cargo test --workspace` | testes unitários e de fixtures |
 | `cargo tauri build --debug --no-bundle` | `target\debug\yimusic.exe` com a UI embutida (usado pelos E2E) |
 | `node tests/e2e/<fase>.mjs <exe> <tmp> <pasta do app atual>` | E2E via CDP do WebView2 (dados em pasta temporária) |
@@ -63,6 +63,8 @@ src-tauri/           janelas, comandos, protocolo yimusic-media, bandeja/barra d
 tests/               fixtures, E2E (CDP), comparação visual, perf
 scripts/             dev, build, release, checagem de segurança
 ```
+
+Builds de release (instalador e Android) usam `%ProgramData%\yimusic-cargo` como `CARGO_HOME`, para o binário não levar `C:\Users\<nome>`; a primeira baixa as dependências de novo.
 
 Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 

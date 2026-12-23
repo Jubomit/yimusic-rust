@@ -14,6 +14,7 @@ $android = Join-Path $root 'android'
 # Com mais de um aparelho no adb (ex.: uma TV), os testes instrumentados rodariam em todos
 $phones = @(adb devices | Select-Object -Skip 1 | Where-Object { $_ -match "\sdevice$" })
 if (-not $env:ANDROID_SERIAL -and $phones.Count -gt 1) { Write-Warning 'Varios aparelhos no adb: defina ANDROID_SERIAL antes de instalar ou testar.' ; if ("$args" -match 'connected|install') { exit 1 } }
+. (Join-Path $PSScriptRoot 'cargo-neutro.ps1')
 Push-Location $root
 try {
     $abis = @(if ($env:YIMUSIC_ABIS) { $env:YIMUSIC_ABIS -split ',' } else { 'arm64-v8a' })
@@ -23,6 +24,8 @@ try {
     $triple = @{ 'arm64-v8a' = 'aarch64-linux-android'; 'armeabi-v7a' = 'armv7-linux-androideabi'; 'x86_64' = 'x86_64-linux-android' }[$abis[0]]
     cargo run -q -p yimusic-android --features bindgen --bin uniffi-bindgen -- generate --language kotlin --no-format `
         --out-dir "$android\app\src\main\java" "target\$triple\android-release\libyimusic_android.so"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\security-check.ps1 -Strict -Payload "$android\app\src\main\jniLibs"
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 } finally { Pop-Location }
 

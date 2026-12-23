@@ -23,6 +23,7 @@ Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }
 Invoke-Step "security-check" { powershell -NoProfile -File scripts\security-check.ps1 -Strict }
 
 $lockHash = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash
+. (Join-Path $PSScriptRoot "cargo-neutro.ps1")
 Invoke-Step "instalador" { cargo tauri build }
 if ((Get-FileHash Cargo.lock -Algorithm SHA256).Hash -ne $lockHash) {
     throw "Cargo.lock mudou durante o cargo tauri build; refaça o release com --locked"
@@ -33,6 +34,8 @@ if ((Get-FileHash Cargo.lock -Algorithm SHA256).Hash -ne $lockHash) {
 $frontendDist = (Get-Content "src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).build.frontendDist
 $frontendDist = [System.IO.Path]::GetFullPath((Join-Path "src-tauri" $frontendDist))
 Invoke-Step "segredos na UI" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Payload $frontendDist }
+# O NSIS comprime o .exe: o instalador sozinho nao mostra o que ha dentro.
+Invoke-Step "segredos no executavel" { powershell -NoProfile -File scripts\security-check.ps1 -Strict -Installer target\release\yimusic.exe }
 
 $out = "release"
 $sbomOut = "target\sbom"

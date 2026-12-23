@@ -6,6 +6,7 @@ if exist "%EXE%" goto abrir
 
 echo Compilando o YiMusic pela primeira vez...
 pushd "%~dp0"
+set "CARGO_HOME=%ProgramData%\yimusic-cargo"
 cargo tauri build --no-bundle
 if errorlevel 1 (
     popd

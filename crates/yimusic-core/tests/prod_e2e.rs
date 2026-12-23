@@ -7,7 +7,7 @@
 //! cargo test -p yimusic-core --test prod_e2e -- --ignored --nocapture
 //! ```
 //!
-//! `YIMUSIC_E2E_URL` sobrescreve a URL (padrão: produção). Nenhum segredo é
+//! `YIMUSIC_E2E_URL` (obrigatória) é a URL do servidor. Nenhum segredo é
 //! gravado: e-mail e senha são gerados neste processo e vivem só no diretório
 //! temporário do teste, apagado ao final.
 
@@ -19,8 +19,6 @@ use serde_json::{json, Value};
 use yimusic_core::storage::Store;
 use yimusic_core::sync::{now_ms, SyncClient};
 use yimusic_types::{store_keys, PlaylistData, Track};
-
-const DEFAULT_URL: &str = "https://sync.example.com";
 
 fn unique(tag: &str) -> u128 {
     SystemTime::now()
@@ -438,7 +436,7 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
 #[tokio::test]
 #[ignore = "E2E real contra produção; use uma conta descartável"]
 async fn production_sync_e2e() {
-    let base = std::env::var("YIMUSIC_E2E_URL").unwrap_or_else(|_| DEFAULT_URL.to_owned());
+    let base = std::env::var("YIMUSIC_E2E_URL").expect("defina YIMUSIC_E2E_URL");
     let stamp = unique("e2e");
     let email = format!("yimusic-e2e-{stamp}@example.com");
     let password = format!("E2e!{stamp}Xq7");
