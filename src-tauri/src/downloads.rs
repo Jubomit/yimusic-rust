@@ -969,7 +969,7 @@ impl Downloads {
                 });
             }
         }
-        {
+        if yimusic_types::containment::YOUTUBE_PRIVATE_ENABLED {
             let d = app.state::<Downloads>();
             let restored = d.restore_queue();
             if restored > 0 {
@@ -1175,6 +1175,7 @@ impl Downloads {
     }
 
     async fn ensure_worker(&self, app: &AppHandle) -> Result<WebviewWindow, DlError> {
+        yimusic_types::containment::youtube().map_err(|e| failed(e.message))?;
         let w = match app.get_webview_window(WORKER_LABEL) {
             Some(w) => w,
             None => {
@@ -1737,6 +1738,7 @@ pub fn downloads_add(
     tracks: Value,
 ) -> CmdResult<AddResult> {
     guard(&window, &state, "downloads_add")?;
+    yimusic_types::containment::youtube()?;
     let _write = d.begin_write()?;
     let list = track_list(tracks)?;
     Ok(d.enqueue(&app, &list))
@@ -1838,6 +1840,7 @@ pub async fn downloads_export_lyrics(
     offset: Option<f64>,
 ) -> CmdResult<Option<ExportedLyrics>> {
     guard(&window, &state, "downloads_export_lyrics")?;
+    yimusic_types::containment::youtube()?;
     drop(app.state::<Downloads>().begin_write()?);
     self::video_id(&video_id)?;
     let title = yimusic_core::service::clean_text(&title, 200);

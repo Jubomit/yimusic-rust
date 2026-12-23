@@ -62,6 +62,7 @@
   min-width: 0;
 }
 .np-cover-wrap {
+  position: relative;
   width: min(46vh, 100%);
   aspect-ratio: 1;
   transition: transform 0.4s var(--ease-out);
@@ -87,15 +88,26 @@
   transition: border-radius 0.4s var(--ease-out);
 }
 
-.np-cover-wrap.playing img.np-cover {
+.np-cover-wrap.spin img.np-cover {
   border-radius: 50%;
-  transform: scale(1.02);
-  animation: np-cover-spin 24s linear infinite;
+  animation: np-cover-spin 24s linear infinite paused;
 }
+.np-cover-wrap.spin.playing img.np-cover { animation-play-state: running; }
+
+.np-spin {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: var(--z-raised);
+  background: color-mix(in srgb, var(--c-black) 60%, transparent);
+  color: var(--c-white);
+}
+.np-spin:hover:where(:not(:disabled)) { background: color-mix(in srgb, var(--c-black) 80%, transparent); color: var(--c-white); }
+.np-spin.active { background: var(--c-white); color: var(--c-black); }
 
 @keyframes np-cover-spin {
-  from { transform: scale(1.02) rotate(0deg); }
-  to { transform: scale(1.02) rotate(360deg); }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 .np-meta { text-align: center; max-width: 100%; }
 .np-title {

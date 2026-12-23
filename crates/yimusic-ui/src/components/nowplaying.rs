@@ -56,6 +56,13 @@ pub fn NowPlaying() -> Element {
     let offset = player.lyric_offset(&track.id);
     let font = *player.lyrics_font.read();
     let cover_ok = !track.cover.is_empty() && broken() != track.cover;
+    let spin = *player.cover_spin.read();
+    let wrap_class = match (playing, spin && cover_ok) {
+        (true, true) => "np-cover-wrap playing spin",
+        (true, false) => "np-cover-wrap playing",
+        (false, true) => "np-cover-wrap spin",
+        (false, false) => "np-cover-wrap",
+    };
     let has_track = !track.id.is_empty();
     let loading = has_track && (!ready || lyr.loading);
 
@@ -79,9 +86,17 @@ pub fn NowPlaying() -> Element {
             }
             div { class: "np-layout",
                 section { class: "np-main",
-                    div { class: if playing { "np-cover-wrap playing" } else { "np-cover-wrap" },
+                    div { class: wrap_class,
                         if cover_ok {
                             img { class: "np-cover", src: "{track.cover}", alt: "{track.title}", onerror: move |_| broken.set(cover.clone()) }
+                            button {
+                                class: if spin { "icon-btn icon-btn--lg np-spin active" } else { "icon-btn icon-btn--lg np-spin" },
+                                title: if spin { "Parar de girar a capa" } else { "Girar a capa" },
+                                "aria-label": "Girar a capa",
+                                "aria-pressed": "{spin}",
+                                onclick: move |_| player.toggle_cover_spin(),
+                                Icon { svg: icons::REFRESH_CW, size: 18 }
+                            }
                         } else {
                             div { class: "np-cover np-cover-fallback", Icon { svg: icons::MUSIC, size: 80 } }
                         }

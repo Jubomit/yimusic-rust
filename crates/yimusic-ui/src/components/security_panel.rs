@@ -31,7 +31,7 @@ pub fn SecurityPanel() -> Element {
                 }
             }
             p { class: "sp-hint",
-                "O YiMusic não tem telemetria nem analytics. O login principal abre seu navegador e captura a sessão localmente, num perfil temporário apagado em seguida."
+                "O YiMusic não tem telemetria nem analytics."
             }
         }
     }

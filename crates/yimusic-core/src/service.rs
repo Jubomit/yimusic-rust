@@ -612,6 +612,10 @@ impl Ytm {
     }
 
     pub async fn revoke_remote(session: &Session) -> bool {
+        const LOGOUT_URL: &str = "https://accounts.google.com/Logout";
+        if !crate::containment::url_allowed(LOGOUT_URL) {
+            return false;
+        }
         let Ok(http) = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
@@ -621,7 +625,7 @@ impl Ytm {
         };
         match session {
             Session::Cookie(c) => http
-                .get("https://accounts.google.com/Logout")
+                .get(LOGOUT_URL)
                 .header("Cookie", c.as_str())
                 .header("User-Agent", crate::innertube::client::FALLBACK_USER_AGENT)
                 .send()

@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: compliance-guard (release congelada)
+        run: node scripts/compliance-guard.mjs --release
+
       - name: Conferir tag x versão
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh

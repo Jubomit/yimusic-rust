@@ -19,7 +19,7 @@ use tauri::{
     Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use yimusic_core::{paths, service::Ytm, storage::Store};
-use yimusic_types::events;
+use yimusic_types::{containment, events};
 
 use state::AppState;
 
@@ -273,7 +273,9 @@ pub fn run() {
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
     let security = yimusic_core::security::PrefsStore::open(&data_dir, legacy);
-    let legacy_for_vault = legacy_candidate.as_deref().filter(|_| fresh_install);
+    let legacy_for_vault = legacy_candidate
+        .as_deref()
+        .filter(|_| fresh_install && containment::YOUTUBE_PRIVATE_ENABLED);
     let ytm = match Ytm::open(&data_dir, legacy_for_vault) {
         Ok(ytm) => Arc::new(ytm),
         Err(e) => {
@@ -439,7 +441,9 @@ pub fn run() {
                 yimusic_core::browser_login::cleanup_stale_profiles();
             });
             let main = create_main_window(app)?;
-            player::Player::start_rotation(app.handle().clone());
+            if containment::YOUTUBE_PRIVATE_ENABLED {
+                player::Player::start_rotation(app.handle().clone());
+            }
             downloads::Downloads::start(app.handle().clone());
             desktop::Desktop::install_tray(app.handle());
             let fallback = main.clone();
@@ -457,6 +461,9 @@ pub fn run() {
             });
             let sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                if !containment::SYNC_ENABLED {
+                    return;
+                }
                 // SYN-5: falha (422, 5xx, rede) dobra a espera até 5 min, em
                 // vez de reenviar o mesmo lote a cada 2 s.
                 let mut wait = SYNC_LOOP_MIN;

@@ -8,7 +8,7 @@ use yimusic_core::browser_login::{self, LoginError};
 use yimusic_core::security::{Prefs, PrefsStore};
 use yimusic_core::service::Ytm;
 use yimusic_core::vault::VaultKind;
-use yimusic_types::{store_keys, Account, AppError};
+use yimusic_types::{containment, store_keys, Account, AppError};
 use zeroize::Zeroizing;
 
 use crate::state::AppState;
@@ -137,7 +137,7 @@ pub fn auth_security_status(
         backend,
         cipher,
         auth_partition: "Perfil temporário apagado após o login",
-        renderer_has_cookies: false,
+        renderer_has_cookies: containment::YOUTUBE_PRIVATE_ENABLED,
         dev_tools_enabled: cfg!(debug_assertions),
     })
 }
@@ -148,6 +148,7 @@ pub async fn auth_get_account(
     state: State<'_, AppState>,
 ) -> CmdResult<yimusic_types::AccountStatus> {
     main_only(&window)?;
+    containment::youtube()?;
     rate(&state, "auth_get_account")?;
     let flows = window.app_handle().state::<AuthFlows>();
     if flows.in_progress() {
@@ -165,6 +166,7 @@ pub async fn auth_sync_library(
     state: State<'_, AppState>,
 ) -> CmdResult<yimusic_types::AccountStatus> {
     main_only(&window)?;
+    containment::youtube()?;
     rate(&state, "auth_sync_library")?;
     Ok(state.ytm.account_status_with(false).await)
 }
@@ -176,6 +178,7 @@ pub async fn auth_import_cookie(
     cookie: String,
 ) -> CmdResult<Account> {
     main_only(&window)?;
+    containment::youtube()?;
     rate(&state, "auth_import_cookie")?;
     let generation = state.ytm.session_generation();
     state.ytm.import_cookie(&cookie, generation).await
@@ -219,6 +222,7 @@ pub async fn auth_browser_login(
     state: State<'_, AppState>,
 ) -> CmdResult<LoginResult> {
     main_only(&window)?;
+    containment::youtube()?;
     rate(&state, "auth_browser_login")?;
     let Some(browser) = browser_login::find_chromium_browser() else {
         return Ok(login_fail("no-browser", "Nenhum navegador Chromium encontrado. Use \"Colar cookies do navegador\" nas opções avançadas."));

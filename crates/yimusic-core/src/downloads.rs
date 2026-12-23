@@ -858,6 +858,9 @@ pub async fn download_audio(
         ));
     }
     let clean = clean_stream_url(url).ok_or_else(|| fail("Stream de áudio inválido."))?;
+    if !crate::containment::url_allowed(&clean) {
+        return Err(fail("Downloads do YouTube desativados nesta versão."));
+    }
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
