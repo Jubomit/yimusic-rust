@@ -1,6 +1,6 @@
 ﻿# Checagem de segurança antes do instalador (equivalente ao security-check.ps1 do app atual).
 # Uso: scripts\security-check.ps1 [-Strict] [-Installer <caminho do .exe>] [-Payload <pasta>]
-# - Segredos no repositório (cookies do Google, tokens OAuth, chaves) e arquivos que nunca podem entrar.
+# - Segredos no repositório (cookies do Google, tokens OAuth, chaves), pastas pessoais (C:\Users\nome) e arquivos que nunca podem entrar.
 # - CSP sem 'unsafe-eval'/'unsafe-inline' em script e capabilities sem permissões amplas.
 # - Payload (opcional): árvore não comprimida da UI (JS/WASM/HTML) antes do empacotamento.
 # - Instalador (opcional): bytes crus em UTF-8, UTF-16LE e UTF-16BE (payload comprimido não é extraído).
@@ -15,9 +15,12 @@ $patterns = @(
   @{ name = "refresh token do Google"; re = '1//0[A-Za-z0-9_\-]{30,}' },
   @{ name = "cookie de sessão com valor"; re = '(?:__Secure-[13]PSID|SAPISID|HSID|SSID)=[A-Za-z0-9_\-/+]{20,}' },
   @{ name = "chave privada"; re = '-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----' },
-  @{ name = "chave de API do Google"; re = 'AIza[0-9A-Za-z_\-]{35}' }
+  @{ name = "chave de API do Google"; re = 'AIza[0-9A-Za-z_\-]{35}' },
+  # "x" e "old" são os nomes fictícios usados nos testes.
+  @{ name = "pasta pessoal do Windows"; re = '(?i)[a-z]:[\\/]{1,2}Users[\\/]{1,2}(?!(?:x|old|Public)[\\/])[^\\/\s"''<>|:*?%$]+[\\/]' },
+  @{ name = "pasta deste projeto"; re = [regex]::Escape((Get-Location).Path) }
 )
-$skipExtensions = '\.(png|ico|icns|woff2?|ttf|jpg|jpeg|gif|webp|zip|gz|7z|exe|dll|wasm)$'
+$skipExtensions = '\.(png|ico|icns|woff2?|ttf|jpg|jpeg|gif|webp|zip|gz|7z|exe|dll)$'
 
 function Find-Secrets([byte[]]$bytes, [string]$label) {
   if (-not $bytes -or $bytes.Length -eq 0) { return }

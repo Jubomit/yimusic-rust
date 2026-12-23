@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "dx serve --platform web --package yimusic-ui --port 1420 --open false",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "dx build --platform web --package yimusic-ui --release",
+    "beforeBuildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-ui.ps1",
     "frontendDist": "../target/dx/yimusic-ui/release/web/public"
   },
   "app": {

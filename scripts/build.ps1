@@ -11,4 +11,5 @@ function Invoke-Step($name, [scriptblock]$cmd) {
 Invoke-Step "fmt" { cargo fmt --all --check }
 Invoke-Step "clippy" { cargo clippy --workspace --all-targets -- -D warnings }
 Invoke-Step "testes" { cargo test --workspace }
+. (Join-Path $PSScriptRoot "cargo-neutro.ps1")
 Invoke-Step "instalador" { cargo tauri build }
