@@ -17,7 +17,7 @@ pub(crate) fn is_player_url(scheme: &str, host: &str) -> bool {
     scheme == "https" && PLAYER_HOSTS.contains(&host.to_ascii_lowercase().as_str())
 }
 
-/// PLAYER-A9: o token do canal `window.__yimusic_<token>` vem do CSPRNG do
+/// O token do canal `window.__yimusic_<token>` vem do CSPRNG do
 /// sistema; o `RandomState` (PID + relógio) fica só como último recurso.
 pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 16];

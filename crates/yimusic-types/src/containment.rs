@@ -1,7 +1,7 @@
 use crate::AppError;
 
-pub const YOUTUBE_PRIVATE_ENABLED: bool = false;
-pub const SYNC_ENABLED: bool = false;
+pub const YOUTUBE_PRIVATE_ENABLED: bool = cfg!(target_os = "android");
+pub const SYNC_ENABLED: bool = cfg!(target_os = "android");
 pub const LOCAL_ONLY: bool = !YOUTUBE_PRIVATE_ENABLED;
 
 pub const CODE: &str = "contained";

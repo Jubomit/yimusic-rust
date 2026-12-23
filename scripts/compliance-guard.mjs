@@ -57,7 +57,7 @@ for (const [file, found] of Object.entries(counts)) {
 
 const switches = read("crates/yimusic-types/src/containment.rs");
 for (const key of ["YOUTUBE_PRIVATE_ENABLED", "SYNC_ENABLED"]) {
-  if (!new RegExp(`pub const ${key}: bool = false;`).test(switches)) problems.push(`${key} deve ser false`);
+  if (!switches.includes(`pub const ${key}: bool = cfg!(target_os = "android");`)) problems.push(`${key} deve valer só no Android`);
 }
 
 const GATES = [

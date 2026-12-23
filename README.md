@@ -9,6 +9,7 @@
 <p align="center">
   <img src=".github/assets/badge-windows.svg" alt="Windows 10 e 11" height="30">
   <img src=".github/assets/badge-rust.svg" alt="Feito em Rust" height="30">
+  <img src=".github/assets/badge-android.svg" alt="Android em desenvolvimento" height="30">
   <img src=".github/assets/badge-status.svg" alt="Em migração" height="30">
 </p>
 
@@ -20,7 +21,7 @@
 </p>
 
 > [!IMPORTANT]
-> O app está migrando para as APIs oficiais do YouTube. **Login, playlists da conta, downloads e sincronização estão desativados.** As músicas do seu computador e os links do YouTube já tocam.
+> O app de Windows está migrando para as APIs oficiais do YouTube. **Login, playlists da conta, downloads e sincronização estão desativados.** As músicas do seu computador e os links do YouTube já tocam.
 
 ## Recursos
 
@@ -67,7 +68,7 @@ No YouTube, valem as regras do player oficial: anúncios aparecem para quem não
 
 ## Como abrir
 
-Ainda não há instalador publicado. Para usar o app, é preciso compilar:
+Ainda não há instalador publicado. Para usar o app no Windows, é preciso compilar:
 
 **1. Prepare o ambiente**
 
@@ -107,10 +108,10 @@ Mini player, espectro e velocidade ficam no botão **…** da tela **Tocando ago
 
 ## Para desenvolvedores
 
-O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.com) (WASM) na interface. O ambiente é o mesmo de [Como abrir](#como-abrir).
+Os dois apps usam o mesmo núcleo em Rust. O de Windows é feito com [Tauri 2](https://tauri.app) e [Dioxus](https://dioxuslabs.com) (WASM), e o ambiente é o mesmo de [Como abrir](#como-abrir). O de Android é feito com Kotlin e Jetpack Compose, e continua com login, busca e downloads.
 
 <details>
-<summary><strong>Comandos</strong></summary>
+<summary><strong>Comandos do Windows</strong></summary>
 
 | Comando | O que faz |
 |---|---|
@@ -122,15 +123,33 @@ O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.
 </details>
 
 <details>
+<summary><strong>Android (em desenvolvimento)</strong></summary>
+
+Requer Android 8 ou mais recente no aparelho. Para compilar, instale o JDK 17 da Microsoft e o Android SDK com o NDK 28.2.13676358. Depois:
+
+```powershell
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked
+scripts\android.ps1 testDebugUnitTest assembleDebug
+```
+
+Para gerar o APK de release, crie a chave uma vez com `scripts\criar-chave.ps1` e rode `scripts\android.ps1 assembleRelease`.
+
+</details>
+
+<details>
 <summary><strong>Estrutura do projeto</strong></summary>
 
 | Pasta | Conteúdo |
 |---|---|
-| `crates/yimusic-ui` | Interface |
+| `crates/yimusic-ui` | Interface do Windows |
 | `crates/yimusic-core` | Biblioteca local, armazenamento, rede e migração |
-| `crates/yimusic-audio` | Motor de áudio |
+| `crates/yimusic-audio` | Motor de áudio do Windows |
+| `crates/yimusic-player` | Script do player do Android |
 | `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
-| `src-tauri` | Janelas, comandos e instalador |
+| `crates/yimusic-android` | Ponte entre o núcleo e o app Android |
+| `android` | App Android |
+| `src-tauri` | Janelas, comandos e instalador do Windows |
 | `tests` | Testes de ponta a ponta, visuais e de desempenho |
 
 </details>
@@ -144,6 +163,7 @@ Abra uma [issue](https://github.com/Jubomit/yimusic-rust/issues). Nunca inclua s
 <p align="center">
   <sub>
     Todos os direitos reservados ao autor. O código não tem licença de uso aberta.<br>
+    As fontes Outfit, Plus Jakarta Sans e Host Grotesk usam a SIL Open Font License 1.1, incluída em cada app.<br>
     Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
   </sub>
 </p>

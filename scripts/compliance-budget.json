@@ -15,6 +15,10 @@
   "crates/yimusic-core/src/sync.rs": {
     "codigo-oauth-a-terceiro": 1
   },
+  "crates/yimusic-player/src/preload.js": {
+    "captura-de-stream": 1,
+    "audio-injetado": 2
+  },
   "src-tauri/src/downloads.rs": {
     "captura-de-stream": 2,
     "pular-anuncio": 3,
