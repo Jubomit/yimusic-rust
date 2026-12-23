@@ -615,9 +615,17 @@ impl Downloads {
     pub async fn clear(self) {
         match bridge::invoke0::<DlState>("downloads_clear").await {
             Ok(s) => {
+                let done = s.tracks.is_empty();
                 self.commit(s);
-                self.toasts
-                    .show("Todos os downloads offline foram removidos", Kind::Info);
+                if done {
+                    self.toasts
+                        .show("Todos os downloads offline foram removidos", Kind::Info);
+                } else {
+                    self.toasts.show(
+                        "Alguns downloads estão em uso e não foram removidos. Tente de novo.",
+                        Kind::Error,
+                    );
+                }
             }
             Err(_) => self
                 .toasts
