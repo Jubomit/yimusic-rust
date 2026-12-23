@@ -77,7 +77,7 @@ pub const PANEL_LEFT_OPEN: &str = "<rect width=\"18\" height=\"18\" x=\"3\" y=\"
 pub const PAUSE: &str = "<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"></rect><rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\"></rect>";
 pub const PENCIL: &str = "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"></path><path d=\"m15 5 4 4\"></path>";
 pub const PICTURE_IN_PICTURE2: &str = "<path d=\"M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4\"></path><rect width=\"10\" height=\"7\" x=\"12\" y=\"13\" rx=\"2\"></rect>";
-pub const PLAY: &str = "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"></path>";
+pub const PLAY: &str = "<path stroke=\"none\" d=\"M15.8 7.91 19.85 10.53C20.84 11.18 20.84 12.6 19.85 13.25L12.05 18.28V12.35zM4.09 5.74 9.55 12.34V19.9L6.49 21.87C5.45 22.53 4.09 21.76 4.09 20.51zM5.68 1.67C5.95 1.67 6.23 1.75 6.49 1.91L13.68 6.54 10.81 9.93 4.46 2.25 4.51 2.19C4.81 1.86 5.23 1.67 5.68 1.67z\"></path>";
 pub const PLUS: &str = "<path d=\"M5 12h14\"></path><path d=\"M12 5v14\"></path>";
 pub const RADIO: &str = "<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\"></path><path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\"></path><path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\"></path><path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\"></path><circle cx=\"12\" cy=\"12\" r=\"2\"></circle>";
 pub const REFRESH_CW: &str = "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"></path><path d=\"M8 16H3v5\"></path>";
