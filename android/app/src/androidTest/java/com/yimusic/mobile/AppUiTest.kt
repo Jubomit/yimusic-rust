@@ -1,5 +1,8 @@
 package com.yimusic.mobile
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -28,6 +31,7 @@ import com.yimusic.mobile.ui.Tab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -125,6 +129,35 @@ class AppUiTest {
         compose.onNodeWithTag("nowPlaying").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
         compose.onNodeWithTag("nowPlaying").assertDoesNotExist()
         assertEquals(false, model.nowPlayingOpen)
+    }
+
+    @Test
+    fun gestoDeVoltarMostraOPlayerDescendo() {
+        lateinit var back: OnBackPressedDispatcher
+        compose.runOnUiThread { model.start() }
+        compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            App(model)
+        }
+        tocar()
+        compose.onNodeWithTag("mini").performClick()
+        compose.waitForIdle()
+        fun top() = compose.onNodeWithContentDescription("Fechar").fetchSemanticsNode().positionInRoot.y
+        fun event(progress: Float) = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
+        val rest = top()
+
+        compose.runOnUiThread { back.dispatchOnBackStarted(event(0f)) }
+        compose.runOnUiThread { back.dispatchOnBackProgressed(event(1f)) }
+        compose.waitForIdle()
+        assertTrue("o player não desceu", top() > rest)
+        compose.runOnUiThread { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(rest, top())
+        assertEquals(true, model.nowPlayingOpen)
+
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("nowPlaying").assertDoesNotExist()
     }
 
     @Test
