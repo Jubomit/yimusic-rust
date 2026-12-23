@@ -104,6 +104,16 @@ try {
     await click("#btn-confirm-erase");
     return until(`!document.querySelector(${JSON.stringify(sel)}) && !document.querySelector("#contained-warning")`);
   };
+  const locker = spawn("powershell", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${audio}','Open','Read','None'); 'ok'; Start-Sleep 60; $f.Close()`]);
+  await new Promise((r) => locker.stdout.once("data", r));
+  await click("#btn-erase-downloads");
+  await until(`!!document.querySelector("#btn-confirm-erase")`);
+  await click("#btn-confirm-erase");
+  check("faixa em uso: avisa que nem tudo foi apagado", await until(`!!document.querySelector(".app-toast-error") && !document.querySelector(".app-toast-success")`));
+  check("faixa em uso: continua na lista e no disco", (await until(`!!document.querySelector("#btn-erase-downloads")`)) && existsSync(audio));
+  const released = new Promise((r) => locker.once("exit", r));
+  locker.kill();
+  await released;
   check("apagar faixas funciona", (await confirmErase("#btn-erase-downloads")) && !existsSync(audio));
   check("apagar histórico e curtidas funciona", (await confirmErase("#btn-erase-library")) && !((await invoke("store_get_all"))?.v?.history?.length || (await invoke("store_get_all"))?.v?.liked?.length));
   check("apagar sessão funciona", (await confirmErase("#btn-erase-session")) && !existsSync(vault));
