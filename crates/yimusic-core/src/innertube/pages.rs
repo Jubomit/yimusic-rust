@@ -289,7 +289,7 @@ fn playlist_shelf(res: &Value) -> Option<&Value> {
         .or_else(|| res.pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicShelfRenderer"))
 }
 
-/// SYN-7: a primeira página da playlist só vira "vazia" quando a estrutura
+/// A primeira página da playlist só vira "vazia" quando a estrutura
 /// da página existe e não há prateleira, ou a prateleira tem `contents: []`.
 /// Página sem a estrutura esperada, ou prateleira com itens que não são
 /// faixas, é erro de parsing (antes virava playlist vazia e o sync gravava).

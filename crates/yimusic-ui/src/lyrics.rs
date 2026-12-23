@@ -35,7 +35,7 @@ pub fn parse_offsets(v: Option<&Value>) -> Vec<(String, f64)> {
         .and_then(Value::as_object)
         .map(|o| {
             o.iter()
-                // CORE-04: versões antigas gravavam o offset como string.
+                // Versões antigas gravavam o offset como string.
                 .filter_map(|(k, v)| {
                     let n = v
                         .as_f64()
@@ -218,7 +218,7 @@ mod tests {
             &json!({ "aaaaaaaaaaa": 0.5, "bad": 1, "bbbbbbbbbbb": 0, "ccccccccccc": 11, "ddddddddddd": -2 }),
         ));
         assert_eq!(parsed.len(), 2);
-        // CORE-04: string numérica (versão antiga) é aceita; lixo não.
+        // String numérica (versão antiga) é aceita; lixo não.
         let legacy = parse_offsets(Some(
             &json!({ "aaaaaaaaaaa": "0.5", "bbbbbbbbbbb": " -1.25 ", "ccccccccccc": "abc" }),
         ));

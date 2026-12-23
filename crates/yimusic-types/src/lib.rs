@@ -339,7 +339,7 @@ pub struct SyncStatus {
     pub server_url: String,
     pub user: Option<SyncUser>,
     pub last_sync_at: Option<f64>,
-    /// SYN-4: a última tentativa (sucesso ou falha) e o erro dela; o status
+    /// A última tentativa (sucesso ou falha) e o erro dela; o status
     /// não pode dizer "sincronizado" quando o sync está falhando.
     pub last_attempt_at: Option<f64>,
     pub last_error: Option<String>,
@@ -367,7 +367,7 @@ pub const SYNC_STATE_KEYS: [&str; 8] = [
     store_keys::THEME,
 ];
 
-/// CORE-10: regra única de "cor hex válida" para core, app e UI: `#RGB`,
+/// Regra única de "cor hex válida" para core, app e UI: `#RGB`,
 /// `#RRGGBB` ou `#RRGGBBAA`, só dígitos hexadecimais (seguro em CSS inline).
 pub fn is_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -405,7 +405,7 @@ pub fn safe_file_stem(title: &str, fallback: &str) -> String {
         let stem = stem.trim_end_matches([' ', '.']).to_owned();
         (!stem.is_empty() && !reserved(&stem)).then_some(stem)
     };
-    // CORE-11: o fallback passa pela mesma limpeza; se nem ele servir, um
+    // O fallback passa pela mesma limpeza; se nem ele servir, um
     // nome fixo seguro.
     sanitize(title)
         .or_else(|| sanitize(fallback))
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(safe_file_stem("aux.txt", "id"), "id");
         assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
         assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
-        // CORE-11: fallback também é limpo; sem nada aproveitável, nome fixo.
+        // Fallback também é limpo; sem nada aproveitável, nome fixo.
         assert_eq!(safe_file_stem("", "a/b:c"), "a b c");
         assert_eq!(safe_file_stem("CON", "NUL"), "yimusic");
         assert_eq!(safe_file_stem("", ""), "yimusic");

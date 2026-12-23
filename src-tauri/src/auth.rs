@@ -107,7 +107,7 @@ pub struct SecurityStatus {
     dev_tools_enabled: bool,
 }
 
-/// SEC-24: o status vem do formato real do arquivo.
+/// O status vem do formato real do arquivo.
 fn security_backend(kind: Option<VaultKind>) -> (&'static str, &'static str) {
     match kind {
         Some(VaultKind::Legacy) => (
@@ -387,7 +387,7 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
         );
     } else {
         downloads.stop_worker(app);
-        // DAT-25-05: o cache de quadros do WebView2 do downloader guarda mídia
+        // O cache de quadros do WebView2 do downloader guarda mídia
         // da sessão; sai também no logout, não só na purga completa.
         crate::downloads::remove_dir_soon(
             yimusic_core::paths::local_dir().join("webview-downloader"),
@@ -450,7 +450,7 @@ pub async fn auth_panic_purge(
     state: State<'_, AppState>,
 ) -> CmdResult<PurgeReport> {
     main_only(&window)?;
-    // SEC-14: a purga só destrói dados (cofre, downloads, store), nunca revela
+    // A purga só destrói dados (cofre, downloads, store), nunca revela
     // nada; o rate limit e a confirmação na UI seguram o disparo acidental.
     rate(&state, "auth_panic_purge")?;
     Ok(purge(&app, true, true).await)

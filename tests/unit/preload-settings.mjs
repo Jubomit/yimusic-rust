@@ -1,4 +1,4 @@
-// PLAYER-A12: testa `finite` e `sanitizeSettings` do preload do player sem
+// Testa `finite` e `sanitizeSettings` do preload do player sem
 // WebView2. As duas funções são puras; o teste as extrai do arquivo-fonte.
 //   node tests/unit/preload-settings.mjs
 import { readFileSync } from "node:fs";

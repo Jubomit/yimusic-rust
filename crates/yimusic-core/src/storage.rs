@@ -17,11 +17,11 @@ const FILE_MAGIC: &[u8; 4] = b"YMS3";
 pub enum StoreError {
     #[error("chave desconhecida")]
     UnknownKey,
-    #[error("valor invÃ¡lido")]
+    #[error("valor inválido")]
     InvalidValue,
     #[error("valor grande demais")]
     TooLarge,
-    #[error("estado nÃ£o carregado; gravaÃ§Ã£o bloqueada")]
+    #[error("estado não carregado; gravação bloqueada")]
     ReadOnly,
 }
 
@@ -29,7 +29,7 @@ pub struct Store {
     path: PathBuf,
     session_path: PathBuf,
     inner: Mutex<Inner>,
-    /// Serializa snapshot + gravaÃ§Ã£o contra wipe/logout. Sem isto, um `flush`
+    /// Serializa snapshot + gravação contra wipe/logout. Sem isto, um `flush`
     /// em voo pode regravar o estado que a purga acabou de apagar.
     write: Mutex<()>,
 }
@@ -41,7 +41,7 @@ struct Inner {
     read_only: bool,
 }
 
-/// Debug/test builds gravam JSON puro para os E2E e ferramentas de diagnÃ³stico;
+/// Debug/test builds gravam JSON puro para os E2E e ferramentas de diagnóstico;
 /// o release cifra. A leitura entende os dois formatos em qualquer build.
 fn encode_file(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     if cfg!(debug_assertions) {
@@ -55,7 +55,7 @@ fn seal_file(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     #[cfg(windows)]
     {
         let blob = crate::vault::dpapi::protect(bytes)
-            .ok_or_else(|| std::io::Error::other("DPAPI indisponÃvel para o estado"))?;
+            .ok_or_else(|| std::io::Error::other("DPAPI indisponível para o estado"))?;
         let mut out = Vec::with_capacity(FILE_MAGIC.len() + blob.len());
         out.extend_from_slice(FILE_MAGIC);
         out.extend_from_slice(&blob);
@@ -67,8 +67,8 @@ fn seal_file(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// `Some((mapa, veio_cifrado))`; `None` Ã© arquivo ilegÃvel. JSON puro Ã©
-/// aceito para migrar instalaÃ§Ãµes antigas; o prÃ³ximo flush cifra.
+/// `Some((mapa, veio_cifrado))`; `None` é arquivo ilegível. JSON puro é
+/// aceito para migrar instalações antigas; o próximo flush cifra.
 fn decode_file(bytes: &[u8]) -> Option<(Map<String, Value>, bool)> {
     #[cfg(windows)]
     {
@@ -89,11 +89,11 @@ fn decode_file(bytes: &[u8]) -> Option<(Map<String, Value>, bool)> {
 }
 
 fn quarantine(dir: &Path, path: &Path, label: &str) {
-    tracing::warn!("{label} ilegÃvel; preservado como .corrupt");
+    tracing::warn!("{label} ilegível; preservado como .corrupt");
     let corrupt = dir.join(format!("{label}.corrupt"));
     let _ = fs::remove_file(&corrupt);
     if let Err(e) = fs::rename(path, &corrupt) {
-        tracing::warn!("{label} nÃ£o pÃ´de ser preservado: {e}");
+        tracing::warn!("{label} não pôde ser preservado: {e}");
     }
 }
 
@@ -115,7 +115,7 @@ impl Store {
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Map::new(), false, false),
             Err(e) => {
-                tracing::warn!("state.json nÃ£o pÃ´de ser lido; gravando em somente leitura: {e}");
+                tracing::warn!("state.json não pôde ser lido; gravando em somente leitura: {e}");
                 (Map::new(), true, false)
             }
         };
@@ -133,7 +133,7 @@ impl Store {
                 None => quarantine(dir, &session_path, SESSION_FILE),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("session.json nÃ£o pÃ´de ser lido: {e}"),
+            Err(e) => tracing::warn!("session.json não pôde ser lido: {e}"),
         }
         if state_had_session {
             // A chave saiu do state.json; reescreve o arquivo sem ela.
@@ -254,19 +254,19 @@ impl Store {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                tracing::warn!("wipe: estado nÃ£o pÃ´de ser listado: {e}");
+                tracing::warn!("wipe: estado não pôde ser listado: {e}");
                 removed = false;
             }
         }
-        // Purga (SEC-14): a memÃ³ria sai sempre, mesmo que algum arquivo nÃ£o
-        // tenha sido apagado, para o app desbloqueado nÃ£o ver os dados antigos.
-        // Se sobrou arquivo, `dirty` faz o prÃ³ximo flush sobrescrevÃª-lo vazio.
+        // Purga: a memória sai sempre, mesmo que algum arquivo não
+        // tenha sido apagado, para o app desbloqueado não ver os dados antigos.
+        // Se sobrou arquivo, `dirty` faz o próximo flush sobrescrevê-lo vazio.
         inner.data.clear();
         inner.dirty = !removed;
         inner.session_dirty = !removed;
         if removed {
             // Purga completa: nenhuma escrita atrasada da UI pode recriar o
-            // estado antes do prÃ³ximo boot.
+            // estado antes do próximo boot.
             inner.read_only = true;
         }
         removed
@@ -284,7 +284,7 @@ impl Store {
             if inner.read_only {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
-                    "estado nÃ£o carregado; gravaÃ§Ã£o bloqueada",
+                    "estado não carregado; gravação bloqueada",
                 ));
             }
             if !inner.dirty && !inner.session_dirty {
@@ -523,7 +523,7 @@ mod tests {
         let s = Store::open(dir.path());
         s.set("theme", json!("light")).unwrap();
         assert!(!s.wipe());
-        // Purga parcial: nada antigo fica visÃvel em memÃ³ria depois do
+        // Purga parcial: nada antigo fica visível em memória depois do
         // desbloqueio, e o flush seguinte regrava o arquivo vazio.
         assert!(s.is_dirty());
         assert_eq!(s.get("theme"), None);

@@ -1,6 +1,6 @@
 .settings-view { max-width: 880px; margin-inline: auto; }
 
-/* Telas-4: o painel fica dentro do card (depois do h2); sem borda dupla. */
+/* O painel fica dentro do card (depois do h2); sem borda dupla. */
 .st-card .sp-panel {
   padding: 0;
   border: none;
@@ -83,7 +83,7 @@
   .st-row { flex-direction: column; align-items: flex-start; }
 }
 
-/* SYN-4: erro do sync em Configurações */
+/* Erro do sync em Configurações */
 .st-sync-error {
   color: var(--accent-red);
 }

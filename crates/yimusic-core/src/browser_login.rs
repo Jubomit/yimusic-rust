@@ -491,7 +491,7 @@ fn launch_args(profile: &Path, url: &str) -> Vec<String> {
     ]
 }
 
-/// SEC-03: nenhuma porta TCP. O Chromium fala CDP pelo pipe herdado.
+/// Nenhuma porta TCP. O Chromium fala CDP pelo pipe herdado.
 /// No Windows o Chromium adota os handles via `--remote-debugging-io-pipes`;
 /// no POSIX seriam os fds 3/4. Não existe listener local para outro processo
 /// descobrir a porta e ler cookies. O pipe anônimo só é alcançável por quem
@@ -721,7 +721,7 @@ const CDP_PENDING_MAX: usize = 8 * 1024 * 1024;
 struct CdpPipe {
     reader: File,
     writer: File,
-    /// SEC-21: cookies em trânsito; zerado ao sair e limitado a
+    /// Cookies em trânsito; zerado ao sair e limitado a
     /// `CDP_PENDING_MAX` (um perfil hostil não faz o buffer crescer sem fim).
     pending: Zeroizing<Vec<u8>>,
     next: u64,

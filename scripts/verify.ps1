@@ -49,7 +49,7 @@ try {
     if ($Build) {
         if (-not (Test-Tool "dx")) { throw "dx (dioxus-cli 0.7.10) nao encontrado; necessario para -Build" }
         Invoke-Step "UI (WASM)" { powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-ui.ps1 }
-        # A-02: mesma spec do cargo tauri build (release + custom-protocol).
+        # Mesma spec do cargo tauri build (release + custom-protocol).
         Invoke-Step "clippy (spec do cargo tauri build)" { cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings }
         . (Join-Path $PSScriptRoot "cargo-neutro.ps1")
         Invoke-Step "instalador" { cargo tauri build }

@@ -162,7 +162,7 @@
     }
   }
 
-  // PLAYER-A12: valor não finito (NaN, string, Infinity) mantém o anterior em
+  // Valor não finito (NaN, string, Infinity) mantém o anterior em
   // vez de virar 0 (volume mudo, EQ zerado); finito é limitado à faixa.
   function finite(value, previous, min, max) {
     const n = typeof value === "number" ? value : Number(value);

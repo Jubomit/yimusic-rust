@@ -30,13 +30,13 @@ use crate::MAIN_WINDOW;
 type CmdResult<T> = Result<T, AppError>;
 
 pub const STATE_EVENT: &str = "downloads:state";
-/// PFN-02: evento leve de progresso consumido pela UI do Lote 3B.
+/// Evento leve de progresso consumido pela UI.
 /// Shape: `{ queue, totalBytes, downloadedCount }` — sem `tracks`.
 pub const PROGRESS_EVENT: &str = "downloads:progress";
-/// DAT-25-03: faixas apagadas pela cota (`{ ids, quotaGb }`), para a UI
+/// Faixas apagadas pela cota (`{ ids, quotaGb }`), para a UI
 /// avisar e não re-baixar automaticamente.
 pub const EVICTED_EVENT: &str = "downloads:evicted";
-/// DAT-25-09: quanto tempo um áudio servido ao player fica protegido da cota.
+/// Quanto tempo um áudio servido ao player fica protegido da cota.
 const SERVED_PROTECT: Duration = Duration::from_secs(600);
 
 const QUEUE_FILE: &str = "queue.json";
@@ -91,7 +91,7 @@ fn write_marker(marker: &std::path::Path) -> bool {
     std::fs::write(marker, b"1").is_ok()
 }
 
-/// DAT-04: decide onde abrir a biblioteca sem copiar no startup.
+/// Decide onde abrir a biblioteca sem copiar no startup.
 ///
 /// O marcador só vale se o destino continuar válido; se o destino sumiu ou
 /// ficou incompleto e o legado existe, o marcador é apagado e a migração é
@@ -273,7 +273,7 @@ struct QueueItem {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DlState {
-    /// PFN-02: array já serializado e versionado. O emit de progresso reusa os
+    /// Array já serializado e versionado. O emit de progresso reusa os
     /// bytes em vez de clonar/ordenar/serializar a biblioteca a cada 120 ms.
     tracks: Arc<Box<RawValue>>,
     queue: Vec<QueueItem>,
@@ -288,7 +288,7 @@ struct TrackSnapshot {
     downloaded_count: usize,
 }
 
-/// PFN-02: payload leve emitido a cada ~500 ms durante o progresso.
+/// Payload leve emitido a cada ~500 ms durante o progresso.
 /// Não contém a biblioteca (`Vec<Track>`); a UI completa vem de `STATE_EVENT`.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -324,7 +324,7 @@ pub struct Downloads {
     queue: Mutex<Vec<Job>>,
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     quota_gb: AtomicU64,
-    /// DAT-25-09: ids servidos pelo protocolo de mídia (instante do último
+    /// Ids servidos pelo protocolo de mídia (instante do último
     /// pedido). Áudio aberto há pouco não sai pela cota.
     served: Mutex<std::collections::HashMap<String, Instant>>,
     /// Serializa "foto da fila + gravação do queue.json": uma foto antiga não
@@ -475,7 +475,7 @@ impl Downloads {
         self.lib.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// PFN-01: índice em lote; chamado no fim do job/comando.
+    /// Índice em lote; chamado no fim do job/comando.
     fn flush_library(&self) -> std::io::Result<()> {
         let result = self.lib().flush();
         if result.is_ok() {
@@ -487,7 +487,7 @@ impl Downloads {
         result
     }
 
-    /// PFN-01: no máximo uma gravação por segundo durante a fila; `force`
+    /// No máximo uma gravação por segundo durante a fila; `force`
     /// fecha o lote quando o worker fica ocioso ou no fechamento.
     fn flush_library_debounced(&self, force: bool) -> std::io::Result<()> {
         if !self.lib().is_dirty() {
@@ -602,7 +602,7 @@ impl Downloads {
         }
     }
 
-    /// PFN-02: `downloads:state` só em mudança estrutural (add/remove/fim de
+    /// `downloads:state` só em mudança estrutural (add/remove/fim de
     /// job/migração/cota). O progresso usa `emit_progress`.
     fn emit_state(&self, app: &AppHandle) {
         *self.last_progress.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
@@ -610,7 +610,7 @@ impl Downloads {
         let _ = app.emit_to(MAIN_WINDOW, STATE_EVENT, self.state());
     }
 
-    /// PFN-02: payload leve a cada ~500 ms; sem clonar/serializar a biblioteca.
+    /// Payload leve a cada ~500 ms; sem clonar/serializar a biblioteca.
     fn emit_progress(&self, app: &AppHandle) {
         let mut last = self.last_progress.lock().unwrap_or_else(|e| e.into_inner());
         let due = last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
@@ -637,7 +637,7 @@ impl Downloads {
         }
     }
 
-    /// DAT-25-11: a fila (o que ainda não terminou) vai para `queue.json`, para
+    /// A fila (o que ainda não terminou) vai para `queue.json`, para
     /// sobreviver ao fechamento do app. Fila vazia apaga o arquivo.
     fn persist_queue(&self) {
         let _io = self.queue_io.lock().unwrap_or_else(|e| e.into_inner());
@@ -740,7 +740,7 @@ impl Downloads {
             protected.extend(recent.iter().map(String::as_str));
             protected.retain(|s| !s.is_empty());
             let removed = lib.apply_quota(quota, &protected);
-            // PFN-01: cota sem remoção não pode gerar escrita/fsync; o lote do
+            // Cota sem remoção não pode gerar escrita/fsync; o lote do
             // worker grava o insert pendente no momento certo.
             if !removed.is_empty() {
                 if let Err(e) = lib.flush() {
@@ -912,7 +912,7 @@ impl Downloads {
         {
             flag.store(true, Ordering::Relaxed);
         }
-        // PFN-01: fecha o lote mesmo se o worker for interrompido no meio.
+        // Fecha o lote mesmo se o worker for interrompido no meio.
         let _ = self.flush_library_debounced(true);
         if let Some(w) = app.get_webview_window(WORKER_LABEL) {
             let _ = w.destroy();
@@ -1005,7 +1005,7 @@ impl Downloads {
                     idle_since = Instant::now();
                     continue;
                 }
-                // PFN-01: fila esvaziou (ou só restam retries); fecha o lote
+                // Fila esvaziou (ou só restam retries); fecha o lote
                 // agora, sem esperar os 15 s de WORKER_IDLE.
                 let _ = d.flush_library_debounced(true);
                 let retry_wait = d
@@ -1104,7 +1104,7 @@ impl Downloads {
                         );
                     } else {
                         self.apply_quota(app);
-                        // DAT-25-02: o job só sai da fila com o índice gravado.
+                        // O job só sai da fila com o índice gravado.
                         // O debounce devolvia Ok sem gravar e o sweep do boot
                         // seguinte apagava o áudio se o Drop falhasse.
                         let flushed = self.flush_library_debounced(true);
@@ -1522,7 +1522,7 @@ pub fn handle_media(app: &AppHandle, label: &str, req: &Request<Vec<u8>>) -> Res
     let d = app.state::<Downloads>();
 
     if let Some(id) = path.strip_prefix("/cover/") {
-        // TAU-03: capas só para a UI local; a página remota do player não
+        // Capas só para a UI local; a página remota do player não
         // recebe nem o token nem o caminho de capa.
         if label != MAIN_WINDOW || !origin_allowed(req.headers()) {
             return plain(StatusCode::FORBIDDEN);
@@ -1658,7 +1658,7 @@ fn media_pool() -> &'static mpsc::SyncSender<MediaJob> {
     })
 }
 
-/// TAU-03: fila com limite rígido. Requisições em excesso recebem 503 sem
+/// Fila com limite rígido. Requisições em excesso recebem 503 sem
 /// criar thread nova (antes cada pedido da página remota abria uma thread).
 pub fn queue_media(
     app: AppHandle,
@@ -1809,7 +1809,7 @@ pub fn downloads_set_quota(
     guard(&window, &state, "downloads_set_quota")?;
     let _write = d.begin_write()?;
     let gb = clamp_quota(gb).ok_or_else(AppError::invalid)?;
-    // DAT-25-04: o `refresh` da UI manda a cota a cada desbloqueio; sem
+    // O `refresh` da UI manda a cota a cada desbloqueio; sem
     // mudança não há o que aplicar nem varrer.
     if d.quota_gb.swap(gb, Ordering::Relaxed) == gb {
         return Ok(json!({ "applied": false }));

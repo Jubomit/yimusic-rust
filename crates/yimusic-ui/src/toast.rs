@@ -178,7 +178,7 @@ impl Toasts {
 pub fn ToastHost() -> Element {
     let toasts = use_context::<Toasts>();
     let list = toasts.list.read().clone();
-    // Telas-6: a região `status` fica montada o tempo todo (ARIA22: o papel
+    // A região `status` fica montada o tempo todo (ARIA22: o papel
     // tem de existir antes da mensagem) e recebe só o texto do último toast
     // que não é erro. Erro continua em `role="alert"` próprio, fora dela,
     // para não ser anunciado duas vezes.

@@ -16,7 +16,7 @@ use crate::userdata::UserData;
 
 const COVER_RETRY_DELAYS: [i32; 5] = [1500, 4000, 8000, 15000, 30000];
 
-/// C-10: valor seguro para `background-image` em CSS inline. Só capa remota
+/// Valor seguro para `background-image` em CSS inline. Só capa remota
 /// `https://` ou servida pelo protocolo local de mídia; aspas, parênteses,
 /// `;`, barra invertida e espaços fechariam o `url()` e injetariam CSS.
 pub fn css_image_url(raw: &str) -> String {
@@ -416,7 +416,7 @@ pub fn TrackRow(
                         "{index + 1}"
                     }
                 }
-                // Telas-10: o botão da linha já diz "Reproduzir <título>"; a capa é decorativa.
+                // O botão da linha já diz "Reproduzir <título>"; a capa é decorativa.
                 CoverImage { src: track.cover.clone(), alt: "", class: "track-row-thumb" }
                 div { class: "track-row-meta",
                     span {

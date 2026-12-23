@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     name: build
-    # A-06: imagem fixa para o instalador nao mudar com windows-latest.
+    # Imagem fixa para o instalador nao mudar com windows-latest.
     runs-on: windows-2025
     timeout-minutes: 180
     permissions:
@@ -47,7 +47,7 @@ jobs:
             throw "faltam as notas da versão em $notes"
           }
 
-      # A-06: instala canal, componentes e alvo wasm32 do rust-toolchain.toml.
+      # Instala canal, componentes e alvo wasm32 do rust-toolchain.toml.
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 

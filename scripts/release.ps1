@@ -16,7 +16,7 @@ Invoke-Step "fmt" { cargo fmt --all --check }
 Invoke-Step "clippy" { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step "clippy (WASM)" { cargo clippy -p yimusic-ui --target wasm32-unknown-unknown --locked -- -D warnings }
 Invoke-Step "testes" { cargo test --workspace --locked }
-# A-01: ignores do cargo audit so valem fora do grafo Windows/WASM e dentro
+# Ignores do cargo audit so valem fora do grafo Windows/WASM e dentro
 # da data de revisao (ver scripts\audit-ignores.ps1).
 Invoke-Step "cargo audit" { powershell -NoProfile -ExecutionPolicy Bypass -File scripts\audit-ignores.ps1 }
 Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }

@@ -203,7 +203,7 @@
 .quick-pick-item:hover {
   background: var(--ov-07);
   border-color: var(--ov-15);
-  /* Telas-5: hover 2D; perspectiva 3D borrava o texto na grade. */
+  /* Hover 2D; perspectiva 3D borrava o texto na grade. */
   transform: translateY(-2px);
 }
 
@@ -277,7 +277,7 @@
   color: var(--accent-red);
 }
 
-/* UX-15: o cartão não é mais `div role=button`. Um botão primário cobre o
+/* O cartão não é mais `div role=button`. Um botão primário cobre o
    cartão e curtir/mais ações são irmãos acima dele. */
 .qp-hit,
 .card-hit {
@@ -334,7 +334,7 @@
 .playlist-card:hover {
   background: var(--ov-06);
   border-color: var(--ov-20);
-  /* Telas-5: hover 2D; perspectiva 3D borrava o texto na grade. */
+  /* Hover 2D; perspectiva 3D borrava o texto na grade. */
   transform: translateY(-2px);
 }
 

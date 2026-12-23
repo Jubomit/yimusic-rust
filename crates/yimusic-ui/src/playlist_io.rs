@@ -19,7 +19,7 @@ fn id_from_line(line: &str) -> Option<&str> {
     is_video_id(line).then_some(line)
 }
 
-/// DAT-25-12: quebra de linha ou controle dentro de um campo abriria uma
+/// Quebra de linha ou controle dentro de um campo abriria uma
 /// linha nova no M3U (e um `#` no início viraria diretiva).
 fn m3u_field(s: &str) -> String {
     s.chars()
@@ -240,7 +240,7 @@ mod tests {
         let text = to_m3u(&tracks, "Mix");
         assert!(text.starts_with("#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:62,Band - Song\n"));
         assert!(text.contains("#EXTINF:-1,Desconhecida\n"));
-        // DAT-25-12: quebra de linha e `#` não viram linha nem diretiva.
+        // Quebra de linha e `#` não viram linha nem diretiva.
         let hostile = vec![t("ccccccccccc", "a\n#EXTINF:0,x", "b\r\nc", 1.0)];
         let text2 = to_m3u(&hostile, "T\n#PLAYLIST:outra");
         assert_eq!(text2.lines().count(), 4);

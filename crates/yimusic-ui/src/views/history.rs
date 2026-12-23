@@ -40,7 +40,7 @@ fn ListenChart(played: Rc<Vec<f64>>) -> Element {
                     }
                 }
             }
-            // Telas-8: leitor de tela recebe a lista por dia; as barras são só visuais.
+            // Leitor de tela recebe a lista por dia; as barras são só visuais.
             ul { class: "sr-only", "aria-label": "Faixas ouvidas por dia nos últimos {range} dias, total de {total}",
                 for (i, d) in series.iter().enumerate() {
                     li { key: "sr-{i}", "{d.label}: {d.count}" }

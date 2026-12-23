@@ -55,7 +55,7 @@ fn store(key: &str, value: Rc<dyn Any>) {
 }
 
 /// Apaga as entradas com o prefixo. Prefixo vazio é recusado: limpar tudo é
-/// `clear_all`, explícito (UI-25-01).
+/// `clear_all`, explícito.
 ///
 /// Não mexe em `INFLIGHT`: a requisição em voo termina, mas o `EPOCH` novo
 /// impede que o resultado antigo entre no cache. Remover a chave em voo fazia
@@ -230,7 +230,7 @@ mod tests {
         let before = EPOCH.get();
         drop_cache("playlist:");
         assert_eq!(keys(), vec!["library".to_owned()]);
-        // UI-25-01: quem espera a requisição em voo continua esperando por ela.
+        // Quem espera a requisição em voo continua esperando por ela.
         assert!(INFLIGHT.with_borrow(|s| s.contains("playlist:PL1")));
         assert_eq!(EPOCH.get(), before + 1);
     }

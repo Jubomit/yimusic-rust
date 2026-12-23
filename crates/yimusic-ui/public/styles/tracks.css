@@ -185,7 +185,7 @@
   position: relative;
 }
 
-/* UX-15: botão primário cobre a linha; ações e link de artista são irmãos
+/* Botão primário cobre a linha; ações e link de artista são irmãos
    focáveis acima dele, sem `div role=button` aninhando controles. */
 .track-row-hit {
   position: absolute;
@@ -358,7 +358,7 @@
   vertical-align: middle;
 }
 
-/* Telas-2: a grade de faixas encolhe por largura em vez de espremer título
+/* A grade de faixas encolhe por largura em vez de espremer título
    e artista; colunas secundárias somem antes. */
 @media (max-width: 900px) {
   .top-tracks-table {

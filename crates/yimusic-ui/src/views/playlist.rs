@@ -19,7 +19,7 @@ use crate::tracklist;
 use crate::userdata::UserData;
 
 const IMPORT_MAX_TRACKS: usize = 200;
-/// IDEIAS-A7: M3U/JSON de playlist bem maior que isso não é uma playlist real.
+/// M3U/JSON de playlist bem maior que isso não é uma playlist real.
 const IMPORT_MAX_BYTES: usize = 2 * 1024 * 1024;
 const IMPORT_INPUT: &str = "playlist-import-input";
 
@@ -67,7 +67,7 @@ async fn import_file(title: String, toasts: Toasts) {
     let file = input.files().and_then(|f| f.get(0));
     input.set_value("");
     let Some(file) = file else { return };
-    // IDEIAS-A7: arquivo grande não é lido inteiro para a memória da UI.
+    // Arquivo grande não é lido inteiro para a memória da UI.
     if file.size() > IMPORT_MAX_BYTES as f64 {
         toasts.show(
             format!(

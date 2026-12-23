@@ -65,7 +65,7 @@
   transition: opacity var(--transition-fast);
 }
 
-/* UX-16: invisível continua focável — revelar no hover, no foco de teclado
+/* Invisível continua focável — revelar no hover, no foco de teclado
    e em telas sem hover. */
 .player-thumb-wrapper:hover .thumb-expand-btn,
 .player-thumb-wrapper:focus-within .thumb-expand-btn,

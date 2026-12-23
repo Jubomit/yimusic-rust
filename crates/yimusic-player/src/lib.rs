@@ -6,7 +6,7 @@ pub fn script(token: &str) -> String {
     PRELOAD.replace("__YIMUSIC_TOKEN__", token)
 }
 
-/// PLAYER-A9: o comando vai como JSON do `serde_json` (literal JS válido),
+/// O comando vai como JSON do `serde_json` (literal JS válido),
 /// com U+2028/U+2029 escapados para engines antigos; o token só entra no
 /// nome da função se for alfanumérico ASCII.
 pub fn command_js(token: &str, cmd: &serde_json::Value) -> String {
@@ -128,7 +128,7 @@ mod tests {
             command_js("t", &serde_json::json!({"type": "play"})),
             r#"window.__yimusic_t?.({"type":"play"})"#
         );
-        // PLAYER-A9: token fora do formato não vira código; separadores de
+        // Token fora do formato não vira código; separadores de
         // linha Unicode saem escapados.
         assert_eq!(command_js("a);alert(1);(", &serde_json::json!({})), "");
         assert_eq!(

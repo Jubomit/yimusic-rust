@@ -91,13 +91,13 @@ fn new_added_video(data: &serde_json::Value, before: Option<&PlaylistData>) -> O
     })
 }
 
-/// SYN-13: só pula a leitura da playlist quando o `setVideoId` veio da UI e
+/// Só pula a leitura da playlist quando o `setVideoId` veio da UI e
 /// existe cache **não vazio** de membros; cache vazio/expirado lê e valida.
 fn needs_playlist_read(set_video_id: Option<&str>, cached_members: Option<&[Track]>) -> bool {
     set_video_id.is_none() || !cached_members.is_some_and(|members| !members.is_empty())
 }
 
-/// SYN-13: deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
+/// Deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
 /// um segundo `browse` só para remover duplicatas.
 fn added_map(tracks: &[Track]) -> HashMap<String, f64> {
     tracks
@@ -601,7 +601,7 @@ impl Ytm {
         let pid = user_playlist_id(playlist_id).ok_or_else(AppError::invalid)?;
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
-        // SYN-13: a UI envia o setVideoId da faixa; só lê a playlist quando
+        // A UI envia o setVideoId da faixa; só lê a playlist quando
         // ele não veio (ou quando é preciso validar `editable`).
         let target = match set_video_id {
             Some(set) => set.to_owned(),
@@ -646,7 +646,7 @@ impl Ytm {
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
         let cached = self.cached_members(&pid);
-        // SYN-13: com `oldSetVideoId` da UI só pulamos a leitura inteira se o
+        // Com `oldSetVideoId` da UI só pulamos a leitura inteira se o
         // cache de membros ainda estiver fresco; sem cache, lemos para validar
         // `editable`/duplicata em vez de confiar cegamente no id.
         let need_read = needs_playlist_read(old_set_video_id, cached.as_deref());
@@ -875,7 +875,7 @@ impl Ytm {
         let mut lrclib_failed = false;
         let mut plain_from_lrclib = None;
         if external {
-            // CORE-07: o prazo total fica dentro do `find`, que preserva a letra
+            // O prazo total fica dentro do `find`, que preserva a letra
             // simples já achada se a busca estourar.
             match self.lrclib.find(title, artist, album, duration).await {
                 Ok(Some(d)) if d.synced => return self.remember_lyrics(valid_id, key, d, false),

@@ -90,7 +90,7 @@ pub struct Player {
     load_lock: tokio::sync::Mutex<()>,
 }
 
-/// PLAYER-A9: o token do canal `window.__yimusic_<token>` vem do CSPRNG do
+/// O token do canal `window.__yimusic_<token>` vem do CSPRNG do
 /// sistema; o `RandomState` (PID + relógio) fica só como último recurso.
 pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 16];
@@ -342,7 +342,7 @@ impl Player {
         }
     }
 
-    /// PLAYER-A10: janela `player-*` destruída por fora (WebView2 caiu,
+    /// Janela `player-*` destruída por fora (WebView2 caiu,
     /// processo filho morreu) não passa por `destroy`/`destroy_warm`; sem isto
     /// o token de mídia e o rótulo ativo/aquecido ficavam órfãos.
     /// Devolve `true` se a janela esquecida era a ativa.
@@ -727,7 +727,7 @@ fn state_from_body(body: &InvokeBody) -> Option<PlayerState> {
         }
         InvokeBody::Json(value) => {
             let state = value.get("state").unwrap_or(value);
-            // PLAYER-A5: mede escrevendo num contador que para no limite, sem
+            // Mede escrevendo num contador que para no limite, sem
             // montar a string inteira; desserializa por referência, sem clone.
             if !json_within(state, MAX_STATE_BODY) {
                 return None;

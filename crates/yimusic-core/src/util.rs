@@ -22,7 +22,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        // SYN-12: `create_new` nunca reaproveita um arquivo que já exista com
+        // `create_new` nunca reaproveita um arquivo que já exista com
         // esse nome (ataque de pré-criação/link no diretório).
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -39,11 +39,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// SEC-22: temporários que o `write_atomic` deixa ao lado de `path` quando o
+/// Temporários que o `write_atomic` deixa ao lado de `path` quando o
 /// processo cai entre o `create` e o `rename` (`<nome>.<pid>.<nanos>.<seq>.tmp`).
 /// Guardam uma cópia completa do arquivo (cofre, segurança, estado).
 ///
-/// Erro ao listar a pasta ou uma entrada volta como `Err` (review #30): quem
+/// Erro ao listar a pasta ou uma entrada volta como `Err`: quem
 /// limpa credenciais não pode declarar sucesso sem ter visto tudo. Pasta
 /// inexistente é lista vazia.
 pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
@@ -95,7 +95,7 @@ pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
     removed
 }
 
-/// DAT-25-07: `rename` que já está no disco quando retorna. No Windows usa
+/// `rename` que já está no disco quando retorna. No Windows usa
 /// `MoveFileExW` com `MOVEFILE_WRITE_THROUGH` (`File::open` em pasta falha sem
 /// `FILE_FLAG_BACKUP_SEMANTICS`, então não há fsync de diretório no estilo
 /// POSIX); nos outros sistemas, `rename` + fsync da pasta de destino.

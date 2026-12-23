@@ -15,7 +15,7 @@ use crate::service::clean_text;
 use crate::util::write_atomic;
 
 pub const DL_CHUNK_BYTES: u64 = 1024 * 1024;
-/// Buffer de escrita/streaming do áudio (PFN-06).
+/// Buffer de escrita/streaming do áudio.
 pub const DOWNLOAD_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 pub const MEDIA_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_AUDIO_BYTES: u64 = 250 * 1024 * 1024;
@@ -190,18 +190,18 @@ pub struct Library {
     dir: PathBuf,
     entries: HashMap<String, Entry>,
     unreadable: bool,
-    /// PFN-01: mutações em memória só gravam o índice em `flush`, no fim do
+    /// Mutações em memória só gravam o índice em `flush`, no fim do
     /// job ou de um comando, em vez de reescrever/sincronizar por faixa.
     dirty: bool,
-    /// Contador de gravações efetivas do índice (teste de lote PFN-01).
+    /// Contador de gravações efetivas do índice (teste de gravação em lote).
     writes: AtomicU64,
 }
 
-/// PFN-05: listagem única em `open`, indexada por id, para não varrer
+/// Listagem única em `open`, indexada por id, para não varrer
 /// `Vec<String>` com `format!` uma vez por entrada.
 struct Listing {
     audio_names: HashSet<String>,
-    /// DAT-25-08: nome em minúsculas -> nome real no disco. O NTFS não
+    /// Nome em minúsculas -> nome real no disco. O NTFS não
     /// diferencia caixa, então o arquivo de um id existe mesmo com caixa
     /// diferente; o id em si nunca é normalizado.
     audio_lower: HashMap<String, String>,
@@ -396,7 +396,7 @@ impl Library {
                 e.has_lyrics = listing.has_lyrics(&e.id);
                 lib.entries.insert(e.id.clone(), e);
             }
-            // DAT-25-02: áudio válido fora do índice (flush perdido no
+            // Áudio válido fora do índice (flush perdido no
             // fechamento) é reconstruído, não apagado.
             let before = lib.entries.len();
             lib.rebuild_entries(&listed, &listing, &claimed);
@@ -546,7 +546,7 @@ impl Library {
         self.dirty
     }
 
-    /// PFN-01: grava o índice em lote. Chamar no fim do job/comando; chamadas
+    /// Grava o índice em lote. Chamar no fim do job/comando; chamadas
     /// repetidas sem mutação não reescrevem o arquivo.
     pub fn flush(&mut self) -> std::io::Result<()> {
         if !self.dirty {
@@ -578,9 +578,9 @@ impl Library {
     }
 
     pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
-        // DAT-01: nunca aceitar entrada que não poderá ser persistida.
+        // Nunca aceitar entrada que não poderá ser persistida.
         self.ensure_writable()?;
-        // PFN-01: sem I/O por faixa. O crash antes do `flush` perde apenas os
+        // Sem I/O por faixa. O crash antes do `flush` perde apenas os
         // metadados ricos desta entrada; o áudio no disco é reconstruído no
         // próximo `open` com id/ext/bytes (título volta a ser o id).
         self.entries.insert(e.id.clone(), e);
@@ -598,7 +598,7 @@ impl Library {
     }
 
     fn remove_files(&self, id: &str) {
-        // DAT-25-10: o id vira nome de arquivo; só ids válidos chegam ao disco.
+        // O id vira nome de arquivo; só ids válidos chegam ao disco.
         if !is_video_id(id) {
             return;
         }
@@ -684,7 +684,7 @@ impl Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        // PFN-01: último lote pendente não pode se perder no fechamento. Falha
+        // Último lote pendente não pode se perder no fechamento. Falha
         // aqui é best-effort; o áudio no disco permite reconstruir o índice.
         if self.dirty && !self.unreadable {
             if let Err(e) = self.save() {
@@ -861,7 +861,7 @@ pub async fn download_audio(
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
-            // DAT-25-07: o áudio só conta como baixado com o rename no disco.
+            // O áudio só conta como baixado com o rename no disco.
             crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
             // Só remove a variante antiga depois que o novo arquivo está no
             // lugar; se o rename falhar, a faixa antiga continua utilizável.
@@ -880,7 +880,7 @@ pub async fn download_audio(
     }
 }
 
-/// PFN-06: um único GET em streaming (com retomada por `Range` só após erro)
+/// Um único GET em streaming (com retomada por `Range` só após erro)
 /// e escrita assíncrona com buffer de 8 MiB, em vez de um GET por MiB no
 /// runtime.
 async fn stream_audio(
@@ -1162,7 +1162,7 @@ fn escape_html_attr(s: &str) -> String {
 
 /// Página do player offline. Título, artista e álbum vão em `data-*` para o
 /// preload preencher o `MediaSession` (controles de mídia do Windows); a capa
-/// fica de fora porque a rota `/cover/` é só da janela principal (TAU-03).
+/// fica de fora porque a rota `/cover/` é só da janela principal.
 pub fn offline_player_html(e: &Entry, token: &str) -> String {
     let lkfs = e
         .lkfs
@@ -1588,7 +1588,7 @@ mod tests {
             .get("aaaaaaaaaaa")
             .is_some_and(|e| e.has_lyrics && e.lkfs == Some(-9.5)));
         assert!(lib.get("zzzzzzzzzzz").is_none());
-        // DAT-25-02: áudio fora do índice volta como entrada, não é apagado.
+        // Áudio fora do índice volta como entrada, não é apagado.
         assert!(lib.get("ooooooooooo").is_some_and(|e| e.ext == "m4a"));
         assert!(lib.audio_path("ooooooooooo", "m4a").exists());
         assert!(!lib.part_path("bbbbbbbbbbb").exists());
@@ -1620,7 +1620,7 @@ mod tests {
         )
         .unwrap();
         let lib = Library::open(&root);
-        // DAT-25-08: o id do índice é mantido exatamente; nada vira duplicata
+        // O id do índice é mantido exatamente; nada vira duplicata
         // em minúsculas e o áudio não é apagado.
         assert!(lib.get("AbCdEfGhIjK").is_some());
         assert!(lib.get("abcdefghijk").is_none());

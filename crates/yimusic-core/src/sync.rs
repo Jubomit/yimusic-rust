@@ -23,7 +23,7 @@ use crate::vault::{dpapi, shred_file};
 
 pub const SYNC_VAULT_FILE: &str = "sync.rs.enc";
 pub const SYNC_META_FILE: &str = "sync-meta.json";
-/// SYN-1: chave na metadata que marca um "limpar histórico" ainda não enviado.
+/// Chave na metadata que marca um "limpar histórico" ainda não enviado.
 const HISTORY_CLEAR_KEY: &str = "__history_clear_pending";
 
 /// "Limpar histórico" de verdade: a chave tinha itens e foi removida do store
@@ -34,12 +34,12 @@ fn history_cleared(old: Option<&Value>, new: Option<&Value>) -> bool {
     len(old) > 0 && new.is_none()
 }
 
-/// PR19-R1: curtidas/tombstones ainda não confirmados pelo servidor.
+/// Curtidas/tombstones ainda não confirmados pelo servidor.
 pub const SYNC_PENDING_FILE: &str = "sync-pending.json";
 const MAGIC: &[u8; 4] = b"YMS1";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
-/// SYN-2: uma mutação sem snapshot (playlist grande demais para leitura
+/// Uma mutação sem snapshot (playlist grande demais para leitura
 /// completa, por exemplo) não pode forçar o relógio local para sempre. Depois
 /// deste prazo a próxima leitura entra como leitura pura.
 const NEEDS_SNAPSHOT_TTL_MS: i64 = 24 * 60 * 60 * 1000;
@@ -136,7 +136,7 @@ pub struct SyncClient {
     http: reqwest::Client,
     secret: Mutex<StoredSyncSecret>,
     meta: Arc<Mutex<HashMap<String, i64>>>,
-    /// PFN-03: `store_set`/volume só marca o meta como sujo; um worker grava
+    /// `store_set`/volume só marca o meta como sujo; um worker grava
     /// no máximo a cada 250 ms em vez de um `write_atomic` por evento.
     meta_dirty: Arc<AtomicBool>,
     meta_schedule: Arc<Mutex<bool>>,
@@ -148,9 +148,9 @@ pub struct SyncClient {
     playlist_epochs: Mutex<HashMap<String, u64>>,
     mutations: AtomicU64,
     synced: AtomicU64,
-    /// SYN-4: (instante da última tentativa, erro dela).
+    /// (instante da última tentativa, erro dela).
     attempt: Mutex<(Option<f64>, Option<String>)>,
-    /// PR19-R4: serializa "ler valor anterior → gravar no store → registrar a
+    /// Serializa "ler valor anterior → gravar no store → registrar a
     /// mudança" (comandos `store_*`) contra o merge remoto. Sem isso o merge
     /// podia cair no meio e o diff usava um valor anterior velho.
     local_write: Mutex<()>,
@@ -435,7 +435,7 @@ impl SyncClient {
         self.meta_path.with_file_name(SYNC_PENDING_FILE)
     }
 
-    /// PR19-R1: curtidas, snapshots e tombstones de playlist ainda não
+    /// Curtidas, snapshots e tombstones de playlist ainda não
     /// confirmados vão para o disco a cada mudança e saem só depois do 2xx
     /// (`ack_pending`). Antes ficavam só em memória e se perdiam ao fechar o
     /// app antes do sync.
@@ -697,7 +697,7 @@ impl SyncClient {
     /// inteira com uma data nova (isso ressuscitava curtidas removidas em
     /// outro aparelho).
     pub fn record_local_change(&self, key: &str, old: Option<&Value>, new: Option<&Value>) {
-        // SYN-1: limpar o histórico vira um DELETE /v2/history no próximo
+        // Limpar o histórico vira um DELETE /v2/history no próximo
         // sync (marca persistida na metadata), para o outro aparelho não
         // ressuscitar o que foi apagado.
         // Só com o sync conectado: uma marca gravada offline sobrevivia ao
@@ -706,7 +706,7 @@ impl SyncClient {
         if key == store_keys::HISTORY && history_cleared(old, new) && self.is_connected() {
             self.set_history_clear_pending(true);
         }
-        // PR19-R2: metadata local e mudança enviada usam o mesmo relógio (o do
+        // Metadata local e mudança enviada usam o mesmo relógio (o do
         // servidor, limitado). Com o relógio local adiantado, a metadata
         // guardava uma data futura e rejeitava deleções remotas mais novas.
         let now = self.server_now();
@@ -767,7 +767,7 @@ impl SyncClient {
             return;
         }
         let now = self.server_now();
-        // SYN-10: só o que o servidor ainda não conhece. Antes cada visita a
+        // Só o que o servidor ainda não conhece. Antes cada visita a
         // "Músicas curtidas" renovava a data de até 2.000 curtidas e reenviava.
         let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
         let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -981,7 +981,7 @@ impl SyncClient {
         }
     }
 
-    /// SYN-2: só marca a playlist para o próximo snapshot. Não chama
+    /// Só marca a playlist para o próximo snapshot. Não chama
     /// `mark_mutated`: sem snapshot não há o que enviar, e um sync vazio
     /// seguido de `mark_synced` declarava a mutação sincronizada. O snapshot
     /// forçado (`record_playlist_snapshot_at`) marca a mutação quando existir.
@@ -1397,7 +1397,7 @@ impl SyncClient {
             changed
         };
         if !changed.is_empty() {
-            // PFN-03: a escrita passa pelo mesmo `meta_io` do worker; nunca
+            // A escrita passa pelo mesmo `meta_io` do worker; nunca
             // gravar direto aqui, ou um snapshot antigo pode reverter o merge.
             self.meta_dirty.store(true, Ordering::Release);
             self.flush_meta();
@@ -1527,7 +1527,7 @@ impl SyncClient {
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
 
-        // SYN-1: uma marca de "limpar histórico" de antes do login não vale
+        // Uma marca de "limpar histórico" de antes do login não vale
         // para a conta que vai entrar. Sai antes do token, para o laço de
         // fundo nunca ver a conta nova com a marca velha.
         self.set_history_clear_pending(false);
@@ -1615,7 +1615,7 @@ impl SyncClient {
         let user: Option<SyncUser> = body
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
-        // SYN-1: uma marca de "limpar histórico" de antes do login não vale
+        // Uma marca de "limpar histórico" de antes do login não vale
         // para a conta que vai entrar. Sai antes do token, para o laço de
         // fundo nunca ver a conta nova com a marca velha.
         self.set_history_clear_pending(false);
@@ -1653,7 +1653,7 @@ impl SyncClient {
         self.logout()
     }
 
-    /// Uma rodada de sync que registra a tentativa e o erro no status (SYN-4).
+    /// Uma rodada de sync que registra a tentativa e o erro no status.
     pub async fn sync_now(&self, store: &Store) -> Result<SyncOutcome, AppError> {
         let result = self.sync_once(store).await;
         let mut attempt = self.attempt.lock().unwrap_or_else(|e| e.into_inner());
@@ -1787,7 +1787,7 @@ impl SyncClient {
                 .ok()
                 .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
                 .unwrap_or_default();
-            // SYN-4: só 2xx confirma. O lote fica pendente (nada se perde) e o
+            // Só 2xx confirma. O lote fica pendente (nada se perde) e o
             // erro aparece no status; o laço de fundo aplica backoff.
             tracing::warn!("sync: servidor recusou o lote (422) {detail}");
             return Err(AppError::new(
@@ -1803,7 +1803,7 @@ impl SyncClient {
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.ack_pending(&sent);
         self.mark_synced(generation);
-        // PR19-R5: lote cortado por MAX_PLAYLISTS deixa playlists pendentes;
+        // Lote cortado por MAX_PLAYLISTS deixa playlists pendentes;
         // sem isto `is_dirty()` ficava falso e o laço não enviava o resto.
         // Também curtidas além do lote (MAX_LIKED): o resto sai no próximo ciclo.
         if self.has_pending() {
@@ -1840,7 +1840,7 @@ impl SyncClient {
 
     pub fn logout(&self) -> Result<SyncStatus, AppError> {
         self.cancel_login();
-        // SYN-1: um "limpar histórico" não enviado não pode sobrar para a
+        // Um "limpar histórico" não enviado não pode sobrar para a
         // próxima conta, nem quando gravar o cofre falha.
         self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
@@ -2211,7 +2211,7 @@ mod tests {
         );
         client.ack_pending(&sent);
         assert_eq!(client.pending.lock().unwrap().playlists.len(), 5);
-        // PR19-R5: o resto continua pendente e o estado fica sujo.
+        // O resto continua pendente e o estado fica sujo.
         assert!(client.has_pending_playlists());
     }
 
@@ -2482,7 +2482,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let client = connected_client(dir.path());
         client.record_playlist_mutation("PLnova");
-        // SYN-2: sem snapshot nada sai; não pode marcar sujo e depois "sincronizado".
+        // Sem snapshot nada sai; não pode marcar sujo e depois "sincronizado".
         assert!(!client.is_dirty());
         assert!(client.needs_snapshot.lock().unwrap().contains_key("PLnova"));
         assert!(!client
@@ -2592,7 +2592,7 @@ mod tests {
             );
         });
         std::thread::sleep(Duration::from_millis(150));
-        // PR19-R4: enquanto a escrita local segura a trava, o merge espera.
+        // Enquanto a escrita local segura a trava, o merge espera.
         assert_eq!(store.get(store_keys::THEME), None);
         drop(guard);
         worker.join().unwrap();

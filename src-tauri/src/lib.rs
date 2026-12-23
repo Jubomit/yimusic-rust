@@ -131,7 +131,7 @@ fn is_external_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
 }
 
-/// TAU-06: com `withGlobalTauri` desligado, a ponte empacotada usa
+/// Com `withGlobalTauri` desligado, a ponte empacotada usa
 /// `__TAURI_INTERNALS__` e `__yimusicBridge__` (apenas na janela local).
 /// Também desvia `setAttribute("style")` para a CSSOM, permitindo CSP
 /// `style-src 'self'` sem `'unsafe-inline'` (a UI Dioxus define estilos
@@ -200,7 +200,7 @@ pub(crate) fn show_main(window: &WebviewWindow) {
 
 fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()));
-    // F8 (só debug): porta CDP explícita para o smoke E2E. O WebView2 158 deixou
+    // Só debug: porta CDP explícita para o smoke E2E. O WebView2 158 deixou
     // de abrir a porta só com WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
     let builder = match std::env::var("YIMUSIC_MAIN_DEBUG_PORT")
         .ok()
@@ -424,7 +424,7 @@ pub fn run() {
         })
         .setup(move |app| {
             yimusic_core::browser_login::cleanup_abandoned_profiles();
-            // SEC-22: temporários de credencial/estado esquecidos por crash.
+            // Temporários de credencial/estado esquecidos por crash.
             let swept = yimusic_core::util::sweep_stale_temps(
                 &yimusic_core::paths::data_dir(),
                 Duration::from_secs(3600),
@@ -432,7 +432,7 @@ pub fn run() {
             if swept > 0 {
                 tracing::info!("{swept} temporário(s) antigo(s) removido(s) da pasta de dados");
             }
-            // SEC-18: perfis de login esquecidos também saem durante o uso,
+            // Perfis de login esquecidos também saem durante o uso,
             // não só no próximo boot ou login.
             std::thread::spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(3600));
@@ -457,7 +457,7 @@ pub fn run() {
             });
             let sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                // SYN-5: falha (422, 5xx, rede) dobra a espera até 5 min, em
+                // Falha (422, 5xx, rede) dobra a espera até 5 min, em
                 // vez de reenviar o mesmo lote a cada 2 s.
                 let mut wait = SYNC_LOOP_MIN;
                 loop {

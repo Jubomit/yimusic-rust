@@ -211,7 +211,7 @@
   background: var(--ov-06);
 }
 
-/* UX-15: linha da fila com botão primário; drag e ações ao redor dele. */
+/* Linha da fila com botão primário; drag e ações ao redor dele. */
 .queue-item-hit {
   position: absolute;
   inset: 0;

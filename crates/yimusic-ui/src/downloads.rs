@@ -65,7 +65,7 @@ pub struct DlState {
     pub migration: Migration,
 }
 
-/// Forma leve combinada com o Lote 3A (`downloads:progress`): sem tracks.
+/// Forma leve do evento `downloads:progress`: sem tracks.
 /// Campos opcionais mantêm a UI defensiva se o evento ainda não existir.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -120,7 +120,7 @@ pub struct Downloads {
     pub error: Signal<Option<AppError>>,
     pub auto: Signal<bool>,
     pub quota_gb: Signal<u64>,
-    /// DAT-25-03: apagadas pela cota nesta sessão; o download automático não
+    /// Apagadas pela cota nesta sessão; o download automático não
     /// as busca de novo (o manual continua livre).
     pub evicted: Signal<HashSet<String>>,
     pending: Signal<Option<DlState>>,
@@ -438,7 +438,7 @@ impl Downloads {
         }
     }
     fn receive_progress(mut self, progress: DlProgress) {
-        // Evento leve do Lote 3A: não traz tracks e nunca compara a biblioteca.
+        // Evento leve: não traz tracks e nunca compara a biblioteca.
         if let Some(queue) = progress.queue {
             let queued: HashSet<String> = queue.iter().map(|q| q.id.clone()).collect();
             if *self.queued.peek() != queued {
@@ -649,7 +649,7 @@ pub fn DownloadsSync() -> Element {
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();
     let ad = *player.is_ad.read();
-    // DAT-25-03: faixa apagada pela cota não volta pelo automático (loop
+    // Faixa apagada pela cota não volta pelo automático (loop
     // baixa → cota apaga → baixa).
     let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
     use_effect(use_reactive!(|(auto, id, playing, ad, known)| {

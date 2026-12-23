@@ -29,11 +29,11 @@ pub struct Refs {
     /// Id do aviso "Continuar de onde parou" na tela: o próximo substitui o
     /// anterior em vez de empilhar.
     resume_toast: Option<u32>,
-    /// PLAYER-A8: última sessão gravada; igual à nova, não grava (sem fsync
+    /// Última sessão gravada; igual à nova, não grava (sem fsync
     /// a cada 5 s com o player pausado).
     last_session: Option<Value>,
     radio_busy: bool,
-    /// PLAYER-A4: "próxima" clicada enquanto o rádio busca faixas; é aplicada
+    /// "próxima" clicada enquanto o rádio busca faixas; é aplicada
     /// quando a busca termina, em vez de ser descartada.
     pending_next: bool,
     /// A busca do rádio em andamento é a continuação automática do fim da
@@ -49,7 +49,7 @@ pub struct Refs {
     last_volume_send: f64,
     volume_pending: bool,
     volume_timer: bool,
-    /// UI-25-07: geração do salvamento adiado das preferências de volume.
+    /// Geração do salvamento adiado das preferências de volume.
     volume_save_gen: u64,
 }
 
@@ -93,7 +93,7 @@ struct EngineState {
     error: String,
 }
 
-/// PLAYER-A2: a sessão guarda `set_video_ids`/`copies` (identidade da
+/// A sessão guarda `set_video_ids`/`copies` (identidade da
 /// ocorrência na playlist) e o `setVideoId` da faixa atual, para restaurar a
 /// ocorrência exata e "remover" mirar a linha certa.
 fn session_snapshot(queue: &[Track], index: usize, time: f64) -> Value {
@@ -121,7 +121,7 @@ fn session_snapshot(queue: &[Track], index: usize, time: f64) -> Value {
     })
 }
 
-/// PLAYER-A2 (review #22): com faixa repetida, a ocorrência certa é a de mesmo
+/// Com faixa repetida, a ocorrência certa é a de mesmo
 /// `set_video_ids`; só sem ela vale a primeira com o mesmo id.
 fn occurrence_index(queue: &[Track], track: &Track) -> Option<usize> {
     queue
@@ -570,7 +570,7 @@ impl Player {
                 return;
             }
             self.playing.set(false);
-            // IDEIAS-A10: o erro traz o motivo e uma ação de tentar de novo,
+            // O erro traz o motivo e uma ação de tentar de novo,
             // em vez de só um aviso de 3 s.
             let mut p = *self;
             self.toasts.show_action(
@@ -906,7 +906,7 @@ impl Player {
             candidates = Some(c);
         }
         let reached_end = candidates.as_ref().map_or(i + 1 >= len, Vec::is_empty);
-        // PLAYER-A4 (review #28): "próxima" manual no fim da fila enquanto a
+        // "próxima" manual no fim da fila enquanto a
         // continuação automática do rádio carrega fica pendente, em vez de
         // voltar ao início da fila e fazer o rádio descartar a resposta.
         if !auto && reached_end {
@@ -1009,7 +1009,7 @@ impl Player {
     }
 
     /// Atalho de teclado (`Ctrl+↑/↓`, `Shift+Arrow`): aplica já e grava as
-    /// preferências 500 ms depois da última tecla (UI-25-07), em vez de
+    /// preferências 500 ms depois da última tecla, em vez de
     /// serializar e gravar o `PREFS` inteiro a cada repetição.
     pub fn change_volume(&mut self, v: f64) {
         self.preview_volume(v);
@@ -1082,7 +1082,7 @@ impl Player {
     }
 
     fn on_media_action(&mut self, action: &str) {
-        // PLAYER-A7: tecla de mídia sem faixa ou sem fila não mexe em
+        // Tecla de mídia sem faixa ou sem fila não mexe em
         // `playing` (antes virava "tocando" sem nada tocar).
         if !media_action_allowed(
             !self.current.peek().id.is_empty(),
@@ -1255,7 +1255,7 @@ mod tests {
 
     #[test]
     fn same_state_gives_same_session_snapshot() {
-        // PLAYER-A8: o `save_session` pula a gravação quando o snapshot não
+        // O `save_session` pula a gravação quando o snapshot não
         // muda; isso depende de o snapshot ser determinístico.
         let q = vec![Track {
             id: "aaaaaaaaaaa".into(),
@@ -1310,7 +1310,7 @@ mod tests {
             ..Track::default()
         };
         let queue = vec![occ("SV1"), occ("SV2")];
-        // PLAYER-A2: a segunda ocorrência volta como segunda, com o setVideoId.
+        // A segunda ocorrência volta como segunda, com o setVideoId.
         let (q, i, t) = parse_session(&session_snapshot(&queue, 1, 42.7)).unwrap();
         assert_eq!(i, 1);
         assert_eq!(t, 42.0);

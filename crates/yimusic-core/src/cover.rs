@@ -8,7 +8,7 @@ use thiserror::Error;
 
 const HUE_BUCKETS: usize = 24;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
-/// PFN-04: capa de playlist/álbum não precisa de 4096² para extrair cores.
+/// Capa de playlist/álbum não precisa de 4096² para extrair cores.
 const MAX_SIDE: u32 = 1600;
 const MAX_PIXELS: u64 = MAX_SIDE as u64 * MAX_SIDE as u64;
 const CACHE_MAX: usize = 200;
@@ -202,7 +202,7 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     if res.content_length().is_some_and(|l| l as usize > MAX_BYTES) {
         return Err(CoverError::TooLarge);
     }
-    // CORE-06: só imagem. Página de erro/portal com 200 não vira "capa".
+    // Só imagem. Página de erro/portal com 200 não vira "capa".
     let content_type = res
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -233,7 +233,7 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     Ok(out)
 }
 
-/// CORE-06: assinatura de JPEG, PNG, WebP ou GIF (os formatos das capas).
+/// Assinatura de JPEG, PNG, WebP ou GIF (os formatos das capas).
 pub fn looks_like_image(bytes: &[u8]) -> bool {
     const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     bytes.starts_with(&[0xFF, 0xD8, 0xFF])
@@ -287,7 +287,7 @@ impl CoverColors {
         cache.push_back((url.to_owned(), colors.clone()));
     }
 
-    /// Cores já conhecidas pelo `Track` (PFN-04): evita rede/decodificação
+    /// Cores já conhecidas pelo `Track`: evita rede/decodificação
     /// quando a UI envia a cor da faixa.
     pub fn known(&self, url: &str, color: &str, secondary: &str) -> Option<(String, String)> {
         if !is_hex_color(color) || !is_hex_color(secondary) {

@@ -28,7 +28,7 @@ use crate::userdata::UserData;
 use crate::views::ActiveView;
 
 fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
-    // C-07/UX-01: Space em link/aba/opção/chave pertence ao elemento, não ao
+    // Space em link/aba/opção/chave pertence ao elemento, não ao
     // atalho global de play/pause (ex.: `ArtistLink` é `role="link"`).
     const ROLES: [&str; 8] = [
         "button", "menuitem", "link", "tab", "option", "switch", "checkbox", "slider",
@@ -338,7 +338,7 @@ mod tests {
         assert!(is_interactive_shortcut_target("DIV", "button"));
         assert!(is_interactive_shortcut_target("DIV", "MENUITEM"));
         assert!(!is_interactive_shortcut_target("DIV", ""));
-        // C-07: `ArtistLink` (span role=link) e abas não disparam play/pause.
+        // `ArtistLink` (span role=link) e abas não disparam play/pause.
         assert!(is_interactive_shortcut_target("SPAN", "link"));
         assert!(is_interactive_shortcut_target("DIV", "tab"));
         assert!(is_interactive_shortcut_target("SELECT", ""));

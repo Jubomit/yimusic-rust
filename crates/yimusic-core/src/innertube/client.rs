@@ -15,7 +15,7 @@ const FALLBACK_CLIENT_VERSION: &str = "1.20250101.01.00";
 pub const FALLBACK_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// SYN-10: cap duro para JSON/HTML do Innertube antes do serde.
+/// Cap duro para JSON/HTML do Innertube antes do serde.
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RETRIES: u32 = 2;

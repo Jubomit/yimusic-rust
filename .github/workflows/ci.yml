@@ -24,7 +24,7 @@ concurrency:
 jobs:
   check:
     name: check
-    # A-06: imagem fixa; windows-latest muda SDK/NSIS/WebView2 sem aviso.
+    # Imagem fixa; windows-latest muda SDK/NSIS/WebView2 sem aviso.
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # A-06: instala o canal, os componentes e o alvo wasm32 do
+      # Instala o canal, os componentes e o alvo wasm32 do
       # rust-toolchain.toml (rustup show so consulta).
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install
@@ -47,7 +47,7 @@ jobs:
           cache-on-failure: true
           cache-bin: false
 
-      # A-08: CLIs num diretorio proprio, com chave pela versao exata. So o
+      # CLIs num diretorio proprio, com chave pela versao exata. So o
       # CI (token de leitura) usa este cache; o release.yml continua
       # compilando os CLIs do zero porque roda com token de escrita.
       - name: Cache dos CLIs (versao exata)
@@ -72,7 +72,7 @@ jobs:
       - name: clippy (host)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # A-02: mesma spec do `cargo tauri build` (release + custom-protocol,
+      # Mesma spec do `cargo tauri build` (release + custom-protocol,
       # panic = "abort"); pega codigo que so compila no bundle.
       - name: clippy (spec do cargo tauri build)
         run: cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings
@@ -117,7 +117,7 @@ jobs:
           cache-on-failure: true
           cache-bin: false
 
-      # A-08: ver o job check. Token de leitura; chave pela versao exata.
+      # Ver o job check. Token de leitura; chave pela versao exata.
       - name: Cache dos CLIs (versao exata)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -130,7 +130,7 @@ jobs:
           cargo install --root "$HOME/.cargo-cli" cargo-deny --version =0.22.1 --locked
           echo "$HOME/.cargo-cli/bin" >> "$GITHUB_PATH"
 
-      # A-01: o cargo audit le o lock inteiro (sem filtro de alvo). Os 6
+      # O cargo audit le o lock inteiro (sem filtro de alvo). Os 6
       # ignores so valem enquanto o crate estiver fora do grafo Windows/WASM
       # e dentro da data de revisao; o script falha nos dois casos.
       - name: cargo audit (ignores condicionais)

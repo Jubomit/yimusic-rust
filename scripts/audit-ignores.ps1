@@ -1,4 +1,4 @@
-# A-01: cargo audit le o Cargo.lock inteiro e nao filtra o grafo por alvo
+# cargo audit le o Cargo.lock inteiro e nao filtra o grafo por alvo
 # (--target-arch/--target-os so filtram advisories com metadado de plataforma).
 # Os 7 avisos abaixo existem no lock, mas em crates que so entram em alvos
 # que o app nao distribui. Este script so aceita o ignore quando:

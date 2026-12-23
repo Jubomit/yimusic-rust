@@ -63,7 +63,7 @@ struct PageSlot<T> {
     value: T,
 }
 
-/// SYN-11: cache curto por página com single-flight e stale-while-revalidate.
+/// Cache curto por página com single-flight e stale-while-revalidate.
 /// Chaves incluem o id; o cache é limpo quando a sessão/geração muda.
 #[derive(Clone, Default)]
 pub(crate) struct PageCache {
@@ -221,7 +221,7 @@ pub(crate) struct Inner {
     pub(crate) added: HashMap<String, Vec<(Track, Instant)>>,
     pub(crate) removed: HashMap<String, HashMap<String, Instant>>,
     pub(crate) lyrics_cache: VecDeque<(String, yimusic_types::LyricsData)>,
-    /// SYN-12: contagens alimentadas pelas páginas já carregadas; o status não
+    /// Contagens alimentadas pelas páginas já carregadas; o status não
     /// dispara 27 requests só para contá-las.
     pub(crate) synced_playlists: Option<u32>,
     pub(crate) synced_likes: Option<u32>,
@@ -314,7 +314,7 @@ impl Ytm {
         self.vault.exists()
     }
 
-    /// SEC-24: formato real do arquivo do cofre (para o status de segurança).
+    /// Formato real do arquivo do cofre (para o status de segurança).
     pub fn vault_kind(&self) -> Option<crate::vault::VaultKind> {
         self.vault.kind().ok()
     }
@@ -443,7 +443,7 @@ impl Ytm {
         self.account_status_with(true).await
     }
 
-    /// SYN-12: sem rede. Usa as contagens que já vieram de `library()`/`liked()`
+    /// Sem rede. Usa as contagens que já vieram de `library()`/`liked()`
     /// e deixa o status responder sem varrer a biblioteca inteira.
     fn fill_counts(&self, acc: &mut Account) {
         let inner = self.lock();
@@ -763,7 +763,7 @@ impl Ytm {
         if let Some(hit) = self.search_cache_hit(&key) {
             return Ok(hit);
         }
-        // SYN-09: uma busca idêntica em voo é compartilhada; a segunda chamada
+        // Uma busca idêntica em voo é compartilhada; a segunda chamada
         // espera o resultado da primeira em vez de repetir os POSTs.
         let lock = self.search_lock(&key);
         let _guard = lock.lock().await;

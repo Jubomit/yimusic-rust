@@ -361,7 +361,7 @@ impl UserData {
             );
             h.truncate(MAX_HISTORY);
         }
-        // UI-25-04: pulos seguidos geravam uma gravação do histórico inteiro
+        // Pulos seguidos geravam uma gravação do histórico inteiro
         // por faixa; agora só a última, 2 s depois da última troca.
         let gen = HISTORY_SAVE_GEN.with(|g| {
             g.set(g.get().wrapping_add(1));

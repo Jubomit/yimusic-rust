@@ -512,7 +512,7 @@ fn AddToPlaylistModal(track: Track) -> Element {
             match bridge::invoke::<_, AddOutcome>("ytm_playlist_add", &args).await {
                 Ok(outcome) => {
                     cache::invalidate(&format!("playlist:{}", pl.id));
-                    // IDEIAS-A5: contagem e ordem da biblioteca/sidebar mudaram.
+                    // Contagem e ordem da biblioteca/sidebar mudaram.
                     cache::invalidate("library");
                     invalidate_after_pending(pl.id.clone());
                     let AddOutcome {

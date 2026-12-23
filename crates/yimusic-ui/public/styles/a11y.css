@@ -86,7 +86,7 @@ select:focus-visible {
   outline: none !important;
 }
 
-/* Telas-1: utilitarios usados nos componentes (spinner, alerta que entra,
+/* Utilitarios usados nos componentes (spinner, alerta que entra,
    pulso de carregamento). Sem eles os ~20 indicadores de progresso ficavam
    estaticos. */
 @keyframes yimusic-spin {

@@ -298,7 +298,7 @@
   box-shadow: var(--shadow-3);
 }
 
-/* UX-15: botão primário cobre o card; o play é irmão acima dele. */
+/* Botão primário cobre o card; o play é irmão acima dele. */
 .lib-card-hit {
   position: absolute;
   inset: 0;

@@ -222,7 +222,7 @@ mod tests {
     }
 }
 
-/// C-05: desfazer "Limpar fila" volta à posição salva quando ela ainda é a
+/// Desfazer "Limpar fila" volta à posição salva quando ela ainda é a
 /// faixa atual (com faixa repetida, a primeira ocorrência do id ficava no
 /// lugar errado); só procura pelo id se a atual mudou.
 fn restore_index(queue: &[Track], saved: usize, current_id: &str) -> usize {

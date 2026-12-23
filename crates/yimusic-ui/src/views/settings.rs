@@ -192,7 +192,7 @@ fn CloudSyncCard() -> Element {
                             "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
                         }
                     }
-                    // SYN-4: erro da última tentativa e mudanças ainda não enviadas.
+                    // Erro da última tentativa e mudanças ainda não enviadas.
                     if sync_st.connected {
                         if let Some(err) = sync_st.last_error.as_ref() {
                             span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
@@ -487,7 +487,7 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
-            // Telas-4: título de seção como os outros cards (navegação por cabeçalhos).
+            // Título de seção como os outros cards (navegação por cabeçalhos).
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
                 SecurityPanel {}

@@ -77,7 +77,7 @@ else {
 if ($conf.app.withGlobalTauri -ne $false) { $findings.Add("withGlobalTauri deve ser false") }
 # freezePrototype do Tauri vale para TODAS as webviews, inclusive a página
 # remota music.youtube.com; não há override por janela. Mantido desligado para
-# não quebrar o player remoto (risco residual documentado no Lote 5).
+# não quebrar o player remoto (risco residual aceito).
 if ($conf.app.security.dangerousDisableAssetCspModification) { $findings.Add("modificação de CSP desligada") }
 
 # Assinatura do instalador e updater: desativados até existir certificado/chave

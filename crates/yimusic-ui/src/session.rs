@@ -31,7 +31,7 @@ fn account_key(a: &Account) -> String {
     }
 }
 
-/// UI-25-03: `connect` com outra conta (sem "Sair" no meio) não pode herdar
+/// `connect` com outra conta (sem "Sair" no meio) não pode herdar
 /// curtidas, histórico, busca nem a fila da conta anterior. Identidade
 /// conhecida de um lado só conta como troca, para nunca vazar dados; sem
 /// identidade nos dois lados não há como distinguir e nada é limpo (senão
@@ -203,7 +203,7 @@ impl Session {
         nav.playlist.set(None);
         nav.artist.set(None);
         nav.artist_return.set(None);
-        // UI-25-12: o status e o "última sincronização" da conta anterior
+        // O status e o "última sincronização" da conta anterior
         // não podem aparecer para a próxima.
         self.cloud_sync.set(SyncStatus::default());
         self.last_sync.set(String::new());

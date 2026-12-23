@@ -40,7 +40,7 @@ fn starts_with_segment(path: &str, names: &[&str]) -> bool {
     names.iter().any(|n| first.eq_ignore_ascii_case(n))
 }
 
-/// SEC-17: path já decodificado (`%2F`, `%5C` e `%2E` viram `/`, `\` e `.`)
+/// Path já decodificado (`%2F`, `%5C` e `%2E` viram `/`, `\` e `.`)
 /// normalizado antes da checagem de redirecionadores: `\` vira `/`, barras
 /// repetidas e segmentos `.` somem e `..` volta um nível.
 fn normalize_path(decoded: &str) -> String {
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn blocks_redirectors_even_encoded() {
-        // SEC-17: ponto, `..`, barra invertida e barra codificada.
+        // Ponto, `..`, barra invertida e barra codificada.
         for url in [
             "https://www.youtube.com/%2E/redirect?q=x",
             "https://www.youtube.com/watch/%2E%2E/redirect?q=x",

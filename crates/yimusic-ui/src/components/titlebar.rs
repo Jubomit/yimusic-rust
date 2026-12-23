@@ -57,7 +57,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                                 }
                                 nav.search.set(v);
                             },
-                            // C-09: Esc limpa a busca (o foco fica no campo).
+                            // Esc limpa a busca (o foco fica no campo).
                             onkeydown: move |e| {
                                 if e.key() == Key::Escape && !nav.search.peek().is_empty() {
                                     e.prevent_default();
