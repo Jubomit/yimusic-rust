@@ -21,6 +21,7 @@ pub struct Report {
     pub added: usize,
     pub updated: usize,
     pub removed: usize,
+    pub moved: usize,
     pub failed: usize,
 }
 
@@ -44,6 +45,10 @@ pub fn summary(r: Report) -> (String, Kind) {
     }
     if r.updated > 0 {
         parts.push(format!("{} com dados novos", songs(r.updated)));
+    }
+    if r.moved > 0 {
+        let verb = if r.moved == 1 { "mudou" } else { "mudaram" };
+        parts.push(format!("{} {verb} de lugar", songs(r.moved)));
     }
     if r.removed > 0 {
         parts.push(format!("{} fora da pasta", songs(r.removed)));
