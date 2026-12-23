@@ -153,7 +153,11 @@ class AppModel(
         if (next == tab && stack.isEmpty()) topRequests++
         tab = next
         stack.clear()
-        if (next == Tab.LIBRARY && signedIn && library !is Load.Ready) loadLibrary()
+        prepare(next)
+    }
+
+    fun prepare(next: Tab) {
+        if (next == Tab.LIBRARY && signedIn && library !is Load.Ready && library !is Load.Loading) loadLibrary()
         if (next == Tab.HOME && home is Load.Error) loadHome()
     }
 

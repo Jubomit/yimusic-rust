@@ -46,12 +46,14 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -69,9 +71,14 @@ import com.yimusic.mobile.player.Track
 @Composable
 fun endSpace() = PaddingValues(bottom = LocalBottomSpace.current)
 
+val LocalPageShift = compositionLocalOf { { 0f } }
+
+private val TITLE_LAG = 54.dp
+
 /** Título grande da tela; com `onBack`, a seta fica numa linha própria, junto das ações. */
 @Composable
 fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    val shift = LocalPageShift.current
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp, bottom = 12.dp)) {
         if (onBack != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -83,7 +90,7 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () 
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                Modifier.weight(1f).padding(vertical = 4.dp),
+                Modifier.weight(1f).graphicsLayer { translationX = shift() * TITLE_LAG.toPx() }.padding(vertical = 4.dp),
                 style = MaterialTheme.typography.displaySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

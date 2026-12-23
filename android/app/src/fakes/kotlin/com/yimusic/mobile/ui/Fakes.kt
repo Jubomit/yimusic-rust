@@ -43,7 +43,8 @@ class FakeSource : MusicSource {
         return SearchResult(listOf(Track("cccccc", "Achada $query", "C")), emptyList(), emptyList(), emptyList())
     }
 
-    override suspend fun library() = listOf(Card("PL1", "Minha lista", "2 músicas", "", "playlist"))
+    var libraryCalls = 0
+    override suspend fun library() = listOf(Card("PL1", "Minha lista", "2 músicas", "", "playlist")).also { libraryCalls++ }
     override suspend fun liked() = Collection("LM", "Curtidas", "", "", listOf(Track("dddddd", "Curtida", "D")), false)
     var playlistCalls = 0
     override suspend fun playlist(id: String): Collection {

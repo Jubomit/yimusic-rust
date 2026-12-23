@@ -50,6 +50,20 @@ class AppModelTest {
     }
 
     @Test
+    fun espiarABibliotecaCarregaUmaVezSemTrocarDeAba() {
+        model.onSignedIn()
+        val before = source.libraryCalls
+        model.prepare(Tab.LIBRARY)
+        model.select(Tab.LIBRARY)
+        assertEquals(before, source.libraryCalls)
+        model.select(Tab.HOME)
+        model.logout()
+        model.prepare(Tab.LIBRARY)
+        assertEquals(before, source.libraryCalls)
+        assertEquals(Tab.HOME, model.tab)
+    }
+
+    @Test
     fun voltarFechaUmaCoisaDeCadaVez() {
         model.select(Tab.SEARCH)
         model.open(Screen.Settings)

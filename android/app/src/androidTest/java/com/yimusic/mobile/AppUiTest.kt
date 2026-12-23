@@ -3,6 +3,7 @@ package com.yimusic.mobile
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -27,6 +29,7 @@ import com.yimusic.mobile.ui.FakePlayer
 import com.yimusic.mobile.ui.FakeSource
 import com.yimusic.mobile.ui.MemoryStore
 import com.yimusic.mobile.ui.PlayerUi
+import com.yimusic.mobile.ui.Screen
 import com.yimusic.mobile.ui.Tab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +120,34 @@ class AppUiTest {
         assertEquals("previous", player.calls.last())
         tocar(0)
         compose.onAllNodesWithText("Uma").assertCountEquals(1)
+    }
+
+    private fun arrastarAba(from: Tab, to: Float) = compose.onNodeWithTag("tabs").performTouchInput {
+        val slot = width / Tab.entries.size.toFloat()
+        swipe(Offset(slot * (from.ordinal + 0.5f), centerY), Offset(slot * (to + 0.5f), centerY), durationMillis = 900)
+    }
+
+    @Test
+    fun arrastarABarraTrocaDeAba() {
+        show()
+        arrastarAba(Tab.HOME, 2f)
+        compose.waitForIdle()
+        assertEquals(Tab.LIBRARY, model.tab)
+        compose.onNodeWithText("Entrar").assertIsDisplayed()
+        compose.onNodeWithTag("home").assertDoesNotExist()
+        arrastarAba(Tab.LIBRARY, 5f)
+        compose.waitForIdle()
+        assertEquals(Tab.DOWNLOADS, model.tab)
+    }
+
+    @Test
+    fun arrastarPoucoMantemATelaAberta() {
+        show()
+        compose.runOnUiThread { model.open(Screen.Settings) }
+        arrastarAba(Tab.HOME, 0.3f)
+        compose.waitForIdle()
+        assertEquals(Tab.HOME, model.tab)
+        assertEquals(listOf<Screen>(Screen.Settings), model.stack.toList())
     }
 
     @Test

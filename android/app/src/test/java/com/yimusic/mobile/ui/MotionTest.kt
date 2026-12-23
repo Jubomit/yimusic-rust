@@ -1,5 +1,6 @@
 package com.yimusic.mobile.ui
 
+import androidx.compose.ui.geometry.Rect
 import com.yimusic.mobile.player.Track
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,11 +32,53 @@ class MotionTest {
     }
 
     @Test
-    fun formaDoPainelTerminaNaMetadeDoCaminho() {
+    fun formaDoPainelTerminaEmTresQuartosDoCaminho() {
         assertEquals(0f, morph(0f), 0f)
-        assertEquals(0.5f, morph(0.25f), 0.001f)
-        assertEquals(1f, morph(0.5f), 0f)
+        assertEquals(0.5f, morph(0.375f), 0.001f)
+        assertEquals(1f, morph(0.75f), 0f)
         assertEquals(1f, morph(1f), 0f)
+    }
+
+    @Test
+    fun abaEscolhidaSegueLugarEVelocidade() {
+        assertEquals(2, settleSlot(2.4f, 0f, 3))
+        assertEquals(3, settleSlot(2.6f, 0f, 3))
+        assertEquals(1, settleSlot(1.8f, -6f, 3))
+        assertEquals(2, settleSlot(1.2f, 100f, 3))
+        assertEquals(0, settleSlot(0.1f, -50f, 3))
+        assertEquals(3, settleSlot(3.2f, 50f, 3))
+    }
+
+    @Test
+    fun pontasResistemSemPararDeUmaVez() {
+        assertEquals(1.5f, resistEnds(1.5f, 3), 0f)
+        assertTrue(resistEnds(3.1f, 3) > 3f)
+        assertTrue(resistEnds(9f, 3) <= 3.2f)
+        assertTrue(resistEnds(-9f, 3) >= -0.2f)
+        assertEquals(0.5f, resistPull(0.5f), 0f)
+        assertTrue(resistPull(3f) <= 1.05f)
+        assertTrue(resistPull(-3f) >= -0.03f)
+    }
+
+    @Test
+    fun pecasDoPlayerSaemDoMiniEChegamNoLugar() {
+        val motion = PlayerMotion(false).apply {
+            mini = Rect(12f, 600f, 348f, 668f)
+            miniCover = Rect(20f, 608f, 72f, 660f)
+            miniTitle = Rect(84f, 612f, 200f, 634f)
+            miniArtist = Rect(84f, 634f, 180f, 654f)
+            cover = Rect(0f, 0f, 360f, 410f)
+            title = Rect(24f, 430f, 300f, 514f)
+            artist = Rect(24f, 518f, 200f, 542f)
+        }
+        assertEquals(Rect(20f, 8f, 72f, 60f), motion.coverAt(0f))
+        assertEquals(motion.cover, motion.coverAt(1f))
+        assertEquals(84f, motion.textLeft(0f), 0.01f)
+        assertEquals(34f, motion.titleBottom(0f), 0.01f)
+        assertEquals(54f, motion.artistBottom(0f), 0.01f)
+        assertEquals(24f, motion.textLeft(1f), 0.01f)
+        assertEquals(0f, motion.ride(1f), 0.01f)
+        assertEquals(542f, motion.artistBottom(1f), 0.01f)
     }
 
     @Test
