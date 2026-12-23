@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::bridge;
+use crate::components::header::{AccountButton, HeaderAccount};
 use crate::icons::{self, Icon};
 use crate::state::{Nav, Player, Tab};
 
@@ -11,7 +12,11 @@ fn window_cmd(cmd: &'static str) {
 }
 
 #[component]
-pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -> Element {
+pub fn TitleBar(
+    #[props(default)] is_login: bool,
+    maximized: ReadSignal<bool>,
+    #[props(default)] account: Option<HeaderAccount>,
+) -> Element {
     let mut nav = use_context::<Nav>();
     let mut player = use_context::<Player>();
     let search = nav.search.read().clone();
@@ -36,7 +41,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         }
                     },
                     div { class: "logo-badge",
-                        svg { xmlns: "http://www.w3.org/2000/svg", view_box: "0 0 64 64", width: "26", height: "26", "aria-hidden": "true", dangerous_inner_html: r##"<defs><linearGradient id="yi_tb_bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff3b5c"/><stop offset="55%" stop-color="#e60032"/><stop offset="100%" stop-color="#9e0022"/></linearGradient><radialGradient id="yi_tb_glow" cx="28%" cy="18%" r="70%"><stop offset="0%" stop-color="#ff8fa3" stop-opacity="0.38"/><stop offset="100%" stop-color="#ff0033" stop-opacity="0"/></radialGradient><mask id="yi_tb_cut"><rect width="64" height="64" fill="#fff"/><path d="M18.5 14.5L32.8 31.8V49" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M41.5 21.5L32.8 31.8" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round"/></mask></defs><rect width="64" height="64" rx="14" fill="url(#yi_tb_bg)"/><rect width="64" height="64" rx="14" fill="url(#yi_tb_glow)"/><path d="M20.5 16c0-2.3 2.5-3.7 4.4-2.5l24.5 15.8c1.8 1.2 1.8 3.8 0 5L24.9 50.1c-1.9 1.2-4.4-.2-4.4-2.5V16z" fill="#fff" mask="url(#yi_tb_cut)"/>"## }
+                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", stroke_width: 0.0 }
                     }
                     span { class: "logo-text", "YiMusic" }
                 }
@@ -48,7 +53,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         input {
                             r#type: "text",
                             "aria-label": "Pesquisar",
-                            placeholder: "Pesquisar músicas, artistas, álbuns e podcasts no YiMusic...",
+                            placeholder: "Buscar música, artista ou álbum",
                             value: "{search}",
                             oninput: move |e| {
                                 let v = e.value();
@@ -91,7 +96,9 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         Icon { svg: icons::SLIDERS_HORIZONTAL, size: 16 }
                     }
                 }
-                div { class: "window-controls-divider" }
+                if !is_login {
+                    AccountButton { account: account.unwrap_or_default() }
+                }
                 div { class: "window-controls",
                     button { class: "win-btn win-minimize", title: "Minimizar", "aria-label": "Minimizar", onclick: move |_| window_cmd("window_minimize"),
                         Icon { svg: icons::MINUS, size: 14 }

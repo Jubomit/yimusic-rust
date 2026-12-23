@@ -1,22 +1,14 @@
 :focus-visible {
-  outline: 2px solid var(--accent-red) !important;
+  outline: 2px solid var(--focus-ring, var(--text-primary)) !important;
   outline-offset: 2px;
 }
 
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent-red) !important;
+  outline: 2px solid var(--focus-ring, var(--text-primary)) !important;
   outline-offset: 1px;
   box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-.lyrics-line.past-line {
-  color: var(--ov-55);
-}
-
-.lyrics-line.upcoming-line {
-  color: var(--ov-70);
 }
 
 /* Região viva / rótulos que só o leitor de tela deve ouvir. */

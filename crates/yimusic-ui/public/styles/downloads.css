@@ -1,6 +1,6 @@
 
 .detail-cover-box.downloads-box {
-  background: linear-gradient(135deg, #059669 0%, #0f766e 52%, #1d4ed8 100%);
+  background: var(--tone-green);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -8,7 +8,7 @@
 }
 
 .lib-card.downloads-gradient {
-  background: linear-gradient(135deg, #047857 0%, #0f766e 58%, #1e40af 100%);
+  background: var(--tone-green);
   color: #ffffff;
 }
 
@@ -59,13 +59,12 @@
 }
 
 .downloads-auto-toggle.active {
-  background: rgba(16, 185, 129, 0.14);
-  border-color: rgba(16, 185, 129, 0.42);
+  background: var(--bg-surface-elevated);
+  border-color: currentColor;
   color: var(--success-text);
 }
 
 .hero-shuffle-btn.is-downloaded {
-  border-color: rgba(16, 185, 129, 0.4);
   color: var(--success-text);
 }
 
@@ -73,8 +72,7 @@
   margin-bottom: var(--space-6);
   padding: var(--space-4) var(--space-4_5);
   border-radius: var(--radius-md);
-  background: var(--ov-04);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-card-tint);
 }
 
 .downloads-queue-header {
@@ -177,7 +175,7 @@
 .downloads-progress-fill {
   height: 100%;
   border-radius: var(--radius-full);
-  background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
+  background: var(--accent-red);
   transition: width var(--duration-base) var(--ease-out);
 }
 

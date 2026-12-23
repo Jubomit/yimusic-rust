@@ -23,20 +23,19 @@
 }
 
 .btn--primary {
-  background: var(--accent-red);
-  color: var(--text-on-accent);
+  background: var(--c-white);
+  color: var(--c-black);
 }
 .btn--primary:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--accent-red-hover);
+  background: var(--play-hover);
 }
 
 .btn--secondary {
-  background: var(--bg-glass);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-surface-elevated);
+  border: 1px solid transparent;
 }
 .btn--secondary:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--ov-08);
-  border-color: var(--border-glass-hover);
+  background: var(--border-glass);
 }
 
 .btn--ghost {
@@ -63,13 +62,14 @@
 }
 
 .btn--lg {
-  padding: var(--space-3) var(--space-6);
-  font-size: var(--text-base);
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  font-size: var(--text-lg);
 }
 
 /* ---------- Botão de ícone ---------- */
 .icon-btn {
-  --icon-btn-size: var(--space-8);
+  --icon-btn-size: var(--space-9);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -89,13 +89,14 @@
   color: var(--text-primary);
 }
 
-.icon-btn--sm { --icon-btn-size: var(--space-7); }
-.icon-btn--md { --icon-btn-size: var(--space-8); }
-.icon-btn--lg { --icon-btn-size: var(--space-10); }
+.icon-btn--sm { --icon-btn-size: var(--space-8); }
+.icon-btn--md { --icon-btn-size: var(--space-9); }
+.icon-btn--lg { --icon-btn-size: 44px; }
 
 .icon-btn--active,
 .icon-btn--active:hover {
   color: var(--accent-red);
+  background: var(--ov-08);
 }
 
 /* Fechar de modal: começa mais apagado. */
@@ -136,23 +137,22 @@
   align-items: center;
   justify-content: center;
   background: var(--scrim);
-  /* Sem -webkit-backdrop-filter: com var() o minificador do dx deixa só a versão
-     prefixada, que o WebView2 (Chromium) ignora. */
-  backdrop-filter: blur(var(--blur-modal));
-  animation: fadeIn var(--duration-base) var(--ease-out);
+  transition: opacity var(--duration-base) var(--ease-out);
 }
 
 .modal-card {
   background: var(--bg-modal);
-  border: 1px solid var(--border-glass);
+  color: var(--text-primary);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-4);
-  animation: modalEnter var(--duration-fast) var(--ease-out);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .modal-backdrop,
-  .modal-card {
-    animation: none;
-  }
+@starting-style {
+  .modal-backdrop { opacity: 0; }
+  .modal-card { transform: scale(0.97); }
 }
+
+.leaving .modal-backdrop { opacity: 0; }
+.leaving .modal-card { transform: scale(0.98); }
+

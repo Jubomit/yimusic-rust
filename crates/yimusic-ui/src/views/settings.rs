@@ -394,10 +394,9 @@ pub fn SettingsView() -> Element {
     });
     let quota = *dl.quota_gb.read();
     rsx! {
-        div { class: "settings-view animate-fade-in",
+        div { class: "settings-view",
             div { class: "section-header",
                 div {
-                    span { class: "section-subtitle", "PREFERÊNCIAS DO APP" }
                     h1 { class: "section-title", "Configurações" }
                 }
             }

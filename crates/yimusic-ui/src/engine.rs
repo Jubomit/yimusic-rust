@@ -822,6 +822,7 @@ impl Player {
         if track.id.is_empty() {
             return;
         }
+        self.direction.set(1);
         if track.id == self.current.peek().id {
             self.refs().last_cmd = now();
             if self.is_restored_current() {
@@ -946,6 +947,7 @@ impl Player {
             self.restart_current();
             return;
         }
+        self.direction.set(1);
         self.playing.set(true);
         self.go_to(next);
     }
@@ -979,6 +981,7 @@ impl Player {
             self.restart_current();
             return;
         }
+        self.direction.set(-1);
         self.playing.set(true);
         self.go_to(prev);
     }

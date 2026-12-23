@@ -74,15 +74,14 @@ pub fn Sidebar() -> Element {
                 NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
                 NavItem { tab: Tab::Explore, label: "Explorar", title: "Explorar", svg: icons::COMPASS }
                 NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
-                NavItem { tab: Tab::Liked, label: "Músicas Curtidas", title: "Músicas Curtidas", svg: icons::HEART,
+                NavItem { tab: Tab::Liked, label: "Curtidas", title: "Músicas Curtidas", svg: icons::HEART,
                     span { class: "nav-badge", "{likes_badge}" }
                 }
                 NavItem { tab: Tab::History, label: "Histórico", title: "Histórico", svg: icons::HISTORY }
                 NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
                 NavItem { tab: Tab::Settings, label: "Configurações", title: "Configurações", svg: icons::SETTINGS }
             }
-            div { class: "sidebar-divider" }
-            div { class: "sidebar-section-header", span { "SUAS PLAYLISTS" } }
+            div { class: "sidebar-section-header", span { "Playlists" } }
             div { class: "playlists-list custom-scrollbar",
                 if q.data.is_some() && playlists.is_empty() {
                     p { class: "sidebar-empty-hint", "Nenhuma playlist ainda" }

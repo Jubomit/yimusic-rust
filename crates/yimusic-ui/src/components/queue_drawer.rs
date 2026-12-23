@@ -285,9 +285,9 @@ pub fn QueueDrawer() -> Element {
     let playing = *player.playing.read();
     let count = format!("{n} {}", if n == 1 { "faixa" } else { "faixas" });
     let up_label = if upcoming.is_empty() {
-        "A SEGUIR".to_owned()
+        "A seguir".to_owned()
     } else {
-        format!("A SEGUIR ({})", upcoming.len())
+        format!("A seguir ({})", upcoming.len())
     };
     let cur_t = current.clone();
     let mut close = move || player.show_queue.set(false);
@@ -353,7 +353,7 @@ pub fn QueueDrawer() -> Element {
                     SaveQueueForm { ids: ids.clone(), on_close: move |_| save_open.set(false) }
                 }
                 div { class: "queue-now-playing-section",
-                    span { class: "queue-section-label", "TOCANDO AGORA" }
+                    span { class: "queue-section-label", "Tocando agora" }
                     div { class: "queue-item current", oncontextmenu: move |e| menu.open_at(&cur_t, &e, None),
                         div { class: "queue-item-thumb",
                             CoverImage { src: current.cover.clone(), alt: current.title.clone() }
@@ -385,7 +385,7 @@ pub fn QueueDrawer() -> Element {
                     div { class: "queue-list custom-scrollbar",
                         if show_previous() && !previous.is_empty() {
                             div { class: "queue-previous-group",
-                                span { class: "queue-sub-label", "JÁ TOCADAS NESTA FILA" }
+                                span { class: "queue-sub-label", "Já tocadas nesta fila" }
                                 for i in previous.iter().copied() {
                                     QueueRow { key: "{queue[i].id}-{i}", idx: i, min_idx: 0, max_idx: index.saturating_sub(1), queue: queue.clone(), drag: drag.clone() }
                                 }

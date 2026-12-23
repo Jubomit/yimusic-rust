@@ -91,8 +91,8 @@ pub fn window_maximize(window: WebviewWindow) -> CmdResult<()> {
     }
 }
 
-const MINI_W: u32 = 368;
-const MINI_H: u32 = 166;
+const MINI_W: u32 = 420;
+const MINI_H: u32 = 176;
 const NORMAL_MIN: (f64, f64) = (1024.0, 680.0);
 
 #[derive(Default)]

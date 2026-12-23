@@ -38,30 +38,21 @@ pub fn LyricsModal() -> Element {
     let font = *player.lyrics_font.read();
 
     // Fica no backdrop: o fundo e as linhas (brilho da ativa, ponto "cantando") herdam.
-    // Sem cor da faixa, o CSS usa o fallback de `--ambient-color`.
-    let ambient = if track.color.is_empty() {
-        String::new()
-    } else {
-        format!(" --ambient-color: {};", track.color)
-    };
     let (id1, id2, id3) = (track.id.clone(), track.id.clone(), track.id.clone());
     let mut exporting = use_signal(|| false);
     let toasts = use_context::<crate::toast::Toasts>();
     let export_track = track.clone();
     let body_lines = lines.clone();
     let body_track = track.id.clone();
-    let bg_image = crate::components::shared::css_image_url(&track.cover);
     rsx! {
         div {
             id: DIALOG_ID,
             role: "dialog",
             "aria-modal": "true",
             "aria-label": "Letras",
-            class: "lyrics-modal-backdrop animate-fade-in",
-            style: "--lyrics-font-size: {font}px;{ambient}",
+            class: "lyrics-modal-backdrop",
+            style: "--lyrics-font-size: {font}px;",
             onmounted: move |_| a11y.set(Some(ModalA11y::open(DIALOG_ID, move || player.show_lyrics.set(false)))),
-            div { class: "lyrics-ambient-bg", style: "background-image: {bg_image};" }
-            div { class: "lyrics-ambient-overlay" }
             header { class: "lyrics-header",
                 div { class: "lyrics-track-info",
                     CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: "lyrics-thumb" }
@@ -106,10 +97,6 @@ pub fn LyricsModal() -> Element {
                             }
                             button { r#type: "button", title: "Letra adiantada (+0,25 s)", "aria-label": "Adiantar a letra em 0,25 segundos", onclick: move |_| player.change_lyric_offset(&id3, offset + OFFSET_STEP), "+" }
                         }
-                    }
-                    div { class: "karaoke-badge",
-                        Icon { svg: icons::SPARKLES, size: 14, class: "sparkle-icon" }
-                        span { if synced { "SINCRONIZAÇÃO EM TEMPO REAL" } else { "LETRA" } }
                     }
                     if !track.id.is_empty() && !lines.is_empty() {
                         button {
@@ -198,7 +185,6 @@ fn LyricsLines(lines: Rc<Vec<LyricLine>>, synced: bool, offset: f64, track_id: S
         }
     });
     let active = active();
-    let playing = *player.playing.read();
 
     use_effect(use_reactive!(|track_id| {
         let _ = track_id;
@@ -232,13 +218,6 @@ fn LyricsLines(lines: Rc<Vec<LyricLine>>, synced: bool, offset: f64, track_id: S
                             }
                         },
                         span { class: "line-text", "{line.text}" }
-                        if is_active && playing {
-                            span { class: "singing-indicator",
-                                span { class: "singing-dot dot-1" }
-                                span { class: "singing-dot dot-2" }
-                                span { class: "singing-dot dot-3" }
-                            }
-                        }
                     }
                 }
             }

@@ -6,11 +6,11 @@ use serde_json::json;
 use yimusic_types::{HomeData, SearchResult, Section, Track};
 
 use crate::cache::use_ytm;
-use crate::components::shared::{
-    play_all, AsyncState, CoverImage, EmptyState, PlaylistCardView, TrackCard,
-};
+use crate::components::motion::{CoverSwap, Disc};
+use crate::components::shared::{play_all, AsyncState, EmptyState, PlaylistCardView, TrackCard};
+use crate::components::trackmenu::TrackMenuCtx;
 use crate::icons::{self, Icon};
-use crate::state::{Nav, Player};
+use crate::state::{format_time, Nav, Player};
 use crate::tracklist::normalize;
 use crate::userdata::UserData;
 
@@ -115,10 +115,124 @@ fn mood_query(mood: &str) -> Option<&'static str> {
 }
 
 #[component]
+fn HomeHero(all: Rc<Vec<Track>>) -> Element {
+    let mut player = use_context::<Player>();
+    let data = use_context::<UserData>();
+    let menu = use_context::<TrackMenuCtx>();
+    let paused_at = use_memo(move || {
+        if *player.playing.read() {
+            0
+        } else {
+            *player.current_time.read() as u32
+        }
+    });
+    let current = player.current.read().clone();
+    let resuming = !current.id.is_empty();
+    let Some(track) = resuming.then_some(current).or_else(|| all.first().cloned()) else {
+        return rsx! { h1 { class: "hero-title", "Início" } };
+    };
+    let playing = resuming && *player.playing.read();
+    let spin = *player.cover_spin.read();
+    let first = use_hook(|| track.id.clone());
+    let title_class = if first == track.id {
+        "hero-title"
+    } else {
+        "hero-title swap-text"
+    };
+    let liked = data.is_liked(&track.id);
+    let heart_fill = if liked { "currentColor" } else { "none" };
+    let (lead, action) = match (resuming, playing, paused_at()) {
+        (true, true, _) => ("Tocando agora".to_owned(), "Pausar"),
+        (true, false, at) if at > 0 => (
+            format!("Continue de onde parou, em {}", format_time(f64::from(at))),
+            "Continuar",
+        ),
+        (true, false, _) => ("Pronta para tocar".to_owned(), "Tocar"),
+        _ => ("Comece por aqui".to_owned(), "Tocar"),
+    };
+    let credit = if track.album.is_empty() {
+        track.artist.clone()
+    } else {
+        format!("{}, do álbum {}", track.artist, track.album)
+    };
+    let color = if track.color.is_empty() {
+        String::new()
+    } else {
+        format!("--track-color: {};", track.color)
+    };
+    let (play, like, more, list, shuffled) = (
+        track.clone(),
+        track.clone(),
+        track.clone(),
+        all.clone(),
+        all.clone(),
+    );
+    let mut start = move || {
+        if resuming {
+            player.toggle_play();
+        } else {
+            player.play_track(&play, &list);
+        }
+    };
+
+    rsx! {
+        section { class: "home-hero", style: "{color}",
+            button {
+                r#type: "button",
+                class: "sleeve",
+                "aria-label": "Abrir Tocando agora",
+                disabled: !resuming,
+                onclick: move |_| player.show_now_playing.set(true),
+                Disc { spinning: spin, playing }
+                CoverSwap { id: track.id.clone(), src: track.cover.clone(), alt: track.title.clone(), class: "sleeve-cover" }
+            }
+            div { class: "home-hero-text",
+                p { class: "home-hero-lead", "{lead}" }
+                for id in [track.id.clone()] {
+                    h1 { key: "{id}", class: title_class, title: "{track.title}", "{track.title}" }
+                }
+                p { class: "home-hero-credit", "{credit}" }
+                div { class: "hero-actions",
+                    button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| start(),
+                        Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 20, fill: "currentColor" }
+                        span { "{action}" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "btn btn--secondary btn--lg hero-shuffle-btn",
+                        title: "Toca em ordem aleatória as músicas desta tela",
+                        disabled: all.is_empty(),
+                        onclick: move |_| play_all(player, data, &shuffled, true),
+                        Icon { svg: icons::SHUFFLE, size: 18 }
+                        span { "Aleatório" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: if liked { "icon-btn hero-icon-btn liked" } else { "icon-btn hero-icon-btn" },
+                        title: if liked { "Remover dos favoritos" } else { "Favoritar" },
+                        "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
+                        "aria-pressed": "{liked}",
+                        onclick: move |_| data.toggle_like(&like),
+                        Icon { svg: icons::HEART, size: 20, fill: heart_fill }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "icon-btn hero-icon-btn",
+                        title: "Mais ações",
+                        "aria-label": "Mais ações: {track.title}",
+                        "aria-haspopup": "menu",
+                        onclick: move |e| menu.open_at(&more, &e, None),
+                        Icon { svg: icons::ELLIPSIS, size: 20 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn HomeView() -> Element {
     let nav = use_context::<Nav>();
-    let player = use_context::<Player>();
-    let data = use_context::<UserData>();
     let mood = nav.mood.read().clone();
     let mood_q = mood_query(&mood);
     let feed = use_ytm::<HomeData>(
@@ -160,40 +274,11 @@ pub fn HomeView() -> Element {
     let all = Rc::new(dedupe_tracks(
         sections.iter().flat_map(|s| s.tracks.iter().cloned()),
     ));
-    let hero: Vec<Track> = all.iter().take(3).cloned().collect();
-    let (a1, a2) = (all.clone(), all.clone());
-    let empty = all.is_empty();
     let show_empty = !loading && error.is_none() && sections.is_empty();
 
     rsx! {
-        div { class: "home-view animate-fade-in",
-            section { class: "hero-banner glass-panel",
-                div { class: "hero-content",
-                    div { class: "hero-pill",
-                        Icon { svg: icons::SPARKLES, size: 14 }
-                        span { "YOUTUBE MUSIC" }
-                    }
-                    h1 { class: "hero-title", "Seu Início" }
-                    p { class: "hero-desc", "Recomendações reais da sua conta do YouTube Music, direto no desktop." }
-                    div { class: "hero-actions",
-                        button { class: "btn btn--primary btn--lg hero-play-btn", disabled: empty, onclick: move |_| play_all(player, data, &a1, false),
-                            Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
-                            span { "Tocar Tudo" }
-                        }
-                        button { class: "btn btn--secondary btn--lg hero-shuffle-btn", disabled: empty, onclick: move |_| play_all(player, data, &a2, true),
-                            Icon { svg: icons::SHUFFLE, size: 18 }
-                            span { "Aleatório" }
-                        }
-                    }
-                }
-                div { class: "hero-artwork-preview",
-                    for (i, t) in hero.into_iter().enumerate() {
-                        div { key: "{t.id}", class: "hero-art-card art-{i + 1}",
-                            CoverImage { src: t.cover.clone(), alt: t.title.clone(), class: "hero-art-img" }
-                        }
-                    }
-                }
-            }
+        div { class: "home-view",
+            HomeHero { all: all.clone() }
             AsyncState { loading, error, on_retry: move |_| reload.run() }
             if show_empty {
                 EmptyState {
@@ -205,6 +290,7 @@ pub fn HomeView() -> Element {
             for (i, section) in sections.into_iter().enumerate() {
                 {
                     let limit = if mood_q.is_some() { 0 } else { collapsed_limit(&section.title) };
+                    let as_covers = limit == LISTEN_AGAIN_COLLAPSED;
                     let can_collapse = limit > 0 && section.tracks.len() > limit;
                     let open = expanded.read().get(&section.title).copied().unwrap_or(false);
                     let shown: Vec<Track> = if can_collapse && !open {
@@ -222,17 +308,17 @@ pub fn HomeView() -> Element {
                                 if can_collapse {
                                     button {
                                         r#type: "button",
-                                        class: "btn btn--secondary section-more-btn",
+                                        class: "btn section-more-btn",
                                         "aria-expanded": "{open}",
                                         onclick: move |_| {
                                             expanded.write().insert(title.clone(), !open);
                                         },
-                                        if open { "Ver menos" } else { "Ver mais ({more})" }
+                                        if open { "Ver menos" } else { "Ver mais {more}" }
                                     }
                                 }
                             }
                             if !shown.is_empty() {
-                                div { class: "quick-picks-grid",
+                                div { class: if as_covers { "quick-picks-grid as-covers" } else { "quick-picks-grid" },
                                     for t in shown {
                                         TrackCard { key: "{t.id}", track: t.clone(), queue: queue.clone() }
                                     }
