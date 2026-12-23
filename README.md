@@ -163,7 +163,7 @@ Abra uma [issue](https://github.com/Jubomit/yimusic-rust/issues). Nunca inclua s
 <p align="center">
   <sub>
     Todos os direitos reservados ao autor. O código não tem licença de uso aberta.<br>
-    As fontes Outfit, Plus Jakarta Sans e Host Grotesk usam a SIL Open Font License 1.1, incluída em cada app.<br>
+    As fontes Mona Sans, Outfit, Plus Jakarta Sans e Host Grotesk usam a SIL Open Font License 1.1, incluída em cada app.<br>
     Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
   </sub>
 </p>
