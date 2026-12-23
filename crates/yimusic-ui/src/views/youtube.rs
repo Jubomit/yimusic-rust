@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use crate::components::shared::{open_external, EmptyState, TracksHeader, VirtualTrackList};
+use crate::components::shared::{open_external, EmptyState, VirtualTrackList};
 use crate::icons::{self, Icon};
 use crate::state::Player;
 use crate::toast::{Kind, Toasts};
@@ -67,7 +67,6 @@ pub fn YouTubeView() -> Element {
                     }
                 } else {
                     div { class: "top-tracks-table",
-                        TracksHeader {}
                         VirtualTrackList { tracks: list.clone(), queue: list.clone() }
                     }
                 }

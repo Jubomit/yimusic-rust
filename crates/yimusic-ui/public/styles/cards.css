@@ -5,25 +5,26 @@
 }
 
 .content-section {
-  margin-top: var(--space-8);
+  margin-top: var(--space-11);
 }
 
 .section-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-4_5);
 }
 
 .section-title {
   font-family: var(--font-heading);
   font-stretch: var(--stretch-heading);
   font-size: var(--text-4xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.01em;
+  font-weight: var(--weight-title);
 }
 
-.section-more-btn {
+.btn.section-more-btn {
+  min-height: 0;
+  font-weight: var(--weight-regular);
   padding: var(--space-1_5) 0;
   background: none;
   color: var(--text-secondary);
@@ -38,25 +39,27 @@
 .home-hero {
   display: flex;
   align-items: center;
-  gap: clamp(var(--space-7), 4vw, var(--space-14));
+  gap: var(--space-8) var(--space-12);
+  flex-wrap: wrap;
 }
 
 .home-hero .sleeve {
   flex: none;
-  width: clamp(330px, 31vw, 480px);
+  width: clamp(300px, 34vw, 470px);
   padding: 0;
   border: 0;
   background: none;
   cursor: pointer;
+  max-width: 100%;
 }
 
 .home-hero-text {
-  flex: 1;
+  flex: 1 1 230px;
   min-width: 0;
 }
 
 .home-hero-lead {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-3_5);
   font-size: var(--text-lg);
   color: var(--text-secondary);
 }
@@ -73,7 +76,10 @@
   color: var(--text-primary);
 }
 
-.hero-icon-btn.liked { color: var(--accent-red); }
+.hero-icon-btn.liked { color: var(--text-primary); }
+.home-hero .hero-icon-btn { --icon-btn-size: 52px; }
+.home-hero .hero-title { font-size: var(--text-song); line-height: 1; padding-bottom: 0.06em; margin-bottom: -0.06em; }
+.home-hero .hero-play-btn { min-height: 52px; }
 .hero-icon-btn:hover:where(:not(:disabled)) { background: var(--border-glass); }
 
 .hero-title {
@@ -97,7 +103,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin-top: var(--space-5);
+  margin-top: var(--space-7);
 }
 
 .hero-shuffle-btn {
@@ -226,7 +232,7 @@
 }
 
 .quick-picks-grid.as-covers {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
   gap: var(--space-6);
 }
 
@@ -250,7 +256,7 @@
 
 .as-covers .qp-play-badge svg { width: 40px; height: 40px; }
 .as-covers .qp-fav-btn { display: none; }
-.as-covers .qp-details { min-width: 0; }
+.as-covers .qp-details { display: grid; gap: var(--space-1); min-width: 0; }
 
 @media (min-width: 1200px) {
   .quick-picks-grid.as-covers { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -284,7 +290,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
-  gap: var(--space-0_5);
+  gap: 0;
   background: var(--bg-card);
 }
 

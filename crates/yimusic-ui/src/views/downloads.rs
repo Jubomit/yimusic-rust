@@ -3,7 +3,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use crate::components::shared::{
-    play_all, AsyncState, CoverImage, EmptyState, TrackToolbar, TracksHeader, VirtualTrackList,
+    play_all, AsyncState, CoverImage, EmptyState, TrackToolbar, VirtualTrackList,
 };
 use crate::downloads::{format_bytes, should_show_empty, Downloads, QueueItem};
 use crate::icons::{self, Icon};
@@ -226,7 +226,6 @@ pub fn DownloadsView() -> Element {
                         }
                     } else {
                         div { class: "top-tracks-table",
-                            TracksHeader {}
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }

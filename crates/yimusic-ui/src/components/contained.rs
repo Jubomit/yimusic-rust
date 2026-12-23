@@ -25,7 +25,8 @@ struct Purge {
     browser_profiles: bool,
 }
 
-const LIBRARY_KEYS: [&str; 7] = [
+const LIBRARY_KEYS: [&str; 8] = [
+    store_keys::LOCAL_PLAYLISTS,
     store_keys::YOUTUBE_LINKS,
     store_keys::HISTORY,
     store_keys::LIKED,
@@ -187,6 +188,7 @@ pub fn StoredView() -> Element {
     let toasts = use_context::<Toasts>();
     let data = use_context::<crate::userdata::UserData>();
     let player = use_context::<crate::state::Player>();
+    let playlists = use_context::<crate::playlists::Playlists>();
     let mut vault = use_signal(|| false);
     let mut library = use_signal(|| false);
     let mut downloads = use_signal(|| (0usize, 0u64));
@@ -216,6 +218,8 @@ pub fn StoredView() -> Element {
                 data.reset();
                 let mut links = player.links.list;
                 links.set(Vec::new());
+                let mut lists = playlists.list;
+                lists.set(Vec::new());
             }
             refresh().await;
             match result {
@@ -232,7 +236,7 @@ pub fn StoredView() -> Element {
         div { class: "stored-view", id: "stored-view",
             div { class: "section-header",
                 div {
-                    h1 { class: "section-title", "Dados antigos" }
+                    h1 { class: "section-title", "Dados guardados" }
                     p { class: "youtube-lead",
                         "O app não entra mais na sua conta Google nem baixa músicas do YouTube. O que versões anteriores guardaram fica aqui até você apagar."
                     }

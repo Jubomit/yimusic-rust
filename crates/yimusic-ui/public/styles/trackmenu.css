@@ -1,7 +1,7 @@
 .track-menu {
   position: fixed;
   z-index: var(--z-menu);
-  min-width: 248px;
+  min-width: 280px;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
   padding: var(--space-2);
@@ -16,15 +16,15 @@
   align-items: center;
   gap: var(--space-3_5);
   width: 100%;
-  min-height: 40px;
-  padding: 0 var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-3_5);
   border: none;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--text-lg);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
   text-align: left;
   cursor: pointer;
   transition: var(--transition-ui);
@@ -32,7 +32,7 @@
 
 .track-menu button svg {
   flex-shrink: 0;
-  color: var(--text-muted);
+  color: var(--text-primary);
 }
 
 .track-menu button:hover,
@@ -55,21 +55,19 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: var(--space-3_5);
 }
 
 .track-more-btn {
-  color: var(--text-muted);
-  opacity: 0;
+  color: var(--text-primary);
 }
 
-.top-track-row:hover .track-more-btn,
+.quick-pick-item .track-more-btn { opacity: 0; }
 .quick-pick-item:hover .track-more-btn,
-.track-more-btn:focus-visible {
-  opacity: 1;
-}
+.quick-pick-item .track-more-btn:focus-visible { opacity: 1; }
 
 @media (hover: none) {
-  .track-more-btn { opacity: 1; }
+  .quick-pick-item .track-more-btn { opacity: 1; }
 }
 
 @starting-style {
@@ -83,3 +81,9 @@
 }
 
 html[data-kbd-instant] .track-menu { transition: none; }
+
+.track-row-actions .icon-btn { --icon-btn-size: 44px; }
+
+.more-menu { position: relative; }
+.track-menu.more-list { position: absolute; top: calc(100% + 8px); left: 0; z-index: var(--z-dropdown); transform-origin: top left; }
+.track-menu button:disabled { opacity: 0.5; cursor: default; }

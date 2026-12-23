@@ -9,7 +9,7 @@ use crate::bridge;
 use crate::cache::{self, use_ytm};
 use crate::components::shared::{
     play_all, use_hero_accent, ArtistLink, AsyncState, CoverImage, EmptyState, MosaicCover, RowCtx,
-    TrackToolbar, TracksHeader, VirtualTrackList,
+    TrackToolbar, VirtualTrackList,
 };
 use crate::icons::{self, Icon};
 use crate::playlist_io;
@@ -613,7 +613,6 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                 }
                 if !visible.is_empty() {
                     div { class: "top-tracks-table",
-                        TracksHeader {}
                         VirtualTrackList { tracks: visible.clone(), queue: visible.clone(), row_ctx }
                     }
                 }

@@ -231,10 +231,10 @@ fn ToastCard(
     leaving: bool,
 ) -> Element {
     let toasts = use_context::<Toasts>();
-    let (class, svg) = match kind {
-        Kind::Success => ("app-toast app-toast-success", icons::CHECK_CIRCLE2),
-        Kind::Error => ("app-toast app-toast-error", icons::ALERT_CIRCLE),
-        Kind::Info => ("app-toast app-toast-info", icons::INFO),
+    let class = match kind {
+        Kind::Success => "app-toast app-toast-success",
+        Kind::Error => "app-toast app-toast-error",
+        Kind::Info => "app-toast app-toast-info",
     };
     rsx! {
         div {
@@ -261,7 +261,6 @@ fn ToastCard(
                     toasts.arm(id, ms);
                 }
             },
-            Icon { svg, size: 16 }
             span { "{message}" }
             if let Some(label) = action {
                 button {
@@ -281,8 +280,10 @@ fn ToastCard(
                     "{label}"
                 }
             }
+            if kind == Kind::Error {
             button { class: "app-toast-close", "aria-label": "Fechar", onclick: move |_| toasts.dismiss(id),
                 Icon { svg: icons::X, size: 14 }
+            }
             }
         }
     }

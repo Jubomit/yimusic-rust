@@ -12,6 +12,7 @@ mod settings;
 mod youtube;
 
 use dioxus::prelude::*;
+use yimusic_types::containment;
 
 use crate::state::{Nav, Tab};
 
@@ -21,9 +22,11 @@ pub use library::is_system_playlist;
 pub fn ActiveView(tab: Tab) -> Element {
     let nav = use_context::<Nav>();
     match tab {
+        Tab::Home if containment::LOCAL_ONLY => rsx! { home::LocalHome {} },
         Tab::Home => rsx! { home::HomeView {} },
         Tab::Explore => rsx! { explore::ExploreView {} },
         Tab::Local => rsx! { local::LocalView {} },
+        Tab::LocalPlaylist => rsx! { local::PlaylistView {} },
         Tab::YouTube => rsx! { youtube::YouTubeView {} },
         Tab::Stored => rsx! { crate::components::contained::StoredView {} },
         Tab::Search => rsx! { search::SearchView {} },

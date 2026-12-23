@@ -3,14 +3,15 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::{HomeData, SearchResult, Section, Track};
+use yimusic_types::{containment, HomeData, SearchResult, Section, Track};
 
 use crate::cache::use_ytm;
 use crate::components::motion::{CoverSwap, Disc};
 use crate::components::shared::{play_all, AsyncState, EmptyState, PlaylistCardView, TrackCard};
 use crate::components::trackmenu::TrackMenuCtx;
 use crate::icons::{self, Icon};
-use crate::state::{format_time, Nav, Player};
+use crate::local::Local;
+use crate::state::{format_time, Nav, Player, Tab};
 use crate::tracklist::normalize;
 use crate::userdata::UserData;
 
@@ -133,6 +134,7 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
     };
     let playing = resuming && *player.playing.read();
     let spin = *player.cover_spin.read();
+    let video = *player.video_open.read();
     let first = use_hook(|| track.id.clone());
     let title_class = if first == track.id {
         "hero-title"
@@ -155,10 +157,10 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
     } else {
         format!("{}, do álbum {}", track.artist, track.album)
     };
-    let color = if track.color.is_empty() {
+    let color = if track.secondary_color.is_empty() {
         String::new()
     } else {
-        format!("--track-color: {};", track.color)
+        format!("--track-color: {};", track.secondary_color)
     };
     let (play, like, more, list, shuffled) = (
         track.clone(),
@@ -181,7 +183,7 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                 r#type: "button",
                 class: "sleeve",
                 "aria-label": "Abrir Tocando agora",
-                disabled: !resuming,
+                disabled: !resuming || video,
                 onclick: move |_| player.show_now_playing.set(true),
                 Disc { spinning: spin, playing }
                 CoverSwap { id: track.id.clone(), src: track.cover.clone(), alt: track.title.clone(), class: "sleeve-cover" }
@@ -194,9 +196,10 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                 p { class: "home-hero-credit", "{credit}" }
                 div { class: "hero-actions",
                     button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| start(),
-                        Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 20, fill: "currentColor" }
+                        Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 20, fill: "currentColor", stroke_width: if playing { 3.0 } else { 0.0 } }
                         span { "{action}" }
                     }
+                    if !containment::LOCAL_ONLY {
                     button {
                         r#type: "button",
                         class: "btn btn--secondary btn--lg hero-shuffle-btn",
@@ -206,6 +209,7 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                         Icon { svg: icons::SHUFFLE, size: 18 }
                         span { "Aleatório" }
                     }
+                    }
                     button {
                         r#type: "button",
                         class: if liked { "icon-btn hero-icon-btn liked" } else { "icon-btn hero-icon-btn" },
@@ -213,7 +217,7 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                         "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Favoritar {track.title}" },
                         "aria-pressed": "{liked}",
                         onclick: move |_| data.toggle_like(&like),
-                        Icon { svg: icons::HEART, size: 20, fill: heart_fill }
+                        Icon { svg: icons::HEART, size: 22, fill: heart_fill }
                     }
                     button {
                         r#type: "button",
@@ -222,7 +226,81 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                         "aria-label": "Mais ações: {track.title}",
                         "aria-haspopup": "menu",
                         onclick: move |e| menu.open_at(&more, &e, None),
-                        Icon { svg: icons::ELLIPSIS, size: 20 }
+                        Icon { svg: icons::ELLIPSIS, size: 22 }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn listen_again(history: &[Track], library: &[Track], current: &str) -> Vec<Track> {
+    dedupe_tracks(history.iter().chain(library).cloned())
+        .into_iter()
+        .filter(|t| t.id != current)
+        .take(LISTEN_AGAIN_COLLAPSED)
+        .collect()
+}
+
+#[component]
+pub fn LocalHome() -> Element {
+    let mut nav = use_context::<Nav>();
+    let player = use_context::<Player>();
+    let data = use_context::<UserData>();
+    let local = use_context::<Local>();
+    let library = local.tracks.read().clone();
+    let current = player.current.read().id.clone();
+    let history: Vec<Track> = data
+        .history
+        .read()
+        .iter()
+        .map(|h| h.track.clone())
+        .collect();
+    let heard = history.iter().any(|t| t.id != current);
+    let again = Rc::new(listen_again(&history, &library, &current));
+    if library.is_empty() && history.is_empty() && current.is_empty() {
+        if *local.loading.read() {
+            return rsx! { div { "aria-busy": "true" } };
+        }
+        return rsx! {
+            div { class: "home-view",
+                h1 { class: "hero-title", "Suas músicas começam aqui" }
+                p { class: "home-hero-credit", "Escolha a pasta onde elas estão. Os arquivos ficam no lugar." }
+                div { class: "hero-actions",
+                    button {
+                        r#type: "button",
+                        class: "btn btn--primary btn--lg hero-play-btn",
+                        id: "btn-first-folder",
+                        disabled: *local.busy.read(),
+                        onclick: move |_| {
+                            nav.tab.set(Tab::Local);
+                            local.add(true);
+                        },
+                        Icon { svg: icons::PLUS, size: 20 }
+                        span { "Adicionar pasta" }
+                    }
+                }
+            }
+        };
+    }
+    rsx! {
+        div { class: "home-view",
+            HomeHero { all: library.clone() }
+            if !again.is_empty() {
+                section { class: "content-section",
+                    div { class: "section-header",
+                        h2 { class: "section-title", if heard { "Ouvir de novo" } else { "Da sua biblioteca" } }
+                        button {
+                            r#type: "button",
+                            class: "btn section-more-btn",
+                            onclick: move |_| nav.tab.set(if heard { Tab::History } else { Tab::Local }),
+                            "Ver tudo"
+                        }
+                    }
+                    div { class: "quick-picks-grid as-covers",
+                        for t in again.iter().cloned() {
+                            TrackCard { key: "{t.id}", track: t, queue: again.clone() }
+                        }
                     }
                 }
             }
@@ -362,6 +440,17 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn listen_again_skips_current_and_fills_from_library() {
+        let t = |id: &str| Track {
+            id: id.into(),
+            ..Track::default()
+        };
+        let out = listen_again(&[t("a"), t("b"), t("a")], &[t("b"), t("c")], "a");
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["b", "c"]);
     }
 
     #[test]

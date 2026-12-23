@@ -97,6 +97,16 @@ export async function launch(exe, { env = {}, seed } = {}) {
     await app.js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   };
   app.nav = (title) => app.click(`.nav-item[title="${title}"]`);
+  app.more = async (item) => {
+    await app.click(".player-track-info");
+    await app.click('.np-top [aria-label="Mais ações"]');
+    await app.click(item);
+  };
+  app.type = async (selector, text) => {
+    await app.click(selector);
+    await app.js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    await app.send("Input.insertText", { text });
+  };
   app.invoke = (cmd, args = {}) =>
     app.js(`window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ code: e?.code ?? String(e) }))`);
   app.shot = async (file) => {

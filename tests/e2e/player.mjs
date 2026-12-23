@@ -29,7 +29,9 @@ const seekTo = (ratio) =>
 
 try {
   const { check } = app;
-  check("abre direto em Suas músicas", await app.until(`!!document.querySelector(".local-view")`));
+  check("abre no Início e convida a adicionar músicas", await app.until(`!!document.querySelector("#btn-first-folder")`));
+  await app.nav("Biblioteca");
+  await app.until(`!!document.querySelector(".local-view")`);
   await shot("01-biblioteca-vazia");
   await app.click("#btn-add-folder");
   check("importa seis músicas", await app.until(`document.querySelectorAll(".top-track-row").length === 6`), await app.js(`document.querySelectorAll(".top-track-row").length`));
@@ -75,7 +77,7 @@ try {
   await shot("04-equalizador");
   await app.click(".eq-done-btn");
   await app.until(`!document.querySelector(".eq-modal-card")`);
-  await app.click('[aria-label="Visualizador de áudio"]');
+  await app.more("#menu-visualizer");
   check(
     "espectro se mexe",
     await app.until(`(() => { const c = document.querySelector("#visualizer-canvas"); if (!c?.width) return false; const d = c.getContext("2d").getImageData(0, 0, c.width, Math.floor(c.height * 0.6)).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n > 500; })()`),
@@ -83,13 +85,13 @@ try {
   await shot("05-espectro");
   await app.click('[aria-label="Fechar visualizador"]');
 
-  await app.nav("Configurações");
+  await app.nav("Ajustes");
   check("configurações do motor", await app.until(`!!document.querySelector("#crossfade") && document.querySelectorAll("#audio-device option").length >= 1`));
   await app.js(`(() => { const e = document.querySelector("#crossfade"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, "3"); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   check("crossfade ligado", await app.until(`document.querySelector(".st-range-value").textContent === "3 s"`));
   await shot("06-configuracoes");
 
-  await app.nav("Suas músicas");
+  await app.nav("Biblioteca");
   await app.until(`document.querySelectorAll(".track-row-hit").length === 6`);
   await app.click(".track-row-hit");
   await app.until(`document.querySelector(".player-title")?.textContent === "Maré Alta" && Number(document.querySelector(".timeline-track-wrapper").ariaValueNow) >= 1`);
@@ -104,14 +106,47 @@ try {
   await app.nav("Histórico");
   check("histórico registra as locais", await app.until(`document.querySelectorAll(".history-view .top-track-row").length >= 3`));
 
-  await sleep(5500);
+  await app.click("#btn-new-playlist");
+  await app.type("#new-playlist-name", "Foco");
+  await app.js(`document.querySelector(".sidebar-new").requestSubmit()`);
+  check("cria playlist e abre", await app.until(`document.querySelector(".playlist-view .detail-title")?.textContent === "Foco"`));
+  await app.nav("Biblioteca");
+  for (const n of [0, 1]) {
+    await app.until(`document.querySelectorAll(".local-view .track-more-btn").length === 6`);
+    await app.js(`document.querySelectorAll(".local-view .track-more-btn")[${n}].click()`);
+    await app.until(`!!document.querySelector(".track-menu [role=menuitem]")`);
+    await app.js(`[...document.querySelectorAll(".track-menu [role=menuitem]")].find((b) => b.textContent.includes("Adicionar à playlist")).click()`);
+    await app.click(".local-add-item");
+    await app.until(`!document.querySelector(".local-add-item")`);
+  }
+  await app.click(".playlist-link");
+  const inList = `document.querySelectorAll(".playlist-view .top-track-row").length`;
+  check("playlist guarda as duas músicas", await app.until(`${inList} === 2`), await app.js(inList));
+  await shot("08-playlist");
+  await app.click(".playlist-view .track-more-btn");
+  await app.click("#menu-take");
+  check("tira da playlist", await app.until(`${inList} === 1`));
+  await app.js(`[...document.querySelectorAll(".app-toast-action")].at(-1).click()`);
+  check("desfazer devolve", await app.until(`${inList} === 2`));
+
+  await seekTo(0.4);
+  await sleep(400);
+  if (await app.js(playing)) await app.click(".main-play-btn");
+  await sleep(1200);
   const saved = await title();
   await app.stop();
   await app.start();
-  check("sessão volta ao abrir de novo", await app.until(`document.querySelector(".player-title")?.textContent.length > 0 && document.querySelectorAll(".top-track-row").length === 6`));
+  check("sessão volta ao abrir de novo", await app.until(`document.querySelector(".player-title")?.textContent.length > 0 && !!document.querySelector(".home-hero") && document.querySelectorAll(".as-covers .quick-pick-item").length >= 5`));
+  check("Início mostra de onde parou", await app.until(`document.querySelector(".home-hero .hero-title").textContent === document.querySelector(".player-title").textContent && document.querySelector(".home-hero-lead").textContent.startsWith("Continue de onde parou")`), await app.js(`document.querySelector(".home-hero")?.textContent`));
+  await shot("09-inicio");
   check("com a mesma música", (await title()) === saved || list.some((t) => t.title === saved), [saved, await title()]);
   await app.click(".main-play-btn");
   check("e retoma", await app.until(`${playing} && Number(document.querySelector(".timeline-track-wrapper").ariaValueNow) > 0`));
+  check("playlist volta ao abrir de novo", await app.until(`document.querySelector(".playlist-link")?.textContent === "Foco"`));
+  await app.click(".playlist-link");
+  await app.click('.playlist-view [aria-label="Editar ou excluir"]');
+  await app.click("#btn-delete-playlist");
+  check("exclui a playlist", await app.until(`!document.querySelector(".playlist-link") && !!document.querySelector(".home-hero")`));
   check("nenhuma janela oculta", (await app.pages()).filter((p) => p.type === "page").length === 1);
   check("sem erro no console", app.errors.length === 0, app.errors);
 } catch (e) {

@@ -63,8 +63,8 @@
   background: #fff;
   transition: transform var(--duration-base) var(--ease-out);
 }
-.st-switch input:checked + .st-switch-track { background: var(--accent-red); }
-.st-switch input:checked + .st-switch-track::after { transform: translateX(18px); }
+.st-switch input:checked + .st-switch-track { background: var(--text-primary); }
+.st-switch input:checked + .st-switch-track::after { background: var(--c-black); transform: translateX(18px); }
 .st-switch input:focus-visible + .st-switch-track { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .st-switch:has(input:disabled) { opacity: 0.45; cursor: default; }
 .st-switch input:disabled { cursor: default; }

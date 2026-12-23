@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use yimusic_types::{containment, LyricLine};
+use yimusic_types::{LyricLine, Track};
 
 use crate::components::motion::{CoverSwap, Disc};
-use crate::components::shared::ArtistLink;
+use crate::components::shared::{ArtistLink, CoverImage};
 use crate::components::trackmenu::TrackMenuCtx;
 use crate::dom::{self, ModalA11y};
 use crate::icons::{self, Icon};
@@ -14,8 +14,23 @@ use crate::timeline::use_timeline_drag;
 use crate::userdata::UserData;
 
 const DIALOG_ID: &str = "now-playing-dialog";
+const NEAR: usize = 3;
+const SHORT_LYRICS: usize = 6;
 const LYRICS_ID: &str = "np-lyrics";
 const RATE_STEPS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+fn upcoming(queue: &[Track], index: usize) -> Vec<Track> {
+    let mut seen = std::collections::HashSet::new();
+    queue
+        .iter()
+        .cycle()
+        .skip(index)
+        .take(queue.len())
+        .filter(|t| seen.insert(t.id.clone()))
+        .take(NEAR)
+        .cloned()
+        .collect()
+}
 
 pub fn next_rate(current: f64) -> f64 {
     RATE_STEPS
@@ -34,7 +49,6 @@ pub fn NowPlaying() -> Element {
     let playing = *player.playing.read();
     let repeat = *player.repeat.read();
     let shuffle = *player.shuffle.read();
-    let rate = *player.rate.read();
     let liked = data.is_liked(&track.id);
     let heart_fill = if liked { "currentColor" } else { "none" };
     let vol = player.shown_volume();
@@ -66,7 +80,8 @@ pub fn NowPlaying() -> Element {
     let has_track = !track.id.is_empty();
     let loading = has_track && (!ready || lyr.loading);
 
-    let (t1, t2) = (track.clone(), track.clone());
+    let (t1, t2, more) = (track.clone(), track.clone(), track.clone());
+    let near = upcoming(&player.queue.read(), *player.index.read());
     let pct = (vol * 100.0).round();
     rsx! {
         div {
@@ -90,23 +105,14 @@ pub fn NowPlaying() -> Element {
                         onclick: move |_| data.toggle_like(&t1),
                         Icon { svg: icons::HEART, size: 22, fill: heart_fill }
                     }
-                    if !containment::LOCAL_ONLY {
                     button { class: "icon-btn np-btn", title: "Adicionar à playlist", "aria-label": "Adicionar à playlist", disabled: track.id.is_empty(), onclick: move |_| menu.open_add_to_playlist(&t2),
                         Icon { svg: icons::LIST_PLUS, size: 22 }
-                    }
                     }
                     button { class: "icon-btn np-btn", title: "Fila de Reprodução", "aria-label": "Fila de reprodução", onclick: move |_| player.show_queue.set(true),
                         Icon { svg: icons::LIST_MUSIC, size: 22 }
                     }
-                    if cover_ok {
-                        button {
-                            class: if spin { "icon-btn np-btn np-spin active" } else { "icon-btn np-btn np-spin" },
-                            title: if spin { "Parar o disco" } else { "Girar o disco" },
-                            "aria-label": "Girar o disco",
-                            "aria-pressed": "{spin}",
-                            onclick: move |_| player.toggle_cover_spin(),
-                            Icon { svg: icons::DISC, size: 22 }
-                        }
+                    button { class: "icon-btn np-btn", title: "Mais ações", "aria-label": "Mais ações", "aria-haspopup": "menu", disabled: !has_track, onclick: move |e| menu.open_now(&more, &e),
+                        Icon { svg: icons::ELLIPSIS, size: 22 }
                     }
                 }
             }
@@ -133,26 +139,19 @@ pub fn NowPlaying() -> Element {
                 }
                 div { class: "np-controls",
                     button { class: if shuffle { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
-                        Icon { svg: icons::SHUFFLE, size: 20 }
+                        Icon { svg: icons::SHUFFLE, size: 22 }
                     }
                     button { class: "icon-btn np-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 26 } }
                     button { class: if playing { "np-play is-playing" } else { "np-play" }, title: if playing { "Pausar" } else { "Reproduzir" }, "aria-label": if playing { "Pausar" } else { "Reproduzir" }, onclick: move |_| player.toggle_play(),
-                        Icon { svg: icons::PLAY, size: 32, fill: "currentColor", class: "pp-icon play-icon" }
-                        Icon { svg: icons::PAUSE, size: 32, fill: "currentColor", class: "pp-icon pause-icon" }
+                        Icon { svg: icons::PLAY, size: 32, fill: "currentColor", stroke_width: 0.0, class: "pp-icon play-icon" }
+                        Icon { svg: icons::PAUSE, size: 32, stroke_width: 3.0, class: "pp-icon pause-icon" }
                     }
                     button { class: "icon-btn np-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 26 } }
                     button { class: if repeat != Repeat::Off { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
-                        Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 20 }
+                        Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 22 }
                     }
                 }
                 div { class: "np-extra",
-                    button {
-                        class: "icon-btn np-btn np-rate",
-                        title: "Velocidade de reprodução: 0.5×, 0.75×, 1×, 1.25×, 1.5×, 2× (clique para mudar)",
-                        "aria-label": "Velocidade de reprodução {rate}×, clique para mudar",
-                        onclick: move |_| player.set_rate(next_rate(rate)),
-                        "{rate}×"
-                    }
                     div { class: "np-volume",
                         button { class: "icon-btn np-btn", title: if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" }, "aria-pressed": "{*player.muted.read()}", onclick: move |_| player.toggle_mute(),
                             Icon { svg: vol_icon, size: 20 }
@@ -174,6 +173,30 @@ pub fn NowPlaying() -> Element {
                                 }
                             },
                             onchange: move |_| player.commit_volume(),
+                        }
+                    }
+                    if near.len() > 1 {
+                        div { class: "np-near", role: "group", "aria-label": "Nesta fila",
+                            for (i, t) in near.into_iter().enumerate() {
+                                {
+                                    let target = t.clone();
+                                    rsx! {
+                                        button {
+                                            key: "{t.id}",
+                                            r#type: "button",
+                                            class: if i == 0 { "np-near-item current" } else { "np-near-item" },
+                                            title: "{t.title}",
+                                            "aria-label": "Tocar {t.title}",
+                                            "aria-pressed": "{i == 0}",
+                                            onclick: move |_| if i > 0 {
+                                                let queue = player.queue.peek().clone();
+                                                player.play_track(&target, &queue);
+                                            },
+                                            CoverImage { src: t.cover.clone(), alt: "" }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -226,7 +249,7 @@ fn NpSeek() -> Element {
                     e.stop_propagation();
                     player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
                 },
-                div { class: "np-seek-fill", style: "width: {progress}%;" }
+                div { class: "np-seek-fill", style: "transform: scaleX({progress / 100.0});" }
             }
             span { class: "np-time", "{format_time(duration)}" }
         }
@@ -262,7 +285,7 @@ fn NpLyrics(
     }));
 
     rsx! {
-        aside { class: "np-lyrics custom-scrollbar", id: LYRICS_ID, style: "--lyrics-font-size: {font}px;",
+        aside { class: if synced && lines.len() <= SHORT_LYRICS { "np-lyrics short custom-scrollbar" } else { "np-lyrics custom-scrollbar" }, id: LYRICS_ID, style: "--lyrics-font-size: {font}px;",
             if lines.is_empty() {
                 div { class: "np-no-lyrics",
                     Icon { svg: icons::MUSIC, size: 40 }
@@ -310,6 +333,20 @@ fn NpLyrics(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn upcoming_wraps_without_repeating() {
+        let t = |id: &str| Track {
+            id: id.into(),
+            ..Track::default()
+        };
+        let q = [t("a"), t("b"), t("a"), t("c")];
+        let ids: Vec<String> = upcoming(&q, 3).into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, ["c", "a", "b"]);
+        assert!(upcoming(&[], 0).is_empty());
+    }
+
     #[test]
     fn rate_cycles() {
         assert_eq!(super::next_rate(1.0), 1.25);
