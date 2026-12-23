@@ -13,7 +13,7 @@ pub fn done(dir: &Path) -> bool {
 }
 
 /// Só importa do app Electron quando ainda não existe nenhum artefato do app novo.
-/// Isso evita ressuscitar a sessão de quem já usou o 2.x e deslogou antes do marcador existir.
+/// Isso evita ressuscitar a sessão de quem já usou este app e deslogou antes do marcador existir.
 pub fn should_migrate(dir: &Path) -> bool {
     !done(dir)
         && !dir.join(crate::vault::VAULT_FILE).exists()

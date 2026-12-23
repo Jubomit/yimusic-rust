@@ -88,7 +88,7 @@ check("UI montou (TitleBar, Sidebar, PlayerBar)", (await evaluate(`!!(document.q
 check("lang pt-BR", (await evaluate(`document.documentElement.lang`)) === "pt-BR");
 check("título", (await evaluate(`document.title`)) === "YiMusic", await evaluate(`document.title`));
 check("fonte carregada", await evaluate(`document.fonts.check('16px "Plus Jakarta Sans"')`));
-check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.2.0");
+check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "1.0.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 
 await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Configurações").click()`);
@@ -127,8 +127,6 @@ check("chips de humor só na Início", (await evaluate(`document.querySelectorAl
 check("sem erros no console", consoleErrors.length === 0, consoleErrors.join(" | "));
 await evaluate(`document.querySelector(".win-close").click()`);
 await sleep(800);
-// Desde o 2.1.0 o X pergunta (bandeja, fechar ou cancelar) com a bandeja ativa.
-await evaluate(`[...document.querySelectorAll("#close-confirm-dialog button")].find(b => b.textContent.trim().startsWith("Fechar o YiMusic"))?.click()`);
 await sleep(2000);
 check("fechar encerra o processo", child.exitCode !== null, `exitCode=${child.exitCode}`);
 if (child.exitCode === null) child.kill();

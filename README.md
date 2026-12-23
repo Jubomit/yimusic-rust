@@ -5,7 +5,7 @@ Player não oficial para o **YouTube Music**, com núcleo em Rust. São dois app
 - **Windows 10/11**: backend [Tauri 2](https://tauri.app), interface [Dioxus](https://dioxuslabs.com) (WASM).
 - **Android 8+** (em desenvolvimento): Kotlin e Jetpack Compose, em `android/`. Veja [Android](#android).
 
-O app de Windows é o port do YiMusic 1.2.5 (Electron + React): mesmo visual e dados, sem Chromium embutido.
+O app de Windows é o port do YiMusic antigo (Electron + React): mesmo visual e dados, sem Chromium embutido.
 
 > Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
 
@@ -16,7 +16,7 @@ O app de Windows é o port do YiMusic 1.2.5 (Electron + React): mesmo visual e d
 - **Downloads**: baixar faixas para ouvir offline, "Baixar ao ouvir", exportar fila para `.m3u`.
 - **Conta**: login com Google pelo navegador (ou importando o cookie); sessão guardada cifrada com DPAPI.
 - **Privacidade**: logs com segredos redigidos, CSP restrita, capabilities mínimas.
-- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app 1.2.5.
+- **Migração**: importa sessão, preferências, curtidas, histórico e downloads do app antigo (Electron).
 
 ## Requisitos
 
@@ -100,7 +100,7 @@ Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI n
 `vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app atual),
 `logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
 
-## Migração do app 1.2.5
+## Migração do app antigo (Electron)
 
 Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\YiMusic`:
 
@@ -108,7 +108,7 @@ Na primeira abertura do release (sem `state.json`), na mesma pasta `%APPDATA%\Yi
 - `localStorage` do Chromium (LevelDB, lido de uma cópia) → `state.json` (preferências, curtidas, histórico, tema, cota e "Baixar ao ouvir");
 - `downloads\` e `index.json` reaproveitados como estão.
 
-A importação lê os arquivos do app antigo sem alterá-los, com uma exceção: no release, depois de importar a sessão, o cofre antigo (`vault.enc`) e o `Local State` são apagados, e o 1.2.5 pede login de novo. A pasta `downloads\` passa a ser usada pelo app novo. No debug a importação só acontece com `YIMUSIC_LEGACY_DIR`.
+A importação lê os arquivos do app antigo sem alterá-los, com uma exceção: no release, depois de importar a sessão, o cofre antigo (`vault.enc`) e o `Local State` são apagados, e o app antigo pede login de novo. A pasta `downloads\` passa a ser usada pelo app novo. No debug a importação só acontece com `YIMUSIC_LEGACY_DIR`.
 Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta entrar de novo; os downloads continuam.
 "Iniciar com o Windows" usa outro item no registro: religue nas Configurações depois de migrar.
 
@@ -117,7 +117,7 @@ Se algo não vier (pasta de outro computador, DPAPI de outro usuário), basta en
 | Variável | Efeito |
 |---|---|
 | `YIMUSIC_DATA_DIR` | pasta de dados alternativa |
-| `YIMUSIC_LEGACY_DIR` | pasta do app 1.2.5 a importar |
+| `YIMUSIC_LEGACY_DIR` | pasta do app antigo a importar |
 | `YIMUSIC_SHOW_PLAYER` | mostra as janelas ocultas do player/downloads |
 | `YIMUSIC_PLAYER_DEBUG_PORT` | porta CDP da janela do player |
 | `YIMUSIC_TEST_NO_REVOKE` | sair sem revogar a sessão no Google |
