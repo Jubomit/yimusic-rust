@@ -109,6 +109,8 @@ val MINI_HEIGHT = 68.dp
 val DOCK_SIDE = 12.dp
 private val MINI_PLAY = 48.dp
 private val MINI_GLYPH = 26.dp
+private val MINI_SKIP = 24.dp
+private val SKIP_GLYPH = 34.dp
 private val PLAY_SIZE = DpSize(116.dp, 76.dp)
 private val PLAY_GLYPH = 46.dp
 
@@ -158,7 +160,9 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
                 }
             }
         }
-        IconButton(onClick = model.player::next) { Icon(YiIcons.Next, "Próxima") }
+        IconButton(onClick = model.player::previous, Modifier.onGloballyPositioned { motion.miniPrevious = it.boundsInRoot() }) {
+            Icon(YiIcons.Previous, "Anterior", Modifier.size(MINI_SKIP))
+        }
         PlayButton(
             state,
             model.player::toggle,
@@ -166,41 +170,38 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
             MINI_GLYPH,
             Modifier.onGloballyPositioned { motion.miniPlay = it.boundsInRoot() },
         )
+        IconButton(onClick = model.player::next, Modifier.onGloballyPositioned { motion.miniNext = it.boundsInRoot() }) {
+            Icon(YiIcons.Next, "Próxima", Modifier.size(MINI_SKIP))
+        }
     }
 }
 
 @Composable
 private fun MiniFace(state: PlayerUi, track: Track, motion: PlayerMotion) {
+    val titleScale = songTitleScale(track.title)
+    val artistScale = artistTextScale()
     Row(
         Modifier.padding(horizontal = DOCK_SIDE).fillMaxWidth().height(MINI_HEIGHT).padding(start = 60.dp, end = 10.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .graphicsLayer {
-                    val p = motion.shown
-                    alpha = 1 - ramp(p, 0.1f, 0.18f)
-                    if (alpha == 0f) return@graphicsLayer
-                    translationX = motion.textLeft(p) - motion.miniTitle.left
-                    translationY = motion.artistBottom(p) - (motion.miniArtist.bottom - motion.mini.top)
-                }
-                .padding(horizontal = 12.dp),
-        ) {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                track.title,
+                Modifier.graphicsLayer { flyMiniText(motion, motion.miniTitle, titleScale, motion::titleBottom) },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 if (state.ad) "Anúncio do YouTube" else track.artist,
+                Modifier.graphicsLayer { flyMiniText(motion, motion.miniArtist, artistScale, motion::artistBottom) },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
                 color = Yi.colors.soft,
             )
         }
-        Box(
-            Modifier.size(48.dp).graphicsLayer { alpha = 1 - ramp(motion.shown, 0.02f, 0.2f) },
-            contentAlignment = Alignment.Center,
-        ) { Icon(YiIcons.Next, null) }
-        Spacer(Modifier.width(MINI_PLAY))
+        Spacer(Modifier.width(MINI_PLAY * 3))
     }
 }
 
@@ -405,6 +406,14 @@ fun <T> AnimatedContentTransitionScope<T>.replaceText(): ContentTransform =
 private fun songTitleStyle(title: String) =
     if (title.length <= 34) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall
 
+@Composable
+private fun songTitleScale(title: String) =
+    MaterialTheme.typography.titleMedium.fontSize.value / songTitleStyle(title).fontSize.value
+
+@Composable
+private fun artistTextScale() =
+    MaterialTheme.typography.bodySmall.fontSize.value / MaterialTheme.typography.bodyLarge.fontSize.value
+
 /** Nome da faixa em destaque. Ocupa sempre duas linhas: a tela não pula quando o tamanho do nome muda. */
 @Composable
 fun SongTitle(title: String, modifier: Modifier = Modifier) {
@@ -422,9 +431,8 @@ fun SongTitle(title: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Names(model: AppModel, track: Track, ad: Boolean, motion: PlayerMotion, current: Boolean, panel: () -> LayoutCoordinates?) {
-    val type = MaterialTheme.typography
-    val titleScale = type.titleMedium.fontSize.value / songTitleStyle(track.title).fontSize.value
-    val artistScale = type.bodySmall.fontSize.value / type.bodyLarge.fontSize.value
+    val titleScale = songTitleScale(track.title)
+    val artistScale = artistTextScale()
     Column(Modifier.fillMaxWidth()) {
         SongTitle(
             track.title,
@@ -477,7 +485,13 @@ private fun Transport(state: PlayerUi, player: PlayerControls, motion: PlayerMot
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RoundButton(YiIcons.Shuffle, "Aleatório", side, on = state.shuffle, clear = true, onClick = player::toggleShuffle)
-        IconButton(onClick = player::previous, side.size(56.dp)) { Icon(YiIcons.Previous, "Anterior", Modifier.size(34.dp)) }
+        IconButton(
+            onClick = player::previous,
+            Modifier
+                .onGloballyPositioned { at -> panel()?.let { motion.previous = it.localBoundingBoxOf(at, clipBounds = false) } }
+                .graphicsLayer { flySkip(motion, motion.miniPrevious, motion.previous) }
+                .size(56.dp),
+        ) { Icon(YiIcons.Previous, "Anterior", Modifier.size(SKIP_GLYPH)) }
         PlayButton(
             state,
             player::toggle,
@@ -487,11 +501,17 @@ private fun Transport(state: PlayerUi, player: PlayerControls, motion: PlayerMot
                 .onGloballyPositioned { at -> panel()?.let { motion.play = it.localBoundingBoxOf(at, clipBounds = false) } }
                 .graphicsLayer { flyPlay(motion) },
             Modifier.graphicsLayer {
-                scaleX = lerp(MINI_GLYPH / PLAY_GLYPH * (PLAY_SIZE.height / MINI_PLAY), 1f, ramp(motion.shown, 0f, 0.6f))
+                scaleX = lerp(MINI_GLYPH / PLAY_GLYPH * (PLAY_SIZE.height / MINI_PLAY), 1f, motion.controlsAside(motion.shown))
                 scaleY = scaleX
             },
         )
-        IconButton(onClick = player::next, side.size(56.dp)) { Icon(YiIcons.Next, "Próxima", Modifier.size(34.dp)) }
+        IconButton(
+            onClick = player::next,
+            Modifier
+                .onGloballyPositioned { at -> panel()?.let { motion.next = it.localBoundingBoxOf(at, clipBounds = false) } }
+                .graphicsLayer { flySkip(motion, motion.miniNext, motion.next) }
+                .size(56.dp),
+        ) { Icon(YiIcons.Next, "Próxima", Modifier.size(SKIP_GLYPH)) }
         RoundButton(
             if (state.repeat == Repeat.ONE) YiIcons.RepeatOne else YiIcons.Repeat,
             "Repetir",
@@ -607,7 +627,18 @@ private fun GraphicsLayerScope.flyText(motion: PlayerMotion, rest: Rect, startSc
     scaleY = scaleX
     translationX = motion.textLeft(p) - rest.left
     translationY = bottom(p) - rest.bottom
-    alpha = ramp(p, 0.08f, 0.16f)
+    alpha = ramp(p, 0.2f, 0.27f)
+}
+
+private fun GraphicsLayerScope.flyMiniText(motion: PlayerMotion, from: Rect, startScale: Float, bottom: (Float) -> Float) {
+    val p = motion.shown
+    alpha = 1 - ramp(p, 0.22f, 0.29f)
+    if (alpha == 0f || !motion.ready) return
+    transformOrigin = TransformOrigin(0f, 1f)
+    scaleX = lerp(startScale, 1f, ramp(p, 0f, 1f)) / startScale
+    scaleY = scaleX
+    translationX = motion.textLeft(p) - from.left
+    translationY = bottom(p) - (from.bottom - motion.mini.top)
 }
 
 private fun GraphicsLayerScope.flyPlay(motion: PlayerMotion) {
@@ -615,16 +646,26 @@ private fun GraphicsLayerScope.flyPlay(motion: PlayerMotion) {
     if (p >= 1f || !motion.ready) return
     val from = motion.miniPlay
     val to = motion.play
-    val moved = ramp(p, 0f, 0.6f)
-    val width = lerp(from.width, to.width, moved)
-    val height = lerp(from.height, to.height, moved)
+    val aside = motion.controlsAside(p)
+    val width = lerp(from.width, to.width, aside)
+    val height = lerp(from.height, to.height, aside)
     val scale = height / to.height
     scaleX = scale
     scaleY = scale
-    translationX = lerp(from.center.x, to.center.x, moved) - to.center.x
-    translationY = lerp(from.top - motion.mini.top, to.top + motion.ride(p), moved) + height / 2 - to.center.y
+    translationX = lerp(from.center.x, to.center.x, aside) - to.center.x
+    translationY = motion.controlsCenter(p) - to.center.y
     clip = true
     shape = RoundedPart(centered(width / scale, to.height), to.height / 2)
+}
+
+private fun GraphicsLayerScope.flySkip(motion: PlayerMotion, from: Rect, to: Rect) {
+    val p = motion.shown
+    if (p >= 1f || !motion.ready) return
+    val aside = motion.controlsAside(p)
+    scaleX = lerp(MINI_SKIP / SKIP_GLYPH, 1f, aside)
+    scaleY = scaleX
+    translationX = lerp(from.center.x, to.center.x, aside) - to.center.x
+    translationY = motion.controlsCenter(p) - to.center.y
 }
 
 private fun Modifier.staged(motion: PlayerMotion, start: Float) = graphicsLayer {

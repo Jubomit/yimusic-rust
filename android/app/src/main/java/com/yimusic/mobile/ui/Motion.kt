@@ -84,12 +84,16 @@ class PlayerMotion(open: Boolean) {
 
     var miniTitle by mutableStateOf(Rect.Zero)
     var miniArtist by mutableStateOf(Rect.Zero)
+    var miniPrevious by mutableStateOf(Rect.Zero)
     var miniPlay by mutableStateOf(Rect.Zero)
+    var miniNext by mutableStateOf(Rect.Zero)
     var title by mutableStateOf(Rect.Zero)
     var artist by mutableStateOf(Rect.Zero)
+    var previous by mutableStateOf(Rect.Zero)
     var play by mutableStateOf(Rect.Zero)
+    var next by mutableStateOf(Rect.Zero)
 
-    val ready: Boolean get() = !cover.isEmpty && !miniCover.isEmpty && title != Rect.Zero && play != Rect.Zero
+    val ready: Boolean get() = !cover.isEmpty && !miniCover.isEmpty && title != Rect.Zero && play != Rect.Zero && previous != Rect.Zero && next != Rect.Zero
 
     val shown: Float get() = progress.value.coerceIn(0f, 1f)
 
@@ -112,6 +116,15 @@ class PlayerMotion(open: Boolean) {
         return lerp(miniArtist.bottom - mini.top, below, ramp(p, 0.03f, 0.24f))
     }
 
+    fun controlsMoved(p: Float): Float = ramp(p, 0f, 0.5f)
+
+    fun controlsAside(p: Float): Float = ramp(p, 0.22f, 0.65f)
+
+    fun controlsCenter(p: Float): Float {
+        val top = lerp(miniPlay.top - mini.top, play.top + ride(p), controlsMoved(p))
+        return top + lerp(miniPlay.height, play.height, controlsAside(p)) / 2
+    }
+
     fun ride(p: Float): Float = titleBottom(p) - title.bottom
 
     /** Cada soltura do dedo reinicia a mola, mesmo quando o destino não mudou. */
@@ -129,4 +142,4 @@ class PlayerMotion(open: Boolean) {
 }
 
 /** Quanto a pílula do mini player já virou tela, de 0 a 1. */
-fun morph(progress: Float): Float = ramp(progress, 0f, 0.75f)
+fun morph(progress: Float): Float = ramp(progress, 0f, 0.5f)

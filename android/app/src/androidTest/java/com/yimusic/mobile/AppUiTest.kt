@@ -122,6 +122,20 @@ class AppUiTest {
         compose.onAllNodesWithText("Uma").assertCountEquals(1)
     }
 
+    @Test
+    fun miniPlayerTemAnteriorTocarProximaNessaOrdem() {
+        show()
+        tocar()
+        compose.waitForIdle()
+        fun left(label: String) = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(left("Anterior") < left("Pausar"))
+        assertTrue(left("Pausar") < left("Próxima"))
+        compose.onNodeWithContentDescription("Anterior").performClick()
+        assertEquals("previous", player.calls.last())
+        compose.onNodeWithContentDescription("Próxima").performClick()
+        assertEquals("next", player.calls.last())
+    }
+
     private fun arrastarAba(from: Tab, to: Float) = compose.onNodeWithTag("tabs").performTouchInput {
         val slot = width / Tab.entries.size.toFloat()
         swipe(Offset(slot * (from.ordinal + 0.5f), centerY), Offset(slot * (to + 0.5f), centerY), durationMillis = 900)

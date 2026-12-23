@@ -32,10 +32,10 @@ class MotionTest {
     }
 
     @Test
-    fun formaDoPainelTerminaEmTresQuartosDoCaminho() {
+    fun formaDoPainelTerminaNaMetadeDoCaminho() {
         assertEquals(0f, morph(0f), 0f)
-        assertEquals(0.5f, morph(0.375f), 0.001f)
-        assertEquals(1f, morph(0.75f), 0f)
+        assertEquals(0.5f, morph(0.25f), 0.001f)
+        assertEquals(1f, morph(0.5f), 0f)
         assertEquals(1f, morph(1f), 0f)
     }
 
@@ -70,6 +70,8 @@ class MotionTest {
             cover = Rect(0f, 0f, 360f, 410f)
             title = Rect(24f, 430f, 300f, 514f)
             artist = Rect(24f, 518f, 200f, 542f)
+            miniPlay = Rect(242f, 610f, 290f, 658f)
+            play = Rect(122f, 600f, 238f, 676f)
         }
         assertEquals(Rect(20f, 8f, 72f, 60f), motion.coverAt(0f))
         assertEquals(motion.cover, motion.coverAt(1f))
@@ -79,6 +81,8 @@ class MotionTest {
         assertEquals(24f, motion.textLeft(1f), 0.01f)
         assertEquals(0f, motion.ride(1f), 0.01f)
         assertEquals(542f, motion.artistBottom(1f), 0.01f)
+        assertEquals(34f, motion.controlsCenter(0f), 0.01f)
+        assertEquals(638f, motion.controlsCenter(1f), 0.01f)
     }
 
     @Test
