@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::bridge;
+use crate::components::header::{AccountButton, HeaderAccount};
 use crate::icons::{self, Icon};
 use crate::state::{Nav, Player, Tab};
 
@@ -11,7 +12,11 @@ fn window_cmd(cmd: &'static str) {
 }
 
 #[component]
-pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -> Element {
+pub fn TitleBar(
+    #[props(default)] is_login: bool,
+    maximized: ReadSignal<bool>,
+    #[props(default)] account: Option<HeaderAccount>,
+) -> Element {
     let mut nav = use_context::<Nav>();
     let mut player = use_context::<Player>();
     let search = nav.search.read().clone();
@@ -36,7 +41,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         }
                     },
                     div { class: "logo-badge",
-                        Icon { svg: icons::PLAY, size: 14, fill: "currentColor", stroke_width: 0.0 }
+                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", stroke_width: 0.0 }
                     }
                     span { class: "logo-text", "YiMusic" }
                 }
@@ -48,7 +53,7 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         input {
                             r#type: "text",
                             "aria-label": "Pesquisar",
-                            placeholder: "Pesquisar músicas, artistas, álbuns e podcasts no YiMusic...",
+                            placeholder: "Buscar música, artista ou álbum",
                             value: "{search}",
                             oninput: move |e| {
                                 let v = e.value();
@@ -91,7 +96,9 @@ pub fn TitleBar(#[props(default)] is_login: bool, maximized: ReadSignal<bool>) -
                         Icon { svg: icons::SLIDERS_HORIZONTAL, size: 16 }
                     }
                 }
-                div { class: "window-controls-divider" }
+                if !is_login {
+                    AccountButton { account: account.unwrap_or_default() }
+                }
                 div { class: "window-controls",
                     button { class: "win-btn win-minimize", title: "Minimizar", "aria-label": "Minimizar", onclick: move |_| window_cmd("window_minimize"),
                         Icon { svg: icons::MINUS, size: 14 }

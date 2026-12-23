@@ -21,11 +21,6 @@ pub fn PlayerBar() -> Element {
     let (like_track, add_track, menu_track) = (track.clone(), track.clone(), track.clone());
     let vol = player.shown_volume();
     let vol_pct = (vol * 100.0).round();
-    let accent = if track.color.is_empty() {
-        "#ff0033".to_owned()
-    } else {
-        track.color.clone()
-    };
     let has_track = !track.id.is_empty();
     let title = if *player.is_ad.read() {
         "Anúncio do YouTube Music…".to_owned()
@@ -70,9 +65,9 @@ pub fn PlayerBar() -> Element {
     };
 
     rsx! {
-        footer { class: "playerbar", style: "--track-accent: {accent}; --track-glow: {accent}25;",
+        footer { class: "playerbar",
             span { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true", "{live}" }
-            div { class: "playerbar-ambient-glow" }
+            PlayerTimeline {}
 
             // Clique abre "Tocando agora"; clique direito abre o menu da faixa (como nas listas).
             // Botões e o link do artista param a propagação, então não disparam isto.
@@ -85,15 +80,15 @@ pub fn PlayerBar() -> Element {
                         Icon { svg: icons::MAXIMIZE2, size: 13 }
                     }
                 }
-                div { class: "player-meta", key: "{track.id}",
+                for id in [track.id.clone()] {
+                div { class: "player-meta", key: "{id}",
                     div { class: "track-title-row",
                         span { class: "player-title", title: "{track.title}", "{title}" }
                     }
                     div { class: "track-artist-row",
                         ArtistLink { track: track.clone(), class: "player-artist" }
-                        span { class: "bullet-sep", "•" }
-                        span { class: "player-album", "{track.album}" }
                     }
+                }
                 }
                 div { class: "track-fav-actions", onclick: move |e| e.stop_propagation(),
                     button {
@@ -134,8 +129,8 @@ pub fn PlayerBar() -> Element {
                         onclick: move |_| player.toggle_play(),
                         // Os dois ícones ficam no DOM, empilhados; a classe `is-playing`
                         // faz o crossfade via transition (interrompível em cliques rápidos).
-                        Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "pp-icon play-icon" }
-                        Icon { svg: icons::PAUSE, size: 22, fill: "currentColor", class: "pp-icon pause-icon" }
+                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", class: "pp-icon play-icon" }
+                        Icon { svg: icons::PAUSE, size: 24, fill: "currentColor", class: "pp-icon pause-icon" }
                     }
                     button { class: "icon-btn ctrl-btn", title: "Próxima Faixa", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
                         Icon { svg: icons::SKIP_FORWARD, size: 20 }
@@ -149,10 +144,10 @@ pub fn PlayerBar() -> Element {
                         Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 18 }
                     }
                 }
-                PlayerTimeline {}
             }
 
             div { class: "player-tools-group",
+                PlayerTime {}
                 if (rate - 1.0).abs() > f64::EPSILON {
                     button {
                         r#type: "button",
@@ -165,9 +160,6 @@ pub fn PlayerBar() -> Element {
                 }
                 button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", "aria-label": "Visualizador de áudio", "aria-pressed": "{show_vis}", onclick: move |_| player.show_visualizer.set(!show_vis),
                     Icon { svg: icons::ACTIVITY, size: 18 }
-                    if playing {
-                        span { class: "mini-bars-indicator", span {} span {} span {} }
-                    }
                 }
                 button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
                     Icon { svg: icons::MIC2, size: 18 }
@@ -238,8 +230,6 @@ fn PlayerTimeline() -> Element {
     };
     let tooltip = drag.drag_time.read().filter(|_| duration > 0.0);
     rsx! {
-        div { class: "player-timeline-row",
-            span { class: "time-display", "{format_time(shown_time)}" }
             div {
                 class: "timeline-track-wrapper",
                 role: "slider",
@@ -278,7 +268,19 @@ fn PlayerTimeline() -> Element {
                     }
                 }
             }
-            span { class: "time-display duration", "{format_time(duration)}" }
+    }
+}
+
+#[component]
+fn PlayerTime() -> Element {
+    let player = use_context::<Player>();
+    let duration = *player.duration.read();
+    if duration <= 0.0 {
+        return rsx! {};
+    }
+    rsx! {
+        span { class: "time-display",
+            "{format_time(*player.current_time.read())} de {format_time(duration)}"
         }
     }
 }

@@ -161,7 +161,7 @@ pub fn EqualizerModal() -> Element {
                 }
                 div { class: "eq-presets-section",
                     div { class: "eq-presets-header",
-                        span { class: "presets-title", "PRESETS RECOMENDADOS" }
+                        span { class: "presets-title", "Predefinições" }
                         button {
                             r#type: "button",
                             class: "eq-save-preset-toggle",
@@ -228,7 +228,7 @@ pub fn EqualizerModal() -> Element {
                     }
                     if !eq.custom.is_empty() {
                         div { class: "eq-custom-presets-block",
-                            span { class: "presets-title", "MEUS PRESETS" }
+                            span { class: "presets-title", "Minhas predefinições" }
                             div { class: "presets-grid",
                                 for cp in eq.custom.iter().cloned() {
                                     {

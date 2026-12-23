@@ -107,7 +107,7 @@ pub fn AccountModal() -> Element {
                             div { class: "am-name-row",
                                 h2 { class: "am-name", "{acc.name}" }
                                 if acc.is_premium == Some(true) {
-                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "PREMIUM" }
+                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "Premium" }
                                 }
                             }
                             if !acc.email.is_empty() {

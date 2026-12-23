@@ -18,6 +18,7 @@ writeFileSync(
 writeFileSync(join(library, "queue.json"), JSON.stringify([{ id: "bbbbbbbbbbb", title: "Fila", artist: "Teste" }]));
 const vault = join(dataDir, "vault.rs.enc");
 writeFileSync(vault, "sessao-falsa");
+writeFileSync(join(dataDir, "state.json"), JSON.stringify({ history: [{ id: VIDEO, title: "Teste", artist: "Teste" }], liked: [{ id: VIDEO, title: "Teste", artist: "Teste" }] }));
 
 const port = await new Promise((resolve, reject) => {
   const server = createServer();
@@ -93,15 +94,18 @@ try {
   check("nenhuma janela oculta", (await pages()).length === 1);
   check("faixa antiga preservada até a pessoa apagar", existsSync(audio));
 
+  check("oferece apagar histórico e curtidas", await until(`!!document.querySelector("#btn-erase-library")`));
+
   const click = (sel) => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
   const confirmErase = async (sel) => {
     await click(sel);
-    const asked = await until(`!!document.querySelector("#contained-screen .lg-alert.error")`);
+    const asked = await until(`!!document.querySelector("#contained-warning")`);
     check(`${sel} pede confirmação`, asked);
-    await click("#contained-screen .lg-secondary-btn:not(#btn-open-ytm)");
-    return until(`!document.querySelector(${JSON.stringify(sel)}) && !document.querySelector("#contained-screen .lg-alert.error")`);
+    await click("#btn-confirm-erase");
+    return until(`!document.querySelector(${JSON.stringify(sel)}) && !document.querySelector("#contained-warning")`);
   };
   check("apagar faixas funciona", (await confirmErase("#btn-erase-downloads")) && !existsSync(audio));
+  check("apagar histórico e curtidas funciona", (await confirmErase("#btn-erase-library")) && !((await invoke("store_get_all"))?.v?.history?.length || (await invoke("store_get_all"))?.v?.liked?.length));
   check("apagar sessão funciona", (await confirmErase("#btn-erase-session")) && !existsSync(vault));
   ws.close();
 } catch (e) {

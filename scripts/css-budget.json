@@ -11,8 +11,8 @@
     "box-shadow": 0
   },
   "account-modal.css": {
-    "hex": 10,
-    "rgb": 6,
+    "hex": 5,
+    "rgb": 3,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -56,7 +56,7 @@
   },
   "cards.css": {
     "hex": 3,
-    "rgb": 9,
+    "rgb": 7,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -66,6 +66,17 @@
     "box-shadow": 0
   },
   "components.css": {
+    "hex": 0,
+    "rgb": 0,
+    "font-size": 0,
+    "font-weight": 0,
+    "radius": 0,
+    "spacing": 0,
+    "duration": 0,
+    "z-index": 0,
+    "box-shadow": 0
+  },
+  "contained.css": {
     "hex": 0,
     "rgb": 0,
     "font-size": 0,
@@ -88,8 +99,8 @@
     "box-shadow": 0
   },
   "downloads.css": {
-    "hex": 11,
-    "rgb": 4,
+    "hex": 3,
+    "rgb": 1,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -113,7 +124,7 @@
     "hex": 0,
     "rgb": 0,
     "font-size": 0,
-    "font-weight": 8,
+    "font-weight": 0,
     "radius": 0,
     "spacing": 0,
     "duration": 0,
@@ -133,7 +144,7 @@
   },
   "header.css": {
     "hex": 0,
-    "rgb": 2,
+    "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -144,18 +155,18 @@
   },
   "lyrics.css": {
     "hex": 0,
-    "rgb": 3,
+    "rgb": 1,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
     "spacing": 1,
-    "duration": 3,
+    "duration": 0,
     "z-index": 0,
     "box-shadow": 0
   },
   "miniplayer.css": {
     "hex": 0,
-    "rgb": 1,
+    "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
@@ -165,13 +176,13 @@
     "box-shadow": 0
   },
   "now-playing.css": {
-    "hex": 6,
-    "rgb": 8,
+    "hex": 2,
+    "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
     "spacing": 0,
-    "duration": 4,
+    "duration": 0,
     "z-index": 0,
     "box-shadow": 0
   },
@@ -180,9 +191,9 @@
     "rgb": 3,
     "font-size": 0,
     "font-weight": 0,
-    "radius": 1,
-    "spacing": 5,
-    "duration": 1,
+    "radius": 0,
+    "spacing": 2,
+    "duration": 0,
     "z-index": 0,
     "box-shadow": 0
   },
@@ -199,6 +210,17 @@
   },
   "responsive.css": {
     "hex": 0,
+    "rgb": 0,
+    "font-size": 0,
+    "font-weight": 0,
+    "radius": 0,
+    "spacing": 0,
+    "duration": 0,
+    "z-index": 0,
+    "box-shadow": 0
+  },
+  "room.css": {
+    "hex": 1,
     "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
@@ -330,11 +352,11 @@
     "box-shadow": 0
   },
   "views.css": {
-    "hex": 28,
-    "rgb": 3,
-    "font-size": 1,
+    "hex": 14,
+    "rgb": 0,
+    "font-size": 0,
     "font-weight": 0,
-    "radius": 1,
+    "radius": 0,
     "spacing": 0,
     "duration": 0,
     "z-index": 0,
@@ -342,7 +364,7 @@
   },
   "visualizer.css": {
     "hex": 1,
-    "rgb": 2,
+    "rgb": 0,
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,

@@ -34,23 +34,19 @@ pub fn MiniPlayer() -> Element {
     let playing = *player.playing.read();
     let muted = *player.muted.read();
     let liked = data.is_liked(&track.id);
-    let accent = if track.color.is_empty() {
-        "#ff0033".to_owned()
-    } else {
-        track.color.clone()
-    };
     let has = !track.id.is_empty();
     let heart_fill = if liked { "currentColor" } else { "none" };
     let (t1, t2) = (track.clone(), track.clone());
 
     rsx! {
         div { class: "mini-player-overlay is-native-window",
-            div { class: "mini-player-card glass-panel", style: "--accent: {accent};",
-                div { class: "mini-ambient-glow", style: "background: {accent};" }
+            div { class: "mini-player-card",
+                div { class: "mini-thumb-wrap", "data-tauri-drag-region": "true", ondoubleclick: move |_| set_mini(player, false),
+                    CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: "mini-thumb" }
+                }
+                div { class: "mini-side",
                 div { class: "mini-topbar", "data-tauri-drag-region": "true", ondoubleclick: move |_| set_mini(player, false),
                     div { class: "mini-logo", "data-tauri-drag-region": "true",
-                        span { class: "mini-dot" }
-                        span { "data-tauri-drag-region": "true", "YiMusic Mini" }
                         MiniTimeReadout {}
                     }
                     div { class: "mini-top-actions", ondoubleclick: move |e| e.stop_propagation(),
@@ -60,7 +56,7 @@ pub fn MiniPlayer() -> Element {
                             title: if muted { "Ativar som" } else { "Silenciar" },
                             "aria-label": if muted { "Ativar som" } else { "Silenciar" },
                             onclick: move |_| player.toggle_mute(),
-                            Icon { svg: if muted { icons::VOLUME_X } else { icons::VOLUME2 }, size: 13 }
+                            Icon { svg: if muted { icons::VOLUME_X } else { icons::VOLUME2 }, size: 16 }
                         }
                         button {
                             r#type: "button",
@@ -72,7 +68,7 @@ pub fn MiniPlayer() -> Element {
                                     let _ = bridge::invoke0::<()>("window_minimize").await;
                                 });
                             },
-                            Icon { svg: icons::MINUS, size: 13 }
+                            Icon { svg: icons::MINUS, size: 16 }
                         }
                         button {
                             r#type: "button",
@@ -80,22 +76,11 @@ pub fn MiniPlayer() -> Element {
                             title: "Expandir para o App Completo",
                             "aria-label": "Expandir para o App Completo",
                             onclick: move |_| set_mini(player, false),
-                            Icon { svg: icons::MAXIMIZE2, size: 13 }
-                        }
-                        button {
-                            r#type: "button",
-                            class: "mini-icon-btn",
-                            title: "Sair do Mini-Player",
-                            "aria-label": "Sair do Mini-Player",
-                            onclick: move |_| set_mini(player, false),
-                            Icon { svg: icons::X, size: 14 }
+                            Icon { svg: icons::MAXIMIZE2, size: 16 }
                         }
                     }
                 }
                 div { class: "mini-body",
-                    div { class: "mini-thumb-wrap", ondoubleclick: move |_| set_mini(player, false),
-                        CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: "mini-thumb" }
-                    }
                     div { class: "mini-details",
                         h4 { class: "mini-title", title: "{track.title}", "{track.title}" }
                         MiniLyric { track: track.clone() }
@@ -107,7 +92,7 @@ pub fn MiniPlayer() -> Element {
                                 "aria-label": if liked { "Remover das curtidas" } else { "Curtir" },
                                 disabled: !has,
                                 onclick: move |_| data.toggle_like(&t1),
-                                Icon { svg: icons::HEART, size: 15, fill: heart_fill }
+                                Icon { svg: icons::HEART, size: 18, fill: heart_fill }
                             }
                             button {
                                 r#type: "button",
@@ -119,10 +104,10 @@ pub fn MiniPlayer() -> Element {
                                     set_mini(player, false);
                                     menu.open_add_to_playlist(&t2);
                                 },
-                                Icon { svg: icons::LIST_PLUS, size: 15 }
+                                Icon { svg: icons::LIST_PLUS, size: 18 }
                             }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
-                                Icon { svg: icons::SKIP_BACK, size: 15 }
+                                Icon { svg: icons::SKIP_BACK, size: 20 }
                             }
                             button {
                                 r#type: "button",
@@ -130,11 +115,11 @@ pub fn MiniPlayer() -> Element {
                                 title: if playing { "Pausar" } else { "Reproduzir" },
                                 "aria-label": if playing { "Pausar" } else { "Reproduzir" },
                                 onclick: move |_| player.toggle_play(),
-                                Icon { svg: icons::PLAY, size: 15, fill: "currentColor", class: "pp-icon play-icon" }
-                                Icon { svg: icons::PAUSE, size: 15, fill: "currentColor", class: "pp-icon pause-icon" }
+                                Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "pp-icon play-icon" }
+                                Icon { svg: icons::PAUSE, size: 22, fill: "currentColor", class: "pp-icon pause-icon" }
                             }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
-                                Icon { svg: icons::SKIP_FORWARD, size: 15 }
+                                Icon { svg: icons::SKIP_FORWARD, size: 20 }
                             }
                             button {
                                 r#type: "button",
@@ -145,10 +130,11 @@ pub fn MiniPlayer() -> Element {
                                     set_mini(player, false);
                                     player.show_lyrics.set(true);
                                 },
-                                Icon { svg: icons::MIC2, size: 14 }
+                                Icon { svg: icons::MIC2, size: 18 }
                             }
                         }
                     }
+                }
                 }
                 MiniProgress {}
             }

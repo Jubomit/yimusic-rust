@@ -622,8 +622,8 @@ pub fn TracksHeader() -> Element {
         div { class: "tracks-table-header",
             span { class: "th-num", "#" }
             span { class: "th-cover" }
-            span { class: "th-title", "TÍTULO" }
-            span { class: "th-album", "ÁLBUM" }
+            span { class: "th-title", "Título" }
+            span { class: "th-album", "Álbum" }
             span { class: "th-time", Icon { svg: icons::CLOCK, size: 15 } }
             span { class: "th-action" }
         }

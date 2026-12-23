@@ -57,13 +57,12 @@ pub fn LikedView() -> Element {
     let q_text = query();
 
     rsx! {
-        div { class: "liked-view animate-fade-in",
+        div { class: "liked-view",
             div { class: "playlist-detail-hero liked-hero",
                 div { class: "detail-cover-box liked-box",
                     Icon { svg: icons::HEART, size: 80, fill: "currentColor" }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "PLAYLIST AUTOMÁTICA" }
                     h1 { class: "detail-title", "Músicas Curtidas" }
                     p { class: "detail-desc", "Suas músicas curtidas no YouTube Music." }
                     div { class: "detail-stats", span { "Você • {total} músicas" } }

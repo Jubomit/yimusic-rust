@@ -1,29 +1,30 @@
 .track-menu {
   position: fixed;
   z-index: var(--z-menu);
-  min-width: 220px;
+  min-width: 248px;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
-  padding: var(--space-1_5);
+  padding: var(--space-2);
   border-radius: var(--radius-md);
-  background: var(--bg-modal);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-surface-elevated);
   box-shadow: var(--shadow-3);
-  animation: popIn var(--duration-fast) var(--ease-out);
+  transition: opacity var(--duration-menu) var(--ease-out), transform var(--duration-menu) var(--ease-out);
 }
 
 .track-menu button {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-3_5);
   width: 100%;
-  padding: var(--space-2_5) var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-3);
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: none;
-  color: var(--c-white);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
   text-align: left;
   cursor: pointer;
   transition: var(--transition-ui);
@@ -36,7 +37,7 @@
 
 .track-menu button:hover,
 .track-menu button:focus-visible {
-  background: var(--ov-08);
+  background: var(--border-glass);
 }
 
 .track-menu button:hover svg,
@@ -70,3 +71,15 @@
 @media (hover: none) {
   .track-more-btn { opacity: 1; }
 }
+
+@starting-style {
+  .track-menu { opacity: 0; transform: scale(0.96); }
+}
+
+.leaving .track-menu {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: var(--duration-instant);
+}
+
+html[data-kbd-instant] .track-menu { transition: none; }

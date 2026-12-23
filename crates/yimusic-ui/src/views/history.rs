@@ -128,13 +128,12 @@ pub fn HistoryView() -> Element {
     let streak_text = format!("{streak} {}", if streak == 1 { "dia" } else { "dias" });
 
     rsx! {
-        div { class: "history-view animate-fade-in",
+        div { class: "history-view",
             div { class: "playlist-detail-hero",
                 div { class: "detail-cover-box history-box",
                     Icon { svg: icons::HISTORY, size: 80, stroke_width: 1.8 }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "HISTÓRICO LOCAL DE REPRODUÇÃO" }
                     h1 { class: "detail-title", "Histórico" }
                     p { class: "detail-desc", "As últimas músicas que você ouviu neste computador (até 100 faixas, salvas só aqui)." }
                     div { class: "detail-stats",
@@ -184,8 +183,8 @@ pub fn HistoryView() -> Element {
                         div { class: "tracks-table-header",
                             span { class: "th-num", "#" }
                             span { class: "th-cover" }
-                            span { class: "th-title", "TÍTULO" }
-                            span { class: "th-album", "OUVIDA EM" }
+                            span { class: "th-title", "Título" }
+                            span { class: "th-album", "Ouvida em" }
                             span { class: "th-time" }
                             span { class: "th-action" }
                         }

@@ -11,6 +11,7 @@ use yimusic_types::{
 
 use crate::bridge;
 use crate::cache::{self, use_ytm};
+use crate::components::motion::{use_last, Presence};
 use crate::components::shared::{fit_menu, open_external, AsyncState, CoverImage, RowCtx};
 use crate::dom::{self, Listener, ModalA11y};
 use crate::icons::{self, Icon};
@@ -277,7 +278,7 @@ fn TrackMenu(state: MenuState) -> Element {
             role: "menu",
             "aria-label": "Ações de {track.title}",
             "data-no-media-keys": "true",
-            style: "left: {left}px; top: {top}px;",
+            style: "left: {left}px; top: {top}px; transform-origin: {x - left}px {y - top}px;",
             oncontextmenu: move |e| e.prevent_default(),
             onmounted: move |e| {
                 use dioxus::web::WebEventExt;
@@ -954,18 +955,27 @@ fn replace_error(e: &AppError, fallback: &str) -> String {
 #[component]
 pub fn TrackMenuHost() -> Element {
     let ctx = use_context::<TrackMenuCtx>();
-    let menu = ctx.menu.read().clone();
-    let add = ctx.add_to.read().clone();
-    let replace = ctx.replace.read().clone();
+    let menu_open = ctx.menu.read().is_some();
+    let menu = use_last(ctx.menu.read().clone());
+    let add_open = ctx.add_to.read().is_some();
+    let add = use_last(ctx.add_to.read().clone());
+    let replace_open = ctx.replace.read().is_some();
+    let replace = use_last(ctx.replace.read().clone());
     rsx! {
-        if let Some(m) = menu {
-            TrackMenu { key: "{m.track.id}-{m.x}-{m.y}", state: m }
+        Presence { open: menu_open, exit_ms: 100,
+            for m in menu {
+                TrackMenu { key: "{m.track.id}-{m.x}-{m.y}", state: m }
+            }
         }
-        if let Some(t) = add {
-            AddToPlaylistModal { track: t }
+        Presence { open: add_open,
+            for t in add {
+                AddToPlaylistModal { key: "{t.id}", track: t }
+            }
         }
-        if let Some((t, row)) = replace {
-            ReplaceTrackModal { track: t, row }
+        Presence { open: replace_open,
+            for (t, row) in replace {
+                ReplaceTrackModal { key: "{t.id}", track: t, row }
+            }
         }
     }
 }

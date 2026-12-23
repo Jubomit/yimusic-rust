@@ -176,7 +176,6 @@ pub fn VisualizerOverlay() -> Element {
                 }
                 div { class: "visualizer-canvas-wrap",
                     if !track.cover.is_empty() {
-                        img { class: "visualizer-bg-cover", src: "{track.cover}", alt: "", "aria-hidden": "true" }
                     }
                     canvas { id: CANVAS_ID, class: "visualizer-canvas" }
                 }

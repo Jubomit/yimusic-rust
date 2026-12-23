@@ -1,6 +1,5 @@
 .visualizer-card {
   width: 700px;
-  background: rgba(14, 14, 20, 0.95);
   padding: var(--space-6);
 }
 
@@ -14,27 +13,17 @@
 .visualizer-title {
   display: flex;
   align-items: center;
-  font-size: var(--text-lg);
+  gap: var(--space-2);
+  font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
 }
 
 .visualizer-canvas-wrap {
   width: 100%;
   position: relative;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--bg-base);
   border-radius: var(--radius-md);
   overflow: hidden;
-  border: 1px solid var(--border-glass);
-}
-
-.visualizer-bg-cover {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: blur(36px) saturate(1.3) brightness(0.45);
-  transform: scale(1.25);
 }
 
 .visualizer-canvas {
