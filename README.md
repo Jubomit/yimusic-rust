@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Player não oficial para o <strong>YouTube Music</strong>, em português.
+  Suas músicas e links do <strong>YouTube</strong> em um só player, em português.
 </p>
 
 <p align="center">
@@ -20,50 +20,50 @@
 </p>
 
 > [!IMPORTANT]
-> **Nesta versão, login, reprodução, downloads e sincronização estão desativados** enquanto o app migra para as APIs oficiais. Por enquanto, ele abre o YouTube Music no navegador e permite apagar os dados guardados por versões anteriores.
+> O app está migrando para as APIs oficiais do YouTube. **Login, playlists da conta, downloads e sincronização estão desativados.** As músicas do seu computador e os links do YouTube já tocam.
 
 ## Recursos
-
-Pausados durante a migração:
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
-      <strong>Descobrir</strong><br>
-      Início, explorar e busca por músicas, vídeos, artistas e playlists.
+      <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
+      <strong>Tocar suas músicas</strong><br>
+      MP3, FLAC, M4A, OGG, Opus, WebM e WAV. Sem pausa entre as faixas ou com crossfade.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
-      <strong>Ouvir</strong><br>
-      Fila de reprodução, letras e mini player.
+      <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
+      <strong>Usar sem internet</strong><br>
+      Sua biblioteca toca sem conexão e sem conta. Os arquivos ficam onde estão.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-som.svg" alt="" width="44" height="44"><br>
       <strong>Ajustar o som</strong><br>
-      Equalizador e visualizador de espectro.
+      Equalizador de 10 bandas, volume nivelado, velocidade sem mudar o tom e espectro.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-organizar.svg" alt="" width="44" height="44"><br>
       <strong>Organizar</strong><br>
-      Curtidas, histórico e playlists.
+      Capas, letras <code>.lrc</code>, curtidas, histórico, fila e timer de desligar.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
-      <strong>Ouvir offline</strong><br>
-      Download de faixas para tocar sem internet.
+      <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
+      <strong>Tocar links do YouTube</strong><br>
+      Cole um link e ele toca no player oficial, dentro do app.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-windows.svg" alt="" width="44" height="44"><br>
       <strong>Integração com o Windows</strong><br>
-      Teclas de mídia, bandeja e barra de tarefas.
+      Teclas de mídia, escolha da saída de áudio, bandeja, barra de tarefas e mini player.
     </td>
   </tr>
 </table>
+
+No YouTube, valem as regras do player oficial: anúncios aparecem para quem não tem Premium, o vídeo pausa quando a janela é minimizada e alguns vídeos não tocam fora do site. Equalizador, crossfade e volume nivelado só funcionam nas suas músicas.
 
 ## Como abrir
 
@@ -88,14 +88,17 @@ git clone https://github.com/Jubomit/yimusic-rust.git
 
 Na pasta `yimusic-rust`, dê dois cliques em `Abrir YiMusic.bat`. A primeira vez leva alguns minutos. Depois disso, o mesmo arquivo abre o app direto.
 
+Em **Suas músicas**, clique em **Adicionar pasta** e escolha onde elas estão.
+
 ## Seus dados
 
 | Assunto | O que saber |
 |---|---|
-| **Onde ficam** | Em `%APPDATA%\YiMusic`, no seu computador. As faixas baixadas ficam na subpasta `downloads`. |
+| **Suas músicas** | O app só lê os arquivos. Tirar uma música da biblioteca não apaga o arquivo. |
+| **Onde ficam os dados** | Preferências, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
 | **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
-| **Downloads antigos** | Continuam no disco, mas não tocam nesta versão. |
-| **Como apagar** | Quando há sessão ou downloads guardados, a tela inicial mostra os botões para apagá-los. A ação não pode ser desfeita. |
+| **Downloads antigos** | Continuam no disco, mas não tocam mais no app. |
+| **Como apagar** | Em **Dados antigos**, no menu lateral. A ação não pode ser desfeita. |
 
 > [!NOTE]
 > Apagar a sessão no app não encerra o acesso no Google. Para isso, use a página de [dispositivos da sua conta](https://myaccount.google.com/device-activity).
@@ -122,8 +125,8 @@ O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.
 | Pasta | Conteúdo |
 |---|---|
 | `crates/yimusic-ui` | Interface |
-| `crates/yimusic-core` | Armazenamento, rede, downloads e migração |
-| `crates/yimusic-player` | Script do player |
+| `crates/yimusic-core` | Biblioteca local, armazenamento, rede e migração |
+| `crates/yimusic-audio` | Motor de áudio |
 | `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
 | `src-tauri` | Janelas, comandos e instalador |
 | `tests` | Testes de ponta a ponta, visuais e de desempenho |
