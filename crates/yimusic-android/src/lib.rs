@@ -217,10 +217,10 @@ impl Core {
     ) -> Result<(), CoreError> {
         browse_id(&playlist_id)?;
         check(is_video_id(&video_id))?;
-        Ok(self
-            .ytm
-            .playlist_add(&playlist_id, &video_id, force)
-            .await?)
+        self.ytm
+            .playlist_add(&playlist_id, &video_id, None, force)
+            .await?;
+        Ok(())
     }
 
     pub async fn playlist_remove(
