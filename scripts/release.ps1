@@ -1,4 +1,4 @@
-﻿# Release: gate completo + auditoria + instalador NSIS + artefatos como os do app atual.
+﻿# Release: gate completo + auditoria + instalador NSIS + artefatos como os do app antigo.
 # Saída em release\ (publicada): o instalador e SHA512SUMS.txt.
 # Saída em target\sbom\ (auditoria, não publicada): sbom.json e sbom-ui.json (CycloneDX).
 # Requer versões exatas: dioxus-cli 0.7.10, tauri-cli 2.12.6, cargo-audit 0.23.0,

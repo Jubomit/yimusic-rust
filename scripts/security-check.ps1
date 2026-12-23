@@ -1,4 +1,4 @@
-﻿# Checagem de segurança antes do instalador (equivalente ao security-check.ps1 do app atual).
+﻿# Checagem de segurança antes do instalador (equivalente ao security-check.ps1 do app antigo).
 # Uso: scripts\security-check.ps1 [-Strict] [-Installer <caminho do .exe>] [-Payload <pasta>]
 # - Segredos no repositório (cookies do Google, tokens OAuth, chaves), pastas pessoais (C:\Users\nome) e arquivos que nunca podem entrar.
 # - CSP sem 'unsafe-eval'/'unsafe-inline' em script e capabilities sem permissões amplas.

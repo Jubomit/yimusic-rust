@@ -499,7 +499,7 @@ pub fn SettingsView() -> Element {
                 h2 { class: "st-card-title", Icon { svg: icons::INFO, size: 16 } "Sobre" }
                 div { class: "st-row",
                     div { class: "st-row-text",
-                        strong { if version().is_empty() { "YiMusic Pro" } else { "YiMusic Pro v{version}" } }
+                        strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
                         span { "Player desktop para YouTube Music • por Junior" }
                     }
                 }

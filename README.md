@@ -51,8 +51,8 @@ Ou dê dois cliques em `Abrir YiMusic.bat`: compila na primeira vez e abre o app
 | `scripts\security-check.ps1 [-Strict] [-Installer x.exe]` | segredos e pastas pessoais no repositório/binários, CSP e capabilities |
 | `cargo test --workspace` | testes unitários e de fixtures |
 | `cargo tauri build --debug --no-bundle` | `target\debug\yimusic.exe` com a UI embutida (usado pelos E2E) |
-| `node tests/e2e/<fase>.mjs <exe> <tmp> <pasta do app atual>` | E2E via CDP do WebView2 (dados em pasta temporária) |
-| `node tests/visual/compare.mjs <react> <exe> <saída> <fase>` + `python -I tests/visual/sidebyside.py <saída>` | mesmas telas no app atual e no Rust, com a diferença por região |
+| `node tests/e2e/<fase>.mjs <exe> <tmp> <pasta do app antigo>` | E2E via CDP do WebView2 (dados em pasta temporária) |
+| `node tests/visual/compare.mjs <react> <exe> <saída> <fase>` + `python -I tests/visual/sidebyside.py <saída>` | mesmas telas no app antigo e no Rust, com a diferença por região |
 
 ## Arquitetura
 
@@ -97,7 +97,7 @@ Comando Tauri novo: `build.rs` (manifesto) + `capabilities/*.json`.
 | testes | `YIMUSIC_DATA_DIR` (só honrado no debug) | `<YIMUSIC_DATA_DIR>\local` |
 
 Arquivos: `state.json` (preferências, curtidas, histórico; cifrado por DPAPI no release), `session.json` (fila e posição; cifrado no release),
-`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app atual),
+`vault.rs.enc` (sessão, DPAPI), `security.rs.enc` (preferências de privacidade), `downloads\` (mesmo layout do app antigo),
 `logs\dev-errors.log` (segredos redigidos, gira em 1 MB).
 
 ## Migração do app antigo (Electron)

@@ -12,10 +12,10 @@ const lucide = req("lucide-react");
 
 const snake = (n) => n.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toUpperCase();
 const lines = [
-  "//! Ícones lucide (ISC) gerados do pacote `lucide-react` do app atual. Não editar à mão:",
+  "//! Ícones lucide (ISC) gerados do pacote `lucide-react` do app antigo. Não editar à mão:",
   "//! regenerar com o script de geração. Cada constante é o miolo do `<svg viewBox=\"0 0 24 24\">`.",
   "",
-  "// Conjunto completo do app atual: várias constantes só passam a ser usadas nas fases seguintes",
+  "// Conjunto completo do app antigo: várias constantes só passam a ser usadas nas fases seguintes",
   "#![allow(dead_code)]",
   "",
   "use dioxus::prelude::*;",

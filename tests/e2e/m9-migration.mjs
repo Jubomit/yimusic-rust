@@ -1,4 +1,4 @@
-// M9 no app Rust: 1ª abertura sem state.json importa do app atual o localStorage (preferências, curtidas, tema,
+// M9 no app Rust: 1ª abertura sem state.json importa do app antigo o localStorage (preferências, curtidas, tema,
 // prefs do Windows), o cofre e as preferências de privacidade, sem tocar na pasta de origem; com state.json já existente não reimporta.
 // Uso: node tests/e2e/m9-migration.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn } from "node:child_process";
@@ -57,9 +57,9 @@ try {
   await sleep(1500);
   const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
   check("localStorage importado para o state.json", ["prefs", "theme", "liked", "desktop_prefs"].every((k) => k in state), Object.keys(state).join(","));
-  check("curtidas do app atual", Array.isArray(state.liked) && state.liked.length > 0, String(state.liked?.length));
+  check("curtidas do app antigo", Array.isArray(state.liked) && state.liked.length > 0, String(state.liked?.length));
   check("tema importado aplicado", (await app.js(`document.documentElement.dataset.theme`)) === state.theme || state.theme === "auto", `${state.theme}`);
-  check("pasta do app atual intacta (só leitura)", snapshot(legacyDir) === before);
+  check("pasta do app antigo intacta (só leitura)", snapshot(legacyDir) === before);
   app.close();
   app.child.kill();
   await sleep(2000);

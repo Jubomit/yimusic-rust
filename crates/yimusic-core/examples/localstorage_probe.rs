@@ -1,5 +1,5 @@
 fn main() {
-    let dir = std::env::args().nth(1).expect("pasta do app atual");
+    let dir = std::env::args().nth(1).expect("pasta do app antigo");
     let map = yimusic_core::migration::read_local_storage(std::path::Path::new(&dir));
     for (k, v) in &map {
         let size = v.to_string().len();
