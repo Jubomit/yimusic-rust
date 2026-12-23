@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Só em build de debug, para os testes pelo adb: `--es ids a,b,c` monta a fila;
-     * `--es volume 0.02 --ez spectrum true` ajustam o áudio;
+     * `--es volume 0.02` ajusta o volume interno;
      * `--ei left 10` pula para 10 s antes do fim.
      */
     private fun handle(intent: Intent) {
@@ -73,11 +73,10 @@ class MainActivity : ComponentActivity() {
         PlaybackService.current?.let { service ->
             var next = service.settings
             intent.getStringExtra("volume")?.toFloatOrNull()?.let { next = next.copy(volume = it.coerceIn(0f, 1f)) }
-            if (intent.hasExtra("spectrum")) next = next.copy(visualizer = intent.getBooleanExtra("spectrum", false))
             if (next != service.settings) service.apply(next)
         }
         val left = intent.getIntExtra("left", 0)
         if (left > 0 && viewModel.model.playerUi.durationMs > 0) player.seek(viewModel.model.playerUi.durationMs - left * 1000L)
-        listOf("ids", "volume", "spectrum", "left").forEach(intent::removeExtra)
+        listOf("ids", "volume", "left").forEach(intent::removeExtra)
     }
 }

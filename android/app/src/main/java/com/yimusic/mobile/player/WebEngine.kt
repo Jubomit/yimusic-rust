@@ -38,7 +38,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         fun onMediaAction(action: String)
         fun onEngineLost()
         fun onBroken()
-        fun onSpectrum(bins: IntArray) {}
     }
 
     override var settings = AudioSettings()
@@ -51,14 +50,45 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         token,
     )
     private var web: WebView? = null
-    private var spectrumCount = 0
-    private val log = DebugLog(context)
+
+    /** Página reserva, com a próxima faixa carregada e parada. */
+    private class Spare(val view: WebView, val videoId: String, var ready: Boolean = false)
+    private var spare: Spare? = null
 
     fun load(videoId: String, play: Boolean) {
         if (!isVideoId(videoId)) return
         autoplay = play
+        if (promote(videoId)) return
+        dropPreload()
         val view = web ?: create().also { web = it }
         view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
+    }
+
+    fun preload(videoId: String) {
+        if (!isVideoId(videoId) || spare?.videoId == videoId) return
+        dropPreload()
+        val view = create()
+        spare = Spare(view, videoId)
+        view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
+    }
+
+    fun dropPreload() {
+        spare?.view?.destroy()
+        spare = null
+    }
+
+    /** A reserva vira o player, se for a faixa pedida. */
+    private fun promote(videoId: String): Boolean {
+        val next = spare?.takeIf { it.videoId == videoId } ?: return false
+        spare = null
+        web?.destroy()
+        web = next.view
+        // Se ela ainda não se apresentou, `player_ready` já responde como página principal.
+        if (next.ready) {
+            next.view.evaluateJavascript("window.__yimusicRelease?.()", null)
+            command("activate", settings.toJson(autoplay))
+        }
+        return true
     }
 
     // `autoplay` também vale para uma página que ainda está carregando.
@@ -79,14 +109,15 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         command("normalize", next.normalize)
         command("rate", next.rate.toDouble())
         command("compressor", next.compressor)
-        command("visualizer", next.visualizer)
     }
 
     override fun stop() {
+        dropPreload()
         web?.loadUrl("about:blank")
     }
 
     override fun release() {
+        dropPreload()
         web?.destroy()
         web = null
     }
@@ -124,14 +155,17 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
 
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                 v.destroy()
-                if (web === v) web = null
-                listener.onEngineLost()
+                if (spare?.view === v) spare = null
+                if (web === v) {
+                    web = null
+                    listener.onEngineLost()
+                }
                 return true
             }
         }
         val origins = setOf(PLAYER_ORIGIN)
         WebViewCompat.addWebMessageListener(view, BRIDGE_NAME, origins) { v: WebView, message: WebMessageCompat, _: Uri, isMainFrame: Boolean, _: JavaScriptReplyProxy ->
-            if (isMainFrame && v === web) message.data?.let { receive(v, it) }
+            if (isMainFrame) message.data?.let { if (v === web) receive(v, it) else if (v === spare?.view) receiveSpare(v, it) }
         }
         WebViewCompat.addDocumentStartJavaScript(view, script, origins)
         // Sem janela, a página precisa de um tamanho para montar o player.
@@ -143,25 +177,28 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         return view
     }
 
-    private fun receive(view: WebView, raw: String) {
-        if (raw.length > 8192) return
-        val message = try {
-            JSONObject(raw)
-        } catch (_: org.json.JSONException) {
-            return
+    private fun parse(raw: String): JSONObject? = if (raw.length > 8192) null else runCatching { JSONObject(raw) }.getOrNull()
+
+    private fun receiveSpare(view: WebView, raw: String) {
+        when (parse(raw)?.optString("cmd")) {
+            "player_ready" -> {
+                spare?.ready = true
+                val initial = settings.toJson(autoplay = false).put("preloaded", true).put("held", true)
+                view.evaluateJavascript("window.__yimusicReady?.($initial)", null)
+            }
+            // Na vez dela, a faixa carrega do jeito normal, com nova tentativa e aviso.
+            "player_broken" -> view.post { if (spare?.view === view) dropPreload() }
         }
+    }
+
+    private fun receive(view: WebView, raw: String) {
+        val message = parse(raw) ?: return
         val body = message.optString("body")
         when (message.optString("cmd")) {
             "player_ready" -> view.evaluateJavascript("window.__yimusicReady?.(${settings.toJson(autoplay)})", null)
             "player_state" -> EngineState.parse(body)?.let(listener::onState)
             "player_broken" -> listener.onBroken()
             "player_media_action" -> listener.onMediaAction(body.trim('"'))
-            // Só a média do espectro, para conferir o som no log de debug.
-            "player_spectrum" -> {
-                val bins = body.split(',').mapNotNull { it.toIntOrNull()?.coerceIn(0, 255) }.take(64).toIntArray()
-                listener.onSpectrum(bins)
-                if (debuggable && spectrumCount++ % 60 == 0) log.add("spectrum=${bins.average().toInt()}")
-            }
         }
     }
 

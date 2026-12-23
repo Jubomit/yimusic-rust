@@ -23,17 +23,33 @@ private val SHIM = """
     lastKey = key; lastAt = now; lastTime = currentTime;
     return false;
   };
+  // Página reserva (próxima faixa): carrega, mas nenhum play acontece até ela ser a da vez.
+  // Dois players tocando disputariam o foco de áudio, e a música atual pararia.
+  let held = true;
+  const waiting = [];
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (!held) return play.call(this);
+    return new Promise((resolve, reject) => waiting.push(() => play.call(this).then(resolve, reject)));
+  };
+  const release = () => {
+    held = false;
+    waiting.splice(0).forEach((run) => run());
+  };
+  window.__yimusicRelease = release;
   window.__TAURI_INTERNALS__ = {
     invoke(cmd, data) {
       if (cmd === "player_ready") {
         return new Promise((resolve) => {
-          window.__yimusicReady = resolve;
+          window.__yimusicReady = (initial) => {
+            resolve(initial);
+            // Depois do preload.js guardar os ajustes.
+            if (!initial.preloaded) setTimeout(release, 0);
+          };
           post(cmd, "");
         });
       }
-      if (cmd === "player_spectrum") {
-        post(cmd, data.join(","));
-      } else if (data) {
+      if (data) {
         const body = decoder.decode(data);
         if (cmd !== "player_state" || !repeated(body)) post(cmd, body);
       }

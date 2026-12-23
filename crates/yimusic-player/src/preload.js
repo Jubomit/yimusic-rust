@@ -255,7 +255,9 @@
       source.connect(preampNode);
       routed.add(el);
       el.volume = 1;
-      ctx.resume().catch(() => {});
+      // `held` (Android): a página reserva não toca nada, então o áudio dela fica parado.
+      if (preloaded && settings.held) ctx.suspend().catch(() => {});
+      else ctx.resume().catch(() => {});
       return true;
     } catch (err) {
       console.warn("[YiMusic player] Web Audio indisponível:", err?.message);

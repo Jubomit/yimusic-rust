@@ -16,6 +16,9 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 private const val STALL_MS = 30_000L
+
+/** Tempo de faixa tocada antes de carregar a próxima: quem pula várias seguidas não baixa todas. */
+private const val PRELOAD_AFTER_MS = 5_000L
 private const val AD_LABEL = "Anúncio do YouTube"
 
 /** Expõe o [WebEngine] e a fila como um `Player` do Media3 (notificação, fone, tela de bloqueio). */
@@ -33,9 +36,6 @@ class WebPlayer(
 
     /** A faixa atual vem da internet, não de um arquivo baixado. */
     val streaming: Boolean get() = active === web
-
-    /** Barras do visualizador (só quando ligado e tocando pela WebView). */
-    var spectrum: ((IntArray) -> Unit)? = null
 
     /** Timer de sono: horário (elapsedRealtime) ou fim da faixa atual. */
     var sleepAt = 0L
@@ -64,9 +64,6 @@ class WebPlayer(
         local.apply(next)
     }
 
-    override fun onSpectrum(bins: IntArray) {
-        spectrum?.invoke(bins)
-    }
     private val queue = PlayQueue()
     private val log = DebugLog(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -84,6 +81,8 @@ class WebPlayer(
     /** Entrada da fila que está aberta na WebView. */
     private var loadedKey: Long? = null
     private var error: String? = null
+    /** Última faixa pré-carregada: cada uma é tentada uma vez só. */
+    private var preloaded: String? = null
 
     private val stall = Runnable {
         if (wantPlaying && !started) fail("O player do YouTube Music não respondeu.")
@@ -153,6 +152,7 @@ class WebPlayer(
         log.add("carregando idx=${queue.index} id=${entry.track.id}")
         loadedKey = entry.key
         handler.removeCallbacks(stall)
+        preloaded = null
         val file = offline(entry.track.id)
         if (file != null) {
             if (active !== local) web.stop()
@@ -165,6 +165,16 @@ class WebPlayer(
             handler.postDelayed(stall, STALL_MS)
         }
     }
+
+    private fun preloadNext() {
+        val next = queue.indexAfterEnd(if (repeat == Repeat.ONE) Repeat.OFF else repeat)?.let { queue.entries[it].track.id }
+        if (next == preloaded) return
+        preloaded = next
+        if (next == null || next == queue.current?.track?.id || offline(next) != null) web.dropPreload() else web.preload(next)
+    }
+
+    /** Pouca memória: a próxima faixa carrega só na vez dela. */
+    fun dropPreload() = web.dropPreload()
 
     /** Faixa com problema: avisa e segue, sem rodar a fila inteira em falhas seguidas. */
     private fun fail(message: String) {
@@ -229,6 +239,7 @@ class WebPlayer(
         } else if (state.playing) {
             wantPlaying = true
         }
+        if (started && state.playing && !state.ad && state.positionMs >= PRELOAD_AFTER_MS) preloadNext()
         if (SystemClock.elapsedRealtime() - lastLog > 10_000) {
             lastLog = SystemClock.elapsedRealtime()
             log.add("idx=${queue.index} id=${state.videoId} playing=${state.playing} pos=${state.positionMs / 1000} dur=${state.durationMs / 1000} ad=${state.ad}")

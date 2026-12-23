@@ -1,8 +1,8 @@
 # Mede desempenho no celular pelo adb: abertura, rolagem, CPU, quadros e memória.
-# Uso: scripts\medir-celular.ps1 [abertura|rolagem|tocando|consumo]   (sem argumento: as três)
+# Uso: scripts\medir-celular.ps1 [abertura|rolagem|tocando|consumo|trocas]   (sem argumento: as três)
 # "consumo" mede só a faixa atual em segundo plano, para comparar versões.
 # "abertura" reinicia o app; "tocando" toca a fila salva sem som e devolve o volume no fim.
-param([ValidateSet('abertura', 'rolagem', 'tocando', 'consumo')][string[]]$Fase = @('abertura', 'rolagem', 'tocando'))
+param([ValidateSet('abertura', 'rolagem', 'tocando', 'consumo', 'trocas')][string[]]$Fase = @('abertura', 'rolagem', 'tocando'))
 $destino = '/data/local/tmp/medir-celular.sh'
 $local = New-TemporaryFile
 try {

@@ -114,6 +114,11 @@ class PlaybackService : MediaSessionService() {
         if (!player.playWhenReady) stopSelf()
     }
 
+    override fun onLowMemory() {
+        super.onLowMemory()
+        player.dropPreload()
+    }
+
     override fun onDestroy() {
         QueueStore(filesDir).save(player.snapshot())
         unregisterReceiver(noisy)

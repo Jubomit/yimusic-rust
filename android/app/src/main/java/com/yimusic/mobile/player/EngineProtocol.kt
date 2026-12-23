@@ -68,13 +68,11 @@ data class AudioSettings(
     val normalize: Boolean = true,
     val rate: Float = 1f,
     val compressor: Boolean = false,
-    val visualizer: Boolean = false,
 ) {
     fun toJson(autoplay: Boolean): JSONObject = JSONObject()
         .put("volume", volume.toDouble())
         .put("normalize", normalize)
         .put("rate", rate.toDouble())
         .put("compressor", compressor)
-        .put("visualizer", visualizer)
         .put("autoplay", autoplay)
 }
