@@ -1,6 +1,6 @@
 # A-01: cargo audit le o Cargo.lock inteiro e nao filtra o grafo por alvo
 # (--target-arch/--target-os so filtram advisories com metadado de plataforma).
-# Os 6 avisos abaixo existem no lock, mas em crates que so entram em alvos
+# Os 7 avisos abaixo existem no lock, mas em crates que so entram em alvos
 # que o app nao distribui. Este script so aceita o ignore quando:
 #   1. a data de revisao nao venceu; e
 #   2. o crate nao aparece no grafo de nenhum alvo distribuido.
@@ -21,7 +21,8 @@ $ignores = @(
     @{ Id = "RUSTSEC-2026-0371"; Crate = "zbus_names"; Reason = "unmaintained; so no D-Bus (Linux)"; ReviewBy = "2027-05-25" },
     @{ Id = "RUSTSEC-2026-0370"; Crate = "zvariant"; Reason = "unmaintained; so no D-Bus (Linux)"; ReviewBy = "2027-05-25" },
     @{ Id = "RUSTSEC-2026-0372"; Crate = "zvariant_derive"; Reason = "unmaintained; so no D-Bus (Linux)"; ReviewBy = "2027-05-25" },
-    @{ Id = "RUSTSEC-2024-0429"; Crate = "glib"; Reason = "unsound; so na pilha GTK (Linux)"; ReviewBy = "2027-05-25" }
+    @{ Id = "RUSTSEC-2024-0429"; Crate = "glib"; Reason = "unsound; so na pilha GTK (Linux)"; ReviewBy = "2027-05-25" },
+    @{ Id = "RUSTSEC-2026-0374"; Crate = "basic-toml"; Reason = "unmaintained; so no gerador uniffi-bindgen (feature bindgen)"; ReviewBy = "2027-05-25" }
 )
 
 $failures = @()
