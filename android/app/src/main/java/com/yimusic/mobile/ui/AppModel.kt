@@ -27,13 +27,16 @@ sealed interface Load<out T> {
 enum class Tab(val label: String) { HOME("Início"), SEARCH("Buscar"), LIBRARY("Biblioteca"), DOWNLOADS("Downloads") }
 
 sealed interface Screen {
-    data class Collection(val kind: Kind, val id: String, val title: String) : Screen
-    data class Artist(val id: String, val name: String) : Screen
+    /** `cover` já é conhecida por quem abriu: aparece antes de o resto chegar. */
+    data class Collection(val kind: Kind, val id: String, val title: String, val cover: String = "") : Screen
+    data class Artist(val id: String, val name: String, val cover: String = "") : Screen
     data object Settings : Screen
     data object History : Screen
 
     enum class Kind { PLAYLIST, ALBUM, LIKED }
 }
+
+private const val MAX_SEEN = 20
 
 /** Estado e ações da interface. Sem dependência do Android, para ser testável. */
 class AppModel(
@@ -81,6 +84,15 @@ class AppModel(
         private set
     var audio by mutableStateOf(AudioSettings())
         private set
+
+    /** Muda quando a pessoa toca na aba em que já está: a lista volta ao topo. */
+    var topRequests by mutableStateOf(0)
+        private set
+
+    /** O que as telas abertas já mostraram: voltar a uma delas não carrega de novo. */
+    private val seen = object : LinkedHashMap<Screen, Any>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Screen, Any>) = size > MAX_SEEN
+    }
 
     private var homeJob: Job? = null
     private var searchJob: Job? = null
@@ -138,7 +150,7 @@ class AppModel(
     }
 
     fun select(next: Tab) {
-        if (next == tab) stack.clear()
+        if (next == tab && stack.isEmpty()) topRequests++
         tab = next
         stack.clear()
         if (next == Tab.LIBRARY && signedIn && library !is Load.Ready) loadLibrary()
@@ -163,7 +175,7 @@ class AppModel(
             nowPlayingOpen -> nowPlayingOpen = false
             stack.isNotEmpty() -> {
                 stack.removeAt(stack.lastIndex)
-                stack.lastOrNull()?.let(::loadDetail)
+                stack.lastOrNull()?.let { loadDetail(it, returning = true) }
             }
             tab != Tab.HOME -> tab = Tab.HOME
             else -> return false
@@ -171,17 +183,27 @@ class AppModel(
         return true
     }
 
-    private fun loadDetail(screen: Screen) {
+    /** Ao voltar, vale o que a tela já tinha; ao abrir, sempre busca de novo. */
+    private fun loadDetail(screen: Screen, returning: Boolean = false) {
         detailJob?.cancel()
+        val kept = if (returning) seen[screen] else null
         when (screen) {
-            is Screen.Collection -> detailJob = load({ collection = it }) {
-                when (screen.kind) {
-                    Screen.Kind.PLAYLIST -> source.playlist(screen.id)
-                    Screen.Kind.ALBUM -> source.album(screen.id)
-                    Screen.Kind.LIKED -> source.liked().also { c -> liked = liked + c.tracks.map { it.id } }
+            is Screen.Collection -> if (kept is com.yimusic.mobile.core.Collection) {
+                collection = Load.Ready(kept)
+            } else {
+                detailJob = load({ collection = it }) {
+                    when (screen.kind) {
+                        Screen.Kind.PLAYLIST -> source.playlist(screen.id)
+                        Screen.Kind.ALBUM -> source.album(screen.id)
+                        Screen.Kind.LIKED -> source.liked().also { c -> liked = liked + c.tracks.map { it.id } }
+                    }.also { seen[screen] = it }
                 }
             }
-            is Screen.Artist -> detailJob = load({ artist = it }) { source.artist(screen.id) }
+            is Screen.Artist -> if (kept is com.yimusic.mobile.core.Artist) {
+                artist = Load.Ready(kept)
+            } else {
+                detailJob = load({ artist = it }) { source.artist(screen.id).also { seen[screen] = it } }
+            }
             Screen.History -> history = local.history()
             else -> {}
         }
@@ -193,9 +215,9 @@ class AppModel(
 
     fun openCard(card: Card) {
         when {
-            card.kind == "artist" -> open(Screen.Artist(card.id, card.title))
-            card.id.startsWith("MPRE") || card.kind == "album" -> open(Screen.Collection(Screen.Kind.ALBUM, card.id, card.title))
-            else -> open(Screen.Collection(Screen.Kind.PLAYLIST, card.id, card.title))
+            card.kind == "artist" -> open(Screen.Artist(card.id, card.title, card.cover))
+            card.id.startsWith("MPRE") || card.kind == "album" -> open(Screen.Collection(Screen.Kind.ALBUM, card.id, card.title, card.cover))
+            else -> open(Screen.Collection(Screen.Kind.PLAYLIST, card.id, card.title, card.cover))
         }
     }
 
@@ -309,6 +331,7 @@ class AppModel(
     fun logout() {
         player.stop()
         source.logout()
+        seen.clear()
         signedIn = false
         account = null
         liked = emptySet()

@@ -152,20 +152,30 @@ fun TrackPages(state: PlayerUi, swipe: TrackSwipe, modifier: Modifier = Modifier
     val right = page.leaving?.takeIf { page.side < 0 } ?: state.upNext
     val gap = with(LocalDensity.current) { PAGE_GAP.toPx() }
     Box(modifier.onSizeChanged { swipe.span = it.width + gap }, contentAlignment = Alignment.Center) {
-        listOf(-1 to left, 0 to track, 1 to right).forEach { (slot, shown) ->
+        for ((slot, shown) in listOf(-1 to left, 0 to track, 1 to right)) {
             // A chave acompanha a faixa: ao virar a atual, a capa já carregada só muda de lugar.
-            if (shown != null) key(shown.id) {
-                Box(
-                    Modifier
-                        .graphicsLayer {
-                            val offset = page.offset.value
-                            translationX = offset + slot * swipe.span
-                            alpha = if (slot == 0 || offset != 0f) 1f else 0f
-                        }
-                        .then(if (slot == 0) Modifier else Modifier.clearAndSetSemantics {}),
-                    contentAlignment = Alignment.Center,
-                ) { content(shown, slot == 0) }
+            // Fica direto no laço: dentro de um `if`, o Compose recriaria a capa a cada troca.
+            key(pageKey(slot, shown, track, left)) {
+                if (shown != null) {
+                    Box(
+                        Modifier
+                            .graphicsLayer {
+                                val offset = page.offset.value
+                                translationX = offset + slot * swipe.span
+                                alpha = if (slot == 0 || offset != 0f) 1f else 0f
+                            }
+                            .then(if (slot == 0) Modifier else Modifier.clearAndSetSemantics {}),
+                        contentAlignment = Alignment.Center,
+                    ) { content(shown, slot == 0) }
+                }
             }
         }
     }
+}
+
+/** A mesma faixa pode ser vizinha de si mesma (fila curta repetindo): só uma fica com a chave dela. */
+internal fun pageKey(slot: Int, shown: Track?, track: Track, left: Track?): Any = when {
+    slot == 0 -> track.id
+    shown == null || shown.id == track.id || (slot == 1 && shown.id == left?.id) -> slot
+    else -> shown.id
 }

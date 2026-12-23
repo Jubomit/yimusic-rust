@@ -14,11 +14,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yimusic.mobile.data.Downloads
@@ -46,9 +48,11 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
             style = MaterialTheme.typography.bodySmall,
             color = Yi.colors.dim,
         )
-        LazyColumn(Modifier.testTag("downloads"), contentPadding = endSpace()) {
+        LazyColumn(Modifier.testTag("downloads"), rememberTabList(model, Tab.DOWNLOADS), contentPadding = endSpace()) {
             items(downloads.jobs, key = { "job-${it.track.id}" }) { job ->
                 ListItem(
+                    modifier = Modifier.animateItem(),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(job.track.title, maxLines = 1) },
                     supportingContent = {
                         when (job.status) {
@@ -76,6 +80,7 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRow(
                     track,
+                    modifier = Modifier.animateItem(),
                     onClick = { model.player.play(tracks, index) },
                     onMenu = { model.menuTrack = track },
                     active = model.playerUi.track?.id == track.id,

@@ -1,6 +1,8 @@
 package com.yimusic.mobile.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -51,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -59,9 +63,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -70,19 +83,24 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.core.graphics.scale
 import com.yimusic.mobile.core.Artist
 import com.yimusic.mobile.player.Repeat
 import com.yimusic.mobile.player.Track
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val MINI_HEIGHT = 68.dp
@@ -96,7 +114,7 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
     Row(
         Modifier
             .testTag("mini")
-            .onGloballyPositioned { motion.miniTop = it.positionInRoot().y }
+            .onGloballyPositioned { motion.mini = Rect(it.positionInRoot(), it.size.toSize()) }
             .fillMaxWidth()
             .height(MINI_HEIGHT)
             .clip(CircleShape)
@@ -104,6 +122,7 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
             // O fundo se enche conforme a música anda.
             .drawBehind { drawRect(fill, size = size.copy(width = size.width * state.fraction)) }
             .swipeTracks(swipe)
+            .dragPlayer(model, motion)
             .clickable { model.nowPlayingOpen = true }
             .padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -132,6 +151,11 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
 /** Quanto da faixa já tocou, de 0 a 1. */
 val PlayerUi.fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
+/** A pessoa mandou tocar, mesmo que ainda esteja carregando. */
+val PlayerUi.active: Boolean get() = playing || buffering
+
+private const val WAIT_AFTER_MS = 300L
+
 /** Botão principal: claro sobre a cor da capa, com o play da marca. */
 @Composable
 fun PlayButton(state: PlayerUi, toggle: () -> Unit, size: DpSize, glyph: Dp, modifier: Modifier = Modifier) {
@@ -151,7 +175,7 @@ fun PlayButton(state: PlayerUi, toggle: () -> Unit, size: DpSize, glyph: Dp, mod
 @Composable
 private fun Modifier.pressScale(touch: MutableInteractionSource): Modifier {
     val pressed by touch.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) 0.94f else 1f, if (pressed) tween(90) else Motion.bouncy(), label = "toque")
+    val scale = animateFloatAsState(if (pressed) 0.94f else 1f, if (pressed) tween(90) else Motion.press(), label = "toque")
     return graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value
@@ -162,9 +186,14 @@ private enum class PlayIcon { PLAY, PAUSE, WAIT }
 
 @Composable
 fun PlayPauseIcon(state: PlayerUi, size: Dp) {
+    // Esperas curtas não mostram o giro: ao trocar de faixa o botão piscaria.
+    val waiting by produceState(state.buffering, state.buffering) {
+        if (state.buffering) delay(WAIT_AFTER_MS)
+        value = state.buffering
+    }
     val icon = when {
-        state.buffering -> PlayIcon.WAIT
-        state.playing -> PlayIcon.PAUSE
+        state.buffering && waiting -> PlayIcon.WAIT
+        state.active -> PlayIcon.PAUSE
         else -> PlayIcon.PLAY
     }
     AnimatedContent(
@@ -229,19 +258,21 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
     val track = state.track ?: return
     val swipe = rememberTrackSwipe(state, model.player)
     var panel by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val dissolve = remember(motion) { { morph(motion.progress.value) } }
     // O resto da tela só aparece quando a capa já cresceu um pouco.
-    val reveal = Modifier.graphicsLayer { alpha = ((motion.progress.value - 0.35f) / 0.65f).coerceIn(0f, 1f) }
+    val reveal = Modifier.graphicsLayer { alpha = ((motion.progress.value - 0.35f) / 0.5f).coerceIn(0f, 1f) }
     // O gesto fica fora do painel, que anda com o dedo.
-    Box(Modifier.fillMaxSize().pullToClose(model, motion)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { drawRect(Color.Black, alpha = 0.5f * motion.progress.value) }
+            .dragPlayer(model, motion),
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
                 .testTag("nowPlaying")
-                .graphicsLayer {
-                    val p = motion.progress.value
-                    translationY = (1 - p) * motion.closedTop(size.height)
-                    alpha = (p / 0.2f).coerceIn(0f, 1f)
-                }
+                .graphicsLayer { growPanel(motion) }
                 .onGloballyPositioned { panel = it }
                 .background(Yi.colors.field)
                 // O que está por baixo não recebe toques.
@@ -255,8 +286,8 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                         Modifier
                             .fillMaxSize()
                             .onGloballyPositioned { at -> panel?.let { motion.cover = it.localBoundingBoxOf(at, clipBounds = false) } }
-                            .graphicsLayer { growFromMini(motion) },
-                    ) { shown, _ -> Art(shown.artworkUrl, Modifier.fillMaxSize().dissolveBottom(0.6f to 1f, 1f to 0f)) }
+                            .graphicsLayer { growCover(motion) },
+                    ) { shown, _ -> Art(shown.artworkUrl, Modifier.fillMaxSize().dissolveBottom(0.6f to 1f, 1f to 0f, strength = dissolve)) }
                 }
                 Column(
                     Modifier
@@ -269,7 +300,9 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                         AnimatedContent(
                             track,
                             Modifier.weight(1f),
-                            transitionSpec = { fadeIn(tween(Motion.ENTER)) togetherWith fadeOut(Motion.fade()) using SizeTransform(clip = false) { _, _ -> snap() } },
+                            // Um nome sai antes de o outro entrar: juntos, os dois ficam ilegíveis.
+                            transitionSpec = { replaceText() },
+                            contentAlignment = Alignment.BottomStart,
                             contentKey = { it.id },
                             label = "título",
                         ) { shown -> Names(model, shown, state.ad) }
@@ -294,16 +327,29 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
     }
 }
 
+/** Troca de um texto por outro no mesmo lugar, um de cada vez. */
+fun <T> AnimatedContentTransitionScope<T>.replaceText(): ContentTransform =
+    fadeIn(tween(Motion.ENTER - 90, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) { _, _ -> snap() }
+
+/** Nome da faixa em destaque. Ocupa sempre duas linhas: a tela não pula quando o tamanho do nome muda. */
 @Composable
-private fun Names(model: AppModel, track: Track, ad: Boolean) {
-    Column(Modifier.fillMaxWidth()) {
+fun SongTitle(title: String) {
+    val lines = with(LocalDensity.current) { (MaterialTheme.typography.displaySmall.lineHeight * 2).toDp() }
+    Box(Modifier.fillMaxWidth().heightIn(min = lines), contentAlignment = Alignment.BottomStart) {
         Text(
-            track.title,
+            title,
             // Títulos do YouTube costumam ser longos: os que não cabem em destaque ficam menores.
-            style = if (track.title.length <= 34) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+            style = if (title.length <= 34) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun Names(model: AppModel, track: Track, ad: Boolean) {
+    Column(Modifier.fillMaxWidth()) {
+        SongTitle(track.title)
         Text(
             if (ad) "Anúncio do YouTube, a música vem em seguida" else track.artist,
             Modifier
@@ -325,6 +371,7 @@ private fun Seek(state: PlayerUi, seek: (Long) -> Unit) {
         dragging ?: state.fraction,
         { dragging = it },
         Modifier.padding(top = 10.dp).semantics { contentDescription = "Posição na música" },
+        onCancel = { dragging = null },
         onDone = {
             dragging?.let { seek((it * duration).toLong()) }
             dragging = null
@@ -361,15 +408,14 @@ private fun Transport(state: PlayerUi, player: PlayerControls) {
 /** Ícone num círculo. `clear` só pinta o círculo quando está ligado. */
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, clear: Boolean = false, onClick: () -> Unit) {
-    val back = when {
-        on -> Yi.colors.pop
-        clear -> Color.Transparent
-        else -> Yi.colors.field
-    }
+    val lit by animateFloatAsState(if (on) 1f else 0f, tween(Motion.FADE), label = "ligado")
+    val rest = if (clear) Yi.colors.pop.copy(alpha = 0f) else Yi.colors.field
     Box(
-        modifier.size(48.dp).clip(CircleShape).background(back).clickable(role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).clip(CircleShape).background(lerp(rest, Yi.colors.pop, lit)).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = if (on) Yi.colors.onPop else Yi.colors.ink) }
+    ) {
+        Crossfade(icon, animationSpec = tween(Motion.FADE), label = "ícone") { Icon(it, label, tint = lerp(Yi.colors.ink, Yi.colors.onPop, lit)) }
+    }
 }
 
 /** A próxima faixa; tocar abre a fila. */
@@ -389,56 +435,97 @@ private fun UpNext(state: PlayerUi, modifier: Modifier, onClick: () -> Unit) {
             Icon(YiIcons.Queue, null)
             Text("Fila", style = MaterialTheme.typography.titleMedium)
         } else {
-            Cover(next.artworkUrl, 44.dp, corner = 12.dp)
+            SwapArt(next.artworkUrl, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
             Column(Modifier.weight(1f)) {
                 Text("A seguir", style = MaterialTheme.typography.labelMedium, color = Yi.colors.soft)
-                Text(next.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AnimatedContent(next.title, transitionSpec = { replaceText() }, label = "a seguir") {
+                    Text(it, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
 }
 
 /** Onde o painel fica quando fechado: no topo do mini player. */
-private fun PlayerMotion.closedTop(height: Float) = if (miniTop > 0f) miniTop else height
+private fun PlayerMotion.closedTop(height: Float) = if (mini.top > 0f) mini.top else height
 
-/** Leva a capa grande do lugar da pequena até o seu, junto com o painel que sobe. */
-private fun GraphicsLayerScope.growFromMini(motion: PlayerMotion) {
+/** O painel nasce com o tamanho e a forma do mini player e se abre até ocupar a tela. */
+private fun GraphicsLayerScope.growPanel(motion: PlayerMotion) {
     val p = motion.progress.value
-    val from = motion.miniCover
-    val to = motion.cover
-    if (p == 1f || from.isEmpty || to.isEmpty) return
-    val panelTop = (1 - p) * motion.miniTop
-    val scale = lerp(from.height / to.height, 1f, p)
-    scaleX = scale
-    scaleY = scale
-    translationX = lerp(from.center.x - to.center.x, 0f, p)
-    translationY = lerp(from.center.y - to.center.y, 0f, p) - panelTop
+    if (p == 1f) return
+    translationY = (1 - p) * motion.closedTop(size.height)
+    // Só o bastante para o texto do mini player não sumir de um quadro para o outro.
+    alpha = (p / 0.12f).coerceIn(0f, 1f)
+    clip = true
+    val from = motion.mini
+    val grown = if (from.isEmpty) 1f else morph(p)
+    val round = MINI_HEIGHT.toPx() / 2 * ((1 - p) / 0.1f).coerceAtMost(1f)
+    shape = RoundedPart(
+        Rect(
+            lerp(from.left, 0f, grown),
+            0f,
+            lerp(from.right, size.width, grown),
+            lerp(from.bottom, size.height, grown) - if (grown < 1f) translationY else 0f,
+        ),
+        round,
+    )
 }
 
-/** Puxar para baixo leva a tela junto; soltar fecha ou devolve. */
+/** A capa redonda do mini player cresce e se abre até virar a grande, presa ao painel. */
+private fun GraphicsLayerScope.growCover(motion: PlayerMotion) {
+    val grown = morph(motion.progress.value)
+    val from = motion.miniCover
+    val to = motion.cover
+    if (grown == 1f || from.isEmpty || to.isEmpty) return
+    val side = to.minDimension
+    val scale = lerp(from.width / side, 1f, grown)
+    scaleX = scale
+    scaleY = scale
+    translationX = lerp(from.center.x - to.center.x, 0f, grown)
+    translationY = lerp(from.center.y - motion.mini.top - to.center.y, 0f, grown)
+    clip = true
+    shape = RoundedPart(
+        Size(lerp(side, to.width, grown), lerp(side, to.height, grown)).let {
+            Rect(size.center - Offset(it.width / 2, it.height / 2), it)
+        },
+        lerp(side / 2, 0f, grown),
+    )
+}
+
+/** Um pedaço arredondado da camada, em pixels. */
+private class RoundedPart(private val part: Rect, private val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rounded(RoundRect(part, CornerRadius(radius)))
+}
+
+/** O painel segue o dedo: puxar o mini player para cima abre, puxar a tela para baixo fecha. */
 @Composable
-private fun Modifier.pullToClose(model: AppModel, motion: PlayerMotion): Modifier {
+private fun Modifier.dragPlayer(model: AppModel, motion: PlayerMotion): Modifier {
     val scope = rememberCoroutineScope()
     return pointerInput(motion) {
-        var pulled = 0f
+        var wasOpen = false
+        // Quanto o painel já saiu de onde estava, para baixo.
+        var moved = 0f
         val tracker = VelocityTracker()
         fun travel() = motion.closedTop(size.height.toFloat()).coerceAtLeast(1f)
         detectVerticalDragGestures(
             onDragStart = {
-                pulled = (1 - motion.progress.value) * travel()
+                wasOpen = model.nowPlayingOpen
+                moved = ((if (wasOpen) 1f else 0f) - motion.progress.value) * travel()
                 tracker.resetTracking()
             },
             onDragEnd = {
                 val velocity = tracker.calculateVelocity().y
-                val closes = completesGesture(pulled, velocity, Motion.PULL_DISTANCE.toPx(), Motion.FLING_VELOCITY.toPx())
-                model.nowPlayingOpen = !closes
+                val completes = completesGesture(moved, velocity, Motion.PULL_DISTANCE.toPx(), Motion.FLING_VELOCITY.toPx())
+                model.nowPlayingOpen = wasOpen != completes
                 motion.release(-velocity / travel())
             },
             onDragCancel = { motion.release(0f) },
         ) { change, amount ->
             tracker.addPointerInputChange(change)
-            pulled = (pulled + amount).coerceAtLeast(0f)
-            scope.launch { motion.progress.snapTo(1 - pulled / travel()) }
+            moved = if (wasOpen) (moved + amount).coerceIn(0f, travel()) else (moved + amount).coerceIn(-travel(), 0f)
+            val progress = (if (wasOpen) 1f else 0f) - moved / travel()
+            scope.launch { motion.progress.snapTo(progress) }
         }
     }
 }

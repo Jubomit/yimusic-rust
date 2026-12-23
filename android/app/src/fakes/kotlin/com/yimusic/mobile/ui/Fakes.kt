@@ -45,7 +45,11 @@ class FakeSource : MusicSource {
 
     override suspend fun library() = listOf(Card("PL1", "Minha lista", "2 músicas", "", "playlist"))
     override suspend fun liked() = Collection("LM", "Curtidas", "", "", listOf(Track("dddddd", "Curtida", "D")), false)
-    override suspend fun playlist(id: String) = Collection(id, "Lista", "", "", listOf(Track("eeeeee", "Da lista", "E")), true)
+    var playlistCalls = 0
+    override suspend fun playlist(id: String): Collection {
+        playlistCalls++
+        return Collection(id, "Lista", "", "", listOf(Track("eeeeee", "Da lista", "E")), true)
+    }
     override suspend fun album(id: String) = playlist(id)
     override suspend fun artist(id: String) = Artist("Artista", "", emptyList(), emptyList())
     override suspend fun related(videoId: String) = listOf(Track("ffffff", "Parecida", "F"))

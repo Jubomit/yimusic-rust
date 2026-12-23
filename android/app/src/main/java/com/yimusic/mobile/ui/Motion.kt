@@ -1,6 +1,7 @@
 package com.yimusic.mobile.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -22,6 +23,9 @@ object Motion {
     const val EXIT = 180
     const val FADE = 160
 
+    /** Voltar uma tela: um pouco mais curto que entrar. */
+    const val BACK = 240
+
     /** O app inteiro muda de cor quando a capa muda. */
     const val COLOR = 500
 
@@ -29,7 +33,11 @@ object Motion {
     fun <T> settle(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 420f)
     fun <T> leave(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 700f)
     fun <T> bouncy(): FiniteAnimationSpec<T> = spring(0.4f, Spring.StiffnessMediumLow)
+    fun <T> press(): FiniteAnimationSpec<T> = spring(0.6f, Spring.StiffnessMedium)
     fun <T> fade(): FiniteAnimationSpec<T> = tween(FADE)
+
+    /** Telas que deslizam: saem do lugar depressa e pousam devagar. */
+    fun <T> slide(millis: Int): FiniteAnimationSpec<T> = tween(millis, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
     /** Gesto curto e rápido vale tanto quanto um longo e lento. */
     val SWIPE_DISTANCE = 96.dp
@@ -47,9 +55,9 @@ fun completesGesture(distance: Float, velocity: Float, minDistance: Float, minVe
 class PlayerMotion(open: Boolean) {
     val progress = Animatable(if (open) 1f else 0f).apply { updateBounds(0f, 1f) }
 
-    /** Capa e topo do mini player, na janela; capa grande, dentro do painel. */
+    /** O mini player e a capa dele, na janela; capa grande, dentro do painel. */
     var miniCover by mutableStateOf(Rect.Zero)
-    var miniTop by mutableStateOf(0f)
+    var mini by mutableStateOf(Rect.Zero)
     var cover by mutableStateOf(Rect.Zero)
 
     /** Cada soltura do dedo reinicia a mola, mesmo quando o destino não mudou. */
@@ -64,4 +72,13 @@ class PlayerMotion(open: Boolean) {
     }
 
     fun takeVelocity() = velocity.also { velocity = 0f }
+}
+
+/**
+ * Quanto a pílula do mini player já virou tela, de 0 a 1. Termina na metade do caminho:
+ * dali para cima o painel sobe (ou desce com o dedo) inteiro, com a capa de borda a borda.
+ */
+fun morph(progress: Float): Float {
+    val t = (progress / 0.5f).coerceIn(0f, 1f)
+    return t * t * (3 - 2 * t)
 }
