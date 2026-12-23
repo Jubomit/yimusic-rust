@@ -32,7 +32,6 @@
 
 .btn--secondary {
   background: var(--bg-surface-elevated);
-  border: 1px solid transparent;
 }
 .btn--secondary:hover:where(:not(:disabled, [aria-disabled="true"])) {
   background: var(--border-glass);
@@ -48,11 +47,12 @@
 }
 
 .btn--danger {
-  background: var(--danger);
-  color: var(--text-on-accent);
+  background: transparent;
+  color: var(--danger-strong);
+  border: 1.5px solid var(--danger-strong);
 }
 .btn--danger:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--danger-strong);
+  background: var(--ov-08);
 }
 
 .btn--sm {
@@ -63,9 +63,12 @@
 
 .btn--lg {
   min-height: 48px;
-  padding: 0 var(--space-6);
+  padding: 0 var(--space-5);
   font-size: var(--text-lg);
+  gap: var(--space-2_5);
 }
+
+.btn.btn--lg.btn--primary { gap: var(--space-3); padding: 0 var(--space-6_5) 0 var(--space-5_5); font-size: var(--text-xl); font-weight: var(--weight-bold); }
 
 /* ---------- Botão de ícone ---------- */
 .icon-btn {
@@ -95,8 +98,8 @@
 
 .icon-btn--active,
 .icon-btn--active:hover {
-  color: var(--accent-red);
-  background: var(--ov-08);
+  color: var(--text-primary);
+  background: var(--border-glass);
 }
 
 /* Fechar de modal: começa mais apagado. */

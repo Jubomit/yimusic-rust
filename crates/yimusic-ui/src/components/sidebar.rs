@@ -6,6 +6,7 @@ use crate::cache::use_ytm;
 use crate::components::shared::CoverImage;
 use crate::dom;
 use crate::icons::{self, Icon};
+use crate::playlists::Playlists;
 use crate::state::{Nav, Tab};
 use crate::userdata::UserData;
 use crate::views::is_system_playlist;
@@ -66,34 +67,28 @@ pub fn Sidebar() -> Element {
 
     rsx! {
         aside { class: if collapsed { "sidebar collapsed" } else { "sidebar" },
-            button {
-                r#type: "button",
-                class: "icon-btn sidebar-collapse-btn",
-                "aria-label": if collapsed { "Expandir menu lateral" } else { "Recolher menu lateral" },
-                title: if collapsed { "Expandir menu" } else { "Recolher menu" },
-                onclick: move |_| nav.sidebar_collapsed.set(!collapsed),
-                Icon { svg: if collapsed { icons::PANEL_LEFT_OPEN } else { icons::PANEL_LEFT_CLOSE }, size: 18 }
-            }
             nav { class: "nav-group",
                 if containment::LOCAL_ONLY {
-                    NavItem { tab: Tab::Local, label: "Suas músicas", title: "Suas músicas", svg: icons::MUSIC }
-                    NavItem { tab: Tab::YouTube, label: "YouTube", title: "YouTube", svg: icons::LINK2 }
+                    NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
+                    NavItem { tab: Tab::YouTube, label: "YouTube", title: "YouTube", svg: icons::COMPASS }
+                    NavItem { tab: Tab::Local, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
                 } else {
                     NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
                     NavItem { tab: Tab::Explore, label: "Explorar", title: "Explorar", svg: icons::COMPASS }
                     NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
                 }
                 NavItem { tab: Tab::Liked, label: "Curtidas", title: "Músicas Curtidas", svg: icons::HEART,
-                    span { class: "nav-badge", "{likes_badge}" }
+                    if !containment::LOCAL_ONLY {
+                        span { class: "nav-badge", "{likes_badge}" }
+                    }
                 }
                 NavItem { tab: Tab::History, label: "Histórico", title: "Histórico", svg: icons::HISTORY }
                 if !containment::LOCAL_ONLY {
                     NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
                 }
-                NavItem { tab: Tab::Settings, label: "Configurações", title: "Configurações", svg: icons::SETTINGS }
-                if containment::LOCAL_ONLY {
-                    NavItem { tab: Tab::Stored, label: "Dados antigos", title: "Dados antigos", svg: icons::SHIELD_CHECK }
-                }
+            }
+            if containment::LOCAL_ONLY {
+                LocalPlaylists {}
             }
             if !containment::LOCAL_ONLY {
             div { class: "sidebar-section-header", span { "Playlists" } }
@@ -129,6 +124,95 @@ pub fn Sidebar() -> Element {
                     }
                 }
             }
+            }
+            div { class: "sidebar-foot",
+                NavItem { tab: Tab::Settings, label: "Ajustes", title: "Ajustes", svg: icons::SETTINGS }
+                button {
+                    r#type: "button",
+                    class: "icon-btn sidebar-collapse-btn",
+                    "aria-label": if collapsed { "Expandir menu lateral" } else { "Recolher menu lateral" },
+                    title: if collapsed { "Expandir menu" } else { "Recolher menu" },
+                    onclick: move |_| nav.sidebar_collapsed.set(!collapsed),
+                    Icon { svg: if collapsed { icons::PANEL_LEFT_OPEN } else { icons::PANEL_LEFT_CLOSE }, size: 18 }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LocalPlaylists() -> Element {
+    let mut nav = use_context::<Nav>();
+    let playlists = use_context::<Playlists>();
+    let mut creating = use_signal(|| false);
+    let mut name = use_signal(String::new);
+    let open = (*nav.tab.read() == Tab::LocalPlaylist).then(|| nav.local_playlist.read().clone());
+    let list = playlists.list.read().clone();
+    rsx! {
+        div { class: "sidebar-section-header",
+            span { "Playlists" }
+            button {
+                r#type: "button",
+                class: "icon-btn",
+                id: "btn-new-playlist",
+                title: "Criar playlist",
+                "aria-label": "Criar playlist",
+                "aria-expanded": "{creating}",
+                onclick: move |_| {
+                    nav.sidebar_collapsed.set(false);
+                    creating.toggle();
+                },
+                Icon { svg: icons::PLUS, size: 18 }
+            }
+        }
+        div { class: "playlists-list custom-scrollbar",
+            if creating() {
+                form {
+                    class: "sidebar-new",
+                    "data-no-media-keys": "true",
+                    onsubmit: move |e| {
+                        e.prevent_default();
+                        let created = playlists.create(&name.peek(), Vec::new());
+                        if let Some(id) = created {
+                            name.set(String::new());
+                            creating.set(false);
+                            nav.local_playlist.set(id);
+                            nav.tab.set(Tab::LocalPlaylist);
+                        }
+                    },
+                    input {
+                        r#type: "text",
+                        id: "new-playlist-name",
+                        "aria-label": "Nome da nova playlist",
+                        placeholder: "Nome da playlist",
+                        maxlength: "80",
+                        value: "{name}",
+                        onmounted: move |e| async move {
+                            let _ = e.set_focus(true).await;
+                        },
+                        oninput: move |e| name.set(e.value()),
+                        onkeydown: move |e| if e.key() == Key::Escape { creating.set(false) },
+                    }
+                }
+            }
+            for p in list {
+                {
+                    let id = p.id.clone();
+                    let active = open.as_deref() == Some(p.id.as_str());
+                    rsx! {
+                        button {
+                            key: "{p.id}",
+                            r#type: "button",
+                            class: if active { "playlist-link active" } else { "playlist-link" },
+                            title: "{p.name}",
+                            onclick: move |_| {
+                                nav.local_playlist.set(id.clone());
+                                nav.tab.set(Tab::LocalPlaylist);
+                            },
+                            "{p.name}"
+                        }
+                    }
+                }
             }
         }
     }

@@ -89,14 +89,27 @@ pub fn Disc(spinning: bool, playing: bool) -> Element {
         });
     }));
     rsx! {
-        span { class: if spinning { "disc turning" } else { "disc" }, "aria-hidden": "true",
-            span {
+        svg {
+            class: if spinning { "disc turning" } else { "disc" },
+            view_box: "0 0 200 200",
+            "aria-hidden": "true",
+            circle { class: "disc-ink", cx: "100", cy: "100", r: "99" }
+            g { class: "disc-rings",
+                for r in [90, 82, 74, 66, 58, 50] {
+                    circle { key: "{r}", cx: "100", cy: "100", r: "{r}" }
+                }
+            }
+            path { class: "disc-shine", d: "M100 100 158 20a99 99 0 0 1 28 32zM100 100 42 180a99 99 0 0 1-28-32z" }
+            g {
                 class: "disc-label",
                 onmounted: move |e| {
                     use dioxus::web::WebEventExt;
                     label.set(Some(e.as_web_event()));
                 },
+                circle { class: "disc-tint", cx: "100", cy: "100", r: "34" }
+                path { class: "disc-mark", d: "M100 74a26 26 0 0 1 23 14M100 126a26 26 0 0 1-23-14" }
             }
+            circle { class: "disc-ink", cx: "100", cy: "100", r: "4" }
         }
     }
 }

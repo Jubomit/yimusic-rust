@@ -135,7 +135,7 @@
 
 .eq-curve-path {
   fill: none;
-  stroke: var(--accent-red);
+  stroke: var(--text-primary);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -143,7 +143,7 @@
 
 .eq-curve-node {
   fill: var(--c-white);
-  stroke: var(--accent-red);
+  stroke: var(--text-primary);
   stroke-width: 2.5;
 }
 
@@ -204,9 +204,9 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--accent-red);
+  background: var(--text-primary);
   cursor: pointer;
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: none;
 }
 
 .eq-preamp-zero {
@@ -278,9 +278,9 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--accent-red);
+  background: var(--text-primary);
   cursor: pointer;
-  box-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: none;
 }
 
 .eq-freq-label {

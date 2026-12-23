@@ -6,9 +6,7 @@ use serde_json::json;
 use yimusic_types::{containment, PlaylistData, Track};
 
 use crate::cache::use_ytm;
-use crate::components::shared::{
-    play_all, AsyncState, EmptyState, TrackToolbar, TracksHeader, VirtualTrackList,
-};
+use crate::components::shared::{play_all, AsyncState, EmptyState, TrackToolbar, VirtualTrackList};
 use crate::icons::{self, Icon};
 use crate::state::Player;
 use crate::tracklist;
@@ -117,7 +115,6 @@ pub fn LikedView() -> Element {
                         }
                     } else {
                         div { class: "top-tracks-table",
-                            TracksHeader {}
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }

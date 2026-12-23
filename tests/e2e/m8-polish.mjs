@@ -87,7 +87,7 @@ try {
   check("movimento reduzido: animações praticamente zeradas", /^0(\.0\d*)?ms$|^0\.0[0-9]*ms$|^[0-9](\.\d+)?e-\d+ms$/.test(anim) || parseFloat(anim) <= 10, anim);
   await app.send("Emulation.setEmulatedMedia", { features: [] });
 
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
+  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   await app.waitFor(`!!document.querySelector(".settings-view")`);
   await app.js(`(() => { const b = [...document.querySelectorAll(".theme-toggle button, .st-row button")].find(x => /claro/i.test(x.textContent + (x.title || "") + (x.getAttribute("aria-label") || ""))); if (b) b.click(); return !!b; })()`);
   await app.js(`document.querySelector('input[aria-label="Normalizar volume"]').click(); document.querySelector('input[aria-label="Progresso na barra de tarefas"]').click(); true`);
@@ -106,7 +106,7 @@ try {
 
   app = await launch(dir, 9412);
   await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000);
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
+  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   await app.waitFor(`!!document.querySelector(".settings-view")`);
   const persisted = await app.js(`({ theme: document.documentElement.dataset.theme, normalize: document.querySelector('input[aria-label="Normalizar volume"]').checked, progress: document.querySelector('input[aria-label="Progresso na barra de tarefas"]').checked })`);
   check("tema e preferências persistem ao reabrir", persisted.theme === theme1 && persisted.normalize === false && persisted.progress === false, JSON.stringify({ ...persisted, theme1 }));

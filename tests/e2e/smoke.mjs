@@ -91,7 +91,7 @@ check("fonte carregada", await evaluate(`document.fonts.check('16px "Mona Sans"'
 check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "2.2.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 
-await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Configurações").click()`);
+await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Ajustes").click()`);
 await sleep(800);
 await evaluate(`document.querySelector('[aria-label="Tema OLED (preto puro)"]').click()`);
 await sleep(1500);

@@ -14,6 +14,7 @@ use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
 use crate::userdata::UserData;
 
+const MARQUEE_SPEED: f64 = 32.0;
 const COVER_RETRY_DELAYS: [i32; 5] = [1500, 4000, 8000, 15000, 30000];
 
 /// C-10: valor seguro para `background-image` em CSS inline. Só capa remota
@@ -364,6 +365,10 @@ fn toggle_title_marquee(e: &Event<MouseData>, on: bool) {
     }
     let over = title.scroll_width() - title.client_width();
     if over > 4 {
+        let secs = (f64::from(over) / MARQUEE_SPEED).max(1.5);
+        let _ = title
+            .style()
+            .set_property("--marquee-time", &format!("{secs:.2}s"));
         let _ = title
             .style()
             .set_property("--marquee-shift", &format!("-{}px", over + 12));
@@ -445,7 +450,7 @@ pub fn TrackRow(
                             e.stop_propagation();
                             data.toggle_like(&t4);
                         },
-                        Icon { svg: icons::HEART, size: 16, fill: heart_fill }
+                        Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
                     button {
                         class: "icon-btn track-more-btn",
@@ -456,7 +461,7 @@ pub fn TrackRow(
                             e.stop_propagation();
                             menu.open_at(&t5, &e, c2.clone());
                         },
-                        Icon { svg: icons::ELLIPSIS, size: 16 }
+                        Icon { svg: icons::ELLIPSIS, size: 19 }
                     }
                 }
             }
@@ -465,7 +470,7 @@ pub fn TrackRow(
 }
 
 #[component]
-fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
+fn SortMenu(sort: String, natural: &'static str, on_sort: EventHandler<String>) -> Element {
     let mut open = use_signal(|| false);
     let listeners = use_hook(|| Rc::new(RefCell::new(Vec::<Listener>::new())));
     let l2 = listeners.clone();
@@ -491,7 +496,7 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
         }));
     });
     use_drop(move || listeners.borrow_mut().clear());
-    let label = tracklist::sort_label(&sort);
+    let label = tracklist::sort_label(&sort, natural);
     let is_open = open();
     rsx! {
         div { class: "tracks-sort",
@@ -502,13 +507,11 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
                 "aria-expanded": "{is_open}",
                 "aria-label": "Ordenar músicas: {label}",
                 onclick: move |_| open.set(!is_open),
-                Icon { svg: icons::ARROW_UP_DOWN, size: 14 }
                 span { "{label}" }
-                Icon { svg: icons::CHEVRON_DOWN, size: 14, class: "tracks-sort-chevron" }
             }
             if is_open {
                 ul { class: "tracks-sort-menu", role: "listbox", "aria-label": "Ordenar músicas",
-                    for (key, text) in SORT_OPTIONS {
+                    for (key, _) in SORT_OPTIONS {
                         li { key: "{key}", role: "option", "aria-selected": "{key == sort}",
                             button {
                                 r#type: "button",
@@ -517,7 +520,7 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
                                     on_sort.call(key.to_owned());
                                     open.set(false);
                                 },
-                                span { "{text}" }
+                                span { {tracklist::sort_label(key, natural)} }
                                 if key == sort {
                                     Icon { svg: icons::CHECK, size: 14 }
                                 }
@@ -538,6 +541,8 @@ pub fn TrackToolbar(
     on_sort: EventHandler<String>,
     shown: usize,
     total: usize,
+    #[props(default = "Buscar nesta lista")] placeholder: &'static str,
+    #[props(default = "Ordem da lista")] natural: &'static str,
 ) -> Element {
     let mut local = use_signal(|| query.clone());
     let mut generation = use_signal(|| 0u32);
@@ -559,7 +564,7 @@ pub fn TrackToolbar(
     rsx! {
         div { class: "tracks-toolbar",
             div { class: "tracks-search",
-                Icon { svg: icons::SEARCH, size: 16 }
+                Icon { svg: icons::SEARCH, size: 18 }
                 input {
                     r#type: "text",
                     value: "{local}",
@@ -570,8 +575,8 @@ pub fn TrackToolbar(
                             apply(String::new(), true);
                         }
                     },
-                    placeholder: "Buscar nesta lista",
-                    "aria-label": "Buscar nesta lista",
+                    placeholder,
+                    "aria-label": placeholder,
                     maxlength: "100",
                 }
                 if !query.is_empty() {
@@ -580,7 +585,7 @@ pub fn TrackToolbar(
                     }
                 }
             }
-            SortMenu { sort, on_sort }
+            SortMenu { sort, natural, on_sort }
             if !query.trim().is_empty() {
                 span { class: "tracks-count", "{shown} de {total} músicas" }
             }
@@ -612,20 +617,6 @@ pub fn DownloadAllButton(
                 Icon { svg: icons::DOWNLOAD_CLOUD, size: 18 }
             }
             span { if all { "{done_word}" } else if some_queued { "Baixando…" } else { "Baixar" } }
-        }
-    }
-}
-
-#[component]
-pub fn TracksHeader() -> Element {
-    rsx! {
-        div { class: "tracks-table-header",
-            span { class: "th-num", "#" }
-            span { class: "th-cover" }
-            span { class: "th-title", "Título" }
-            span { class: "th-album", "Álbum" }
-            span { class: "th-time", Icon { svg: icons::CLOCK, size: 15 } }
-            span { class: "th-action" }
         }
     }
 }
@@ -689,7 +680,6 @@ pub fn TrackListSection(tracks: Rc<Vec<Track>>) -> Element {
             }
         } else {
             div { class: "top-tracks-table",
-                TracksHeader {}
                 VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
             }
         }
@@ -881,6 +871,15 @@ pub fn open_external(url: String) {
 
 pub const EDGE: f64 = 8.0;
 
+pub fn menu_size(el: &web_sys::Element) -> (f64, f64) {
+    use wasm_bindgen::JsCast;
+    let r = el.get_bounding_client_rect();
+    el.dyn_ref::<web_sys::HtmlElement>()
+        .map_or((r.width(), r.height()), |e| {
+            (f64::from(e.offset_width()), f64::from(e.offset_height()))
+        })
+}
+
 pub fn fit_menu(x: f64, y: f64, flip_y: f64, w: f64, h: f64) -> (f64, f64) {
     let (vw, vh) = web_sys::window()
         .map(|win| {
@@ -952,8 +951,8 @@ fn PlaylistMenu(playlist: PlaylistCard, x: f64, y: f64, on_close: EventHandler<(
             onmounted: move |e| {
                 use dioxus::web::WebEventExt;
                 let el: web_sys::Element = e.as_web_event();
-                let r = el.get_bounding_client_rect();
-                pos.set(fit_menu(x, y, y, r.width(), r.height()));
+                let (w, h) = menu_size(&el);
+                pos.set(fit_menu(x, y, y, w, h));
             },
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {

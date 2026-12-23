@@ -1025,6 +1025,7 @@ impl Player {
         if *self.playing.peek() {
             self.transport("pause", Value::Null);
             self.playing.set(false);
+            self.save_session();
         } else if self.refs.peek().needs_reload {
             self.reload_at_current_time();
         } else if self.track_finished() {

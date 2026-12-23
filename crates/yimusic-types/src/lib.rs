@@ -242,8 +242,9 @@ pub mod store_keys {
     pub const AUTO_DOWNLOAD: &str = "auto_download";
     pub const DEV_ERROR_SOUND: &str = "dev_error_sound";
     pub const YOUTUBE_LINKS: &str = "youtube_links";
+    pub const LOCAL_PLAYLISTS: &str = "local_playlists";
 
-    pub const ALL: [&str; 15] = [
+    pub const ALL: [&str; 16] = [
         PREFS,
         SESSION,
         LIKED,
@@ -259,6 +260,7 @@ pub mod store_keys {
         AUTO_DOWNLOAD,
         DEV_ERROR_SOUND,
         YOUTUBE_LINKS,
+        LOCAL_PLAYLISTS,
     ];
 }
 

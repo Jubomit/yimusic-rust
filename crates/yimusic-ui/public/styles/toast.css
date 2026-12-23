@@ -13,9 +13,9 @@
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-3_5);
   min-height: var(--toast-height);
-  padding: var(--space-2) var(--space-4_5);
+  padding: 0 var(--space-2_5) 0 var(--space-5);
   border-radius: var(--radius-12);
   background: var(--toast-bg);
   color: var(--toast-ink);
@@ -34,9 +34,6 @@
 }
 
 .app-toast span { flex: 1; }
-.app-toast-success svg:first-child { color: var(--toast-success); }
-.app-toast-error svg:first-child { color: var(--toast-error); }
-.app-toast-info svg:first-child { color: var(--toast-info); }
 .app-toast-action {
   background: none;
   border: none;
@@ -44,8 +41,9 @@
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
   cursor: pointer;
-  padding: var(--space-0_5) var(--space-1_5);
+  padding: 0 var(--space-3_5);
   border-radius: var(--radius-xs);
+  min-height: 44px;
 }
 .app-toast-action:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .app-toast-close {

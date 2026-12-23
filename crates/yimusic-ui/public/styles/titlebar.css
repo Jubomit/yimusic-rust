@@ -5,10 +5,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-2) 0 var(--space-6);
+  padding: 0 var(--space-3) 0 var(--space-6);
   z-index: var(--z-chrome);
   position: relative;
   -webkit-app-region: drag;
+  gap: var(--space-5);
 }
 
 .titlebar-logo,
@@ -31,7 +32,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-width: 212px;
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .titlebar-logo {
@@ -49,15 +51,14 @@
 .logo-text {
   font-family: var(--font-heading);
   font-stretch: var(--stretch-heading);
-  font-size: var(--text-2xl);
+  font-size: var(--text-lead);
   font-weight: var(--weight-bold);
-  letter-spacing: -0.01em;
 }
 
 .titlebar-center {
-  flex: 1;
+  flex: 0 1 480px;
   max-width: 480px;
-  margin: 0 var(--space-5);
+  margin: 0;
 }
 
 .desktop-search-box {
@@ -66,7 +67,7 @@
   align-items: center;
   background: var(--bg-surface-elevated);
   border-radius: var(--radius-full);
-  padding: 0 var(--space-4_5);
+  padding: 0 var(--space-4);
   height: 40px;
   transition: var(--transition-ui);
 }
@@ -78,7 +79,7 @@
 
 .search-icon {
   color: var(--text-secondary);
-  margin-right: var(--space-3);
+  margin-right: var(--space-2_5);
   flex-shrink: 0;
 }
 
@@ -116,28 +117,11 @@
 }
 
 .titlebar-right {
+  flex: 1 1 200px;
+  justify-content: flex-end;
   display: flex;
   align-items: center;
   gap: var(--space-1_5);
-}
-
-.titlebar-tool-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: var(--transition-ui);
-}
-
-.titlebar-tool-btn:hover, .titlebar-tool-btn.active {
-  background: var(--ov-08);
-  color: var(--c-white);
 }
 
 .window-controls {
@@ -150,8 +134,8 @@
   border: none;
   border-radius: 50%;
   color: var(--text-secondary);
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;

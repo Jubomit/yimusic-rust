@@ -68,8 +68,10 @@ try {
   const invoke = (cmd, args = {}) =>
     js(`window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ code: e?.code ?? String(e) }))`);
 
-  check("abre no modo local", await until(`!!document.querySelector(".local-view")`));
-  await js(`document.querySelector('.nav-item[title="Dados antigos"]').click()`);
+  check("abre no modo local", await until(`!!document.querySelector(".home-view")`));
+  await js(`document.querySelector('.nav-item[title="Ajustes"]').click()`);
+  await until(`!!document.querySelector("#btn-stored")`);
+  await js(`document.querySelector("#btn-stored").click()`);
   check("dados antigos aparecem", await until(`!!document.querySelector("#stored-view")`));
   check("tela de login não existe", !(await js(`!!document.querySelector("#btn-google-login-native")`)));
   check("oferece apagar sessão e faixas", await until(`!!document.querySelector("#btn-erase-session") && !!document.querySelector("#btn-erase-downloads")`));

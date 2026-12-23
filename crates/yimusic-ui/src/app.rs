@@ -145,11 +145,7 @@ pub fn App() -> Element {
     let player = use_context_provider(|| Player::new(data, toasts));
     use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
-        tab: Signal::new(if containment::LOCAL_ONLY {
-            Tab::Local
-        } else {
-            Tab::Home
-        }),
+        tab: Signal::new(Tab::Home),
         mood: Signal::new("all".to_owned()),
         search: Signal::new(String::new()),
         sidebar_collapsed: Signal::new(
@@ -161,12 +157,14 @@ pub fn App() -> Element {
         playlist: Signal::new(None),
         playlist_highlight: Signal::new(None),
         artist: Signal::new(None),
+        local_playlist: Signal::new(String::new()),
         artist_return: Signal::new(None),
     });
     let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let local = use_context_provider(|| crate::local::Local::new(toasts));
+    let playlists = use_context_provider(|| crate::playlists::Playlists::new(toasts));
     let mut maximized = use_signal(|| false);
 
     use_effect(move || {
@@ -185,6 +183,7 @@ pub fn App() -> Element {
                 theme::load_from_store(theme_ctx, &state);
                 data.load(&state);
                 player.links.load(&state);
+                playlists.load(&state);
                 player.load(&state);
                 player.load_lyrics_prefs(&state);
                 downloads.load(&state);
@@ -210,6 +209,7 @@ pub fn App() -> Element {
         let _ = nav.tab.read();
         let _ = nav.playlist.read();
         let _ = nav.artist.read();
+        let _ = nav.local_playlist.read();
         if let Some(el) = dom::element_by_id("main-scroll-area") {
             el.set_scroll_top(0);
         }
@@ -247,10 +247,10 @@ pub fn App() -> Element {
     // Só as cores extraídas da capa vão inline; sem elas valem os padrões
     // de `.app-container` em views.css.
     let mut theme_vars = format!("--swap-dir: {};", *player.direction.read());
-    if !track.color.is_empty() {
+    if !track.id.is_empty() && !track.color.is_empty() {
         theme_vars.push_str(&format!("--theme-ambient: {};", track.color));
     }
-    if !track.secondary_color.is_empty() {
+    if !track.id.is_empty() && !track.secondary_color.is_empty() {
         theme_vars.push_str(&format!("--theme-secondary: {};", track.secondary_color));
     }
     let mini = *player.mini.read();
@@ -285,7 +285,7 @@ pub fn App() -> Element {
             div { class: "app-workspace",
                 Sidebar {}
                 div { class: "main-scroll-area custom-scrollbar", id: "main-scroll-area", tabindex: "-1",
-                    if tab == Tab::Home {
+                    if tab == Tab::Home && !containment::LOCAL_ONLY {
                         Header {}
                     }
                     main { class: "content-container",

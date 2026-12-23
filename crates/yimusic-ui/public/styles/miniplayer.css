@@ -45,8 +45,9 @@
 .mini-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-shrink: 0;
+  margin-bottom: calc(-1 * var(--space-2));
 }
 
 .mini-player-overlay.is-native-window .mini-topbar {
@@ -61,12 +62,6 @@
   -webkit-app-region: no-drag;
 }
 
-.mini-time-readout {
-  font-size: var(--text-md);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 .mini-top-actions {
   display: flex;
   align-items: center;
@@ -76,10 +71,10 @@
   background: none;
   border: none;
   border-radius: 50%;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -95,7 +90,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: var(--space-2) var(--space-3) var(--space-4) var(--space-4_5);
+  padding: var(--space-2) var(--space-2_5) var(--space-3) var(--space-4_5);
 }
 
 .mini-body {
@@ -127,52 +122,43 @@
   font-family: var(--font-heading);
   font-stretch: var(--stretch-heading);
   font-size: var(--text-2xl);
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.01em;
+  font-weight: var(--weight-title);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .mini-artist {
-  font-size: var(--text-base);
+  font-size: var(--text-md);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  margin-top: var(--space-0_5);
 }
 
 .mini-controls-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   margin-top: auto;
+  gap: var(--space-1);
+  margin-left: calc(-1 * var(--space-2_5));
 }
 
-.mini-ctrl-btn, .mini-like-btn, .mini-lyrics-btn {
+.mini-ctrl-btn {
   background: none;
   border: none;
   border-radius: 50%;
   color: var(--text-primary);
   cursor: pointer;
-  width: 32px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.mini-ctrl-btn:hover, .mini-like-btn:hover, .mini-lyrics-btn:hover {
-  color: var(--c-white);
-}
-
-.mini-like-btn.liked {
-  color: var(--accent-red);
-}
-
-.mini-lyrics-btn.active {
-  color: var(--accent-red);
-}
+.mini-ctrl-btn:hover { background: var(--ov-05); }
 
 .mini-play-btn {
   width: 48px;
@@ -207,6 +193,8 @@
 }
 
 .mini-progress-fill {
-  height: 5px;
+  height: 4px;
   background: var(--accent-red);
+  width: 100%;
+  transform-origin: left;
 }

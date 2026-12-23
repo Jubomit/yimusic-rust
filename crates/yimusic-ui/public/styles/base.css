@@ -95,7 +95,7 @@ body {
 }
 
 .content-container {
-  padding: var(--space-5) var(--space-10) var(--space-12);
+  padding: var(--space-9) var(--space-11) var(--space-8);
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;

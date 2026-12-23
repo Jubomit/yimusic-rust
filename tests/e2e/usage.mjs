@@ -20,17 +20,18 @@ const measure = () =>
     ], { encoding: "utf8" }),
   );
 try {
+  await app.nav("Biblioteca");
   await app.click("#btn-add-folder");
   await app.until(`document.querySelectorAll(".track-row-hit").length === 6`);
   await app.click(".track-row-hit");
   await app.until(`document.querySelector(".main-play-btn").classList.contains("is-playing")`);
-  await app.click('[aria-label="Alternar Mini-Player"]');
+  await app.more("#menu-mini");
   app.check("mini-player abre", await app.until(`!!document.querySelector(".mini-player-card")`));
   if (shots) await app.shot(join(shots, "10-mini-player.png"));
-  await app.click('[aria-label="Expandir para o App Completo"]');
-  await app.nav("Configurações");
+  await app.click('[aria-label="Abrir janela completa"]');
+  await app.nav("Ajustes");
   await app.click('.theme-toggle-btn');
-  await app.nav("Suas músicas");
+  await app.nav("Biblioteca");
   await sleep(500);
   if (shots) await app.shot(join(shots, "11-tema-claro.png"));
   await app.invoke("window_minimize");

@@ -1,12 +1,10 @@
 use dioxus::prelude::*;
-use yimusic_types::containment;
 
 use crate::components::shared::{ArtistLink, CoverImage};
 use crate::components::trackmenu::TrackMenuCtx;
 use crate::icons::{self, Icon};
 use crate::state::{format_time, Player, Repeat};
 use crate::timeline::use_timeline_drag;
-use crate::userdata::UserData;
 
 #[component]
 pub fn PlayerBar() -> Element {
@@ -16,10 +14,8 @@ pub fn PlayerBar() -> Element {
     let repeat = *player.repeat.read();
     let shuffle = *player.shuffle.read();
     let rate = *player.rate.read();
-    let data = use_context::<UserData>();
     let menu = use_context::<TrackMenuCtx>();
-    let liked = data.is_liked(&track.id);
-    let (like_track, add_track, menu_track) = (track.clone(), track.clone(), track.clone());
+    let menu_track = track.clone();
     let vol = player.shown_volume();
     let vol_pct = (vol * 100.0).round();
     let has_track = !track.id.is_empty();
@@ -42,15 +38,12 @@ pub fn PlayerBar() -> Element {
             "icon-btn tool-icon-btn"
         }
     };
-    let (show_vis, show_lyr, show_eq, show_q) = (
-        *player.show_visualizer.read(),
+    let (show_lyr, show_eq, show_q) = (
         *player.show_lyrics.read(),
         *player.show_equalizer.read(),
         *player.show_queue.read(),
     );
-    let mini = *player.mini.read();
     let video = *player.video_open.read();
-    let heart_fill = if liked { "currentColor" } else { "none" };
     let thumb_class = if playing {
         "player-thumb playing"
     } else {
@@ -71,7 +64,7 @@ pub fn PlayerBar() -> Element {
             // Botões e o link do artista param a propagação, então não disparam isto.
             div { class: if has_track { "player-track-info has-track" } else { "player-track-info" },
                 onclick: move |_| if has_track && !video { player.show_now_playing.set(true) },
-                oncontextmenu: move |e| menu.open_at(&menu_track, &e, None),
+                oncontextmenu: move |e| menu.open_now(&menu_track, &e),
                 div { class: "player-thumb-wrapper",
                     CoverImage { src: track.cover.clone(), alt: track.title.clone(), class: thumb_class }
                     button { class: "thumb-expand-btn", disabled: video, title: "Tocando agora (tela cheia)", "aria-label": "Abrir tela cheia de tocando agora", onclick: move |e| { e.stop_propagation(); player.show_now_playing.set(true) },
@@ -88,25 +81,6 @@ pub fn PlayerBar() -> Element {
                     }
                 }
                 }
-                div { class: "track-fav-actions", onclick: move |e| e.stop_propagation(),
-                    button {
-                        class: if liked { "icon-btn like-btn liked" } else { "icon-btn like-btn" },
-                        title: if liked { "Remover dos favoritos" } else { "Marcar como favorito" },
-                        "aria-label": if liked { "Remover {track.title} dos favoritos" } else { "Marcar {track.title} como favorita" },
-                        "aria-pressed": "{liked}",
-                        disabled: !has_track,
-                        onclick: move |_| data.toggle_like(&like_track),
-                        Icon { svg: icons::HEART, size: 19, fill: heart_fill }
-                    }
-                    if !containment::LOCAL_ONLY {
-                    button { class: "icon-btn quick-pip-btn", title: "Adicionar à playlist", "aria-label": "Adicionar {track.title} a uma playlist", disabled: !has_track, onclick: move |_| menu.open_add_to_playlist(&add_track),
-                        Icon { svg: icons::LIST_PLUS, size: 18 }
-                    }
-                    }
-                    button { class: "icon-btn quick-pip-btn quick-pip-secondary", title: "Alternar Mini-Player", "aria-label": "Alternar Mini-Player", "aria-pressed": "{mini}", disabled: video, onclick: move |_| crate::components::miniplayer::set_mini(player, !mini),
-                        Icon { svg: icons::PICTURE_IN_PICTURE2, size: 17 }
-                    }
-                }
             }
 
             div { class: "player-controls-container",
@@ -117,7 +91,7 @@ pub fn PlayerBar() -> Element {
                         "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" },
                         "aria-pressed": "{shuffle}",
                         onclick: move |_| player.toggle_shuffle(),
-                        Icon { svg: icons::SHUFFLE, size: 17 }
+                        Icon { svg: icons::SHUFFLE, size: 20 }
                     }
                     button { class: "icon-btn ctrl-btn", title: "Faixa Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
                         Icon { svg: icons::SKIP_BACK, size: 20 }
@@ -129,8 +103,8 @@ pub fn PlayerBar() -> Element {
                         onclick: move |_| player.toggle_play(),
                         // Os dois ícones ficam no DOM, empilhados; a classe `is-playing`
                         // faz o crossfade via transition (interrompível em cliques rápidos).
-                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", class: "pp-icon play-icon" }
-                        Icon { svg: icons::PAUSE, size: 24, fill: "currentColor", class: "pp-icon pause-icon" }
+                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", stroke_width: 0.0, class: "pp-icon play-icon" }
+                        Icon { svg: icons::PAUSE, size: 24, stroke_width: 3.0, class: "pp-icon pause-icon" }
                     }
                     button { class: "icon-btn ctrl-btn", title: "Próxima Faixa", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
                         Icon { svg: icons::SKIP_FORWARD, size: 20 }
@@ -141,7 +115,7 @@ pub fn PlayerBar() -> Element {
                         "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" },
                         "aria-pressed": "{repeat != Repeat::Off}",
                         onclick: move |_| player.set_repeat(repeat.next()),
-                        Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 18 }
+                        Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 20 }
                     }
                 }
             }
@@ -158,17 +132,14 @@ pub fn PlayerBar() -> Element {
                         "{rate}×"
                     }
                 }
-                button { class: tool_class(show_vis), title: "Espectro Visualizador de Áudio", "aria-label": "Visualizador de áudio", disabled: video, "aria-pressed": "{show_vis}", onclick: move |_| player.show_visualizer.set(!show_vis),
-                    Icon { svg: icons::ACTIVITY, size: 18 }
-                }
                 button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", disabled: video, "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
-                    Icon { svg: icons::MIC2, size: 18 }
+                    Icon { svg: icons::MIC2, size: 20 }
                 }
                 button { class: tool_class(show_eq), title: "Equalizador DSP", "aria-label": "Equalizador", disabled: video, "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
-                    Icon { svg: icons::SLIDERS_HORIZONTAL, size: 18 }
+                    Icon { svg: icons::SLIDERS_HORIZONTAL, size: 20 }
                 }
                 button { class: tool_class(show_q), title: "Fila de Reprodução", "aria-label": "Fila de reprodução", "aria-pressed": "{show_q}", onclick: move |_| player.show_queue.set(!show_q),
-                    Icon { svg: icons::LIST_MUSIC, size: 18 }
+                    Icon { svg: icons::LIST_MUSIC, size: 20 }
                 }
                 div { class: "volume-slider-box",
                     button {
@@ -177,7 +148,7 @@ pub fn PlayerBar() -> Element {
                         "aria-label": if *player.muted.read() { "Desmutar" } else { "Mutar" },
                         "aria-pressed": "{*player.muted.read()}",
                         onclick: move |_| player.toggle_mute(),
-                        Icon { svg: volume_icon, size: 19 }
+                        Icon { svg: volume_icon, size: 20 }
                     }
                     input {
                         r#type: "range",
@@ -260,9 +231,8 @@ fn PlayerTimeline() -> Element {
                     player.seek_to(t.clamp(0.0, (duration - 1.0).max(0.0)));
                 },
                 div { class: "timeline-track-bg",
-                    div { class: "timeline-progress-fill", style: "width: {progress}%;",
-                        div { class: "timeline-scrubber-handle" }
-                    }
+                    div { class: "timeline-progress-fill", style: "transform: scaleX({progress / 100.0});" }
+                    div { class: "timeline-scrubber-handle", style: "left: {progress}%;" }
                     if let Some(t) = tooltip {
                         div { class: "timeline-tooltip", style: "left: {t / duration * 100.0}%;", "{format_time(t)}" }
                     }

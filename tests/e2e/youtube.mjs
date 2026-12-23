@@ -38,6 +38,7 @@ const paste = async (link) => {
 };
 
 try {
+  await app.nav("Biblioteca");
   await app.click("#btn-add-folder");
   await app.until(`document.querySelectorAll(".track-row-hit").length === 6`);
   await app.click(".track-row-hit");
@@ -88,7 +89,7 @@ try {
   check("minimizar pausa o vídeo", await app.until(`!${playing}`, 4000));
   show("restore");
   await sleep(800);
-  await app.nav("Suas músicas");
+  await app.nav("Biblioteca");
   await app.until(`document.querySelectorAll(".local-view .track-row-hit").length === 6`);
   await app.click(".track-row-hit");
   check("trocar para música local fecha o vídeo", (await app.until(`!document.querySelector(".youtube-frame")`)) && (await app.until(`${playing} && ${past(1)}`)));
@@ -101,7 +102,8 @@ try {
   check("vídeo indisponível é explicado", await app.until(`[...document.querySelectorAll(".app-toast")].some((t) => /removido|não permite|link inválido|YouTube/.test(t.textContent) && /Pulando|Erro/.test(t.textContent))`, 15000), await app.js(`[...document.querySelectorAll(".app-toast")].map((t) => t.textContent).join("|")`));
   await sleep(1500);
   check("e a fila segue", (await title()) !== "Vídeo do YouTube", await title());
-  await app.nav("Dados antigos");
+  await app.nav("Ajustes");
+  await app.click("#btn-stored");
   check("dados antigos acessíveis", await app.until(`!!document.querySelector("#stored-view")`));
   await shot("09-dados-antigos");
   check("sem erro no console", app.errors.length === 0, app.errors);
