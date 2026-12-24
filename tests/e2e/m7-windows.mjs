@@ -116,7 +116,7 @@ try {
   await sleep(800);
   check("desligar remove do registro", runValue() === "" && (await app.swState("Iniciar minimizado")) === false);
 
-  const pb = await app.call("desktop_playback", { playing: true, hasTrack: true, title: "Faixa\u0007 teste", artist: "Artista", progress: 0.4 });
+  const pb = await app.call("desktop_playback", { playing: true, hasTrack: true, title: "Faixa\u0007 teste", artist: "Artista", progress: 0.4, media: { id: "dQw4w9WgXcQ", album: "", cover: "", position: 4, duration: 10 } });
   check("estado da reprodução aceito (bandeja/miniatura/progresso)", pb.ok);
   const noPref = await app.call("desktop_notify_track", { title: "Teste", artist: "A" });
   check("notificação desligada por padrão", noPref.ok && noPref.v === false);
