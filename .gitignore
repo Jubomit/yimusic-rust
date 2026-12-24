@@ -16,3 +16,6 @@ SECURITY.md
 
 # Perfil temporário do Chrome headless criado pelos scripts de captura
 .chrome-profile/
+/AUDITORIA*.md
+/PLANO*.md
+/FIX-*.md
