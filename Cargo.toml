@@ -13,7 +13,7 @@ members = [
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.90"
-authors = ["Junior"]
+authors = ["Jubo"]
 license = "UNLICENSED"
 publish = false
 
