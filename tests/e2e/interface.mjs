@@ -70,7 +70,7 @@ try {
   check("menu continua recolhido ao reabrir", await app.js(collapsed));
   await sleep(500);
   await chord("b", "KeyB", 66, 2);
-  check("Ctrl+B expande", await app.until(`${width} === 225`, 3000), await app.js(width));
+  check("Ctrl+B expande", await app.until(`${width} === 236`, 3000), await app.js(width));
   await steady("ícones do menu parados ao clicar", icons, () => press('.nav-item[title="Histórico"]'));
   await app.nav("Biblioteca");
   await app.click("#btn-add-folder");

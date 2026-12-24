@@ -97,6 +97,7 @@ try {
   check("cabe em 900 px", await app.js(`(() => { const e = document.querySelector("#main-scroll-area"); return e.scrollWidth <= e.clientWidth; })()`));
   check("playlists do menu alcançáveis em janela baixa", await app.js(`document.querySelector(".sidebar-playlists").clientHeight > 100`), await app.js(`document.querySelector(".sidebar-playlists").clientHeight`));
   await shot("biblioteca-900");
+  check("títulos do menu inteiros", await app.js(`[...document.querySelectorAll(".sidebar-section-header > span")].every((e) => e.scrollWidth <= e.clientWidth)`));
   check("sem erro no console", app.errors.length === 0, app.errors);
 } catch (e) {
   check("execução", false, e.stack);

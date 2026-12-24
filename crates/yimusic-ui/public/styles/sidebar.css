@@ -161,7 +161,7 @@
 
 .sidebar.collapsed .sidebar-empty-hint { opacity: 0; }
 
-.sidebar-section-header .icon-btn { --icon-btn-size: 44px; color: var(--text-primary); }
+.sidebar-section-header .icon-btn { --icon-btn-size: 40px; margin-left: calc(-1 * var(--space-3_5)); color: var(--text-primary); }
 
 .playlist-link {
   flex: none;
