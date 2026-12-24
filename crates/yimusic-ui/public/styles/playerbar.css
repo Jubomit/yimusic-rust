@@ -152,7 +152,7 @@
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color var(--transition-fast), transform var(--transition-fast);
+  transition: background-color var(--transition-fast), scale var(--transition-fast);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -163,7 +163,7 @@
 
 .main-play-btn:active {
   background: var(--play-active);
-  transform: scale(0.95);
+  scale: var(--press-scale);
 }
 
 .main-play-btn.is-playing {
@@ -179,10 +179,7 @@
    Transition (não keyframes) para retargetar em cliques rápidos. */
 .pp-icon {
   grid-area: 1 / 1;
-  transition:
-    opacity var(--transition-fast),
-    transform var(--transition-fast),
-    filter var(--transition-fast);
+  transition: opacity var(--transition-fast);
 }
 
 /* Trocas vindas do teclado (Espaço) não animam: o atalho é repetido o dia
@@ -200,23 +197,13 @@ html[data-kbd-instant] .pp-icon {
   transform: translateX(var(--pp-nudge, 0));
 }
 
-/* Estado oculto: blur leve funde as duas formas durante a troca. */
-.is-playing .play-icon {
-  opacity: 0;
-  filter: blur(2px);
-  transform: translateX(var(--pp-nudge, 0)) scale(0.9);
-}
-
+.is-playing .play-icon,
 .pause-icon {
   opacity: 0;
-  filter: blur(2px);
-  transform: scale(0.9);
 }
 
 .is-playing .pause-icon {
   opacity: 1;
-  filter: none;
-  transform: none;
 }
 
 .main-play-btn {

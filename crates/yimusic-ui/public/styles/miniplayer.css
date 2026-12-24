@@ -170,11 +170,11 @@
   display: inline-grid;
   place-items: center;
   cursor: pointer;
-  transition: transform var(--transition-fast);
+  transition: scale var(--transition-fast);
 }
 
 .mini-play-btn:active {
-  transform: scale(0.95);
+  scale: var(--press-scale);
 }
 
 .mini-progress-bar {

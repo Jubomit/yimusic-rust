@@ -509,6 +509,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: var(--transition-ui);
 }
 
 .empty-state-box, .search-landing-prompt {

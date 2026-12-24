@@ -187,7 +187,7 @@
 }
 
 .np-play:hover { background: var(--play-hover); }
-.np-play:active { scale: 0.96; }
+.np-play:active { scale: var(--press-scale); }
 
 .np-lyrics {
   height: 100%;

@@ -39,11 +39,9 @@ select:focus-visible {
 }
 
 .mood-chip:active,
-.nav-item:active,
 .top-result-play-btn:active,
-.explore-btn-card:active,
-.search-tag-chip:active {
-  transform: scale(0.96);
+.explore-btn-card:active {
+  scale: var(--press-scale);
 }
 
 .tracks-sort-menu {
