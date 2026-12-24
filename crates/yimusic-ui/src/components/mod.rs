@@ -6,6 +6,7 @@ pub mod login;
 pub mod lyrics_modal;
 pub mod miniplayer;
 pub mod motion;
+pub mod new_playlist;
 pub mod nowplaying;
 pub mod playerbar;
 pub mod queue_drawer;

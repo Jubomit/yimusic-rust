@@ -154,8 +154,6 @@ fn LocalPlaylists() -> Element {
     let mut nav = use_context::<Nav>();
     let playlists = use_context::<Playlists>();
     let connected = *use_context::<UserData>().connected.read();
-    let mut creating = use_signal(|| false);
-    let mut name = use_signal(String::new);
     let open = (*nav.tab.read() == Tab::LocalPlaylist).then(|| nav.local_playlist.read().clone());
     let list = playlists.list.read().clone();
     rsx! {
@@ -168,44 +166,12 @@ fn LocalPlaylists() -> Element {
                 id: "btn-new-playlist",
                 title: "Criar playlist",
                 "aria-label": "Criar playlist",
-                "aria-expanded": "{creating}",
-                onclick: move |_| {
-                    nav.sidebar_collapsed.set(false);
-                    creating.toggle();
-                },
+                "aria-haspopup": "dialog",
+                onclick: move |_| nav.new_playlist.set(true),
                 Icon { svg: icons::PLUS, size: 18 }
             }
         }
         div { class: if connected { "playlists-list is-own custom-scrollbar" } else { "playlists-list custom-scrollbar" },
-            if creating() {
-                form {
-                    class: "sidebar-new",
-                    "data-no-media-keys": "true",
-                    onsubmit: move |e| {
-                        e.prevent_default();
-                        let created = playlists.create(&name.peek(), Vec::new());
-                        if let Some(id) = created {
-                            name.set(String::new());
-                            creating.set(false);
-                            nav.local_playlist.set(id);
-                            nav.tab.set(Tab::LocalPlaylist);
-                        }
-                    },
-                    input {
-                        r#type: "text",
-                        id: "new-playlist-name",
-                        "aria-label": "Nome da nova playlist",
-                        placeholder: "Nome da playlist",
-                        maxlength: "80",
-                        value: "{name}",
-                        onmounted: move |e| async move {
-                            let _ = e.set_focus(true).await;
-                        },
-                        oninput: move |e| name.set(e.value()),
-                        onkeydown: move |e| if e.key() == Key::Escape { creating.set(false) },
-                    }
-                }
-            }
             for p in list {
                 {
                     let id = p.id.clone();

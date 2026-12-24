@@ -108,7 +108,7 @@ try {
 
   await app.click("#btn-new-playlist");
   await app.type("#new-playlist-name", "Foco");
-  await app.js(`document.querySelector(".sidebar-new").requestSubmit()`);
+  await app.js(`document.querySelector(".new-playlist-form").requestSubmit()`);
   check("cria playlist e abre", await app.until(`document.querySelector(".playlist-view .detail-title")?.textContent === "Foco"`));
   await app.nav("Biblioteca");
   for (const n of [0, 1]) {

@@ -55,16 +55,21 @@ pub async fn delete_playlist(client: &Client, playlist_id: &str) -> Result<(), I
     }
 }
 
+fn create_body(title: &str, video_ids: &[String]) -> Value {
+    let mut body = json!({ "title": title, "privacyStatus": "PRIVATE" });
+    if !video_ids.is_empty() {
+        body["videoIds"] = json!(video_ids);
+    }
+    body
+}
+
 pub async fn create_playlist(
     client: &Client,
     title: &str,
     video_ids: &[String],
 ) -> Result<String, InnertubeError> {
     let res = client
-        .post(
-            "playlist/create",
-            json!({ "title": title, "privacyStatus": "PRIVATE", "videoIds": video_ids }),
-        )
+        .post("playlist/create", create_body(title, video_ids))
         .await?;
     res.get("playlistId")
         .and_then(Value::as_str)
@@ -75,6 +80,18 @@ pub async fn create_playlist(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_playlists_are_private_and_may_be_empty() {
+        let empty = create_body("Foco", &[]);
+        assert_eq!(
+            empty,
+            json!({ "title": "Foco", "privacyStatus": "PRIVATE" })
+        );
+        let ids = ["dQw4w9WgXcQ".to_owned()];
+        let filled = create_body("Foco", &ids);
+        assert_eq!(filled["videoIds"], json!(["dQw4w9WgXcQ"]));
+    }
 
     #[test]
     fn delete_requires_explicit_success() {

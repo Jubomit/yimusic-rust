@@ -441,7 +441,7 @@ pub async fn ytm_playlist_create(
     video_ids: Vec<String>,
 ) -> CmdResult<String> {
     guard(&window, &state, "ytm_playlist_create")?;
-    if video_ids.is_empty() || video_ids.len() > 200 {
+    if video_ids.len() > 200 {
         return Err(AppError::invalid());
     }
     let id = state.ytm.playlist_create(&title, &video_ids).await?;

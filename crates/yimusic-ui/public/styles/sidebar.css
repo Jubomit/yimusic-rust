@@ -184,20 +184,6 @@
 .playlist-link .playlist-title { color: inherit; font-weight: inherit; transition: opacity var(--transition-fast); }
 .playlist-thumb .cover-fallback svg { width: 18px; height: 18px; }
 
-.sidebar-new { padding: 0 0 var(--space-1); }
-.sidebar-new input {
-  width: 100%;
-  height: 40px;
-  padding: 0 var(--space-3_5);
-  border: 0;
-  border-radius: var(--radius-10);
-  background: var(--bg-surface-elevated);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-base);
-}
-.sidebar-new input:focus-visible { outline-offset: -2px; }
-
 .sidebar-foot { position: relative; margin-top: auto; padding-top: var(--space-2); }
 .sidebar-foot .nav-item { width: 100%; }
 .sidebar-foot .nav-item:not(.active) { font-weight: var(--weight-regular); }

@@ -44,6 +44,7 @@ pub struct Nav {
     pub search: Signal<String>,
     pub sidebar_collapsed: Signal<bool>,
     pub show_shortcuts: Signal<bool>,
+    pub new_playlist: Signal<bool>,
     pub playlist: Signal<Option<PlaylistCard>>,
     pub playlist_highlight: Signal<Option<String>>,
     pub artist: Signal<Option<ArtistRef>>,

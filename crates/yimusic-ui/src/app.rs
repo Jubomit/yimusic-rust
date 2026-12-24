@@ -11,6 +11,7 @@ use crate::components::header::{Header, HeaderAccount};
 use crate::components::lyrics_modal::LyricsModal;
 use crate::components::miniplayer::MiniPlayer;
 use crate::components::motion::Presence;
+use crate::components::new_playlist::NewPlaylistModal;
 use crate::components::nowplaying::NowPlaying;
 use crate::components::playerbar::PlayerBar;
 use crate::components::queue_drawer::QueueDrawer;
@@ -160,6 +161,7 @@ pub fn App() -> Element {
         search: Signal::new(String::new()),
         sidebar_collapsed: Signal::new(sidebar_starts_collapsed()),
         show_shortcuts: Signal::new(false),
+        new_playlist: Signal::new(false),
         playlist: Signal::new(None),
         playlist_highlight: Signal::new(None),
         artist: Signal::new(None),
@@ -305,6 +307,7 @@ pub fn App() -> Element {
                 MiniPlayer {}
             }
             Presence { open: *nav.show_shortcuts.read(), ShortcutsModal {} }
+            Presence { open: !mini && *nav.new_playlist.read(), NewPlaylistModal {} }
             Presence { open: !mini && *player.show_account_modal.read(), AccountModal {} }
         }
     }

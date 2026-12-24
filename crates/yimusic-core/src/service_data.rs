@@ -833,7 +833,7 @@ impl Ytm {
                 ids.push(id.clone());
             }
         }
-        if ids.is_empty() || ids.len() > 200 {
+        if ids.len() > 200 {
             return Err(AppError::invalid());
         }
         let c = self.personal_client().map_err(AppError::from)?;
