@@ -7,21 +7,6 @@
   justify-content: center;
 }
 
-.lib-card.downloads-gradient {
-  background: var(--tone-green);
-  color: #ffffff;
-}
-
-.lib-card.downloads-gradient .lib-card-icon,
-.lib-card.downloads-gradient .lib-card-info h2,
-.lib-card.downloads-gradient .lib-card-info p {
-  color: #ffffff;
-}
-
-.lib-card.downloads-gradient .lib-card-info p {
-  opacity: 0.94;
-}
-
 .downloads-offline-banner {
   display: flex;
   align-items: center;

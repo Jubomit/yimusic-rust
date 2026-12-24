@@ -22,7 +22,7 @@ use crate::components::trackmenu::{TrackMenuCtx, TrackMenuHost};
 use crate::components::visualizer::VisualizerOverlay;
 use crate::dom;
 use crate::session::Session;
-use crate::state::{sidebar_starts_collapsed, Nav, Player, Tab};
+use crate::state::{sidebar_starts_collapsed, LibraryFilter, Nav, Player, Tab};
 use crate::theme;
 use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
@@ -161,7 +161,8 @@ pub fn App() -> Element {
         search: Signal::new(String::new()),
         sidebar_collapsed: Signal::new(sidebar_starts_collapsed()),
         show_shortcuts: Signal::new(false),
-        new_playlist: Signal::new(false),
+        new_playlist: Signal::new(None),
+        library_filter: Signal::new(LibraryFilter::All),
         playlist: Signal::new(None),
         playlist_highlight: Signal::new(None),
         artist: Signal::new(None),
@@ -307,7 +308,7 @@ pub fn App() -> Element {
                 MiniPlayer {}
             }
             Presence { open: *nav.show_shortcuts.read(), ShortcutsModal {} }
-            Presence { open: !mini && *nav.new_playlist.read(), NewPlaylistModal {} }
+            Presence { open: !mini && nav.new_playlist.read().is_some(), NewPlaylistModal {} }
             Presence { open: !mini && *player.show_account_modal.read(), AccountModal {} }
         }
     }

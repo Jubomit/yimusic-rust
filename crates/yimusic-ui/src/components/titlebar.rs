@@ -18,7 +18,7 @@ pub fn TitleBar(
 ) -> Element {
     let mut nav = use_context::<Nav>();
     let connected = *use_context::<Player>().connected.read();
-    let results = if connected { Tab::Search } else { Tab::Local };
+    let results = if connected { Tab::Search } else { Tab::Library };
     let search = nav.search.read().clone();
 
     rsx! {

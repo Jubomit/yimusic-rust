@@ -9,7 +9,6 @@ pub enum Tab {
     Library,
     Liked,
     Search,
-    Local,
     LocalPlaylist,
     YouTube,
     Stored,
@@ -18,6 +17,19 @@ pub enum Tab {
     Settings,
     PlaylistDetail,
     ArtistDetail,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LibraryFilter {
+    All,
+    YouTube,
+    Computer,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NewPlaylistIn {
+    Account,
+    Computer,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,7 +56,8 @@ pub struct Nav {
     pub search: Signal<String>,
     pub sidebar_collapsed: Signal<bool>,
     pub show_shortcuts: Signal<bool>,
-    pub new_playlist: Signal<bool>,
+    pub new_playlist: Signal<Option<NewPlaylistIn>>,
+    pub library_filter: Signal<LibraryFilter>,
     pub playlist: Signal<Option<PlaylistCard>>,
     pub playlist_highlight: Signal<Option<String>>,
     pub artist: Signal<Option<ArtistRef>>,
@@ -73,6 +86,11 @@ impl Nav {
             let value = if collapsed { SIDEBAR_COLLAPSED } else { "open" };
             let _ = storage.set_item(SIDEBAR_KEY, value);
         }
+    }
+
+    pub fn open_computer_library(mut self) {
+        self.library_filter.set(LibraryFilter::Computer);
+        self.tab.set(Tab::Library);
     }
 
     pub fn open_playlist(mut self, pl: PlaylistCard) {

@@ -169,15 +169,6 @@ pub fn should_show_empty(loading: bool, failed: bool, total: usize, queue_empty:
     !loading && !failed && total == 0 && queue_empty
 }
 
-/// Rótulo do card “Downloads Offline” da biblioteca, com número e tamanho reais.
-pub fn offline_summary(count: usize, bytes: u64) -> String {
-    match count {
-        0 => "Nenhuma faixa salva".into(),
-        1 => format!("1 faixa salva • {}", format_bytes(bytes)),
-        n => format!("{n} faixas salvas • {}", format_bytes(bytes)),
-    }
-}
-
 /// Feedback final de um envio fatiado: nunca promete mais do que entrou na fila.
 pub fn download_many_feedback(
     added: usize,
@@ -765,16 +756,6 @@ mod tests {
         assert!(!should_show_empty(true, false, 0, true));
         assert!(!should_show_empty(false, false, 2, true));
         assert!(!should_show_empty(false, false, 0, false));
-    }
-
-    #[test]
-    fn offline_summary_has_real_count_and_size() {
-        assert_eq!(offline_summary(0, 0), "Nenhuma faixa salva");
-        assert_eq!(offline_summary(1, 1024), "1 faixa salva • 1 KB");
-        assert_eq!(
-            offline_summary(321, 3 * 1024 * 1024),
-            "321 faixas salvas • 3,0 MB"
-        );
     }
 
     #[test]

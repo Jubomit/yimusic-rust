@@ -10,7 +10,7 @@ use crate::components::trackmenu::edit_error_text;
 use crate::dom::ModalA11y;
 use crate::icons::{self, Icon};
 use crate::playlists::{clean_name, Playlists};
-use crate::state::{Nav, Player, Tab};
+use crate::state::{Nav, NewPlaylistIn, Player, Tab};
 use crate::toast::{Kind, Toasts};
 
 const DIALOG_ID: &str = "new-playlist-dialog";
@@ -22,13 +22,13 @@ pub fn NewPlaylistModal() -> Element {
     let playlists = use_context::<Playlists>();
     let connected = *use_context::<Player>().connected.read();
     let mut name = use_signal(String::new);
-    let mut online = use_signal(|| connected);
+    let mut online = use_signal(|| *nav.new_playlist.peek() != Some(NewPlaylistIn::Computer));
     let mut busy = use_signal(|| false);
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let to_account = connected && online();
     let mut close = move || {
         if !*busy.peek() {
-            nav.new_playlist.set(false);
+            nav.new_playlist.set(None);
         }
     };
 
@@ -42,7 +42,7 @@ pub fn NewPlaylistModal() -> Element {
         }
         if !to_account {
             if let Some(id) = playlists.create(&title, Vec::new()) {
-                nav.new_playlist.set(false);
+                nav.new_playlist.set(None);
                 nav.local_playlist.set(id);
                 nav.tab.set(Tab::LocalPlaylist);
             }
@@ -60,7 +60,7 @@ pub fn NewPlaylistModal() -> Element {
                         format!("Playlist \"{title}\" criada no YouTube Music"),
                         Kind::Success,
                     );
-                    nav.new_playlist.set(false);
+                    nav.new_playlist.set(None);
                     nav.open_playlist(PlaylistCard {
                         id,
                         kind: "playlist".into(),

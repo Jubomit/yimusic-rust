@@ -1,7 +1,15 @@
-import { launch, sleep } from "./harness.mjs";
+import { join } from "node:path";
+import { launch, makeMusic, sleep } from "./harness.mjs";
 
 const [exe, shots] = process.argv.slice(2);
-const app = await launch(exe);
+const env = {};
+const app = await launch(exe, {
+  env,
+  seed: (_, root) => {
+    env.YIMUSIC_TEST_PICK = join(root, "musicas");
+    makeMusic(join(root, "musicas", "Disco"));
+  },
+});
 const { check } = app;
 const shot = (name) => shots && app.shot(`${shots}/${name}.png`);
 const ready = `!!document.querySelector(".home-view")`;
@@ -26,14 +34,14 @@ const drift = () =>
   app.js(`(() => {
     window.__watching = false;
     const [first, ...rest] = window.__trail;
-    return { frames: rest.length, max: Math.max(...rest.flatMap((f) => f.map(([x, y], i) => Math.hypot(x - first[i][0], y - first[i][1])))) };
+    return { icons: first.length, frames: rest.length, max: Math.max(0, ...rest.flatMap((f) => f.map(([x, y], i) => (first[i] ? Math.hypot(x - first[i][0], y - first[i][1]) : 999)))) };
   })()`);
 const steady = async (name, sel, act) => {
   await watch(sel);
   await act();
   await sleep(500);
   const moved = await drift();
-  check(name, moved.frames > 5 && moved.max < 0.6, moved);
+  check(name, moved?.icons > 0 && moved.frames > 5 && moved.max < 0.6, moved);
 };
 const press = async (sel) => {
   const at = await middle(sel);
@@ -50,26 +58,37 @@ try {
   check("logo novo carrega", await app.until(`document.querySelector("img.logo-badge").naturalWidth > 0`));
   check("botão de recolher aparece sem passar o mouse", (await app.js(`getComputedStyle(document.querySelector(".sidebar-collapse-btn")).opacity`)) === "1");
   if (await app.js(collapsed)) await app.click(".sidebar-collapse-btn");
-  await sleep(400);
-  await shot("menu-aberto");
-  const icons = ".sidebar-collapse-btn svg, .nav-icon";
+  await sleep(500);
+  const icons = ".sidebar-collapse-btn svg, .nav-icon, .sidebar-section-header > svg";
   await steady("ícones do menu parados ao recolher", icons, () => press(".sidebar-collapse-btn"));
-  check("menu recolhe", (await app.js(width)) === 72, await app.js(width));
+  check("menu recolhe", await app.until(`${width} === 72`, 2000), await app.js(width));
   await shot("menu-recolhido");
   await app.stop();
   await app.start();
   await app.until(ready);
   await app.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   check("menu continua recolhido ao reabrir", await app.js(collapsed));
+  await sleep(500);
   await chord("b", "KeyB", 66, 2);
   check("Ctrl+B expande", await app.until(`${width} === 225`, 3000), await app.js(width));
   await steady("ícones do menu parados ao clicar", icons, () => press('.nav-item[title="Histórico"]'));
-  await steady("tocar parado ao clicar", ".main-play-btn .pp-icon", () => press(".main-play-btn"));
-  await steady("tocar e pausar sem mover o ícone", ".main-play-btn .pp-icon", async () => {
-    await app.js(`document.querySelector(".main-play-btn").classList.toggle("is-playing")`);
-    await sleep(250);
-    await app.js(`document.querySelector(".main-play-btn").classList.toggle("is-playing")`);
-  });
+  await app.nav("Biblioteca");
+  await app.click("#btn-add-folder");
+  await app.click("#library-songs .track-row-hit");
+  await app.until(`document.querySelector(".main-play-btn").classList.contains("is-playing")`);
+  await sleep(500);
+  await steady("pausar sem mover o ícone", ".main-play-btn .pp-icon", () => press(".main-play-btn"));
+  await steady("tocar sem mover o ícone", ".main-play-btn .pp-icon", () => press(".main-play-btn"));
+  await mouse("mouseMoved", [500, 300]);
+  const repeat = `document.querySelectorAll(".player-buttons-row .icon-btn")[3]`;
+  const looks = [];
+  for (let i = 0; i < 3; i++) {
+    looks.push(await app.js(`[getComputedStyle(${repeat}).color, ${repeat}.querySelectorAll("path").length, ${repeat}.classList.contains("toggle-on")].join()`));
+    await shot(`repetir-${i}`);
+    await app.js(`${repeat}.click()`);
+    await sleep(350);
+  }
+  check("repetir tem três aparências", new Set(looks).size === 3, looks);
   check("sem erro no console", app.errors.length === 0, app.errors);
 } catch (e) {
   check("execução", false, e.stack);

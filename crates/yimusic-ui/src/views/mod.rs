@@ -25,7 +25,6 @@ pub fn ActiveView(tab: Tab) -> Element {
         Tab::Home if !connected => rsx! { home::LocalHome {} },
         Tab::Home => rsx! { home::HomeView {} },
         Tab::Explore => rsx! { explore::ExploreView {} },
-        Tab::Local => rsx! { local::LocalView {} },
         Tab::LocalPlaylist => rsx! { local::PlaylistView {} },
         Tab::YouTube => rsx! { youtube::YouTubeView {} },
         Tab::Stored => rsx! { crate::components::contained::StoredView {} },

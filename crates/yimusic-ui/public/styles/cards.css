@@ -334,6 +334,19 @@
   color: #fff;
 }
 
+.card-origin-badge {
+  position: absolute;
+  bottom: var(--space-2);
+  left: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--scrim);
+  color: var(--on-media);
+}
+
 .card-community-badge {
   position: absolute;
   top: var(--space-2);

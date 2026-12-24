@@ -8,7 +8,7 @@ use yimusic_types::{AppError, PlaylistCard, Track};
 use crate::bridge;
 use crate::dom::{self, sleep_ms, Listener};
 use crate::icons::{self, Icon};
-use crate::state::{is_hex_color, Nav, Player, Tab};
+use crate::state::{is_hex_color, Nav, Player};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
@@ -84,6 +84,28 @@ const YT_MUSIC_MARK: &str = r##"<circle cx="12" cy="12" r="11" fill="#fff"/><pat
 pub fn YtMusicMark(#[props(default = 18)] size: u32) -> Element {
     rsx! {
         svg { class: "ytm-mark", width: "{size}", height: "{size}", view_box: "0 0 24 24", "aria-hidden": "true", dangerous_inner_html: YT_MUSIC_MARK }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Origin {
+    YouTube,
+    Computer,
+}
+
+#[component]
+pub fn OriginBadge(origin: Origin) -> Element {
+    let label = match origin {
+        Origin::YouTube => "YouTube Music",
+        Origin::Computer => "Neste computador",
+    };
+    rsx! {
+        span { class: "card-origin-badge", role: "img", "aria-label": "{label}",
+            match origin {
+                Origin::YouTube => rsx! { YtMusicMark { size: 18 } },
+                Origin::Computer => rsx! { Icon { svg: icons::MONITOR, size: 14 } },
+            }
+        }
     }
 }
 
@@ -543,16 +565,10 @@ fn SortMenu(sort: String, natural: &'static str, on_sort: EventHandler<String>) 
 }
 
 #[component]
-pub fn TrackToolbar(
+pub fn SearchField(
     query: String,
     on_query: EventHandler<String>,
-    sort: String,
-    on_sort: EventHandler<String>,
-    shown: usize,
-    total: usize,
-    #[props(default = "Buscar nesta lista")] placeholder: &'static str,
-    #[props(default = "Ordem da lista")] natural: &'static str,
-    #[props(default = true)] search: bool,
+    placeholder: &'static str,
 ) -> Element {
     let mut local = use_signal(|| query.clone());
     let mut generation = use_signal(|| 0u32);
@@ -582,8 +598,6 @@ pub fn TrackToolbar(
         });
     };
     rsx! {
-        div { class: "tracks-toolbar",
-            if search {
             div { class: "tracks-search",
                 Icon { svg: icons::SEARCH, size: 18 }
                 input {
@@ -606,6 +620,25 @@ pub fn TrackToolbar(
                     }
                 }
             }
+    }
+}
+
+#[component]
+pub fn TrackToolbar(
+    query: String,
+    on_query: EventHandler<String>,
+    sort: String,
+    on_sort: EventHandler<String>,
+    shown: usize,
+    total: usize,
+    #[props(default = "Buscar nesta lista")] placeholder: &'static str,
+    #[props(default = "Ordem da lista")] natural: &'static str,
+    #[props(default = true)] search: bool,
+) -> Element {
+    rsx! {
+        div { class: "tracks-toolbar",
+            if search {
+                SearchField { query: query.clone(), on_query, placeholder }
             }
             SortMenu { sort, natural, on_sort }
             if !query.trim().is_empty() {
@@ -642,30 +675,6 @@ pub fn DownloadAllButton(
                 Icon { svg: icons::DOWNLOAD_CLOUD, size: 18 }
             }
             span { if all { "{done_word}" } else if some_queued { "Baixando…" } else { "Baixar" } }
-        }
-    }
-}
-
-#[component]
-pub fn LibrarySwitch() -> Element {
-    let mut nav = use_context::<Nav>();
-    let player = use_context::<Player>();
-    if !*player.connected.read() {
-        return rsx! {};
-    }
-    let current = *nav.tab.read();
-    rsx! {
-        div { class: "search-tabs library-switch", role: "group", "aria-label": "Origem da biblioteca",
-            for (tab, label) in [(Tab::Library, "YouTube Music"), (Tab::Local, "No computador")] {
-                button {
-                    key: "{label}",
-                    r#type: "button",
-                    "aria-pressed": "{current == tab}",
-                    class: if current == tab { "search-tag-chip active" } else { "search-tag-chip" },
-                    onclick: move |_| nav.tab.set(tab),
-                    "{label}"
-                }
-            }
         }
     }
 }
@@ -1063,6 +1072,7 @@ pub fn PlaylistCardView(
     #[props(default)] community: bool,
     #[props(default)] removable: bool,
     #[props(default = true)] savable: bool,
+    #[props(default)] origin: bool,
     #[props(default)] tracks: Option<Rc<Vec<Track>>>,
 ) -> Element {
     let nav = use_context::<Nav>();
@@ -1121,8 +1131,11 @@ pub fn PlaylistCardView(
                         Icon { svg: if saved { icons::BOOKMARK_CHECK } else { icons::BOOKMARK }, size: 14 }
                     }
                 }
+                if origin {
+                    OriginBadge { origin: Origin::YouTube }
+                }
                 if community {
-                    span { class: "card-community-badge", title: "Playlist salva da comunidade", Icon { svg: icons::USERS, size: 13 } }
+                    span { class: "card-community-badge", "Salva no app" }
                 }
                 if removable {
                     button {

@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 use yimusic_types::Track;
 
 use crate::components::shared::{
-    play_all, use_menu_close, AsyncState, EmptyState, LibrarySwitch, MosaicCover, RowCtx,
-    TrackToolbar, VirtualTrackList,
+    play_all, use_menu_close, AsyncState, EmptyState, MosaicCover, RowCtx, TrackToolbar,
+    VirtualTrackList,
 };
 use crate::icons::{self, Icon};
 use crate::local::Local;
@@ -69,7 +69,7 @@ fn PlayButtons(visible: Rc<Vec<Track>>) -> Element {
 }
 
 #[component]
-fn MoreMenu(label: String, children: Element) -> Element {
+pub fn MoreMenu(label: String, children: Element) -> Element {
     let mut open = use_signal(|| false);
     rsx! {
         div { class: "more-menu",
@@ -99,64 +99,43 @@ fn MoreList(on_close: EventHandler<()>, children: Element) -> Element {
 }
 
 #[component]
-pub fn LocalView() -> Element {
+pub fn LocalSongs(query: String, only: bool) -> Element {
     let local = use_context::<Local>();
-    let mut nav = use_context::<Nav>();
     let mut sort = use_signal(|| "default".to_owned());
     let tracks = local.tracks.read().clone();
     let busy = *local.busy.read();
     let progress = *local.progress.read();
-    let visible = use_memo(move || {
+    let wanted = query.clone();
+    let visible = use_memo(use_reactive!(|wanted| {
         Rc::new(tracklist::sort_tracks(
-            tracklist::filter_tracks(&local.tracks.read(), &nav.search.read()),
+            tracklist::filter_tracks(&local.tracks.read(), &wanted),
             &sort(),
         ))
-    })();
+    }))();
     let total = tracks.len();
-    let query = nav.search.read().clone();
+    if !only && !query.trim().is_empty() && visible.is_empty() && !busy {
+        return rsx! {};
+    }
 
     rsx! {
-        div { class: "local-view",
-            LibrarySwitch {}
-            div { class: "playlist-detail-hero",
-                Cover { tracks: tracks.clone(), alt: "Capas da sua biblioteca" }
-                div { class: "detail-meta",
-                    h1 { class: "detail-title", "Biblioteca" }
-                    p { class: "detail-desc",
-                        if total > 0 { "Suas músicas neste computador. {totals(&tracks)}" } else { "Suas músicas neste computador. Tocam sem internet e sem conta." }
+        section { class: "content-section", id: "library-songs",
+            div { class: "section-header library-head",
+                div {
+                    h2 { class: "section-title", "Músicas" }
+                    if total > 0 {
+                        p { class: "library-total", "{totals(&tracks)} neste computador" }
                     }
-                    div { class: "detail-actions-row",
-                        if !visible.is_empty() {
-                            PlayButtons { visible: visible.clone() }
-                        }
-                        button {
-                            r#type: "button",
-                            id: "btn-add-folder",
-                            class: if total == 0 { "btn btn--primary btn--lg hero-play-btn" } else { "btn btn--secondary btn--lg hero-shuffle-btn" },
-                            disabled: busy,
-                            onclick: move |_| local.add(true),
-                            Icon { svg: icons::PLUS, size: 19 }
-                            span { "Adicionar pasta" }
-                        }
-                        MoreMenu { label: "Mais opções da biblioteca",
-                            button { r#type: "button", role: "menuitem", id: "btn-add-files", disabled: busy, onclick: move |_| local.add(false),
-                                Icon { svg: icons::FILE_TEXT, size: 18 }
-                                span { "Adicionar arquivos" }
-                            }
-                            button { r#type: "button", role: "menuitem", id: "btn-refresh-local", disabled: busy || total == 0, onclick: move |_| local.refresh(),
-                                Icon { svg: icons::REFRESH_CW, size: 18 }
-                                span { "Atualizar pastas" }
-                            }
-                        }
-                    }
-                    if busy {
-                        div { class: "local-progress", role: "status",
-                            if progress.total > 0 {
-                                "Lendo {progress.done} de {progress.total}…"
-                            } else {
-                                "Procurando músicas…"
-                            }
-                        }
+                }
+                if !visible.is_empty() {
+                    div { class: "library-actions", PlayButtons { visible: visible.clone() } }
+                }
+            }
+            if busy {
+                div { class: "local-progress", role: "status",
+                    if progress.total > 0 {
+                        "Lendo {progress.done} de {progress.total}…"
+                    } else {
+                        "Procurando músicas…"
                     }
                 }
             }
@@ -164,7 +143,7 @@ pub fn LocalView() -> Element {
             if total > 0 {
                 TrackToolbar {
                     query: query.clone(),
-                    on_query: move |v| nav.search.set(v),
+                    on_query: move |_| {},
                     sort: sort(),
                     on_sort: move |v| sort.set(v),
                     shown: visible.len(),
@@ -185,7 +164,7 @@ pub fn LocalView() -> Element {
             } else if !*local.loading.read() && !busy {
                 EmptyState {
                     icon: icons::MUSIC,
-                    title: "Sua biblioteca está vazia",
+                    title: "Nenhuma música neste computador",
                     text: "Adicione uma pasta com MP3, FLAC, M4A, OGG, Opus, WebM ou WAV. Os arquivos ficam onde estão.",
                 }
             }
@@ -279,7 +258,7 @@ pub fn PlaylistView() -> Element {
                     icon: icons::PLUS,
                     title: "Comece a montar",
                     text: "Na biblioteca, abra o menu de uma música e escolha “Adicionar à playlist”.",
-                    action: Some(("Abrir a biblioteca".to_owned(), EventHandler::new(move |_| nav.tab.set(Tab::Local)))),
+                    action: Some(("Abrir a biblioteca".to_owned(), EventHandler::new(move |_| nav.open_computer_library()))),
                 }
             } else {
                 TrackToolbar {

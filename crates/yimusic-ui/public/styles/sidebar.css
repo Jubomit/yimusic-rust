@@ -83,9 +83,14 @@
   transition: opacity var(--transition-fast);
 }
 
-.playlists-list {
+.sidebar-playlists {
   flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+.playlists-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -188,7 +193,3 @@
 .sidebar-foot .nav-item { width: 100%; }
 .sidebar-foot .nav-item:not(.active) { font-weight: var(--weight-regular); }
 
-.playlists-list.is-own {
-  flex: 0 1 auto;
-  max-height: 40%;
-}

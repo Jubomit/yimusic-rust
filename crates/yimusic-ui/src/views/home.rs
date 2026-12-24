@@ -273,7 +273,7 @@ pub fn LocalHome() -> Element {
                         id: "btn-first-folder",
                         disabled: *local.busy.read(),
                         onclick: move |_| {
-                            nav.tab.set(Tab::Local);
+                            nav.open_computer_library();
                             local.add(true);
                         },
                         Icon { svg: icons::PLUS, size: 20 }
@@ -293,7 +293,7 @@ pub fn LocalHome() -> Element {
                         button {
                             r#type: "button",
                             class: "btn section-more-btn",
-                            onclick: move |_| nav.tab.set(if heard { Tab::History } else { Tab::Local }),
+                            onclick: move |_| if heard { nav.tab.set(Tab::History) } else { nav.open_computer_library() },
                             "Ver tudo"
                         }
                     }
@@ -310,7 +310,7 @@ pub fn LocalHome() -> Element {
 
 #[component]
 pub fn HomeView() -> Element {
-    let mut nav = use_context::<Nav>();
+    let nav = use_context::<Nav>();
     let mood = nav.mood.read().clone();
     let mood_q = mood_query(&mood);
     let feed = use_ytm::<HomeData>(
@@ -424,7 +424,7 @@ pub fn HomeView() -> Element {
                 section { class: "content-section",
                     div { class: "section-header",
                         h2 { class: "section-title", "No seu computador" }
-                        button { r#type: "button", class: "btn section-more-btn", onclick: move |_| nav.tab.set(Tab::Local), "Ver tudo" }
+                        button { r#type: "button", class: "btn section-more-btn", onclick: move |_| nav.open_computer_library(), "Ver tudo" }
                     }
                     div { class: "quick-picks-grid as-covers",
                         for t in on_disk {

@@ -8,7 +8,7 @@ use crate::dom;
 use crate::downloads::Downloads;
 use crate::icons::{self, Icon};
 use crate::playlists::Playlists;
-use crate::state::{Nav, Tab};
+use crate::state::{Nav, NewPlaylistIn, Tab};
 use crate::userdata::UserData;
 use crate::views::is_system_playlist;
 
@@ -22,7 +22,7 @@ fn NavItem(
 ) -> Element {
     let mut nav = use_context::<Nav>();
     let current = *nav.tab.read();
-    let active = current == tab || (tab == Tab::Library && current == Tab::Local);
+    let active = current == tab;
     rsx! {
         button {
             class: if active { "nav-item active" } else { "nav-item" },
@@ -37,7 +37,7 @@ fn NavItem(
 
 #[component]
 pub fn Sidebar() -> Element {
-    let nav = use_context::<Nav>();
+    let mut nav = use_context::<Nav>();
     let data = use_context::<UserData>();
     let connected = *data.connected.read();
     let downloads = use_context::<Downloads>();
@@ -86,7 +86,7 @@ pub fn Sidebar() -> Element {
                 if !connected {
                     NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
                     NavItem { tab: Tab::YouTube, label: "YouTube", title: "YouTube", svg: icons::COMPASS }
-                    NavItem { tab: Tab::Local, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
+                    NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
                 } else {
                     NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
                     NavItem { tab: Tab::Explore, label: "Explorar", title: "Explorar", svg: icons::COMPASS }
@@ -102,13 +102,24 @@ pub fn Sidebar() -> Element {
                     NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
                 }
             }
+            div { class: "sidebar-playlists custom-scrollbar",
             LocalPlaylists {}
             if connected {
             div { class: "sidebar-section-header", title: "YouTube Music",
                 YtMusicMark { size: 20 }
                 span { "YouTube Music" }
+                button {
+                    r#type: "button",
+                    class: "icon-btn",
+                    id: "btn-new-account-playlist",
+                    title: "Criar playlist no YouTube Music",
+                    "aria-label": "Criar playlist no YouTube Music",
+                    "aria-haspopup": "dialog",
+                    onclick: move |_| nav.new_playlist.set(Some(NewPlaylistIn::Account)),
+                    Icon { svg: icons::PLUS, size: 18 }
+                }
             }
-            div { class: "playlists-list custom-scrollbar",
+            div { class: "playlists-list",
                 if q.data.is_some() && playlists.is_empty() {
                     p { class: "sidebar-empty-hint", "Nenhuma playlist ainda" }
                 }
@@ -142,6 +153,7 @@ pub fn Sidebar() -> Element {
                 }
             }
             }
+            }
             div { class: "sidebar-foot",
                 NavItem { tab: Tab::Settings, label: "Ajustes", title: "Ajustes", svg: icons::SETTINGS }
             }
@@ -153,25 +165,24 @@ pub fn Sidebar() -> Element {
 fn LocalPlaylists() -> Element {
     let mut nav = use_context::<Nav>();
     let playlists = use_context::<Playlists>();
-    let connected = *use_context::<UserData>().connected.read();
     let open = (*nav.tab.read() == Tab::LocalPlaylist).then(|| nav.local_playlist.read().clone());
     let list = playlists.list.read().clone();
     rsx! {
         div { class: "sidebar-section-header", title: "Neste computador",
             Icon { svg: icons::MONITOR, size: 20 }
-            span { "Neste computador" }
+            span { "Computador" }
             button {
                 r#type: "button",
                 class: "icon-btn",
                 id: "btn-new-playlist",
-                title: "Criar playlist",
-                "aria-label": "Criar playlist",
+                title: "Criar playlist neste computador",
+                "aria-label": "Criar playlist neste computador",
                 "aria-haspopup": "dialog",
-                onclick: move |_| nav.new_playlist.set(true),
+                onclick: move |_| nav.new_playlist.set(Some(NewPlaylistIn::Computer)),
                 Icon { svg: icons::PLUS, size: 18 }
             }
         }
-        div { class: if connected { "playlists-list is-own custom-scrollbar" } else { "playlists-list custom-scrollbar" },
+        div { class: "playlists-list",
             for p in list {
                 {
                     let id = p.id.clone();

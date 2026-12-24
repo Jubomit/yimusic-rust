@@ -22,7 +22,7 @@
 .sidebar.collapsed .playlist-link .playlist-title,
 .sidebar.collapsed .playlist-info { opacity: 0; }
 .sidebar.collapsed .sidebar-section-header .icon-btn { visibility: hidden; }
-.sidebar.collapsed .playlists-list { overflow-x: hidden; scrollbar-width: none; }
+.sidebar.collapsed .sidebar-playlists { scrollbar-width: none; }
 .sidebar .nav-item > span,
 .sidebar-section-header,
 .playlist-count { white-space: nowrap; }
