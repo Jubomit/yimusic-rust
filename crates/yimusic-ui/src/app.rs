@@ -176,7 +176,9 @@ pub fn App() -> Element {
     use_effect(move || {
         if *data.reconnect.read() {
             data.reconnect.set(false);
-            session.disconnect();
+            session.suspend();
+            let mut open = player.show_account_modal;
+            open.set(true);
         }
     });
 

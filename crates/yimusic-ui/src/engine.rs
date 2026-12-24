@@ -455,6 +455,17 @@ impl Player {
         self.refs().played.clear();
     }
 
+    pub fn hold_online(&mut self) {
+        let id = self.current.peek().id.clone();
+        if !is_video_id(&id) || self.is_video() || self.offline.peek().contains(&id) {
+            return;
+        }
+        cmd("stop", Value::Null);
+        self.playing.set(false);
+        self.buffering.set(false);
+        self.refs().needs_reload = true;
+    }
+
     pub(crate) fn pause_now(&mut self) {
         self.transport("pause", Value::Null);
         self.refs().last_cmd = now();

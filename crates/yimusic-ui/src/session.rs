@@ -192,10 +192,15 @@ impl Session {
         true
     }
 
-    pub fn disconnect(mut self) {
-        *self.epoch.write() += 1;
+    pub fn disconnect(self) {
         self.drop_account_playback();
         self.data.leave_account(false);
+        self.suspend();
+    }
+
+    pub fn suspend(mut self) {
+        *self.epoch.write() += 1;
+        self.player.hold_online();
         self.account.set(None);
         let mut player = self.player;
         player.show_account_modal.set(false);
@@ -245,7 +250,7 @@ impl Session {
                 } else {
                     &res.message
                 });
-                self.disconnect();
+                self.suspend();
             }
             "signed-out" => {
                 if self.notice.peek().is_empty() {
@@ -260,7 +265,7 @@ impl Session {
                 "Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.",
                 Kind::Error,
             ),
-            "no-session" if self.account.peek().is_some() => self.disconnect(),
+            "no-session" if self.account.peek().is_some() => self.suspend(),
             _ => {}
         }
     }

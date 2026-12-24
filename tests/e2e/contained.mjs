@@ -63,6 +63,15 @@ try {
   check("histórico local fica, o da conta sai", JSON.stringify(after.history?.map((h) => h.id)) === JSON.stringify([LOCAL]), after.history);
   check("curtida local fica, a da conta sai", JSON.stringify(after.liked) === JSON.stringify([LOCAL]), after.liked);
 
+  await app.stop();
+  const kept = { history: [song(VIDEO), song(LOCAL)], liked: [VIDEO, LOCAL] };
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...kept, account: { isConnected: true, name: "Pessoa Teste" } }));
+  await app.start();
+  check("sessão perdida volta ao modo sem conta", await app.until(has(".header-login-btn")));
+  await sleep(3000);
+  const lost = await state();
+  check("sessão perdida não apaga histórico nem curtidas", lost.history?.length === 2 && lost.liked?.length === 2, lost);
+
   await app.nav("Ajustes");
   await app.click("#btn-stored");
   await app.until(has("#stored-view"));
