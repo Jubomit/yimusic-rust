@@ -11,12 +11,6 @@
 .theme-toggle-btn.active { background: var(--c-white); color: var(--c-black); }
 
 .sidebar { transition: width var(--transition-smooth); overflow: hidden; }
-.sidebar-collapse-btn {
-  align-self: flex-start;
-  margin-left: var(--space-2);
-  margin-bottom: var(--space-2);
-  border-radius: var(--radius-sm);
-}
 
 .sidebar.collapsed { --sidebar-width: 72px; }
 .sidebar .nav-item { overflow: hidden; }
@@ -24,14 +18,15 @@
 .sidebar .nav-item > span,
 .sidebar .playlist-info { transition: opacity var(--transition-fast); }
 .sidebar.collapsed .nav-item > span,
+.sidebar.collapsed .sidebar-section-header > span,
+.sidebar.collapsed .playlist-link .playlist-title,
 .sidebar.collapsed .playlist-info { opacity: 0; }
-.sidebar.collapsed .playlist-item { padding-inline: var(--space-1_5); }
+.sidebar.collapsed .sidebar-section-header .icon-btn { visibility: hidden; }
 .sidebar.collapsed .playlists-list { overflow-x: hidden; scrollbar-width: none; }
 .sidebar .nav-item > span,
 .sidebar-section-header,
 .playlist-count { white-space: nowrap; }
 .sidebar .nav-item > span:not(.nav-badge) { overflow: hidden; text-overflow: ellipsis; }
-.sidebar.collapsed .sidebar-section-header { visibility: hidden; }
 
 @media (max-width: 1100px) {
   .mood-chips-container { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

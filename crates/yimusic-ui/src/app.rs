@@ -21,7 +21,7 @@ use crate::components::trackmenu::{TrackMenuCtx, TrackMenuHost};
 use crate::components::visualizer::VisualizerOverlay;
 use crate::dom;
 use crate::session::Session;
-use crate::state::{Nav, Player, Tab};
+use crate::state::{sidebar_starts_collapsed, Nav, Player, Tab};
 use crate::theme;
 use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
@@ -87,6 +87,10 @@ fn install_shortcuts(mut player: Player, mut nav: Nav) {
             "KeyM" if plain => {
                 e.prevent_default();
                 player.toggle_mute();
+            }
+            "KeyB" if e.ctrl_key() && !e.shift_key() && !e.meta_key() && !e.alt_key() => {
+                e.prevent_default();
+                nav.toggle_sidebar();
             }
             "ArrowUp" | "ArrowDown" if e.ctrl_key() && !e.meta_key() && !e.alt_key() => {
                 if dom::slider_or_field_focused() {
@@ -154,11 +158,7 @@ pub fn App() -> Element {
         tab: Signal::new(Tab::Home),
         mood: Signal::new("all".to_owned()),
         search: Signal::new(String::new()),
-        sidebar_collapsed: Signal::new(
-            web_sys::window()
-                .and_then(|w| w.match_media("(max-width: 900px)").ok().flatten())
-                .is_some_and(|m| m.matches()),
-        ),
+        sidebar_collapsed: Signal::new(sidebar_starts_collapsed()),
         show_shortcuts: Signal::new(false),
         playlist: Signal::new(None),
         playlist_highlight: Signal::new(None),

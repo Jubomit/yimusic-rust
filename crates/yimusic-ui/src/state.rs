@@ -51,7 +51,29 @@ pub struct Nav {
     pub artist_return: Signal<Option<(Tab, Option<PlaylistCard>)>>,
 }
 
+const SIDEBAR_KEY: &str = "yimusic_sidebar";
+const SIDEBAR_COLLAPSED: &str = "collapsed";
+
+pub fn sidebar_starts_collapsed() -> bool {
+    let narrow = web_sys::window()
+        .and_then(|w| w.match_media("(max-width: 900px)").ok().flatten())
+        .is_some_and(|m| m.matches());
+    narrow
+        || crate::theme::local_storage()
+            .and_then(|s| s.get_item(SIDEBAR_KEY).ok().flatten())
+            .is_some_and(|v| v == SIDEBAR_COLLAPSED)
+}
+
 impl Nav {
+    pub fn toggle_sidebar(mut self) {
+        let collapsed = !*self.sidebar_collapsed.peek();
+        self.sidebar_collapsed.set(collapsed);
+        if let Some(storage) = crate::theme::local_storage() {
+            let value = if collapsed { SIDEBAR_COLLAPSED } else { "open" };
+            let _ = storage.set_item(SIDEBAR_KEY, value);
+        }
+    }
+
     pub fn open_playlist(mut self, pl: PlaylistCard) {
         self.playlist_highlight.set(None);
         self.playlist.set(Some(pl));

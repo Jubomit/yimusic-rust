@@ -3,7 +3,7 @@ use serde_json::json;
 use yimusic_types::{containment, LibraryData};
 
 use crate::cache::use_ytm;
-use crate::components::shared::CoverImage;
+use crate::components::shared::{CoverImage, YtMusicMark};
 use crate::dom;
 use crate::downloads::Downloads;
 use crate::icons::{self, Icon};
@@ -37,7 +37,7 @@ fn NavItem(
 
 #[component]
 pub fn Sidebar() -> Element {
-    let mut nav = use_context::<Nav>();
+    let nav = use_context::<Nav>();
     let data = use_context::<UserData>();
     let connected = *data.connected.read();
     let downloads = use_context::<Downloads>();
@@ -73,6 +73,15 @@ pub fn Sidebar() -> Element {
 
     rsx! {
         aside { class: if collapsed { "sidebar collapsed" } else { "sidebar" },
+            button {
+                r#type: "button",
+                class: "icon-btn sidebar-collapse-btn",
+                "aria-label": if collapsed { "Expandir menu lateral" } else { "Recolher menu lateral" },
+                "aria-expanded": "{!collapsed}",
+                title: if collapsed { "Expandir menu (Ctrl+B)" } else { "Recolher menu (Ctrl+B)" },
+                onclick: move |_| nav.toggle_sidebar(),
+                Icon { svg: if collapsed { icons::PANEL_LEFT_OPEN } else { icons::PANEL_LEFT_CLOSE }, size: 20 }
+            }
             nav { class: "nav-group",
                 if !connected {
                     NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
@@ -95,7 +104,10 @@ pub fn Sidebar() -> Element {
             }
             LocalPlaylists {}
             if connected {
-            div { class: "sidebar-section-header", span { "YouTube Music" } }
+            div { class: "sidebar-section-header", title: "YouTube Music",
+                YtMusicMark { size: 20 }
+                span { "YouTube Music" }
+            }
             div { class: "playlists-list custom-scrollbar",
                 if q.data.is_some() && playlists.is_empty() {
                     p { class: "sidebar-empty-hint", "Nenhuma playlist ainda" }
@@ -110,6 +122,7 @@ pub fn Sidebar() -> Element {
                                 class: if active { "playlist-item active" } else { "playlist-item" },
                                 role: "button",
                                 tabindex: "0",
+                                title: "{pl.title}",
                                 onclick: move |_| nav.open_playlist(p1.clone()),
                                 onkeydown: move |e| {
                                     if dom::press_key(&e) {
@@ -131,14 +144,6 @@ pub fn Sidebar() -> Element {
             }
             div { class: "sidebar-foot",
                 NavItem { tab: Tab::Settings, label: "Ajustes", title: "Ajustes", svg: icons::SETTINGS }
-                button {
-                    r#type: "button",
-                    class: "icon-btn sidebar-collapse-btn",
-                    "aria-label": if collapsed { "Expandir menu lateral" } else { "Recolher menu lateral" },
-                    title: if collapsed { "Expandir menu" } else { "Recolher menu" },
-                    onclick: move |_| nav.sidebar_collapsed.set(!collapsed),
-                    Icon { svg: if collapsed { icons::PANEL_LEFT_OPEN } else { icons::PANEL_LEFT_CLOSE }, size: 18 }
-                }
             }
         }
     }
@@ -154,8 +159,9 @@ fn LocalPlaylists() -> Element {
     let open = (*nav.tab.read() == Tab::LocalPlaylist).then(|| nav.local_playlist.read().clone());
     let list = playlists.list.read().clone();
     rsx! {
-        div { class: "sidebar-section-header",
-            span { "Playlists" }
+        div { class: "sidebar-section-header", title: "Neste computador",
+            Icon { svg: icons::MONITOR, size: 20 }
+            span { "Neste computador" }
             button {
                 r#type: "button",
                 class: "icon-btn",
@@ -203,6 +209,7 @@ fn LocalPlaylists() -> Element {
             for p in list {
                 {
                     let id = p.id.clone();
+                    let cover = p.tracks.iter().map(|t| t.cover.clone()).find(|c| !c.is_empty()).unwrap_or_default();
                     let active = open.as_deref() == Some(p.id.as_str());
                     rsx! {
                         button {
@@ -214,7 +221,10 @@ fn LocalPlaylists() -> Element {
                                 nav.local_playlist.set(id.clone());
                                 nav.tab.set(Tab::LocalPlaylist);
                             },
-                            "{p.name}"
+                            div { class: "playlist-thumb",
+                                CoverImage { src: cover, alt: "", class: "playlist-thumb-img" }
+                            }
+                            span { class: "playlist-title", "{p.name}" }
                         }
                     }
                 }
