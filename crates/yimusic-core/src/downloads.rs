@@ -188,6 +188,7 @@ impl Entry {
 pub struct Library {
     dir: PathBuf,
     entries: HashMap<String, Entry>,
+    without_audio: HashSet<String>,
     unreadable: bool,
     dirty: bool,
     writes: AtomicU64,
@@ -271,6 +272,7 @@ impl Library {
         let mut lib = Self {
             dir: dir.to_path_buf(),
             entries: HashMap::new(),
+            without_audio: HashSet::new(),
             unreadable: false,
             dirty: false,
             writes: AtomicU64::new(0),
@@ -548,11 +550,17 @@ impl Library {
     pub fn public_tracks(&self) -> Vec<PublicTrack> {
         let mut list: Vec<&Entry> = self.entries.values().collect();
         list.sort_by(|a, b| b.downloaded_at.cmp(&a.downloaded_at).then(a.id.cmp(&b.id)));
-        list.into_iter().map(Entry::public).collect()
+        list.into_iter()
+            .map(|e| PublicTrack {
+                offline_ready: !self.without_audio.contains(&e.id),
+                ..e.public()
+            })
+            .collect()
     }
 
     pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
         self.ensure_writable()?;
+        self.without_audio.remove(&e.id);
         self.entries.insert(e.id.clone(), e);
         self.dirty = true;
         Ok(())
@@ -624,6 +632,17 @@ impl Library {
             self.dirty = true;
         }
         self.entries.retain(|id, _| kept.contains(id));
+        for id in &kept {
+            let (cover, lyrics) = (self.cover_path(id), self.lyrics_path(id));
+            if self.audio_file(id).is_none() {
+                self.without_audio.insert(id.clone());
+            }
+            if let Some(e) = self.entries.get_mut(id) {
+                e.has_cover &= cover.is_file();
+                e.has_lyrics &= lyrics.is_file();
+                self.dirty = true;
+            }
+        }
     }
 
     pub fn wipe(&mut self) -> bool {
@@ -1714,6 +1733,36 @@ mod tests {
         lib.clear();
         assert!(lib.public_tracks().is_empty());
         assert!(!lib.audio_path("aaaaaaaaaaa", "webm").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_cover_does_not_keep_the_song_offline() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(&dir.path().join("downloads"));
+        let id = "aaaaaaaaaaa";
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        fs::write(lib.audio_path(id, "webm"), b"x").unwrap();
+        let cover = lib.cover_path(id);
+        fs::create_dir_all(cover.parent().unwrap()).unwrap();
+        fs::write(&cover, b"x").unwrap();
+        let mut e = entry(id, 1, 5);
+        (e.has_cover, e.has_lyrics) = (true, true);
+        lib.insert(e).unwrap();
+        assert!(lib.public_tracks()[0].offline_ready);
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&cover)
+            .unwrap();
+        lib.clear();
+        let kept = lib.get(id).unwrap();
+        assert!(kept.has_cover && !kept.has_lyrics);
+        assert!(!lib.public_tracks()[0].offline_ready);
+        drop(locked);
+        lib.clear();
+        assert!(lib.public_tracks().is_empty() && !cover.exists());
     }
 
     #[test]

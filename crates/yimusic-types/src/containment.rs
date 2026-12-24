@@ -39,8 +39,13 @@ mod tests {
     #[test]
     fn contained_flows_return_the_contained_code() {
         assert!(youtube().is_ok());
-        assert_eq!(downloads().unwrap_err().code, CODE);
-        assert_eq!(sync().unwrap_err().code, CODE);
+        for flow in [downloads(), sync()] {
+            if cfg!(target_os = "android") {
+                assert!(flow.is_ok());
+            } else {
+                assert_eq!(flow.unwrap_err().code, CODE);
+            }
+        }
         assert!(gate(true, "").is_ok());
     }
 }

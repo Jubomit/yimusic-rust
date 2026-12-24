@@ -156,6 +156,10 @@ impl Player {
             .clone()
     }
 
+    pub fn relocate(&self, from: &std::path::Path, to: &std::path::Path) {
+        self.engine.relocate(from, to);
+    }
+
     pub fn stop(&self) {
         self.engine.stop();
         self.remember("");

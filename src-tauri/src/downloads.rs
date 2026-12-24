@@ -173,6 +173,7 @@ fn run_migration(app: &AppHandle, job: MigrationJob) {
             let _gate = d.library_gate.write().unwrap_or_else(|e| e.into_inner());
             *d.lib() = Library::open(&job.target);
             d.library_changed();
+            app.state::<Player>().relocate(&job.legacy, &job.target);
             if let Err(e) = std::fs::remove_dir_all(&job.legacy) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     error = format!("biblioteca migrada, mas o legado não foi removido: {e}");
@@ -294,6 +295,7 @@ pub struct Downloads {
     /// sobrescreve uma mais nova.
     queue_io: Mutex<()>,
     queue_frozen: AtomicBool,
+    queue_owned: AtomicBool,
     wake: tokio::sync::Notify,
     http: reqwest::Client,
     cover_http: reqwest::Client,
@@ -408,6 +410,7 @@ impl Downloads {
             quota_gb: AtomicU64::new(DEFAULT_QUOTA_GB),
             queue_io: Mutex::new(()),
             queue_frozen: AtomicBool::new(false),
+            queue_owned: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
             http: build(60)?,
             cover_http: build(8)?,
@@ -608,7 +611,9 @@ impl Downloads {
             .collect();
         let path = self.lib().dir().join(QUEUE_FILE);
         if tracks.is_empty() {
-            let _ = std::fs::remove_file(&path);
+            if self.queue_owned.load(Ordering::Acquire) {
+                let _ = std::fs::remove_file(&path);
+            }
             return;
         }
         match serde_json::to_vec(&tracks) {
@@ -622,6 +627,7 @@ impl Downloads {
     }
 
     fn restore_queue(&self) -> usize {
+        self.queue_owned.store(true, Ordering::Release);
         let path = self.lib().dir().join(QUEUE_FILE);
         let Ok(bytes) = std::fs::read(&path) else {
             return 0;
@@ -771,6 +777,7 @@ impl Downloads {
     }
 
     pub fn clear(&self, app: &AppHandle) {
+        self.queue_owned.store(true, Ordering::Release);
         self.jobs().clear();
         self.persist_queue();
         if let Some((_, flag)) = self
@@ -816,6 +823,7 @@ impl Downloads {
     pub fn stop_worker(&self, app: &AppHandle) {
         self.epoch.fetch_add(1, Ordering::Relaxed);
         self.jobs().clear();
+        self.queue_owned.store(true, Ordering::Release);
         self.persist_queue();
         if let Some((_, flag)) = self
             .active
