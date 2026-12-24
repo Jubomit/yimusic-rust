@@ -24,6 +24,8 @@ Invoke-Step "cargo deny" { cargo deny check advisories licenses bans sources }
 Invoke-Step "security-check" { powershell -NoProfile -File scripts\security-check.ps1 -Strict }
 
 $lockHash = (Get-FileHash Cargo.lock -Algorithm SHA256).Hash
+$ui = "target\dx\yimusic-ui\release\web\public"
+if (Test-Path $ui) { Remove-Item $ui -Recurse -Force }
 Invoke-Step "instalador" { cargo tauri build }
 if ((Get-FileHash Cargo.lock -Algorithm SHA256).Hash -ne $lockHash) {
     throw "Cargo.lock mudou durante o cargo tauri build; refaça o release com --locked"

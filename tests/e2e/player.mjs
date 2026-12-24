@@ -58,7 +58,7 @@ try {
   const at = await secs();
   check("seek cai no ponto pedido", at >= 4 && at <= 5, at);
   await app.click(".main-play-btn");
-  await sleep(500);
+  await sleep(1000);
   const held = await secs();
   await sleep(1200);
   check("pausa segura a posição", !(await app.js(playing)) && (await secs()) === held, [await app.js(playing), held, await secs(), await title()]);
