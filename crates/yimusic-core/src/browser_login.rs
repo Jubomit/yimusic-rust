@@ -42,7 +42,7 @@ const LOGIN_ORIGINS: [&str; 3] = [
     "https://www.youtube.com",
     "https://accounts.google.com",
 ];
-const SESSION_STATE_JS: &str = "location.hostname === 'music.youtube.com' && window.ytcfg && window.ytcfg.get('LOGGED_IN') === true ? 'in' : location.hostname === 'accounts.google.com' && location.pathname.includes('/signin/') ? 'asked' : ''";
+const SESSION_STATE_JS: &str = "location.hostname === 'music.youtube.com' && document.readyState === 'complete' ? 'in' : location.hostname === 'accounts.google.com' && location.pathname.includes('/signin/') ? 'asked' : ''";
 const STRONG_COOKIE_NAMES: [&str; 2] = ["SAPISID", "__Secure-3PAPISID"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1487,6 +1487,7 @@ mod tests {
         assert!(close_browser(&mut child, cdp));
         println!("renovou: {renewed}; {place}");
         assert!(place.contains("google.com/") || place.contains("youtube.com/"));
+        assert_eq!(renewed, place.contains("cookies de conta: true"));
     }
 
     #[test]
