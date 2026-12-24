@@ -8,6 +8,7 @@ use yimusic_audio::{Config, Engine, Event, Setting, Song, BANDS};
 use yimusic_core::local::SharedLibrary;
 use yimusic_types::{containment, events as shared_events, is_local_id, is_video_id, AppError};
 
+use crate::downloads::Downloads;
 use crate::state::AppState;
 use crate::web_player::WebPlayer;
 use crate::{main_only, MAIN_WINDOW};
@@ -160,8 +161,29 @@ impl Player {
         self.remember("");
     }
 
-    fn song(library: &SharedLibrary, id: &str, token: u64, at: f64) -> CmdResult<Song> {
-        if !is_local_id(id) || token == 0 {
+    fn song(
+        library: &SharedLibrary,
+        downloads: &Downloads,
+        id: &str,
+        token: u64,
+        at: f64,
+    ) -> CmdResult<Song> {
+        if token == 0 {
+            return Err(AppError::invalid());
+        }
+        let at = if at.is_finite() { at.max(0.0) } else { 0.0 };
+        if is_video_id(id) {
+            let (path, loudness) = downloads.saved(id).ok_or_else(AppError::invalid)?;
+            return Ok(Song {
+                token,
+                id: id.to_owned(),
+                path,
+                at,
+                gain: None,
+                loudness,
+            });
+        }
+        if !is_local_id(id) {
             return Err(AppError::invalid());
         }
         let entry = library
@@ -171,7 +193,7 @@ impl Player {
             token,
             id: id.to_owned(),
             path: entry.path,
-            at: if at.is_finite() { at.max(0.0) } else { 0.0 },
+            at,
             gain: entry.gain,
             loudness: entry.loudness,
         })
@@ -187,6 +209,7 @@ pub async fn player_load(
     library: State<'_, SharedLibrary>,
     player: State<'_, Player>,
     web: State<'_, WebPlayer>,
+    downloads: State<'_, Downloads>,
     video_id: String,
     autoplay: bool,
     token: u64,
@@ -194,13 +217,13 @@ pub async fn player_load(
 ) -> CmdResult<()> {
     main_only(&window)?;
     limited(&state, "player_load")?;
-    if is_video_id(&video_id) {
+    if is_video_id(&video_id) && downloads.saved(&video_id).is_none() {
         containment::youtube()?;
         player.stop();
         player.remember(&video_id);
         return web.load(&app, &video_id, autoplay, token, at).await;
     }
-    let song = Player::song(&library, &video_id, token, at)?;
+    let song = Player::song(&library, &downloads, &video_id, token, at)?;
     web.destroy(&app);
     player.remember(&video_id);
     player.engine.load(song, autoplay);
@@ -216,6 +239,7 @@ pub async fn player_preload(
     library: State<'_, SharedLibrary>,
     player: State<'_, Player>,
     web: State<'_, WebPlayer>,
+    downloads: State<'_, Downloads>,
     video_id: String,
     token: u64,
 ) -> CmdResult<()> {
@@ -226,13 +250,17 @@ pub async fn player_preload(
         return Ok(());
     }
     limited(&state, "player_preload")?;
-    if is_video_id(&video_id) {
+    if is_video_id(&video_id) && downloads.saved(&video_id).is_none() {
         containment::youtube()?;
         player.engine.stage(None);
         return web.preload(&app, &video_id).await;
     }
     web.destroy_warm(&app);
-    let song = Player::song(&library, &video_id, token, 0.0)?;
+    if web.is_active() {
+        player.engine.stage(None);
+        return Ok(());
+    }
+    let song = Player::song(&library, &downloads, &video_id, token, 0.0)?;
     player.engine.stage(Some(song));
     Ok(())
 }
@@ -255,7 +283,7 @@ pub fn player_cmd(
         }
         return Ok(());
     }
-    if matches!(kind.as_str(), "play" | "pause" | "seek") && is_video_id(&player.now_playing()) {
+    if matches!(kind.as_str(), "play" | "pause" | "seek") && web.is_active() {
         return web.command(&app, &kind, &value);
     }
     match kind.as_str() {

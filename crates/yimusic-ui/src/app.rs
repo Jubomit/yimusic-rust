@@ -290,9 +290,7 @@ pub fn App() -> Element {
             if connected {
                 LikesSync {}
             }
-            if connected {
-                crate::downloads::DownloadsSync {}
-            }
+            crate::downloads::DownloadsSync {}
             crate::desktop::DesktopSync {}
             TrackMenuHost {}
             ToastHost {}

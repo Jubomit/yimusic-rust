@@ -145,6 +145,7 @@ pub fn DownloadsView() -> Element {
                                 span { "Aleatório" }
                             }
                         }
+                        if yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
                         button {
                             r#type: "button",
                             class: if auto { "downloads-auto-toggle active" } else { "downloads-auto-toggle" },
@@ -153,6 +154,7 @@ pub fn DownloadsView() -> Element {
                             onclick: move |_| dl.set_auto(!auto),
                             Icon { svg: if auto { icons::CHECK } else { icons::SPARKLES }, size: 16 }
                             span { "Baixar ao ouvir" }
+                        }
                         }
                         if total > 0 {
                             button {

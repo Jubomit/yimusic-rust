@@ -333,7 +333,7 @@ impl Player {
     }
 
     fn uses_frame(&self, id: &str) -> bool {
-        is_video_id(id) && !*self.connected.peek()
+        is_video_id(id) && !*self.connected.peek() && !self.offline.peek().contains(id)
     }
 
     pub fn is_video(&self) -> bool {
@@ -911,11 +911,10 @@ impl Player {
         }
         let current = self.current.peek().id.clone();
         let online = *self.connected.peek();
-        let from_disk = is_local_id(&current);
         self.planned_next()
             .and_then(|n| self.queue.peek().get(n).map(|t| t.id.clone()))
             .filter(|id| *id != current)
-            .filter(|id| (from_disk && is_local_id(id)) || (online && is_video_id(id)))
+            .filter(|id| online || is_local_id(id) || self.offline.peek().contains(id))
             .unwrap_or_default()
     }
 

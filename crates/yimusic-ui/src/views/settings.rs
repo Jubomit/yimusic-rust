@@ -619,7 +619,7 @@ pub fn SettingsView() -> Element {
                     Switch { checked: dp.desktop_notifications, label: "Notificar faixas novas", on_change: move |v| desktop.update(|p| p.desktop_notifications = v) }
                 }
             }
-            if connected {
+            if connected && yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::DOWNLOAD, size: 16 } "Downloads" }
                 Row {

@@ -452,6 +452,10 @@ impl Downloads {
         })
     }
 
+    pub fn saved(&self, id: &str) -> Option<(PathBuf, Option<f64>)> {
+        self.lib().audio_file(id).map(|(p, e)| (p, e.lkfs))
+    }
+
     fn lib(&self) -> std::sync::MutexGuard<'_, Library> {
         self.lib.lock().unwrap_or_else(|e| e.into_inner())
     }

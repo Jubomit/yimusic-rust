@@ -130,6 +130,10 @@ impl WebPlayer {
         label.and_then(|l| app.get_webview_window(&l))
     }
 
+    pub fn is_active(&self) -> bool {
+        !self.lock().now_playing.is_empty()
+    }
+
     fn active_window(&self, app: &AppHandle) -> Option<WebviewWindow> {
         Self::window(app, self.lock().active.clone())
     }

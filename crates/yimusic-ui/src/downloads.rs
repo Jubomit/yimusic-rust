@@ -653,6 +653,8 @@ pub fn DownloadsSync() -> Element {
     let dl = use_context::<Downloads>();
     let player = use_context::<crate::state::Player>();
     use_effect(move || dl.refresh());
+    let mut offline = player.offline;
+    use_effect(move || offline.set(dl.ids.read().clone()));
     let auto = *dl.auto.read();
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();

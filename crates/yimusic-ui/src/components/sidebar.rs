@@ -41,8 +41,8 @@ pub fn Sidebar() -> Element {
     let data = use_context::<UserData>();
     let connected = *data.connected.read();
     let downloads = use_context::<Downloads>();
-    let has_downloads = connected
-        && (containment::YOUTUBE_DOWNLOADS_ENABLED || *downloads.downloaded_count.read() > 0);
+    let has_downloads = (connected && containment::YOUTUBE_DOWNLOADS_ENABLED)
+        || *downloads.downloaded_count.read() > 0;
     let collapsed = *nav.sidebar_collapsed.read();
     let likes_badge = if connected && *data.likes_loading.read() {
         "–".to_owned()
