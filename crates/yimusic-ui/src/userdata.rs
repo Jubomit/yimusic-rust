@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{is_video_id, store_keys, PlaylistCard, StoreSetArgs, Track};
+use yimusic_types::{containment, is_track_id, store_keys, PlaylistCard, StoreSetArgs, Track};
 
 use crate::bridge;
 use crate::cache;
@@ -88,7 +88,7 @@ fn load_history(state: &Map<String, Value>) -> Vec<HistoryItem> {
         let Ok(mut item) = serde_json::from_value::<HistoryItem>(raw.clone()) else {
             continue;
         };
-        if !is_video_id(&item.track.id) || !seen.insert(item.track.id.clone()) {
+        if !is_track_id(&item.track.id) || !seen.insert(item.track.id.clone()) {
             continue;
         }
         if item.track.title.is_empty() {
@@ -242,6 +242,9 @@ impl UserData {
             },
             Kind::Success,
         );
+        if containment::LOCAL_ONLY {
+            return;
+        }
         spawn_forever(async move {
             let res =
                 bridge::invoke::<_, ()>("ytm_like", &json!({ "id": id, "like": will_like })).await;
@@ -336,7 +339,7 @@ impl UserData {
     }
 
     pub fn record_play(mut self, track: &Track, left: Option<(String, f64)>) {
-        if !is_video_id(&track.id) {
+        if !is_track_id(&track.id) {
             return;
         }
         {
@@ -373,6 +376,19 @@ impl UserData {
                 persist(store_keys::HISTORY, json!(*self.history.peek()));
             }
         });
+    }
+
+    pub fn describe(mut self, id: &str, title: &str, artist: &str) {
+        let stale =
+            |h: &HistoryItem| h.track.id == id && h.track.title == crate::youtube::PLACEHOLDER;
+        if !self.history.peek().iter().any(stale) {
+            return;
+        }
+        for h in self.history.write().iter_mut().filter(|h| stale(h)) {
+            h.track.title = title.to_owned();
+            h.track.artist = artist.to_owned();
+        }
+        persist(store_keys::HISTORY, json!(*self.history.peek()));
     }
 
     pub fn remove_from_history(mut self, id: &str) {

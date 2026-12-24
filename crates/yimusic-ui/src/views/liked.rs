@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::{PlaylistData, Track};
+use yimusic_types::{containment, PlaylistData, Track};
 
 use crate::cache::use_ytm;
 use crate::components::shared::{
@@ -18,7 +18,11 @@ use crate::userdata::UserData;
 pub fn LikedView() -> Element {
     let player = use_context::<Player>();
     let data = use_context::<UserData>();
-    let q = use_ytm::<PlaylistData>(Some("liked".into()), "ytm_liked", json!({}));
+    let q = use_ytm::<PlaylistData>(
+        (!containment::LOCAL_ONLY).then(|| "liked".into()),
+        "ytm_liked",
+        json!({}),
+    );
     let reload = q.reload;
     let mut query = use_signal(String::new);
     let mut sort = use_signal(|| "default".to_owned());
@@ -32,14 +36,20 @@ pub fn LikedView() -> Element {
 
     let account_data = q.data.clone();
     let liked_ids = data.liked.read().clone();
-    let session = data.liked_tracks.read().clone();
+    let mut session: Vec<Track> = data.liked_tracks.read().values().cloned().collect();
+    if containment::LOCAL_ONLY {
+        let local = use_context::<crate::local::Local>();
+        session.extend(local.tracks.read().iter().cloned());
+        session.extend(player.links.list.read().iter().cloned());
+        session.extend(data.history.read().iter().map(|h| h.track.clone()));
+    }
     let liked_memo = use_memo(use_reactive!(|(account_data, liked_ids, session)| {
         let liked_set: HashSet<&str> = liked_ids.iter().map(String::as_str).collect();
         let mut seen = HashSet::new();
         let liked: Vec<Track> = account_data
             .iter()
             .flat_map(|d| d.tracks.iter())
-            .chain(session.values())
+            .chain(session.iter())
             .filter(|t| liked_set.contains(t.id.as_str()) && seen.insert(t.id.clone()))
             .cloned()
             .collect();
@@ -64,7 +74,7 @@ pub fn LikedView() -> Element {
                 }
                 div { class: "detail-meta",
                     h1 { class: "detail-title", "Músicas Curtidas" }
-                    p { class: "detail-desc", "Suas músicas curtidas no YouTube Music." }
+                    p { class: "detail-desc", if containment::LOCAL_ONLY { "As músicas que você curtiu neste computador." } else { "Suas músicas curtidas no YouTube Music." } }
                     div { class: "detail-stats", span { "Você • {total} músicas" } }
                     div { class: "detail-actions-row",
                         if !visible.is_empty() {
@@ -76,14 +86,16 @@ pub fn LikedView() -> Element {
                                 Icon { svg: icons::SHUFFLE, size: 18 }
                                 span { "Aleatório" }
                             }
+                            if !containment::LOCAL_ONLY {
                             crate::components::shared::DownloadAllButton { tracks: visible.clone(), label: "Músicas Curtidas", done_word: "Baixadas" }
+                            }
                         }
                     }
                 }
             }
             div { class: "tracks-table-container",
                 AsyncState {
-                    loading: q.loading && total == 0,
+                    loading: !containment::LOCAL_ONLY && q.loading && total == 0,
                     error: if total == 0 { q.error.clone() } else { None },
                     on_retry: move |_| reload.run(),
                     list: true,
@@ -109,11 +121,11 @@ pub fn LikedView() -> Element {
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }
-                } else if !q.loading && q.error.is_none() {
+                } else if containment::LOCAL_ONLY || (!q.loading && q.error.is_none()) {
                     EmptyState {
                         icon: icons::MUSIC,
                         title: "Nenhuma música curtida ainda",
-                        text: "Clique no coração de uma música para salvá-la aqui e na sua conta.",
+                        text: if containment::LOCAL_ONLY { "Clique no coração de uma música para guardá-la aqui." } else { "Clique no coração de uma música para salvá-la aqui e na sua conta." },
                     }
                 }
             }

@@ -184,7 +184,7 @@ pub fn VisualizerOverlay() -> Element {
                         span { class: "pill-dot" }
                         span { "{track.title} — {track.artist}" }
                     }
-                    span { class: "visualizer-hint", "Processamento FFT Web Audio a 30 FPS" }
+                    span { class: "visualizer-hint", "32 faixas de frequência, de 40 Hz a 16 kHz" }
                 }
             }
         }

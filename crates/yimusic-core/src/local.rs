@@ -1,0 +1,563 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use yimusic_types::{is_local_id, LyricsData, Track, LOCAL_PREFIX};
+
+use yimusic_audio::decode::{self, EXTENSIONS};
+
+use crate::lyrics::parse_lrc;
+use crate::util::write_atomic;
+
+const INDEX: &str = "library.json";
+const COVERS: &str = "covers";
+const COVER_ROUTE: &str = "http://yimusic-media.localhost/local-cover/";
+const MAX_TRACKS: usize = 20_000;
+const MAX_DEPTH: usize = 12;
+const MAX_LYRICS: u64 = 512 * 1024;
+const MAX_TEXT: usize = 300;
+const FOLDER_COVERS: [&str; 6] = [
+    "cover.jpg",
+    "folder.jpg",
+    "front.jpg",
+    "cover.png",
+    "folder.png",
+    "front.png",
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub path: PathBuf,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub genre: String,
+    pub duration: f64,
+    pub cover: bool,
+    pub color: String,
+    pub secondary: String,
+    pub gain: Option<f64>,
+    pub loudness: Option<f64>,
+    pub modified: u64,
+    pub size: u64,
+    pub added_at: f64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Index {
+    version: u32,
+    folders: Vec<PathBuf>,
+    tracks: Vec<Entry>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Report {
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+    pub failed: usize,
+}
+
+pub struct Library {
+    dir: PathBuf,
+    index: Mutex<Index>,
+    blocked: bool,
+}
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
+}
+
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TEXT)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn supported(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+fn plain(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        const CLOUD_ONLY: u32 = 0x40_0000 | 0x4_0000;
+        let attributes = meta.file_attributes();
+        !meta.file_type().is_symlink()
+            && (attributes & REPARSE_POINT == 0 || attributes & CLOUD_ONLY == 0 && !meta.is_dir())
+    }
+    #[cfg(not(windows))]
+    {
+        !meta.file_type().is_symlink()
+    }
+}
+
+fn id_for(path: &Path) -> String {
+    let key = path.to_string_lossy().to_lowercase();
+    let hash = Sha256::digest(key.as_bytes());
+    let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{LOCAL_PREFIX}{hex}")
+}
+
+fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > MAX_DEPTH || out.len() >= MAX_TRACKS {
+        return;
+    }
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = list.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    entries.sort();
+    for path in entries {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !plain(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            walk(&path, depth + 1, out);
+        } else if meta.is_file() && supported(&path) {
+            out.push(path);
+        }
+        if out.len() >= MAX_TRACKS {
+            return;
+        }
+    }
+}
+
+fn stamp(meta: &std::fs::Metadata) -> (u64, u64) {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    (modified, meta.len())
+}
+
+fn split_name(stem: &str) -> (String, String) {
+    let stem = stem.trim();
+    let numbered = stem.trim_start_matches(|c: char| c.is_ascii_digit());
+    let stem = if numbered.len() < stem.len() && numbered.starts_with([' ', '.', '-', '_']) {
+        numbered.trim_start_matches([' ', '.', '-', '_'])
+    } else {
+        stem
+    };
+    match stem.split_once(" - ") {
+        Some((artist, title)) if !artist.trim().is_empty() && !title.trim().is_empty() => {
+            (clean(title), clean(artist))
+        }
+        _ => (clean(stem), String::new()),
+    }
+}
+
+struct Read {
+    entry: Entry,
+    picture: Option<Vec<u8>>,
+}
+
+fn read_file(path: &Path, id: &str) -> Result<Read, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let (modified, size) = stamp(&meta);
+    let mut entry = Entry {
+        id: id.to_owned(),
+        path: path.to_owned(),
+        modified,
+        size,
+        added_at: now_ms(),
+        ..Entry::default()
+    };
+    let tags = decode::tags(path)?;
+    entry.title = clean(&tags.title);
+    entry.artist = clean(&tags.artist);
+    entry.album = clean(&tags.album);
+    entry.genre = clean(&tags.genre);
+    entry.gain = tags.gain;
+    entry.duration = tags.duration;
+    let mut picture = tags.picture;
+    if entry.title.is_empty() {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let (title, artist) = split_name(&stem);
+        entry.title = title;
+        if entry.artist.is_empty() {
+            entry.artist = artist;
+        }
+    }
+    if entry.title.is_empty() {
+        entry.title = "Sem título".into();
+    }
+    if entry.artist.is_empty() {
+        entry.artist = "Artista desconhecido".into();
+    }
+    if picture.is_none() {
+        picture = path.parent().and_then(|dir| {
+            FOLDER_COVERS
+                .iter()
+                .find_map(|name| std::fs::read(dir.join(name)).ok())
+        });
+    }
+    Ok(Read { entry, picture })
+}
+
+fn plain_lyrics(text: &str) -> Option<LyricsData> {
+    let synced = parse_lrc(text);
+    if !synced.is_empty() {
+        return Some(LyricsData {
+            synced: true,
+            lines: synced,
+        });
+    }
+    let lines: Vec<_> = text
+        .lines()
+        .map(|l| yimusic_types::LyricLine {
+            time: 0.0,
+            text: clean(l),
+        })
+        .collect();
+    lines
+        .iter()
+        .any(|l| !l.text.is_empty())
+        .then_some(LyricsData {
+            synced: false,
+            lines,
+        })
+}
+
+impl Library {
+    pub fn open(dir: PathBuf) -> Self {
+        let path = dir.join(INDEX);
+        let (index, blocked) = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
+                Ok(index) => (index, false),
+                Err(e) => {
+                    tracing::warn!("biblioteca local ilegível: {e}");
+                    let kept = std::fs::rename(&path, dir.join("library.corrompida.json"));
+                    (Index::default(), kept.is_err())
+                }
+            },
+            Err(e) => (Index::default(), e.kind() != std::io::ErrorKind::NotFound),
+        };
+        Self {
+            dir,
+            index: Mutex::new(index),
+            blocked,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Index> {
+        self.index.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn save(&self, index: &mut Index) -> Result<(), String> {
+        if self.blocked {
+            return Err("A biblioteca local não pôde ser lida; nada foi gravado.".into());
+        }
+        index.version = 1;
+        let body = serde_json::to_vec(index).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join(INDEX), &body)
+            .map_err(|_| "Não foi possível gravar a biblioteca local.".to_owned())
+    }
+
+    fn cover_path(&self, id: &str) -> PathBuf {
+        self.dir.join(COVERS).join(format!("{id}.jpg"))
+    }
+
+    pub fn cover(&self, id: &str) -> Option<Vec<u8>> {
+        is_local_id(id)
+            .then(|| std::fs::read(self.cover_path(id)).ok())
+            .flatten()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Entry> {
+        self.lock().tracks.iter().find(|t| t.id == id).cloned()
+    }
+
+    pub fn tracks(&self) -> Vec<Track> {
+        self.lock().tracks.iter().map(to_track).collect()
+    }
+
+    pub fn set_loudness(&self, id: &str, loudness: f64) {
+        let mut index = self.lock();
+        if let Some(t) = index.tracks.iter_mut().find(|t| t.id == id) {
+            t.loudness = Some(loudness);
+            if let Err(e) = self.save(&mut index) {
+                tracing::warn!("{e}");
+            }
+        }
+    }
+
+    pub fn lyrics(&self, id: &str) -> Option<LyricsData> {
+        let entry = self.get(id)?;
+        let side = entry.path.with_extension("lrc");
+        let small = std::fs::metadata(&side).is_ok_and(|m| m.len() <= MAX_LYRICS);
+        if small {
+            if let Ok(bytes) = std::fs::read(&side) {
+                if let Some(found) = plain_lyrics(&String::from_utf8_lossy(&bytes)) {
+                    return Some(found);
+                }
+            }
+        }
+        plain_lyrics(&decode::tags(&entry.path).ok()?.lyrics)
+    }
+
+    fn import(&self, files: Vec<PathBuf>, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Report {
+        let known: HashMap<String, (u64, u64)> = self
+            .lock()
+            .tracks
+            .iter()
+            .map(|t| (t.id.clone(), (t.modified, t.size)))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut todo = Vec::new();
+        for path in files {
+            let Ok(path) = std::fs::canonicalize(&path) else {
+                continue;
+            };
+            let id = id_for(&path);
+            let same = std::fs::metadata(&path).is_ok_and(|m| known.get(&id) == Some(&stamp(&m)));
+            if seen.insert(id.clone()) && !same {
+                todo.push((id, path));
+            }
+        }
+        let total = todo.len();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done = Mutex::new(Vec::with_capacity(total));
+        let workers = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((id, path)) = todo.get(i) else { break };
+                    let read = std::panic::catch_unwind(|| read_file(path, id))
+                        .unwrap_or_else(|_| Err("arquivo inválido".into()));
+                    let entry = read.map(|mut r| {
+                        if let Some(bytes) = r.picture {
+                            if let Ok((jpeg, (c1, c2))) = crate::cover::local_cover_jpeg(&bytes) {
+                                r.entry.cover = write_atomic(&self.cover_path(id), &jpeg).is_ok();
+                                r.entry.color = c1;
+                                r.entry.secondary = c2;
+                            }
+                        }
+                        r.entry
+                    });
+                    let mut done = done.lock().unwrap_or_else(|e| e.into_inner());
+                    done.push((i, entry));
+                    on_progress(done.len(), total);
+                });
+            }
+        });
+        let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+        done.sort_by_key(|(i, _)| *i);
+        let mut report = Report::default();
+        let mut index = self.lock();
+        for (_, entry) in done {
+            match entry {
+                Ok(mut e) => {
+                    let at = index.tracks.iter().position(|t| t.id == e.id);
+                    if let Some(at) = at {
+                        e.added_at = index.tracks[at].added_at;
+                        index.tracks[at] = e;
+                        report.updated += 1;
+                    } else if index.tracks.len() < MAX_TRACKS {
+                        index.tracks.push(e);
+                        report.added += 1;
+                    } else {
+                        report.failed += 1;
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("faixa local recusada: {e}");
+                    report.failed += 1;
+                }
+            }
+        }
+        report
+    }
+
+    pub fn add(
+        &self,
+        paths: &[PathBuf],
+        on_progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Result<Report, String> {
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+        for path in paths {
+            let Ok(meta) = std::fs::symlink_metadata(path) else {
+                continue;
+            };
+            if meta.is_dir() && plain(&meta) {
+                walk(path, 0, &mut files);
+                folders.extend(std::fs::canonicalize(path));
+            } else if meta.is_file() && plain(&meta) && supported(path) {
+                files.push(path.clone());
+            }
+        }
+        let report = self.import(files, on_progress);
+        let mut index = self.lock();
+        for f in folders {
+            if !index.folders.contains(&f) {
+                index.folders.push(f);
+            }
+        }
+        self.save(&mut index)?;
+        Ok(report)
+    }
+
+    pub fn refresh(&self, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Report, String> {
+        let folders = self.lock().folders.clone();
+        let mut files = Vec::new();
+        for f in folders.iter().filter(|f| f.is_dir()) {
+            walk(f, 0, &mut files);
+        }
+        let mut report = self.import(files, on_progress);
+        let mut index = self.lock();
+        let gone: HashSet<String> = index
+            .tracks
+            .iter()
+            .filter(|t| !t.path.is_file() && t.path.ancestors().nth(1).is_some_and(Path::is_dir))
+            .map(|t| t.id.clone())
+            .collect();
+        report.removed = gone.len();
+        index.tracks.retain(|t| !gone.contains(&t.id));
+        for id in &gone {
+            let _ = std::fs::remove_file(self.cover_path(id));
+        }
+        self.save(&mut index)?;
+        Ok(report)
+    }
+
+    pub fn remove(&self, ids: &[String]) -> Result<usize, String> {
+        let mut index = self.lock();
+        let before = index.tracks.len();
+        index.tracks.retain(|t| !ids.contains(&t.id));
+        let removed = before - index.tracks.len();
+        if index.tracks.is_empty() {
+            index.folders.clear();
+        }
+        self.save(&mut index)?;
+        for id in ids.iter().filter(|id| is_local_id(id)) {
+            let _ = std::fs::remove_file(self.cover_path(id));
+        }
+        Ok(removed)
+    }
+}
+
+pub fn to_track(e: &Entry) -> Track {
+    Track {
+        id: e.id.clone(),
+        title: e.title.clone(),
+        artist: e.artist.clone(),
+        album: e.album.clone(),
+        genre: e.genre.clone(),
+        duration: e.duration,
+        cover: if e.cover {
+            format!("{COVER_ROUTE}{}?v={}", e.id, e.modified)
+        } else {
+            String::new()
+        },
+        color: e.color.clone(),
+        secondary_color: e.secondary.clone(),
+        added_at: Some(e.added_at),
+        ..Track::default()
+    }
+}
+
+pub type SharedLibrary = Arc<Library>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../yimusic-audio/tests/fixtures")
+            .join(name)
+    }
+
+    fn setup() -> (tempfile::TempDir, PathBuf, Library) {
+        let tmp = tempfile::tempdir().unwrap();
+        let music = tmp.path().join("musicas");
+        std::fs::create_dir_all(music.join("disco")).unwrap();
+        std::fs::copy(fixture("tone.mp3"), music.join("01 - Banda - Canção.mp3")).unwrap();
+        std::fs::copy(fixture("tone.webm"), music.join("disco/Outra.webm")).unwrap();
+        std::fs::write(music.join("ruim.flac"), b"nada").unwrap();
+        std::fs::write(music.join("texto.txt"), b"nada").unwrap();
+        let lib = Library::open(tmp.path().join("local"));
+        (tmp, music, lib)
+    }
+
+    #[test]
+    fn imports_a_folder_and_survives_reopening() {
+        let (tmp, music, lib) = setup();
+        let report = lib.add(std::slice::from_ref(&music), &|_, _| {}).unwrap();
+        assert_eq!((report.added, report.failed), (2, 1));
+        let tracks = Library::open(tmp.path().join("local")).tracks();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].title, "Canção");
+        assert_eq!(tracks[0].artist, "Banda");
+        assert!(tracks.iter().all(|t| (t.duration - 3.0).abs() < 0.05));
+        assert!(tracks.iter().all(|t| is_local_id(&t.id)));
+        let json = serde_json::to_string(&tracks).unwrap();
+        assert!(!json.contains("musicas"));
+        let again = lib.add(&[music], &|_, _| {}).unwrap();
+        assert_eq!(again.added + again.updated, 0);
+    }
+
+    #[test]
+    fn refresh_follows_the_folder() {
+        let (_tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &|_, _| {}).unwrap();
+        std::fs::remove_file(music.join("disco/Outra.webm")).unwrap();
+        std::fs::copy(fixture("tone.ogg"), music.join("Nova.ogg")).unwrap();
+        let report = lib.refresh(&|_, _| {}).unwrap();
+        assert_eq!((report.added, report.removed), (1, 1));
+        let id = lib.tracks()[0].id.clone();
+        assert_eq!(lib.remove(&[id]).unwrap(), 1);
+        assert!(music.join("01 - Banda - Canção.mp3").exists());
+    }
+
+    #[test]
+    fn sidecar_lyrics_are_read() {
+        let (_tmp, music, lib) = setup();
+        std::fs::write(
+            music.join("01 - Banda - Canção.lrc"),
+            "[00:01.00]Oi\n[00:02.00]Tchau",
+        )
+        .unwrap();
+        lib.add(&[music], &|_, _| {}).unwrap();
+        let found = lib.lyrics(&lib.tracks()[0].id).unwrap();
+        assert!(found.synced);
+        assert_eq!(found.lines[1].text, "Tchau");
+    }
+
+    #[test]
+    fn unreadable_index_is_kept_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join(INDEX), b"{").unwrap();
+        let lib = Library::open(tmp.path().to_owned());
+        assert!(lib.tracks().is_empty());
+        assert!(tmp.path().join("library.corrompida.json").exists());
+    }
+
+    #[test]
+    fn names_without_tags() {
+        assert_eq!(split_name("03. Título"), ("Título".into(), String::new()));
+        assert_eq!(split_name("1999"), ("1999".into(), String::new()));
+        assert_eq!(split_name("A - B"), ("B".into(), "A".into()));
+    }
+}

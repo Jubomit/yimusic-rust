@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-lyrics"
+description = "Enables the local_lyrics command without any pre-configured scope."
+commands.allow = ["local_lyrics"]
+
+[[permission]]
+identifier = "deny-local-lyrics"
+description = "Denies the local_lyrics command without any pre-configured scope."
+commands.deny = ["local_lyrics"]

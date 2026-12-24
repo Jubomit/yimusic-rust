@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use yimusic_types::LyricLine;
+use yimusic_types::{containment, LyricLine};
 
 use crate::components::motion::{CoverSwap, Disc};
 use crate::components::shared::ArtistLink;
@@ -90,8 +90,10 @@ pub fn NowPlaying() -> Element {
                         onclick: move |_| data.toggle_like(&t1),
                         Icon { svg: icons::HEART, size: 22, fill: heart_fill }
                     }
+                    if !containment::LOCAL_ONLY {
                     button { class: "icon-btn np-btn", title: "Adicionar à playlist", "aria-label": "Adicionar à playlist", disabled: track.id.is_empty(), onclick: move |_| menu.open_add_to_playlist(&t2),
                         Icon { svg: icons::LIST_PLUS, size: 22 }
+                    }
                     }
                     button { class: "icon-btn np-btn", title: "Fila de Reprodução", "aria-label": "Fila de reprodução", onclick: move |_| player.show_queue.set(true),
                         Icon { svg: icons::LIST_MUSIC, size: 22 }

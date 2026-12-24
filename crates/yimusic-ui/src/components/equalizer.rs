@@ -1,17 +1,22 @@
 use dioxus::prelude::*;
 
 use crate::dom::ModalA11y;
-use crate::eq::PRESETS;
+use crate::eq::{BANDS, PRESETS};
 use crate::icons::{self, Icon};
 use crate::state::Player;
 use crate::toast::{Kind, Toasts};
 
-const BANDS: [(&str, &str); 5] = [
-    ("60 Hz", "Sub-Grave"),
-    ("250 Hz", "Grave / Corpo"),
-    ("1 kHz", "Médios"),
-    ("4 kHz", "Clareza"),
-    ("14 kHz", "Agudos / Ar"),
+const LABELS: [(&str, &str); BANDS] = [
+    ("31", "Subgrave"),
+    ("62", "Subgrave"),
+    ("125", "Grave"),
+    ("250", "Grave"),
+    ("500", "Médio"),
+    ("1k", "Médio"),
+    ("2k", "Presença"),
+    ("4k", "Presença"),
+    ("8k", "Agudo"),
+    ("16k", "Agudo"),
 ];
 const DIALOG_ID: &str = "equalizer-dialog";
 const W: f64 = 420.0;
@@ -27,7 +32,7 @@ pub fn format_db(v: f64) -> String {
 }
 
 fn band_x(i: usize) -> f64 {
-    i as f64 / 4.0 * (W - 40.0) + 20.0
+    i as f64 / (BANDS - 1) as f64 * (W - 40.0) + 20.0
 }
 
 #[component]
@@ -66,8 +71,8 @@ pub fn EqualizerModal() -> Element {
                     div { class: "eq-title-wrap",
                         Icon { svg: icons::SLIDERS, size: 20 }
                         div {
-                            h3 { "Equalizador DSP de Alta Precisão" }
-                            p { "Processamento de sinal de áudio em tempo real (Web Audio API)" }
+                            h3 { "Equalizador" }
+                            p { "10 bandas. Vale para as suas músicas." }
                         }
                     }
                     button { class: "icon-btn icon-btn--close", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
@@ -88,11 +93,11 @@ pub fn EqualizerModal() -> Element {
                                 line { class: "eq-grid-line", x1: "12", y1: "{H - 18.0}", x2: "{W - 12.0}", y2: "{H - 18.0}" }
                                 path { class: "eq-curve-path", d: "{path}" }
                                 for (i, (x, y)) in points.iter().enumerate() {
-                                    circle { key: "{i}", class: "eq-curve-node", cx: "{x}", cy: "{y}", r: "5" }
+                                    circle { key: "{i}", class: "eq-curve-node", cx: "{x}", cy: "{y}", r: "4" }
                                 }
                             }
                             div { class: "eq-x-axis", "aria-hidden": "true",
-                                for (i, (label, _)) in BANDS.iter().enumerate() {
+                                for (i, (label, _)) in LABELS.iter().enumerate() {
                                     span { key: "{label}", style: "left: {band_x(i) / W * 100.0}%;", "{label}" }
                                 }
                             }
@@ -133,7 +138,7 @@ pub fn EqualizerModal() -> Element {
                     }
                 }
                 div { class: "eq-sliders-row",
-                    for (i, (label, sub)) in BANDS.into_iter().enumerate() {
+                    for (i, (label, sub)) in LABELS.into_iter().enumerate() {
                         div { key: "{label}", class: "eq-band-col",
                             span { class: "eq-gain-val", "{format_db(eq.gains[i])}" }
                             div { class: "eq-slider-vertical-wrap",
@@ -149,7 +154,7 @@ pub fn EqualizerModal() -> Element {
                                         }
                                     },
                                     onchange: move |_| player.commit_eq(),
-                                    "aria-label": "{label} ({sub})",
+                                    "aria-label": "{label} Hz ({sub})",
                                     "aria-valuetext": "{format_db(eq.gains[i])}",
                                     class: "eq-vertical-range",
                                 }

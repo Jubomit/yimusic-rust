@@ -6,7 +6,6 @@ use yimusic_types::{containment, events, PlaylistData};
 use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
-use crate::components::contained::ContainedScreen;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
 use crate::components::login::GoogleLoginScreen;
@@ -58,7 +57,7 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
         if matches!(e.code().as_str(), "Space" | "Enter") {
             dom::flash_keyboard_input();
         }
-        if e.repeat() || !session.valid() {
+        if e.repeat() || !(containment::LOCAL_ONLY || session.valid()) {
             return;
         }
         if let Some(t) = &target {
@@ -146,7 +145,11 @@ pub fn App() -> Element {
     let player = use_context_provider(|| Player::new(data, toasts));
     use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
-        tab: Signal::new(Tab::Home),
+        tab: Signal::new(if containment::LOCAL_ONLY {
+            Tab::Local
+        } else {
+            Tab::Home
+        }),
         mood: Signal::new("all".to_owned()),
         search: Signal::new(String::new()),
         sidebar_collapsed: Signal::new(
@@ -163,6 +166,7 @@ pub fn App() -> Element {
     let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
+    let local = use_context_provider(|| crate::local::Local::new(toasts));
     let mut maximized = use_signal(|| false);
 
     use_effect(move || {
@@ -175,10 +179,12 @@ pub fn App() -> Element {
     use_hook(move || {
         install_shortcuts(player, nav, session);
         player.install();
+        local.install();
         spawn(async move {
             if let Ok(Value::Object(state)) = bridge::invoke0::<Value>("store_get_all").await {
                 theme::load_from_store(theme_ctx, &state);
                 data.load(&state);
+                player.links.load(&state);
                 player.load(&state);
                 player.load_lyrics_prefs(&state);
                 downloads.load(&state);
@@ -215,19 +221,15 @@ pub fn App() -> Element {
         };
     }
     let account_valid = session.valid();
-    if !account_valid {
+    if !containment::LOCAL_ONLY && !account_valid {
         return rsx! {
-            div { class: if containment::YOUTUBE_PRIVATE_ENABLED { "app-container login-mode" } else { "app-container login-mode contained-mode" },
+            div { class: "app-container login-mode",
                 div { class: "ambient-background",
                     div { class: "ambient-glow glow-1" }
                     div { class: "ambient-glow glow-2" }
                 }
                 TitleBar { is_login: true, maximized }
-                if containment::YOUTUBE_PRIVATE_ENABLED {
-                    GoogleLoginScreen {}
-                } else {
-                    ContainedScreen {}
-                }
+                GoogleLoginScreen {}
                 ToastHost {}
             }
         };
@@ -238,7 +240,8 @@ pub fn App() -> Element {
         avatar: a.avatar.clone(),
         premium: a.is_premium == Some(true),
     });
-    let likes_on = *player.account_ok.read();
+    let likes_on = !containment::LOCAL_ONLY && *player.account_ok.read();
+    let video = *player.video_open.read();
 
     let track = player.current.read();
     // Só as cores extraídas da capa vão inline; sem elas valem os padrões
@@ -253,6 +256,8 @@ pub fn App() -> Element {
     let mini = *player.mini.read();
     let container_class = if mini {
         "app-container mini-mode mini-window-mode"
+    } else if video {
+        "app-container has-video"
     } else {
         "app-container"
     };
@@ -287,19 +292,22 @@ pub fn App() -> Element {
                         ActiveView { tab }
                     }
                 }
+                crate::youtube::YouTubeDock {}
             }
             PlayerBar {}
             if likes_on {
                 LikesSync {}
             }
-            crate::downloads::DownloadsSync {}
+            if !containment::LOCAL_ONLY {
+                crate::downloads::DownloadsSync {}
+            }
             crate::desktop::DesktopSync {}
             TrackMenuHost {}
             ToastHost {}
-            Presence { open: !mini && *player.show_lyrics.read(), LyricsModal {} }
-            Presence { open: !mini && *player.show_now_playing.read(), exit_ms: 260, NowPlaying {} }
-            Presence { open: !mini && *player.show_equalizer.read(), EqualizerModal {} }
-            Presence { open: !mini && *player.show_visualizer.read(), VisualizerOverlay {} }
+            Presence { open: !mini && !video && *player.show_lyrics.read(), LyricsModal {} }
+            Presence { open: !mini && !video && *player.show_now_playing.read(), exit_ms: 260, NowPlaying {} }
+            Presence { open: !mini && !video && *player.show_equalizer.read(), EqualizerModal {} }
+            Presence { open: !mini && !video && *player.show_visualizer.read(), VisualizerOverlay {} }
             Presence { open: !mini && *player.show_queue.read(), QueueDrawer {} }
             if mini {
                 MiniPlayer {}

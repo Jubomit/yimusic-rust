@@ -24,6 +24,15 @@ struct Playback {
     progress: f64,
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Media {
+    id: String,
+    album: String,
+    position: f64,
+    duration: f64,
+}
+
 pub struct Desktop {
     playback: Mutex<Playback>,
     taskbar_progress: AtomicBool,
@@ -187,6 +196,7 @@ pub fn desktop_playback(
     title: String,
     artist: String,
     progress: f64,
+    media: Media,
 ) -> CmdResult<()> {
     main_only(&window)?;
     let next = Playback {
@@ -212,8 +222,33 @@ pub fn desktop_playback(
         thumbar::update(&app, next.has_track, next.playing);
     }
     d.update_progress(&app, &next);
+    show_media(&app, &next, media);
     Ok(())
 }
+
+#[cfg(windows)]
+fn show_media(app: &AppHandle, p: &Playback, media: Media) {
+    let local = p.has_track && yimusic_types::is_local_id(&media.id);
+    let shown = if local {
+        crate::smtc::Shown {
+            title: p.title.clone(),
+            artist: p.artist.clone(),
+            album: clean(&media.album, 120),
+            playing: p.playing,
+            position: media.position,
+            duration: media.duration,
+            id: media.id.clone(),
+        }
+    } else {
+        crate::smtc::Shown::default()
+    };
+    let library = app.state::<yimusic_core::local::SharedLibrary>();
+    app.state::<crate::smtc::Controls>()
+        .show(shown, || library.cover(&media.id));
+}
+
+#[cfg(not(windows))]
+fn show_media(_: &AppHandle, _: &Playback, _: Media) {}
 
 #[tauri::command]
 pub fn desktop_prefs(

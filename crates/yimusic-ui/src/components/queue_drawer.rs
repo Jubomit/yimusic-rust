@@ -314,6 +314,7 @@ pub fn QueueDrawer() -> Element {
                 }
                 if n > 0 {
                     div { class: "queue-toolbar",
+                        if !yimusic_types::containment::LOCAL_ONLY {
                         button {
                             r#type: "button",
                             class: if save_open() { "queue-tool-chip active" } else { "queue-tool-chip" },
@@ -321,6 +322,7 @@ pub fn QueueDrawer() -> Element {
                             onclick: move |_| save_open.toggle(),
                             Icon { svg: icons::LIST_PLUS, size: 14 }
                             span { "Salvar como playlist" }
+                        }
                         }
                         button {
                             r#type: "button",
