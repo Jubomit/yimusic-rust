@@ -163,7 +163,7 @@ pub fn AccountModal() -> Element {
                     }
                 }
                 div { class: "am-foot",
-                    span { class: "am-foot-note", "YiMusic Desktop • Junior" }
+                    span { class: "am-foot-note", "YiMusic Desktop • Jubo" }
                     div { class: "am-foot-actions",
                         if !confirm_panic() {
                             button {
