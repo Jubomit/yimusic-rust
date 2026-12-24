@@ -13,6 +13,7 @@ use crate::lyrics::parse_lrc;
 use crate::util::write_atomic;
 
 const INDEX: &str = "library.json";
+const BROKEN: &str = "library.corrompida.json";
 const COVERS: &str = "covers";
 const COVER_ROUTE: &str = "http://yimusic-media.localhost/local-cover/";
 const MAX_TRACKS: usize = 20_000;
@@ -55,6 +56,17 @@ struct Index {
     folders: Vec<PathBuf>,
     tracks: Vec<Entry>,
     hidden: Vec<Hidden>,
+}
+
+fn load(bytes: &[u8]) -> serde_json::Result<(Index, usize)> {
+    let mut raw: serde_json::Value = serde_json::from_slice(bytes)?;
+    let mut skipped = 0;
+    if let Some(tracks) = raw.get_mut("tracks").and_then(|t| t.as_array_mut()) {
+        let total = tracks.len();
+        tracks.retain(|t| Entry::deserialize(t).is_ok());
+        skipped = total - tracks.len();
+    }
+    Ok((serde_json::from_value(raw)?, skipped))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -247,7 +259,9 @@ fn read_file(path: &Path, id: &str) -> Result<Read, String> {
     entry.album = clean(&tags.album);
     entry.genre = clean(&tags.genre);
     entry.gain = tags.gain;
-    entry.duration = tags.duration;
+    entry.duration = Some(tags.duration)
+        .filter(|d| d.is_finite())
+        .unwrap_or_default();
     let mut picture = tags.picture;
     if entry.title.is_empty() {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -301,11 +315,16 @@ impl Library {
     pub fn open(dir: PathBuf) -> Self {
         let path = dir.join(INDEX);
         let (index, blocked) = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
-                Ok(index) => (index, false),
+            Ok(bytes) => match load(&bytes) {
+                Ok((index, 0)) => (index, false),
+                Ok((index, skipped)) => {
+                    tracing::warn!("biblioteca local: {skipped} faixa(s) ilegível(is) ignorada(s)");
+                    let kept = std::fs::copy(&path, dir.join(BROKEN));
+                    (index, kept.is_err())
+                }
                 Err(e) => {
                     tracing::warn!("biblioteca local ilegível: {e}");
-                    let kept = std::fs::rename(&path, dir.join("library.corrompida.json"));
+                    let kept = std::fs::rename(&path, dir.join(BROKEN));
                     (Index::default(), kept.is_err())
                 }
             },
@@ -770,6 +789,47 @@ mod tests {
         let lib = Library::open(tmp.path().to_owned());
         assert!(lib.tracks().is_empty());
         assert!(tmp.path().join("library.corrompida.json").exists());
+    }
+
+    fn wav(rate: u32) -> Vec<u8> {
+        let mut out = b"RIFF".to_vec();
+        out.extend((36u32 + 16_000).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend([1, 0, 1, 0]);
+        out.extend(rate.to_le_bytes());
+        out.extend(16_000u32.to_le_bytes());
+        out.extend([2, 0, 16, 0]);
+        out.extend(b"data");
+        out.extend(16_000u32.to_le_bytes());
+        out.resize(44 + 16_000, 0);
+        out
+    }
+
+    #[test]
+    fn a_zero_rate_wav_is_refused_and_the_library_survives() {
+        let (tmp, music, lib) = setup();
+        std::fs::write(music.join("boa.wav"), wav(8000)).unwrap();
+        std::fs::write(music.join("zero.wav"), wav(0)).unwrap();
+        let report = lib.add(&[music], &quiet).unwrap();
+        assert_eq!((report.added, report.failed), (3, 2));
+        assert_eq!(Library::open(tmp.path().join("local")).tracks().len(), 3);
+    }
+
+    #[test]
+    fn one_unreadable_track_does_not_drop_the_others() {
+        let (tmp, music, lib) = setup();
+        lib.add(&[music], &quiet).unwrap();
+        let dir = tmp.path().join("local");
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        raw["tracks"][0]["duration"] = serde_json::Value::Null;
+        std::fs::write(dir.join(INDEX), raw.to_string()).unwrap();
+        let lib = Library::open(dir.clone());
+        assert_eq!(lib.tracks().len(), 1);
+        assert!(dir.join(BROKEN).exists());
+        assert_eq!(lib.refresh(&quiet).unwrap().added, 1);
+        assert_eq!(Library::open(dir).tracks().len(), 2);
     }
 
     #[test]
