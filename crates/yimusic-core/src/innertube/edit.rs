@@ -25,15 +25,28 @@ pub async fn edit_playlist(
     Ok((interpret_edit_response(Some(&res)), res))
 }
 
-pub(crate) fn delete_succeeded(data: &Value) -> bool {
-    interpret_edit_response(Some(data)) == EditResult::Ok
+pub(crate) fn delete_succeeded(data: &Value, playlist_id: &str) -> bool {
+    match interpret_edit_response(Some(data)) {
+        EditResult::Ok => true,
+        EditResult::Failed => false,
+        EditResult::Unknown => data
+            .pointer("/command/commandExecutorCommand/commands")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                c.pointer("/handlePlaylistDeletionCommand/playlistId")?
+                    .as_str()
+            })
+            .any(|id| id == playlist_id),
+    }
 }
 
 pub async fn delete_playlist(client: &Client, playlist_id: &str) -> Result<(), InnertubeError> {
     let res = client
         .post("playlist/delete", json!({ "playlistId": playlist_id }))
         .await?;
-    if delete_succeeded(&res) {
+    if delete_succeeded(&res, playlist_id) {
         Ok(())
     } else {
         Err(InnertubeError::Other(
@@ -65,9 +78,18 @@ mod tests {
 
     #[test]
     fn delete_requires_explicit_success() {
-        assert!(delete_succeeded(&json!({ "status": "STATUS_SUCCEEDED" })));
-        assert!(!delete_succeeded(&json!({ "status": "STATUS_FAILED" })));
-        assert!(!delete_succeeded(&json!({})));
-        assert!(!delete_succeeded(&Value::Null));
+        let ok = |data: Value| delete_succeeded(&data, "PL1");
+        let confirmed = |id: &str| {
+            json!({ "command": { "commandExecutorCommand": { "commands": [
+            { "handlePlaylistDeletionCommand": { "playlistId": id } },
+            { "removeFromGuideSectionAction": {} }
+        ] } } })
+        };
+        assert!(ok(json!({ "status": "STATUS_SUCCEEDED" })));
+        assert!(ok(confirmed("PL1")));
+        assert!(!ok(confirmed("PL2")));
+        assert!(!ok(json!({ "status": "STATUS_FAILED" })));
+        assert!(!ok(json!({})));
+        assert!(!ok(Value::Null));
     }
 }
