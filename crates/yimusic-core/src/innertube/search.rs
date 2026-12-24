@@ -474,13 +474,17 @@ mod tests {
     fn exact_video_first_then_strong_then_songs() {
         let songs = vec![
             track("s1", "Outra", "X"),
-            track("s2", "Minha Ultima Carta", "D.Y.A"),
+            track("s2", "Mare Alta de Verao", "Coral do Porto"),
         ];
         let videos = vec![
-            track("v1", "Arima Kousei | Minha Ultima Carta | D.Y.A", "D.Y.A"),
+            track(
+                "v1",
+                "Coral do Porto | Mare Alta de Verao | Clipe",
+                "Coral do Porto",
+            ),
             track("v2", "hello", "Y"),
         ];
-        let r = rank_search_tracks("minha ultima carta", &songs, &videos, None, "");
+        let r = rank_search_tracks("mare alta de verao", &songs, &videos, None, "");
         let ids: Vec<&str> = r.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["s2", "v1", "s1", "v2"]);
         let r = rank_search_tracks("Hello", &songs, &videos, None, "");
@@ -503,14 +507,14 @@ mod tests {
     fn corrected_query_replaces_term() {
         let songs = vec![
             track("s1", "Nada", "A"),
-            track("s2", "Arima Kousei Minha Última Carta", "D.Y.A"),
+            track("s2", "Coral do Porto Maré Alta de Verão", "Coral do Porto"),
         ];
         let r = rank_search_tracks(
-            "arima kousey minha utima carta",
+            "corau do porto mare auta de verao",
             &songs,
             &[],
             None,
-            "arima kousei minha última carta",
+            "coral do porto maré alta de verão",
         );
         assert_eq!(r[0].id, "s2");
     }
