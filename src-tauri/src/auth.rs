@@ -319,6 +319,7 @@ async fn finish_browser_login(
     if let Err(e) = state.ytm.save_cookie(cookie, generation) {
         return login_fail("vault-failed", e.message);
     }
+    app.state::<crate::web_player::WebPlayer>().destroy(app);
     LoginResult {
         success: true,
         account: Some(account),
@@ -395,6 +396,7 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     let to_revoke = if revoke { state.ytm.session() } else { None };
     let vault = state.ytm.logout().is_ok();
     app.state::<crate::player::Player>().stop();
+    app.state::<crate::web_player::WebPlayer>().destroy(app);
     let downloads = app.state::<crate::downloads::Downloads>();
     let mut report = PurgeReport {
         vault,

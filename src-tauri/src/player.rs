@@ -6,9 +6,10 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_audio::{Config, Engine, Event, Setting, Song, BANDS};
 use yimusic_core::local::SharedLibrary;
-use yimusic_types::{events as shared_events, is_local_id, AppError};
+use yimusic_types::{containment, events as shared_events, is_local_id, is_video_id, AppError};
 
 use crate::state::AppState;
+use crate::web_player::WebPlayer;
 use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
@@ -179,11 +180,13 @@ impl Player {
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn player_load(
+pub async fn player_load(
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
     library: State<'_, SharedLibrary>,
     player: State<'_, Player>,
+    web: State<'_, WebPlayer>,
     video_id: String,
     autoplay: bool,
     token: u64,
@@ -191,27 +194,44 @@ pub fn player_load(
 ) -> CmdResult<()> {
     main_only(&window)?;
     limited(&state, "player_load")?;
+    if is_video_id(&video_id) {
+        containment::youtube()?;
+        player.stop();
+        player.remember(&video_id);
+        return web.load(&app, &video_id, autoplay, token, at).await;
+    }
     let song = Player::song(&library, &video_id, token, at)?;
+    web.destroy(&app);
     player.remember(&video_id);
     player.engine.load(song, autoplay);
     Ok(())
 }
 
 #[tauri::command]
-pub fn player_preload(
+#[allow(clippy::too_many_arguments)]
+pub async fn player_preload(
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
     library: State<'_, SharedLibrary>,
     player: State<'_, Player>,
+    web: State<'_, WebPlayer>,
     video_id: String,
     token: u64,
 ) -> CmdResult<()> {
     main_only(&window)?;
     if video_id.is_empty() {
+        web.destroy_warm(&app);
         player.engine.stage(None);
         return Ok(());
     }
     limited(&state, "player_preload")?;
+    if is_video_id(&video_id) {
+        containment::youtube()?;
+        player.engine.stage(None);
+        return web.preload(&app, &video_id).await;
+    }
+    web.destroy_warm(&app);
     let song = Player::song(&library, &video_id, token, 0.0)?;
     player.engine.stage(Some(song));
     Ok(())
@@ -219,8 +239,10 @@ pub fn player_preload(
 
 #[tauri::command]
 pub fn player_cmd(
+    app: AppHandle,
     window: WebviewWindow,
     player: State<'_, Player>,
+    web: State<'_, WebPlayer>,
     kind: String,
     value: Value,
 ) -> CmdResult<()> {
@@ -228,12 +250,21 @@ pub fn player_cmd(
     let engine = &player.engine;
     if let Some(s) = setting(&kind, &value)? {
         engine.set(s);
+        if WebPlayer::has_setting(&kind) {
+            web.command(&app, &kind, &value)?;
+        }
         return Ok(());
+    }
+    if matches!(kind.as_str(), "play" | "pause" | "seek") && is_video_id(&player.now_playing()) {
+        return web.command(&app, &kind, &value);
     }
     match kind.as_str() {
         "play" => engine.play(),
         "pause" => engine.pause(),
-        "stop" => player.stop(),
+        "stop" => {
+            player.stop();
+            web.destroy(&app);
+        }
         "seek" => engine.seek(number(&value)?),
         "blend" => engine.blend(value.as_str().unwrap_or("linear")),
         "device" => {

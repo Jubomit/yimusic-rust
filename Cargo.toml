@@ -4,6 +4,7 @@ members = [
     "crates/yimusic-types",
     "crates/yimusic-core",
     "crates/yimusic-audio",
+    "crates/yimusic-player",
     "crates/yimusic-ui",
     "src-tauri",
 ]
@@ -20,6 +21,7 @@ publish = false
 yimusic-types = { path = "crates/yimusic-types" }
 yimusic-core = { path = "crates/yimusic-core" }
 yimusic-audio = { path = "crates/yimusic-audio" }
+yimusic-player = { path = "crates/yimusic-player" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 thiserror = "2.0"

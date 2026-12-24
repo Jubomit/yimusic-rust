@@ -9,6 +9,7 @@ mod player;
 mod smtc;
 mod state;
 mod sync_commands;
+mod web_player;
 mod webview;
 mod youtube;
 mod ytm_commands;
@@ -386,6 +387,9 @@ pub fn run() {
             player::player_preload,
             player::player_cmd,
             player::player_devices,
+            web_player::player_ready,
+            web_player::player_state,
+            web_player::player_spectrum,
             local::local_list,
             local::local_add,
             local::local_refresh,
@@ -415,6 +419,14 @@ pub fn run() {
             sync_commands::sync_now,
         ])
         .on_window_event(|window, event| {
+            if window.label().starts_with(web_player::LABEL_PREFIX) {
+                if let WindowEvent::Destroyed = event {
+                    window
+                        .state::<web_player::WebPlayer>()
+                        .forget_window(window.label());
+                }
+                return;
+            }
             if window.label() != MAIN_WINDOW {
                 return;
             }
@@ -452,7 +464,9 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(3600));
                 yimusic_core::browser_login::cleanup_stale_profiles();
             });
+            app.manage(web_player::WebPlayer::new());
             app.manage(player::Player::new(app.handle().clone()));
+            web_player::WebPlayer::start_rotation(app.handle().clone());
             let main = create_main_window(app)?;
             youtube::identify(&main);
             if cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_MUTE").is_some() {
@@ -525,6 +539,7 @@ pub fn run() {
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
             app.state::<player::Player>().stop();
+            app.state::<web_player::WebPlayer>().destroy(app);
             let downloads = app.state::<downloads::Downloads>();
             downloads.freeze_queue();
             downloads.stop_worker(app);

@@ -19,6 +19,7 @@ tauri-build = { version = "=2.7.5", features = [] }
 yimusic-types.workspace = true
 yimusic-core.workspace = true
 yimusic-audio.workspace = true
+yimusic-player.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

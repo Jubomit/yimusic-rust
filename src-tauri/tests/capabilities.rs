@@ -15,12 +15,25 @@ fn capability_permissions(file: &str) -> HashSet<String> {
         .collect()
 }
 
+const FROM_PLAYER: [&str; 3] = ["player_ready", "player_state", "player_spectrum"];
+
+#[test]
+fn player_window_only_reports() {
+    let granted = capability_permissions("player.json");
+    let expected: HashSet<String> = FROM_PLAYER
+        .iter()
+        .map(|c| format!("allow-{}", c.replace('_', "-")))
+        .collect();
+    assert_eq!(granted, expected);
+}
+
 #[test]
 fn every_command_has_a_capability() {
     let granted = capability_permissions("main.json");
     let missing: Vec<&str> = yimusic_lib::manifest::COMMANDS
         .iter()
         .copied()
+        .filter(|command| !FROM_PLAYER.contains(command))
         .filter(|command| {
             let permission = format!("allow-{}", command.replace('_', "-"));
             !granted.contains(&permission)

@@ -44,6 +44,7 @@ pub fn PlayerBar() -> Element {
         *player.show_queue.read(),
     );
     let video = *player.video_open.read();
+    let ad = *player.ad.read();
     let thumb_class = if playing {
         "player-thumb playing"
     } else {
@@ -77,7 +78,11 @@ pub fn PlayerBar() -> Element {
                         span { class: "player-title", title: "{track.title}", "{title}" }
                     }
                     div { class: "track-artist-row",
-                        ArtistLink { track: track.clone(), class: "player-artist" }
+                        if ad {
+                            span { class: "player-artist", role: "status", "Anúncio do YouTube" }
+                        } else {
+                            ArtistLink { track: track.clone(), class: "player-artist" }
+                        }
                     }
                 }
                 }

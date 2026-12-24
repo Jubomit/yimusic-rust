@@ -95,7 +95,9 @@ for (const [file, fn, gate] of GATES) {
 
 for (const file of tracked.filter((f) => f.startsWith("src-tauri/capabilities/"))) {
   const urls = JSON.parse(read(file)).remote?.urls ?? [];
-  for (const url of urls) if (/youtube/i.test(url)) problems.push(`${file}: capability remota para ${url}`);
+  for (const url of urls) {
+    if (/youtube/i.test(url) && !(file.endsWith("/player.json") && url === "https://music.youtube.com/*")) problems.push(`${file}: capability remota para ${url}`);
+  }
 }
 
 if (args.has("--release")) {

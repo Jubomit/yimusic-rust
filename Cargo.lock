@@ -7781,6 +7781,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "yimusic-audio",
  "yimusic-core",
+ "yimusic-player",
  "yimusic-types",
  "zeroize",
 ]
@@ -7824,6 +7825,15 @@ dependencies = [
  "yimusic-audio",
  "yimusic-types",
  "zeroize",
+]
+
+[[package]]
+name = "yimusic-player"
+version = "2.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "yimusic-types",
 ]
 
 [[package]]

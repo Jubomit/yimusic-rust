@@ -2,6 +2,8 @@ pub(crate) const BROWSER_ARGS: &str =
     "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
     --disable-renderer-backgrounding --disable-features=msWebOOUI,msPdfOOUI";
 
+#[cfg(windows)]
+pub(crate) use native::on_webview;
 pub(crate) use native::{execute_script, set_muted, set_visible};
 
 const PLAYER_HOSTS: [&str; 6] = [
@@ -58,7 +60,7 @@ mod native {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
     use windows::core::{Interface, HSTRING};
 
-    fn on_webview<T: Send + 'static>(
+    pub fn on_webview<T: Send + 'static>(
         w: &WebviewWindow,
         f: impl FnOnce(&tauri::webview::PlatformWebview) -> windows::core::Result<T> + Send + 'static,
     ) -> Result<T, String> {

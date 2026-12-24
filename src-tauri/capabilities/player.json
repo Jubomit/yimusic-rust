@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player",
+  "description": "Janela oculta do YouTube Music: só devolve estado e espectro.",
+  "windows": ["player-*"],
+  "remote": {
+    "urls": ["https://music.youtube.com/*"]
+  },
+  "permissions": [
+    "allow-player-ready",
+    "allow-player-state",
+    "allow-player-spectrum"
+  ]
+}

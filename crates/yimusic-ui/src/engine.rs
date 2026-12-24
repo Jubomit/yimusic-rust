@@ -99,6 +99,7 @@ pub(crate) struct EngineState {
     buffering: bool,
     ended: bool,
     unavailable: bool,
+    ad: bool,
     error: String,
 }
 
@@ -331,8 +332,12 @@ impl Player {
         self.send_eq();
     }
 
+    fn uses_frame(&self, id: &str) -> bool {
+        is_video_id(id) && !*self.connected.peek()
+    }
+
     pub fn is_video(&self) -> bool {
-        is_video_id(&self.current.peek().id)
+        self.uses_frame(&self.current.peek().id)
     }
 
     fn transport(&self, kind: &'static str, value: Value) {
@@ -434,6 +439,7 @@ impl Player {
         self.sleep_timer.set(None);
         self.lyrics.set(crate::lyrics::LyricsState::default());
         self.video_open.set(false);
+        self.ad.set(false);
         spawn_forever(async {
             let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::SESSION }))
                 .await;
@@ -636,7 +642,8 @@ impl Player {
             r.token
         };
         self.buffering.set(autoplay);
-        if is_video_id(&id) {
+        self.ad.set(false);
+        if self.uses_frame(&id) {
             cmd("stop", Value::Null);
             let blocked = autoplay && *self.hidden.peek();
             if blocked {
@@ -791,6 +798,12 @@ impl Player {
             r.unavailable_skips = 0;
             r.needs_reload = false;
         }
+        if *self.ad.peek() != s.ad {
+            self.ad.set(s.ad);
+        }
+        if s.ad {
+            return;
+        }
         if s.duration > 0.0 && (*self.duration.peek() - s.duration).abs() > f64::EPSILON {
             self.duration.set(s.duration);
         }
@@ -897,9 +910,12 @@ impl Player {
             return String::new();
         }
         let current = self.current.peek().id.clone();
+        let online = *self.connected.peek();
+        let from_disk = is_local_id(&current);
         self.planned_next()
             .and_then(|n| self.queue.peek().get(n).map(|t| t.id.clone()))
-            .filter(|id| *id != current && is_local_id(id))
+            .filter(|id| *id != current)
+            .filter(|id| (from_disk && is_local_id(id)) || (online && is_video_id(id)))
             .unwrap_or_default()
     }
 
