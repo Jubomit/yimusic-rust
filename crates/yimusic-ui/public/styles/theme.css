@@ -169,29 +169,12 @@
 
 .lyrics-modal-backdrop,
 .visualizer-overlay-modal,
-.mini-player-overlay,
 .np-backdrop {
   color-scheme: dark;
   --scrim: rgba(0, 0, 0, 0.7);
-  --text-primary: #ffffff;
-  --text-secondary: #a1a1aa;
-  --text-muted: #9a9aa6;
-  --text-soft: #d4d4d8;
-  --border-glass: rgba(255, 255, 255, 0.08);
-  --border-glass-hover: rgba(255, 255, 255, 0.16);
-  --bg-glass: rgba(255, 255, 255, 0.04);
-  --c-white: #ffffff;
-  --c-black: #000000;
   --shadow-k: 1;
-  --accent-red: #ff0033;
-  --accent-soft: rgba(255, 0, 51, 0.08);
-  --accent-tint: rgba(255, 0, 51, 0.15);
-  --accent-ring: rgba(255, 0, 51, 0.25);
-  --accent-border: rgba(255, 0, 51, 0.3);
-  --text-on-accent: #1a0005;
   --success: #00ff88;
   --warning: #ffb703;
-  --bg-card: rgba(26, 26, 32, 0.95);
   --ov-03: rgba(255, 255, 255, 0.03);
   --ov-04: rgba(255, 255, 255, 0.04);
   --ov-05: rgba(255, 255, 255, 0.05);
@@ -211,17 +194,6 @@
   --ov-45: rgba(255, 255, 255, 0.45);
   --ov-55: rgba(255, 255, 255, 0.55);
   --ov-70: rgba(255, 255, 255, 0.7);
-}
-
-:root[data-theme="sunset"] .lyrics-modal-backdrop,
-:root[data-theme="sunset"] .visualizer-overlay-modal,
-:root[data-theme="sunset"] .mini-player-overlay,
-:root[data-theme="sunset"] .np-backdrop {
-  --accent-red: #ff6b35;
-  --accent-soft: rgba(255, 107, 53, 0.08);
-  --accent-tint: rgba(255, 107, 53, 0.15);
-  --accent-ring: rgba(255, 107, 53, 0.25);
-  --accent-border: rgba(255, 107, 53, 0.3);
 }
 
 :root[data-theme="light"] .ambient-glow { opacity: 0.1; }

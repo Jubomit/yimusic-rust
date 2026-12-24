@@ -1,5 +1,4 @@
 
-/* Cor do painel de dev sem token equivalente (paleta própria do log). */
 .dev-modal-overlay,
 .dev-toasts-container,
 .dev-error-floating-pill {
@@ -859,7 +858,6 @@
   margin-top: var(--space-2);
 }
 
-/* Sobre .btn .btn--primary (tela de pânico em dom.rs). */
 .dev-boundary-btn-primary {
   display: flex;
   padding: var(--space-2_5) var(--space-4_5);

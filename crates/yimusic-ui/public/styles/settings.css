@@ -1,6 +1,5 @@
 .settings-view { max-width: 880px; margin-inline: auto; }
 
-/* O painel fica dentro do card (depois do h2); sem borda dupla. */
 .st-card .sp-panel {
   padding: 0;
   border: none;
@@ -11,7 +10,7 @@
   padding: var(--space-4_5) var(--space-5);
   margin-bottom: var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-card-tint);
 }
 
 .st-card-title {
@@ -19,7 +18,9 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-3);
-  font-size: var(--text-lg);
+  font-family: var(--font-heading);
+  font-stretch: var(--stretch-heading);
+  font-size: var(--text-2xl);
   color: var(--text-primary);
 }
 
@@ -32,7 +33,7 @@
 }
 
 .st-row-text { display: flex; flex-direction: column; gap: var(--space-0_5); min-width: 0; }
-.st-row-text strong { color: var(--text-primary); font-size: var(--text-base); }
+.st-row-text strong { color: var(--text-primary); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .st-row-text span { color: var(--text-secondary); font-size: var(--text-md); }
 .st-row-control { flex-shrink: 0; }
 .st-inline { display: flex; gap: var(--space-2); align-items: center; }
@@ -61,9 +62,9 @@
   background: #fff;
   transition: transform var(--duration-base) var(--ease-out);
 }
-.st-switch input:checked + .st-switch-track { background: var(--accent-red); }
-.st-switch input:checked + .st-switch-track::after { transform: translateX(18px); }
-.st-switch input:focus-visible + .st-switch-track { outline: 2px solid var(--accent-red); outline-offset: 2px; }
+.st-switch input:checked + .st-switch-track { background: var(--text-primary); }
+.st-switch input:checked + .st-switch-track::after { background: var(--c-black); transform: translateX(18px); }
+.st-switch input:focus-visible + .st-switch-track { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .st-switch:has(input:disabled) { opacity: 0.45; cursor: default; }
 .st-switch input:disabled { cursor: default; }
 
@@ -72,7 +73,7 @@
   padding: var(--space-2) var(--space-2_5);
   border: 1px solid var(--border-glass-hover);
   border-radius: var(--radius-sm);
-  background: var(--bg-modal);
+  background: var(--bg-surface-elevated);
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-base);
@@ -83,7 +84,6 @@
   .st-row { flex-direction: column; align-items: flex-start; }
 }
 
-/* Erro do sync em Configurações */
 .st-sync-error {
   color: var(--accent-red);
 }

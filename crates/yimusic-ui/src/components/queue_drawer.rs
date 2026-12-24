@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use dioxus::web::WebEventExt;
 use serde_json::json;
 use wasm_bindgen::JsCast;
-use yimusic_types::Track;
+use yimusic_types::{is_video_id, Track};
 
 use crate::bridge;
 use crate::cache;
@@ -13,6 +13,7 @@ use crate::components::shared::{ArtistLink, CoverImage, EmptyState};
 use crate::components::trackmenu::{edit_error_text, TrackMenuCtx};
 use crate::dom::{self, ModalA11y};
 use crate::icons::{self, Icon};
+use crate::playlists::Playlists;
 use crate::state::Player;
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::format_duration;
@@ -194,10 +195,10 @@ fn default_queue_title() -> String {
     )
 }
 
-/// Formulário isolado: digitar o nome não re-renderiza o drawer nem a fila.
 #[component]
-fn SaveQueueForm(ids: Rc<Vec<String>>, on_close: EventHandler<()>) -> Element {
+fn SaveQueueForm(queue: Rc<Vec<Track>>, online: bool, on_close: EventHandler<()>) -> Element {
     let toasts = use_context::<Toasts>();
+    let playlists = use_context::<Playlists>();
     let mut title = use_signal(default_queue_title);
     let mut saving = use_signal(|| false);
     rsx! {
@@ -207,12 +208,18 @@ fn SaveQueueForm(ids: Rc<Vec<String>>, on_close: EventHandler<()>) -> Element {
             onsubmit: move |e| {
                 e.prevent_default();
                 let t = title.peek().trim().to_owned();
-                let take: Vec<String> = ids.iter().take(MAX_SAVED_QUEUE_TRACKS).cloned().collect();
+                let take: Vec<String> = queue.iter().map(|t| t.id.clone()).take(MAX_SAVED_QUEUE_TRACKS).collect();
                 if t.is_empty() || take.is_empty() || *saving.peek() {
                     return;
                 }
+                if !online {
+                    if playlists.create(&t, queue.to_vec()).is_some() {
+                        on_close.call(());
+                    }
+                    return;
+                }
                 saving.set(true);
-                let total = ids.len();
+                let total = queue.len();
                 let on_close = on_close;
                 spawn(async move {
                     match bridge::invoke::<_, String>("ytm_playlist_create", &json!({ "title": t, "videoIds": take })).await {
@@ -265,18 +272,9 @@ pub fn QueueDrawer() -> Element {
     let drag = use_hook(|| Rc::new(Cell::new(None::<usize>)));
     let queue_src = use_memo(move || Rc::new(player.queue.read().clone()));
     let parts = use_memo(move || partition(&queue_src(), *player.index.read()));
-    let ids = use_memo(move || {
-        Rc::new(
-            queue_src()
-                .iter()
-                .map(|t| t.id.clone())
-                .filter(|i| !i.is_empty())
-                .collect::<Vec<_>>(),
-        )
-    });
     let queue = queue_src();
     let parts = parts();
-    let ids = ids();
+    let online = *player.connected.read() && queue.iter().all(|t| is_video_id(&t.id));
     let index = parts.index;
     let previous = &parts.previous;
     let upcoming = &parts.upcoming;
@@ -285,9 +283,9 @@ pub fn QueueDrawer() -> Element {
     let playing = *player.playing.read();
     let count = format!("{n} {}", if n == 1 { "faixa" } else { "faixas" });
     let up_label = if upcoming.is_empty() {
-        "A SEGUIR".to_owned()
+        "A seguir".to_owned()
     } else {
-        format!("A SEGUIR ({})", upcoming.len())
+        format!("A seguir ({})", upcoming.len())
     };
     let cur_t = current.clone();
     let mut close = move || player.show_queue.set(false);
@@ -350,10 +348,10 @@ pub fn QueueDrawer() -> Element {
                     }
                 }
                 if save_open() {
-                    SaveQueueForm { ids: ids.clone(), on_close: move |_| save_open.set(false) }
+                    SaveQueueForm { queue: queue.clone(), online, on_close: move |_| save_open.set(false) }
                 }
                 div { class: "queue-now-playing-section",
-                    span { class: "queue-section-label", "TOCANDO AGORA" }
+                    span { class: "queue-section-label", "Tocando agora" }
                     div { class: "queue-item current", oncontextmenu: move |e| menu.open_at(&cur_t, &e, None),
                         div { class: "queue-item-thumb",
                             CoverImage { src: current.cover.clone(), alt: current.title.clone() }
@@ -385,7 +383,7 @@ pub fn QueueDrawer() -> Element {
                     div { class: "queue-list custom-scrollbar",
                         if show_previous() && !previous.is_empty() {
                             div { class: "queue-previous-group",
-                                span { class: "queue-sub-label", "JÁ TOCADAS NESTA FILA" }
+                                span { class: "queue-sub-label", "Já tocadas nesta fila" }
                                 for i in previous.iter().copied() {
                                     QueueRow { key: "{queue[i].id}-{i}", idx: i, min_idx: 0, max_idx: index.saturating_sub(1), queue: queue.clone(), drag: drag.clone() }
                                 }
@@ -397,9 +395,9 @@ pub fn QueueDrawer() -> Element {
                                 icon: icons::DISC3,
                                 title: "Nada a seguir",
                                 text: if previous.is_empty() {
-                                    "Toque uma playlist ou use o rádio automático para continuar."
+                                    "Toque uma playlist para continuar."
                                 } else {
-                                    "Fim das próximas faixas. Ative o repetir ou o rádio automático."
+                                    "Fim da fila. Ative o repetir para continuar."
                                 },
                             }
                         } else {

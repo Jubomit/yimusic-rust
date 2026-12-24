@@ -9,7 +9,6 @@ use crate::components::shared::{AsyncState, EmptyState, PlaylistCardView, TrackL
 use crate::dom;
 use crate::icons::{self, Icon};
 
-/// (nome, busca, modificador de classe com o gradiente do gênero em views.css)
 const GENRES: [(&str, &str, &str); 8] = [
     ("Hip-Hop & Trap", "hip hop trap", "genre-hiphop"),
     ("Pop Internacional", "pop internacional hits", "genre-pop"),
@@ -83,10 +82,9 @@ pub fn ExploreView() -> Element {
     let reload = q.reload;
 
     rsx! {
-        div { class: "explore-view animate-fade-in",
+        div { class: "explore-view",
             div { class: "explore-header-row",
                 div {
-                    span { class: "section-subtitle", "DESCOBRIR O QUE HÁ DE NOVO" }
                     h1 { class: "section-title", "Explorar & Paradas" }
                 }
             }

@@ -4,19 +4,40 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::state::Player;
-use crate::toast::Kind;
 
-pub const PRESETS: [(&str, &str, [f64; 5]); 6] = [
-    ("flat", "Plano (Padrão)", [0.0, 0.0, 0.0, 0.0, 0.0]),
+pub const BANDS: usize = 10;
+const FREQUENCIES: [f64; BANDS] = [
+    31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16_000.0,
+];
+const OLD_FREQUENCIES: [f64; 5] = [60.0, 250.0, 1000.0, 4000.0, 14_000.0];
+
+pub const PRESETS: [(&str, &str, [f64; BANDS]); 6] = [
+    ("flat", "Plano (Padrão)", [0.0; BANDS]),
     (
         "bassBoost",
         "Bass Boost Intenso",
-        [8.0, 6.0, 2.0, 0.0, -1.0],
+        [8.0, 8.0, 7.0, 6.0, 4.0, 2.0, 1.0, 0.0, 0.0, -1.0],
     ),
-    ("electronic", "Eletrônica / EDM", [6.0, 4.0, -1.0, 3.0, 5.0]),
-    ("vocal", "Realce Vocal", [-2.0, 1.0, 5.0, 4.0, 1.0]),
-    ("rock", "Rock & Guitarras", [5.0, 3.0, -2.0, 4.0, 6.0]),
-    ("acoustic", "Acústico & Suave", [3.0, 2.0, 1.0, 3.0, 3.0]),
+    (
+        "electronic",
+        "Eletrônica / EDM",
+        [6.0, 6.0, 5.0, 4.0, 1.0, -1.0, 1.0, 3.0, 4.0, 5.0],
+    ),
+    (
+        "vocal",
+        "Realce Vocal",
+        [-2.0, -2.0, 0.0, 1.0, 3.0, 5.0, 5.0, 4.0, 2.0, 1.0],
+    ),
+    (
+        "rock",
+        "Rock & Guitarras",
+        [5.0, 5.0, 4.0, 3.0, 0.0, -2.0, 1.0, 4.0, 5.0, 6.0],
+    ),
+    (
+        "acoustic",
+        "Acústico & Suave",
+        [3.0, 3.0, 2.0, 2.0, 1.0, 1.0, 2.0, 3.0, 3.0, 3.0],
+    ),
 ];
 
 const MAX_CUSTOM: usize = 20;
@@ -25,14 +46,14 @@ const MAX_CUSTOM: usize = 20;
 pub struct CustomPreset {
     pub id: String,
     pub name: String,
-    pub gains: [f64; 5],
+    pub gains: [f64; BANDS],
     pub preamp: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EqState {
     pub preset: String,
-    pub gains: [f64; 5],
+    pub gains: [f64; BANDS],
     pub preamp: f64,
     pub custom: Vec<CustomPreset>,
 }
@@ -41,20 +62,40 @@ impl Default for EqState {
     fn default() -> Self {
         Self {
             preset: "flat".into(),
-            gains: [0.0; 5],
+            gains: [0.0; BANDS],
             preamp: 0.0,
             custom: Vec::new(),
         }
     }
 }
 
-fn valid_gains(v: &Value) -> Option<[f64; 5]> {
-    let a = v.as_array().filter(|a| a.len() == 5)?;
-    let mut out = [0.0; 5];
-    for (i, g) in a.iter().enumerate() {
-        out[i] = g.as_f64().filter(|g| g.is_finite() && g.abs() <= 24.0)?;
+fn widen(old: &[f64]) -> [f64; BANDS] {
+    FREQUENCIES.map(|hz| {
+        let at = OLD_FREQUENCIES.iter().position(|f| *f >= hz);
+        let gain = match at {
+            Some(0) => old[0],
+            None => old[4],
+            Some(i) => {
+                let (low, high) = (OLD_FREQUENCIES[i - 1], OLD_FREQUENCIES[i]);
+                let t = (hz / low).ln() / (high / low).ln();
+                old[i - 1] + (old[i] - old[i - 1]) * t
+            }
+        };
+        (gain * 2.0).round() / 2.0
+    })
+}
+
+fn valid_gains(v: &Value) -> Option<[f64; BANDS]> {
+    let list: Vec<f64> = v
+        .as_array()?
+        .iter()
+        .map(|g| g.as_f64().filter(|g| g.is_finite() && g.abs() <= 24.0))
+        .collect::<Option<_>>()?;
+    match list.len() {
+        BANDS => list.try_into().ok(),
+        5 => Some(widen(&list)),
+        _ => None,
     }
-    Some(out)
 }
 
 fn sanitize_custom(raw: Option<&Value>) -> Vec<CustomPreset> {
@@ -116,6 +157,9 @@ impl EqState {
             } else {
                 "custom".into()
             };
+            if let Some((_, _, gains)) = PRESETS.iter().find(|(k, _, _)| *k == saved) {
+                s.gains = *gains;
+            }
         }
         s
     }
@@ -147,7 +191,7 @@ impl EqState {
     }
 
     pub fn set_gain(&mut self, band: usize, db: f64) {
-        if band < 5 && db.is_finite() {
+        if band < BANDS && db.is_finite() {
             self.preset = "custom".into();
             self.gains[band] = db.clamp(-12.0, 12.0);
         }
@@ -224,7 +268,6 @@ impl Player {
         self.send_eq_throttled();
     }
 
-    /// Chamado no `onchange` dos sliders e em ações discretas: aplica e persiste.
     pub fn commit_eq(&self) {
         self.send_eq();
         self.save_prefs();
@@ -270,22 +313,13 @@ impl Player {
     pub fn set_sleep_timer(&self, timer: Option<SleepTimer>) {
         let mut sig = self.sleep_timer;
         sig.set(timer);
+        self.check_preload();
         let Some(SleepTimer::At(ends_at)) = timer else {
+            crate::engine::cmd("sleep", Value::Null);
             return;
         };
-        let mut this = *self;
-        spawn_forever(async move {
-            let wait = (ends_at - js_sys::Date::now()).max(0.0);
-            crate::dom::sleep_ms(wait.min(i32::MAX as f64) as i32).await;
-            if *this.sleep_timer.peek() != Some(SleepTimer::At(ends_at)) {
-                return;
-            }
-            this.sleep_timer.set(None);
-            if *this.playing.peek() {
-                this.pause_now();
-            }
-            this.toasts.show("Timer: reprodução pausada", Kind::Info);
-        });
+        let wait = (ends_at - js_sys::Date::now()).max(0.0);
+        crate::engine::cmd("sleep", json!((wait / 1000.0).max(0.001)));
     }
 }
 
@@ -321,13 +355,29 @@ mod tests {
     }
 
     #[test]
+    fn five_band_settings_are_kept() {
+        let old: Map<String, Value> = serde_json::from_value(
+            json!({"eqPreset": "custom", "eqGains": [6, 0, -4, 0, 8], "eqPreamp": 1}),
+        )
+        .unwrap();
+        let s = EqState::from_prefs(&old);
+        assert_eq!((s.preset.as_str(), s.preamp), ("custom", 1.0));
+        assert_eq!((s.gains[0], s.gains[3], s.gains[5]), (6.0, 0.0, -4.0));
+        assert_eq!((s.gains[7], s.gains[9]), (0.0, 8.0));
+        let named: Map<String, Value> =
+            serde_json::from_value(json!({"eqPreset": "rock", "eqGains": [5, 3, -2, 4, 6]}))
+                .unwrap();
+        assert_eq!(EqState::from_prefs(&named).gains, PRESETS[4].2);
+    }
+
+    #[test]
     fn presets_gains_and_custom() {
         let mut s = EqState {
             preamp: 4.0,
             ..EqState::default()
         };
         assert!(s.apply("rock"));
-        assert_eq!((s.gains, s.preamp), ([5.0, 3.0, -2.0, 4.0, 6.0], 0.0));
+        assert_eq!((s.gains[9], s.preamp), (6.0, 0.0));
         assert!(!s.apply("nao-existe"));
         s.set_gain(2, 30.0);
         assert_eq!((s.preset.as_str(), s.gains[2]), ("custom", 12.0));

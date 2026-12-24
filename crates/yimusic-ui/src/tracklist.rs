@@ -3,7 +3,7 @@ use std::cmp::Ordering;
 use yimusic_types::Track;
 
 pub const SORT_OPTIONS: [(&str, &str); 9] = [
-    ("default", "Ordem original"),
+    ("default", "Ordem da lista"),
     ("added-desc", "Adicionadas (recentes)"),
     ("title-asc", "Título (A–Z)"),
     ("title-desc", "Título (Z–A)"),
@@ -14,7 +14,10 @@ pub const SORT_OPTIONS: [(&str, &str); 9] = [
     ("duration-desc", "Duração (maior)"),
 ];
 
-pub fn sort_label(key: &str) -> &'static str {
+pub fn sort_label(key: &str, natural: &'static str) -> &'static str {
+    if key == SORT_OPTIONS[0].0 {
+        return natural;
+    }
     SORT_OPTIONS
         .iter()
         .find(|(k, _)| *k == key)

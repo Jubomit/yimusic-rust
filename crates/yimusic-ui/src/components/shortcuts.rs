@@ -29,8 +29,12 @@ const GROUPS: [(&str, &[(&str, &str)]); 4] = [
         ],
     ),
     (
-        "Esta janela",
-        &[("?", "Abre esta lista de atalhos"), ("Esc", "Fecha")],
+        "Janela",
+        &[
+            ("Ctrl + B", "Recolhe / expande o menu"),
+            ("?", "Abre esta lista de atalhos"),
+            ("Esc", "Fecha"),
+        ],
     ),
 ];
 

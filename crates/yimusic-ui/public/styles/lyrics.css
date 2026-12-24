@@ -5,24 +5,8 @@
   z-index: var(--z-modal);
   display: flex;
   flex-direction: column;
-  background: black;
+  background: var(--bg-base);
   overflow: hidden;
-}
-
-.lyrics-ambient-bg {
-  position: absolute;
-  inset: -40px;
-  background-size: cover;
-  background-position: center;
-  filter: blur(80px) brightness(0.28) saturate(1.8);
-  transform: scale(1.1);
-  transition: background-image 0.8s var(--ease-out);
-}
-
-.lyrics-ambient-overlay {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at center, transparent 0%, rgba(0, 0, 0, 0.7) 100%);
 }
 
 .lyrics-header {
@@ -32,7 +16,6 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--space-6) var(--space-12);
-  border-bottom: 1px solid var(--ov-08);
 }
 
 .lyrics-track-info {
@@ -44,8 +27,7 @@
 .lyrics-thumb {
   width: 52px;
   height: 52px;
-  border-radius: var(--radius-10);
-  box-shadow: var(--shadow-2);
+  border-radius: var(--radius-2xs);
 }
 
 .lyrics-info-text {
@@ -56,7 +38,7 @@
 .lyrics-title {
   font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
-  color: white;
+  color: var(--text-primary);
 }
 
 .lyrics-artist {
@@ -70,20 +52,6 @@
   gap: var(--space-4);
 }
 
-.karaoke-badge {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  background: var(--accent-tint);
-  border: 1px solid var(--accent-border);
-  padding: var(--space-1_5) var(--space-3_5);
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  color: var(--accent-bright);
-  letter-spacing: 0.06em;
-}
-
 .lyrics-close-btn {
   --icon-btn-size: 38px;
   background: var(--ov-10);
@@ -92,7 +60,6 @@
 
 .lyrics-close-btn:hover {
   background: var(--ov-20);
-  transform: rotate(90deg);
 }
 
 .lyrics-body {
@@ -116,54 +83,28 @@
 
 .lyrics-line {
   font-family: var(--font-heading);
+  font-stretch: var(--stretch-heading);
   font-size: var(--lyrics-font-size, 32px);
   font-weight: var(--weight-bold);
   line-height: 1.35;
   cursor: pointer;
-  transition: all var(--duration-smooth) var(--ease-out);
+  transition: color var(--duration-line) ease;
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
 .lyrics-line.past-line {
-  color: var(--ov-25);
-  filter: blur(0.5px);
-  transform: scale(0.98);
+  color: var(--text-muted);
 }
 
 .lyrics-line.upcoming-line {
-  color: rgba(255, 255, 255, 0.4);
-  transform: scale(0.98);
+  color: var(--text-muted);
 }
 
 .lyrics-line.active-line {
   color: var(--c-white);
-  transform: scale(1.05);
-  text-shadow: 0 0 30px var(--ambient-color, #ff0055);
 }
-
-.singing-indicator {
-  display: flex;
-  gap: var(--space-1);
-}
-
-.singing-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ambient-color, #ff0055);
-  animation: dot-glow 1s steps(4) infinite alternate;
-}
-
-.singing-dot.dot-2 { animation-delay: 0.2s; }
-.singing-dot.dot-3 { animation-delay: 0.4s; }
-
-@keyframes dot-glow {
-  0% { transform: scale(0.6); opacity: 0.4; }
-  100% { transform: scale(1.2); opacity: 1; }
-}
-
 
 .lyrics-offset {
   display: flex;
@@ -231,4 +172,11 @@
 
 .lyrics-export-btn:hover:not(:disabled) {
   background: var(--ov-20);
+}
+
+.lyrics-modal-backdrop { transition: opacity var(--duration-base) var(--ease-out); }
+.leaving .lyrics-modal-backdrop { opacity: 0; }
+
+@starting-style {
+  .lyrics-modal-backdrop { opacity: 0; }
 }

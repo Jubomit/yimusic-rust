@@ -1,8 +1,3 @@
-// Equivalência de CSS entre duas versões: resolve var(--token) em cada tema e compara
-// as declarações (contexto @media + seletor + propriedade) como multiconjunto.
-// Uso: node scripts/css-equiv.mjs <refA> [refB]   (ref = commit/branch; refB omitido = árvore de trabalho)
-//      --json  imprime as diferenças em JSON
-// Saída 0 = equivalente; 1 = há diferença (listada). Ignora a ordem das regras e o arquivo onde estão.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +23,6 @@ function load(ref) {
   return names.map((f) => [f, execFileSync("git", ["show", `${ref}:${DIR}/${f}`], { encoding: "utf8", maxBuffer: 1 << 26 })]);
 }
 
-// Parser mínimo: blocos aninhados (@media/@supports/@container) e regras.
 function parse(css, file, out) {
   css = css.replace(/\/\*[\s\S]*?\*\//g, "");
   let i = 0;
@@ -129,7 +123,7 @@ function analyse(files) {
   const entries = [];
   const themeNames = Object.keys(envs).sort();
   for (const r of rules) {
-    if (themeOf(r)) continue; // definição de tokens: o efeito aparece no valor resolvido
+    if (themeOf(r)) continue;
     const ctx = r.ctx.map(norm).join(" & ");
     if (r.raw) {
       const v = themeNames.map((t) => norm(resolve(r.body, envs[t]))).join(" | ");

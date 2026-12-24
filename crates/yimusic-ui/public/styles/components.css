@@ -1,10 +1,3 @@
-/* Componentes compartilhados: botão de texto, botão de ícone e modal.
-   Carregado logo depois de base.css: o CSS de cada tela vem depois e só ajusta
-   o que é dela (posição, tamanho específico). Só tokens aqui.
-   Estados de hover usam :where() para a especificidade ficar igual à de
-   ".x:hover" e a tela poder sobrescrever. */
-
-/* ---------- Botão de texto ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -23,20 +16,18 @@
 }
 
 .btn--primary {
-  background: var(--accent-red);
-  color: var(--text-on-accent);
+  background: var(--c-white);
+  color: var(--c-black);
 }
 .btn--primary:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--accent-red-hover);
+  background: var(--play-hover);
 }
 
 .btn--secondary {
-  background: var(--bg-glass);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-surface-elevated);
 }
 .btn--secondary:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--ov-08);
-  border-color: var(--border-glass-hover);
+  background: var(--border-glass);
 }
 
 .btn--ghost {
@@ -49,11 +40,12 @@
 }
 
 .btn--danger {
-  background: var(--danger);
-  color: var(--text-on-accent);
+  background: transparent;
+  color: var(--danger-strong);
+  border: 1.5px solid var(--danger-strong);
 }
 .btn--danger:hover:where(:not(:disabled, [aria-disabled="true"])) {
-  background: var(--danger-strong);
+  background: var(--ov-08);
 }
 
 .btn--sm {
@@ -63,13 +55,17 @@
 }
 
 .btn--lg {
-  padding: var(--space-3) var(--space-6);
-  font-size: var(--text-base);
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  font-size: var(--text-lg);
+  gap: var(--space-2_5);
 }
+
+.btn.btn--lg.btn--primary { gap: var(--space-3); padding: 0 var(--space-6_5) 0 var(--space-5_5); font-size: var(--text-xl); font-weight: var(--weight-bold); }
 
 /* ---------- Botão de ícone ---------- */
 .icon-btn {
-  --icon-btn-size: var(--space-8);
+  --icon-btn-size: var(--space-9);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -89,28 +85,42 @@
   color: var(--text-primary);
 }
 
-.icon-btn--sm { --icon-btn-size: var(--space-7); }
-.icon-btn--md { --icon-btn-size: var(--space-8); }
-.icon-btn--lg { --icon-btn-size: var(--space-10); }
+.icon-btn--sm { --icon-btn-size: var(--space-8); }
+.icon-btn--md { --icon-btn-size: var(--space-9); }
+.icon-btn--lg { --icon-btn-size: 44px; }
 
 .icon-btn--active,
 .icon-btn--active:hover {
-  color: var(--accent-red);
+  color: var(--text-primary);
+  background: var(--border-glass);
 }
 
-/* Fechar de modal: começa mais apagado. */
+.icon-btn.toggle-on,
+.icon-btn.toggle-on:hover {
+  position: relative;
+  color: var(--accent-red);
+}
+.icon-btn.toggle-on::after {
+  content: "";
+  position: absolute;
+  bottom: var(--space-0_5);
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  translate: -50% 0;
+}
+
 .icon-btn--close {
   color: var(--text-muted);
 }
 
-/* ---------- Estados comuns ---------- */
-/* `scale` (e não `transform`) para não apagar translate/escala que a tela use no botão. */
 .btn:active:where(:not(:disabled, [aria-disabled="true"])),
 .icon-btn:active:where(:not(:disabled, [aria-disabled="true"])) {
   scale: var(--press-scale);
 }
 
-/* O contorno vem de :focus-visible global (a11y.css); aqui o anel suave por baixo. */
 .btn:focus-visible,
 .icon-btn:focus-visible {
   box-shadow: 0 0 0 var(--space-1) var(--accent-ring);
@@ -127,7 +137,6 @@
   cursor: progress;
 }
 
-/* ---------- Modal ---------- */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -136,23 +145,22 @@
   align-items: center;
   justify-content: center;
   background: var(--scrim);
-  /* Sem -webkit-backdrop-filter: com var() o minificador do dx deixa só a versão
-     prefixada, que o WebView2 (Chromium) ignora. */
-  backdrop-filter: blur(var(--blur-modal));
-  animation: fadeIn var(--duration-base) var(--ease-out);
+  transition: opacity var(--duration-base) var(--ease-out);
 }
 
 .modal-card {
   background: var(--bg-modal);
-  border: 1px solid var(--border-glass);
+  color: var(--text-primary);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-4);
-  animation: modalEnter var(--duration-fast) var(--ease-out);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .modal-backdrop,
-  .modal-card {
-    animation: none;
-  }
+@starting-style {
+  .modal-backdrop { opacity: 0; }
+  .modal-card { transform: scale(0.97); }
 }
+
+.leaving .modal-backdrop { opacity: 0; }
+.leaving .modal-card { transform: scale(0.98); }
+

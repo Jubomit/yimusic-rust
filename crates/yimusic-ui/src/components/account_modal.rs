@@ -3,20 +3,22 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 
 use crate::bridge;
-use crate::components::login::GoogleLogo;
+use crate::components::login::{GoogleLogo, LoginDialog};
 use crate::components::shared::Avatar;
 use crate::dom::ModalA11y;
 use crate::icons::{self, Icon};
 use crate::session::Session;
-use crate::state::Player;
+use crate::state::{Player, SessionCheck};
 use crate::toast::{Kind, Toasts};
 
 const DIALOG_ID: &str = "account-dialog";
 
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct PurgeReport {
     success: bool,
+    vault: bool,
+    app_session: bool,
 }
 
 #[component]
@@ -27,18 +29,31 @@ pub fn AccountModal() -> Element {
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let mut confirm_panic = use_signal(|| false);
     let mut purging = use_signal(|| false);
-    let Some(acc) = session.account.read().clone() else {
-        return rsx! {};
+    let mut relogin = use_signal(|| false);
+    let check = *player.check.read();
+    let account = session.account.read().clone();
+    let Some(acc) = account.filter(|_| !relogin()) else {
+        return rsx! {
+            LoginDialog {}
+        };
     };
     let syncing = *session.syncing.read();
     let mut close = move || player.show_account_modal.set(false);
 
-    // `spawn_forever`: fechar o modal no meio da chamada não pode cancelar a
-    // atualização da UI depois que o backend já apagou a sessão.
-    let logout = move |_| {
+    let leave = move |forget: bool| {
         spawn_forever(async move {
-            match bridge::invoke0::<PurgeReport>("auth_logout").await {
-                Ok(r) if r.success => session.disconnect(),
+            let command = if forget {
+                "auth_logout"
+            } else {
+                "auth_disconnect"
+            };
+            match bridge::invoke0::<PurgeReport>(command).await {
+                Ok(r) if r.vault && r.app_session => {
+                    session.disconnect();
+                    if !r.success {
+                        toasts.show("Você saiu, mas restaram arquivos temporários do navegador neste computador.", Kind::Info);
+                    }
+                }
                 Ok(_) => toasts.show(
                     "A sessão salva não foi apagada. Tente de novo antes de desconectar.",
                     Kind::Error,
@@ -60,17 +75,13 @@ pub fn AccountModal() -> Element {
                 .await
                 .is_ok_and(|r| r.success);
             if ok {
-                // A purga apagou cofre, store e
-                // downloads; recarregar descarta todo o estado da UI.
                 if let Some(w) = web_sys::window() {
                     let _ = w.location().reload();
                 }
             } else {
                 session.disconnect();
                 session.refresh_prefs().await;
-                toasts.show("A purga não conseguiu apagar o cofre. Feche o app e apague vault.rs.enc manualmente.", Kind::Error);
-                // O modal pode ter sido fechado durante a purga: o sinal dele
-                // já foi descartado e `set` entraria em pânico.
+                toasts.show("A purga não conseguiu apagar o cofre. Feche o app e apague vault.rs.enc e vault.paused.enc manualmente.", Kind::Error);
                 if let Ok(mut p) = purging.try_write() {
                     *p = false;
                 }
@@ -106,8 +117,8 @@ pub fn AccountModal() -> Element {
                         div { class: "am-who",
                             div { class: "am-name-row",
                                 h2 { class: "am-name", "{acc.name}" }
-                                if acc.is_premium == Some(true) {
-                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "PREMIUM" }
+                                if check == SessionCheck::Confirmed && acc.is_premium == Some(true) {
+                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "Premium" }
                                 }
                             }
                             if !acc.email.is_empty() {
@@ -115,8 +126,16 @@ pub fn AccountModal() -> Element {
                             }
                         }
                     }
-                    if acc.is_premium == Some(false) {
-                        p { class: "am-free-note", "Conta sem Premium: algumas faixas podem conter anúncios." }
+                    if check.lost() {
+                        div { class: "am-expired", role: "status",
+                            span { "O YouTube Music não reconhece mais sua conta. Suas curtidas e seu histórico continuam salvos." }
+                            button { r#type: "button", class: "btn btn--primary am-btn am-relogin", onclick: move |_| relogin.set(true),
+                                Icon { svg: icons::LOG_IN, size: 14 }
+                                span { "Entrar de novo" }
+                            }
+                        }
+                    } else if check == SessionCheck::Confirmed && acc.is_premium == Some(false) {
+                        p { class: "am-free-note", "Conta sem Premium: algumas faixas podem ter anúncios." }
                     }
                     div { class: "am-stats",
                         div { class: "am-stat",
@@ -146,13 +165,13 @@ pub fn AccountModal() -> Element {
                         Icon { svg: icons::SHIELD_CHECK, size: 18 }
                         div {
                             strong { "Protegido por Windows DPAPI" }
-                            span { "Sessão em cofre selado (" code { "vault.rs.enc" } ") ligado a esta conta do Windows. A interface nunca acessa os cookies." }
+                            span { "Sessão em cofre selado (" code { "vault.rs.enc" } ") ligado a esta conta do Windows." }
                         }
                     }
                     if confirm_panic() {
                         div { class: "am-confirm animate-slide-down",
                             strong { Icon { svg: icons::ALERT_TRIANGLE, size: 16 } "Confirmar purga de emergência?" }
-                            p { "Sobrescreve o cofre e os dados locais antes de apagar, encerra a sessão no Google e desconecta você na hora." }
+                            p { "Sobrescreve o cofre e os dados locais antes de apagar e desconecta você deste app. A sessão no Google só termina pela página de dispositivos da sua conta." }
                             div { class: "am-confirm-actions",
                                 button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| confirm_panic.set(false), "Cancelar" }
                                 button { r#type: "button", class: "btn am-btn am-btn-danger-solid", disabled: purging(), onclick: panic,
@@ -163,7 +182,7 @@ pub fn AccountModal() -> Element {
                     }
                 }
                 div { class: "am-foot",
-                    span { class: "am-foot-note", "YiMusic Desktop • Junior" }
+                    span { class: "am-foot-note", "YiMusic Desktop • Jubo" }
                     div { class: "am-foot-actions",
                         if !confirm_panic() {
                             button {
@@ -175,9 +194,25 @@ pub fn AccountModal() -> Element {
                                 span { "Purga de pânico" }
                             }
                         }
-                        button { r#type: "button", class: "am-link", onclick: logout,
-                            Icon { svg: icons::LOG_OUT, size: 14 }
-                            span { "Desconectar" }
+                        button {
+                            r#type: "button",
+                            class: "am-link",
+                            id: "btn-account-forget",
+                            title: "Apaga a sessão deste computador e a encerra no Google",
+                            onclick: move |_| leave(true),
+                            Icon { svg: icons::X, size: 14 }
+                            span { "Sair e esquecer" }
+                        }
+                        if check != SessionCheck::Expired {
+                            button {
+                                r#type: "button",
+                                class: "am-link",
+                                id: "btn-account-disconnect",
+                                title: "Guarda a sessão neste computador para você voltar com um clique",
+                                onclick: move |_| leave(false),
+                                Icon { svg: icons::LOG_OUT, size: 14 }
+                                span { "Desconectar" }
+                            }
                         }
                     }
                 }

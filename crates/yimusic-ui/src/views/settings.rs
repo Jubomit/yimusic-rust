@@ -8,11 +8,11 @@ use crate::components::shared::ThemeToggle;
 use crate::eq::SleepTimer;
 use crate::icons::{self, Icon};
 use crate::session::Session;
-use crate::state::Player;
+use crate::state::{Nav, Player, Tab};
 use crate::toast::{Kind, Toasts};
 
 #[component]
-fn Row(title: &'static str, desc: &'static str, children: Element) -> Element {
+fn Row(title: &'static str, #[props(into)] desc: String, children: Element) -> Element {
     rsx! {
         div { class: "st-row",
             div { class: "st-row-text",
@@ -54,13 +54,108 @@ fn post_login_sync_toast(action: &str, result: &Result<(), String>) -> (String, 
     }
 }
 
+#[derive(Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioDevice {
+    id: String,
+    name: String,
+    is_default: bool,
+}
+
+const BLENDS: [(&str, &str); 3] = [
+    ("linear", "Linear"),
+    ("smooth", "Suave"),
+    ("bass", "Troca de graves"),
+];
+
+#[component]
+fn DeviceSetting() -> Element {
+    let mut player = use_context::<Player>();
+    let mut devices = use_signal(Vec::<AudioDevice>::new);
+    use_hook(move || {
+        spawn(async move {
+            if let Ok(list) = bridge::invoke0::<Vec<AudioDevice>>("player_devices").await {
+                devices.set(list);
+            }
+        });
+    });
+    let chosen = player.device.read().clone();
+    let missing = !chosen.is_empty() && !devices.read().iter().any(|d| d.id == chosen);
+    let main = devices
+        .read()
+        .iter()
+        .find(|d| d.is_default)
+        .map_or(String::new(), |d| format!(" ({})", d.name));
+    rsx! {
+        select {
+            class: "st-select st-select--wide",
+            id: "audio-device",
+            "aria-label": "Saída de áudio",
+            onchange: move |e| player.set_device(&e.value()),
+            option { value: "", selected: chosen.is_empty(), "Padrão do Windows{main}" }
+            for d in devices.read().iter() {
+                option { key: "{d.id}", value: "{d.id}", selected: d.id == chosen, "{d.name}" }
+            }
+            if missing {
+                option { value: "{chosen}", selected: true, "Desconectada" }
+            }
+        }
+    }
+}
+
+#[component]
+fn CrossfadeSetting() -> Element {
+    let mut player = use_context::<Player>();
+    let secs = *player.crossfade.read();
+    let blend = player.blend.read().clone();
+    let shown = if secs == 0.0 {
+        "Desligado".to_owned()
+    } else {
+        format!("{secs} s")
+    };
+    rsx! {
+        div { class: "st-inline",
+            input {
+                r#type: "range",
+                id: "crossfade",
+                class: "st-range",
+                min: "0",
+                max: "12",
+                step: "1",
+                value: "{secs}",
+                "aria-label": "Duração do crossfade",
+                "aria-valuetext": "{shown}",
+                oninput: move |e| {
+                    if let Ok(v) = e.value().parse::<f64>() {
+                        player.crossfade.set(v);
+                    }
+                },
+                onchange: move |e| {
+                    if let Ok(v) = e.value().parse::<f64>() {
+                        player.set_crossfade(v);
+                    }
+                },
+            }
+            span { class: "st-range-value", "{shown}" }
+            select {
+                class: "st-select",
+                id: "crossfade-style",
+                "aria-label": "Estilo do crossfade",
+                disabled: secs == 0.0,
+                onchange: move |e| player.set_blend(&e.value()),
+                for (key, label) in BLENDS {
+                    option { key: "{key}", value: key, selected: blend == key, "{label}" }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn SleepTimerSetting() -> Element {
     let player = use_context::<Player>();
     let mut tick = use_signal(|| 0u32);
     let timer = *player.sleep_timer.read();
-    // `tick` entra nas dependências: sem isso o efeito só rodava quando o
-    // timer mudava e o tempo restante parava de atualizar após 15 s.
     let t = tick();
     use_effect(use_reactive!(|(timer, t)| {
         let _ = t;
@@ -103,9 +198,6 @@ fn SleepTimerSetting() -> Element {
     }
 }
 
-/// Oculto da tela de Configurações: a URL do sync-server e o login da conta
-/// YiMusic não ficam mais expostos ao usuário. Troque para `true` para voltar
-/// a exibir o card. O backend de sync continua ativo para contas já conectadas.
 const CLOUD_SYNC_UI: bool = false;
 
 #[component]
@@ -192,7 +284,6 @@ fn CloudSyncCard() -> Element {
                             "Entre com a mesma conta do site para sincronizar entre web, Electron e Rust."
                         }
                     }
-                    // Erro da última tentativa e mudanças ainda não enviadas.
                     if sync_st.connected {
                         if let Some(err) = sync_st.last_error.as_ref() {
                             span { class: "st-sync-error", role: "status", "Última tentativa falhou: {err}" }
@@ -375,9 +466,23 @@ fn CloudSyncCard() -> Element {
 #[component]
 pub fn SettingsView() -> Element {
     let mut player = use_context::<Player>();
+    let connected = *player.connected.read();
+    let account_desc = use_context::<Session>()
+        .account
+        .read()
+        .as_ref()
+        .map_or_else(
+            || "Opcional. Libera busca, biblioteca, playlists e downloads da sua conta.".to_owned(),
+            |a| format!("Conectado como {}.", a.name),
+        );
     let auto_radio = *player.auto_radio.read();
     let normalize = *player.normalize.read();
     let compressor = *player.compressor.read();
+    let spin = *player.cover_spin.read();
+    let mut nav = use_context::<Nav>();
+    let gapless = *player.gapless.read();
+    let skip_silence = *player.skip_silence.read();
+    let keep_pitch = *player.keep_pitch.read();
     let history_paused = !*player.history_enabled.read();
     let dl = use_context::<crate::downloads::Downloads>();
     let desktop = use_context::<crate::desktop::Desktop>();
@@ -394,27 +499,68 @@ pub fn SettingsView() -> Element {
     });
     let quota = *dl.quota_gb.read();
     rsx! {
-        div { class: "settings-view animate-fade-in",
+        div { class: "settings-view",
             div { class: "section-header",
                 div {
-                    span { class: "section-subtitle", "PREFERÊNCIAS DO APP" }
-                    h1 { class: "section-title", "Configurações" }
+                    h1 { class: "section-title", "Ajustes" }
+                }
+            }
+            section { class: "st-card glass-panel",
+                h2 { class: "st-card-title", Icon { svg: icons::USER_ROUND, size: 16 } "Conta" }
+                Row {
+                    title: "YouTube Music",
+                    desc: account_desc,
+                    button { r#type: "button", class: "btn btn--secondary am-btn", id: "btn-account", onclick: move |_| player.show_account_modal.set(true),
+                        if connected { "Gerenciar" } else { "Entrar" }
+                    }
                 }
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::PALETTE, size: 16 } "Aparência" }
                 Row { title: "Tema", desc: "Claro, escuro ou seguir o sistema.", ThemeToggle {} }
+                Row {
+                    title: "Girar o disco",
+                    desc: "Em Tocando agora e no Início, o selo do disco gira enquanto a música toca.",
+                    Switch { checked: spin, label: "Girar o disco", on_change: move |_| player.toggle_cover_spin() }
+                }
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::RADIO, size: 16 } "Reprodução" }
+                if connected {
                 Row {
                     title: "Continuar com músicas parecidas",
                     desc: "Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar.",
                     Switch { checked: auto_radio, label: "Continuar com músicas parecidas", on_change: move |v| player.set_auto_radio(v) }
                 }
+                }
+                Row {
+                    title: "Saída de áudio",
+                    desc: "Onde suas músicas tocam. Se o aparelho desconectar, volta para o padrão do Windows.",
+                    DeviceSetting {}
+                }
+                Row {
+                    title: "Sem pausa entre as faixas",
+                    desc: "Emenda uma música na outra sem silêncio, como em discos ao vivo.",
+                    Switch { checked: gapless, label: "Sem pausa entre as faixas", on_change: move |v| player.set_gapless(v) }
+                }
+                Row {
+                    title: "Crossfade",
+                    desc: "Mistura o fim de uma música com o começo da próxima.",
+                    CrossfadeSetting {}
+                }
+                Row {
+                    title: "Pular silêncio no fim",
+                    desc: "Passa para a próxima assim que a música termina de verdade.",
+                    Switch { checked: skip_silence, label: "Pular silêncio no fim", on_change: move |v| player.set_skip_silence(v) }
+                }
+                Row {
+                    title: "Manter o tom ao mudar a velocidade",
+                    desc: "Desligado, a voz fica mais aguda ou mais grave junto com a velocidade.",
+                    Switch { checked: keep_pitch, label: "Manter o tom ao mudar a velocidade", on_change: move |v| player.set_keep_pitch(v) }
+                }
                 Row {
                     title: "Normalizar volume",
-                    desc: "Abaixa as faixas gravadas mais altas para todas soarem parecidas (alvo de -14 LKFS). Não aumenta as baixas.",
+                    desc: "Deixa todas as músicas com volume parecido.",
                     Switch { checked: normalize, label: "Normalizar volume", on_change: move |v| player.set_normalize(v) }
                 }
                 Row {
@@ -424,7 +570,7 @@ pub fn SettingsView() -> Element {
                 }
                 Row {
                     title: "Timer de desligar",
-                    desc: "Pausa a música depois de um tempo ou no fim da faixa atual. Desligado por padrão e some ao fechar o app.",
+                    desc: "Pausa a música depois de um tempo ou no fim da faixa atual. Some ao fechar o app.",
                     SleepTimerSetting {}
                 }
                 Row {
@@ -443,7 +589,7 @@ pub fn SettingsView() -> Element {
                 if login_supported {
                     Row {
                         title: "Iniciar com o Windows",
-                        desc: "Liga o YiMusic sozinho quando o Windows inicia (registro do Windows).",
+                        desc: "Liga o YiMusic sozinho quando o Windows inicia.",
                         Switch { checked: dp.start_with_windows, label: "Iniciar com o Windows", on_change: move |v| desktop.set_login_item(v, dp.start_minimized) }
                     }
                     Row {
@@ -463,10 +609,11 @@ pub fn SettingsView() -> Element {
                 }
                 Row {
                     title: "Notificar faixas novas",
-                    desc: "Aviso do Windows com o nome da faixa quando a janela não está em foco. Desligado por padrão.",
+                    desc: "Aviso do Windows com o nome da faixa quando a janela não está em foco.",
                     Switch { checked: dp.desktop_notifications, label: "Notificar faixas novas", on_change: move |v| desktop.update(|p| p.desktop_notifications = v) }
                 }
             }
+            if connected && yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::DOWNLOAD, size: 16 } "Downloads" }
                 Row {
@@ -487,10 +634,18 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
+            }
             // Título de seção como os outros cards (navegação por cabeçalhos).
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
-                SecurityPanel {}
+                if connected {
+                    SecurityPanel {}
+                }
+                Row {
+                    title: "Dados guardados",
+                    desc: "Veja e apague a sessão do Google, downloads, histórico, curtidas e playlists.",
+                    button { r#type: "button", class: "btn btn--secondary am-btn", id: "btn-stored", onclick: move |_| nav.tab.set(Tab::Stored), "Ver dados" }
+                }
             }
             if CLOUD_SYNC_UI {
                 CloudSyncCard {}
@@ -500,7 +655,7 @@ pub fn SettingsView() -> Element {
                 div { class: "st-row",
                     div { class: "st-row-text",
                         strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
-                        span { "Player desktop para YouTube Music • por Junior" }
+                        span { "Player de música para Windows • por Jubo" }
                     }
                 }
             }

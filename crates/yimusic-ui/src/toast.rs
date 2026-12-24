@@ -8,7 +8,6 @@ use wasm_bindgen::JsCast;
 use crate::dom::sleep_ms;
 use crate::icons::{self, Icon};
 
-/// O toast segue "em uso" se o outro canal (mouse ou teclado) ainda está nele.
 fn engaged(e: &web_sys::Event, selector: &str) -> bool {
     e.current_target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
@@ -16,14 +15,11 @@ fn engaged(e: &web_sys::Event, selector: &str) -> bool {
 }
 
 const DURATION: i32 = 3000;
-/// Aviso com ação precisa de tempo para reagir, mas fecha sozinho: empilhado
-/// sem prazo, ele entope a tela e esconde o próximo aviso.
 const UNDO_DURATION: i32 = 15000;
-/// "Continuar de onde parou" é sugestão, não decisão sobre dados: fica menos.
 pub const RESUME_DURATION: i32 = 8000;
 const MAX_TOASTS: usize = 2;
+const EXIT_MS: i32 = 200;
 
-/// Só o erro fica aberto até o usuário fechar; todo o resto tem prazo.
 fn autoclose_ms(kind: Kind, ttl: i32) -> Option<i32> {
     if kind == Kind::Error {
         None
@@ -49,20 +45,20 @@ struct Item {
     action: Option<(String, Action)>,
     ttl: Option<i32>,
     armed: u32,
+    leaving: bool,
 }
 
 /// Teto para o que fecha sozinho. Erro nunca é despejado: um aviso de falha
 /// (sessão expirada, erro de mídia) que some sem ser lido engana o usuário, e
 /// ele fica na tela até ser fechado.
-fn make_room(list: &mut Vec<Item>, cap: usize) {
-    let mut open = list.iter().filter(|t| t.kind != Kind::Error).count();
-    while open >= cap {
-        let Some(at) = list.iter().position(|t| t.kind != Kind::Error) else {
-            break;
-        };
-        list.remove(at);
-        open -= 1;
-    }
+fn make_room(list: &[Item], cap: usize) -> Vec<u32> {
+    let open: Vec<u32> = list
+        .iter()
+        .filter(|t| t.kind != Kind::Error && !t.leaving)
+        .map(|t| t.id)
+        .collect();
+    let extra = (open.len() + 1).saturating_sub(cap);
+    open.into_iter().take(extra).collect()
 }
 
 #[derive(Clone, Copy)]
@@ -93,8 +89,6 @@ impl Toasts {
         self.show_action_for(UNDO_DURATION, message, kind, label, action);
     }
 
-    /// Igual a `show_action`, com prazo próprio e devolvendo o id para quem
-    /// precisa substituir este aviso em vez de empilhar outro.
     pub fn show_action_for(
         &self,
         ttl_ms: i32,
@@ -114,31 +108,30 @@ impl Toasts {
         let mut this = *self;
         let id = *this.next_id.peek() + 1;
         this.next_id.set(id);
-        {
-            let mut list = this.list.write();
-            make_room(&mut list, MAX_TOASTS);
-            list.push(Item {
-                id,
-                message,
-                kind,
-                action,
-                ttl: autoclose_ms(kind, ttl),
-                armed: 0,
-            });
+        let evicted = make_room(&this.list.peek(), MAX_TOASTS);
+        for old in evicted {
+            this.dismiss(old);
         }
+        this.list.write().push(Item {
+            id,
+            message,
+            kind,
+            action,
+            ttl: autoclose_ms(kind, ttl),
+            armed: 0,
+            leaving: false,
+        });
         if let Some(ms) = self.delay(id) {
             this.arm(id, ms);
         }
         id
     }
 
-    /// Tempo restante até fechar; `None` quando o toast deve ficar aberto.
     fn delay(&self, id: u32) -> Option<i32> {
         let list = self.list.peek();
         list.iter().find(|t| t.id == id)?.ttl
     }
 
-    /// Invalida o timer pendente: pausa enquanto o mouse ou o foco estão nele.
     fn pause(&self, id: u32) {
         self.bump(id);
     }
@@ -170,7 +163,14 @@ impl Toasts {
 
     pub fn dismiss(&self, id: u32) {
         let mut this = *self;
-        this.list.write().retain(|t| t.id != id);
+        match this.list.write().iter_mut().find(|t| t.id == id) {
+            Some(t) if !t.leaving => t.leaving = true,
+            _ => return,
+        }
+        spawn_forever(async move {
+            sleep_ms(EXIT_MS).await;
+            this.list.write().retain(|t| t.id != id);
+        });
     }
 }
 
@@ -178,14 +178,10 @@ impl Toasts {
 pub fn ToastHost() -> Element {
     let toasts = use_context::<Toasts>();
     let list = toasts.list.read().clone();
-    // A região `status` fica montada o tempo todo (ARIA22: o papel
-    // tem de existir antes da mensagem) e recebe só o texto do último toast
-    // que não é erro. Erro continua em `role="alert"` próprio, fora dela,
-    // para não ser anunciado duas vezes.
     let latest_status = list
         .iter()
         .rev()
-        .find(|t| t.kind != Kind::Error)
+        .find(|t| t.kind != Kind::Error && !t.leaving)
         // Mensagem repetida ("Removida da fila" duas vezes) não muda o texto
         // e não seria anunciada: o id alterna um espaço não separável no fim.
         .map(|t| {
@@ -200,56 +196,81 @@ pub fn ToastHost() -> Element {
         div { class: "sr-only", role: "status", "aria-live": "polite", "{latest_status}" }
         div { class: "app-toast-host",
             for t in list {
-                {
-                    let id = t.id;
-                    let (class, svg) = match t.kind {
-                        Kind::Success => ("app-toast app-toast-success", icons::CHECK_CIRCLE2),
-                        Kind::Error => ("app-toast app-toast-error", icons::ALERT_CIRCLE),
-                        Kind::Info => ("app-toast app-toast-info", icons::INFO),
-                    };
-                    rsx! {
-                        div {
-                            key: "{id}",
-                            class,
-                            role: if t.kind == Kind::Error { "alert" },
-                            onmouseenter: move |_| toasts.pause(id),
-                            onmouseleave: move |e| {
-                                use dioxus::web::WebEventExt;
-                                if engaged(&e.as_web_event(), ":focus-within") {
-                                    return;
-                                }
-                                if let Some(ms) = toasts.delay(id) {
-                                    toasts.arm(id, ms);
-                                }
-                            },
-                            onfocusin: move |_| toasts.pause(id),
-                            onfocusout: move |e| {
-                                use dioxus::web::WebEventExt;
-                                if engaged(&e.as_web_event(), ":hover") {
-                                    return;
-                                }
-                                if let Some(ms) = toasts.delay(id) {
-                                    toasts.arm(id, ms);
-                                }
-                            },
-                            Icon { svg, size: 16 }
-                            span { "{t.message}" }
-                            if let Some((label, action)) = t.action.clone() {
-                                button {
-                                    class: "app-toast-action",
-                                    onclick: move |_| {
-                                        (action.borrow_mut())();
-                                        toasts.dismiss(id);
-                                    },
-                                    "{label}"
-                                }
-                            }
-                            button { class: "app-toast-close", "aria-label": "Fechar", onclick: move |_| toasts.dismiss(id),
-                                Icon { svg: icons::X, size: 14 }
-                            }
-                        }
-                    }
+                ToastCard {
+                    key: "{t.id}",
+                    id: t.id,
+                    message: t.message.clone(),
+                    kind: t.kind,
+                    action: t.action.as_ref().map(|(label, _)| label.clone()),
+                    leaving: t.leaving,
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn ToastCard(
+    id: u32,
+    message: String,
+    kind: Kind,
+    action: Option<String>,
+    leaving: bool,
+) -> Element {
+    let toasts = use_context::<Toasts>();
+    let class = match kind {
+        Kind::Success => "app-toast app-toast-success",
+        Kind::Error => "app-toast app-toast-error",
+        Kind::Info => "app-toast app-toast-info",
+    };
+    rsx! {
+        div {
+            class: if leaving { "{class} leaving" } else { "{class}" },
+            inert: leaving.then_some("true"),
+            role: if kind == Kind::Error { "alert" },
+            onmouseenter: move |_| toasts.pause(id),
+            onmouseleave: move |e| {
+                use dioxus::web::WebEventExt;
+                if engaged(&e.as_web_event(), ":focus-within") {
+                    return;
+                }
+                if let Some(ms) = toasts.delay(id) {
+                    toasts.arm(id, ms);
+                }
+            },
+            onfocusin: move |_| toasts.pause(id),
+            onfocusout: move |e| {
+                use dioxus::web::WebEventExt;
+                if engaged(&e.as_web_event(), ":hover") {
+                    return;
+                }
+                if let Some(ms) = toasts.delay(id) {
+                    toasts.arm(id, ms);
+                }
+            },
+            span { "{message}" }
+            if let Some(label) = action {
+                button {
+                    class: "app-toast-action",
+                    onclick: move |_| {
+                        let run = toasts
+                            .list
+                            .peek()
+                            .iter()
+                            .find(|t| t.id == id)
+                            .and_then(|t| t.action.clone());
+                        if let Some((_, action)) = run {
+                            (action.borrow_mut())();
+                        }
+                        toasts.dismiss(id);
+                    },
+                    "{label}"
+                }
+            }
+            if kind == Kind::Error {
+            button { class: "app-toast-close", "aria-label": "Fechar", onclick: move |_| toasts.dismiss(id),
+                Icon { svg: icons::X, size: 14 }
+            }
             }
         }
     }
@@ -296,7 +317,13 @@ mod tests {
             action,
             ttl,
             armed: 0,
+            leaving: false,
         }
+    }
+
+    fn evict(list: &mut Vec<Item>) {
+        let out = make_room(list, MAX_TOASTS);
+        list.retain(|t| !out.contains(&t.id));
     }
 
     fn undo() -> Option<(String, Action)> {
@@ -309,7 +336,7 @@ mod tests {
         let mut list: Vec<Item> = (0..MAX_TOASTS)
             .map(|i| item(i as u32, Kind::Info, undo()))
             .collect();
-        make_room(&mut list, MAX_TOASTS);
+        evict(&mut list);
         assert_eq!(
             list.len(),
             MAX_TOASTS - 1,
@@ -328,7 +355,7 @@ mod tests {
             item(2, Kind::Info, None),
             item(3, Kind::Info, undo()),
         ];
-        make_room(&mut list, MAX_TOASTS);
+        evict(&mut list);
         assert_eq!(list.len(), MAX_TOASTS + 1, "erro fica, mesmo acima do teto");
         assert_eq!(list.iter().filter(|t| t.kind == Kind::Error).count(), 2);
         assert!(list.iter().all(|t| t.id != 2), "sai o aviso mais antigo");
