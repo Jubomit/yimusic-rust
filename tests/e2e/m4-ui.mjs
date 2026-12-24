@@ -105,7 +105,7 @@ try {
   await esc();
   check("Esc fecha a fila", !!(await waitFor(`!document.querySelector(".queue-drawer")`)));
 
-  await click('button[title="Letras Sincronizadas (Karaokê)"]');
+  await click('button[title="Letras"]');
   const synced = await waitFor(`document.querySelectorAll(".lyrics-line").length > 5 && !!document.querySelector(".lyrics-offset") ? document.querySelectorAll(".lyrics-line").length : null`, 20000);
   check("letra sincronizada carregada", !!synced, `${synced} linhas`);
   const target = await js(`document.querySelectorAll(".lyrics-line")[5].textContent`);

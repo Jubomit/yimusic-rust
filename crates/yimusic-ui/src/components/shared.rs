@@ -543,13 +543,23 @@ pub fn TrackToolbar(
     total: usize,
     #[props(default = "Buscar nesta lista")] placeholder: &'static str,
     #[props(default = "Ordem da lista")] natural: &'static str,
+    #[props(default = true)] search: bool,
 ) -> Element {
     let mut local = use_signal(|| query.clone());
     let mut generation = use_signal(|| 0u32);
+    let mut applied = use_signal(|| query.clone());
+    use_effect(use_reactive!(|query| {
+        if *applied.peek() != query {
+            applied.set(query.clone());
+            local.set(query);
+            generation += 1;
+        }
+    }));
     let mut apply = move |value: String, immediate: bool| {
         local.set(value.clone());
         generation += 1;
         if immediate {
+            applied.set(value.clone());
             on_query.call(value);
             return;
         }
@@ -557,12 +567,14 @@ pub fn TrackToolbar(
         spawn(async move {
             sleep_ms(200).await;
             if *generation.peek() == mine {
+                applied.set(value.clone());
                 on_query.call(value);
             }
         });
     };
     rsx! {
         div { class: "tracks-toolbar",
+            if search {
             div { class: "tracks-search",
                 Icon { svg: icons::SEARCH, size: 18 }
                 input {
@@ -584,6 +596,7 @@ pub fn TrackToolbar(
                         Icon { svg: icons::X, size: 14 }
                     }
                 }
+            }
             }
             SortMenu { sort, natural, on_sort }
             if !query.trim().is_empty() {

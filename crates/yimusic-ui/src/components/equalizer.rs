@@ -72,7 +72,6 @@ pub fn EqualizerModal() -> Element {
                         Icon { svg: icons::SLIDERS, size: 20 }
                         div {
                             h3 { "Equalizador" }
-                            p { "10 bandas. Vale para as suas músicas." }
                         }
                     }
                     button { class: "icon-btn icon-btn--close", title: "Fechar Equalizador", "aria-label": "Fechar Equalizador", onclick: move |_| close(),
@@ -273,21 +272,6 @@ pub fn EqualizerModal() -> Element {
                             }
                         }
                     }
-                }
-                div { class: "eq-footer",
-                    button {
-                        r#type: "button",
-                        class: "eq-reset-btn",
-                        onclick: move |_| {
-                            player.update_eq(|s| {
-                                s.apply("flat");
-                            });
-                            player.commit_eq();
-                        },
-                        Icon { svg: icons::ROTATE_CCW, size: 14 }
-                        span { "Restaurar para Plano" }
-                    }
-                    button { r#type: "button", class: "btn eq-done-btn", onclick: move |_| close(), "Concluído" }
                 }
             }
         }

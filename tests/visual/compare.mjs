@@ -66,8 +66,8 @@ const SCENES = {
       ]
     },
     { name: "fila", steps: [click('button[title="Fila de Reprodução"]'), waitFor(".queue-item")], after: [closeModal] },
-    { name: "equalizador", steps: [click('button[title="Equalizador DSP"]'), waitFor(".eq-modal-card")], after: [closeModal] },
-    { name: "letras", steps: [click('button[title="Letras Sincronizadas (Karaokê)"]'), waitFor(".lyrics-line")], after: [closeModal] },
+    { name: "equalizador", steps: [click('button[title="Equalizador"]'), waitFor(".eq-modal-card")], after: [closeModal] },
+    { name: "letras", steps: [click('button[title="Letras"]'), waitFor(".lyrics-line")], after: [closeModal] },
     { name: "tocando-agora", steps: [click(".thumb-expand-btn"), waitFor(".np-line")], after: [closeModal] },
     { name: "visualizador", steps: [click('button[title="Espectro Visualizador de Áudio"]'), waitFor(".visualizer-canvas")], after: [closeModal] },
     { name: "configuracoes", steps: [nav("Configurações"), toTop] }

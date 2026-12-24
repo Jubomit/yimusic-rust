@@ -105,7 +105,7 @@ try {
   check("app aberto com a conta", !!(await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000)));
   await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   check("cartão Windows nas Configurações", !!(await app.waitFor(`[...document.querySelectorAll(".st-card-title")].some(h => h.textContent.includes("Windows"))`)));
-  check("Sobre mostra a versão", !!(await app.waitFor(`[...document.querySelectorAll(".st-row-text strong")].some(s => /^YiMusic Pro v2\\.1\\.0$/.test(s.textContent))`)));
+  check("Sobre mostra a versão", !!(await app.waitFor(`[...document.querySelectorAll(".st-row-text strong")].some(s => /^YiMusic v2\\.1\\.0$/.test(s.textContent))`)));
   check("padrões: progresso ligado e notificação desligada", (await app.swState("Progresso na barra de tarefas")) === true && (await app.swState("Notificar faixas novas")) === false);
 
   await app.sw("Iniciar com o Windows");

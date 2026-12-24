@@ -267,7 +267,7 @@ pub fn GoogleLoginScreen() -> Element {
                     }
                 }
             }
-            footer { class: "lg-footer", "YiMusic • por Junior" }
+            footer { class: "lg-footer", "YiMusic • por Jubo" }
         }
     }
 }

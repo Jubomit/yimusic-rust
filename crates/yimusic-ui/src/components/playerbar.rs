@@ -132,10 +132,10 @@ pub fn PlayerBar() -> Element {
                         "{rate}×"
                     }
                 }
-                button { class: tool_class(show_lyr), title: "Letras Sincronizadas (Karaokê)", "aria-label": "Letras sincronizadas", disabled: video, "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
+                button { class: tool_class(show_lyr), title: "Letras", "aria-label": "Letras sincronizadas", disabled: video, "aria-pressed": "{show_lyr}", onclick: move |_| player.show_lyrics.set(!show_lyr),
                     Icon { svg: icons::MIC2, size: 20 }
                 }
-                button { class: tool_class(show_eq), title: "Equalizador DSP", "aria-label": "Equalizador", disabled: video, "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
+                button { class: tool_class(show_eq), title: "Equalizador", "aria-label": "Equalizador", disabled: video, "aria-pressed": "{show_eq}", onclick: move |_| player.show_equalizer.set(!show_eq),
                     Icon { svg: icons::SLIDERS_HORIZONTAL, size: 20 }
                 }
                 button { class: tool_class(show_q), title: "Fila de Reprodução", "aria-label": "Fila de reprodução", "aria-pressed": "{show_q}", onclick: move |_| player.show_queue.set(!show_q),

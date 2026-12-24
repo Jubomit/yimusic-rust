@@ -75,7 +75,7 @@ try {
   check("equalizador de 10 bandas", await app.until(`document.querySelectorAll(".eq-band-col").length === 10`));
   await app.js(`[...document.querySelectorAll(".preset-btn")].find((b) => b.textContent.includes("Rock")).click()`);
   await shot("04-equalizador");
-  await app.click(".eq-done-btn");
+  await app.click(".eq-modal-card .icon-btn--close");
   await app.until(`!document.querySelector(".eq-modal-card")`);
   await app.more("#menu-visualizer");
   check(

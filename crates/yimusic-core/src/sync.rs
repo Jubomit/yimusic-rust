@@ -2835,7 +2835,7 @@ mod tests {
                 id: 1,
                 google_sub: "sub-1".into(),
                 email: "a@b.com".into(),
-                name: "Junior".into(),
+                name: "Jubo".into(),
                 avatar: String::new(),
             }),
             last_sync_at: Some(1234.0),

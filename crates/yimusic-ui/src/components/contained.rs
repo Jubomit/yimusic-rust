@@ -238,7 +238,7 @@ pub fn StoredView() -> Element {
                 div {
                     h1 { class: "section-title", "Dados guardados" }
                     p { class: "youtube-lead",
-                        "O app não entra mais na sua conta Google nem baixa músicas do YouTube. O que versões anteriores guardaram fica aqui até você apagar."
+                        "O que versões anteriores guardaram fica aqui até você apagar."
                     }
                 }
             }

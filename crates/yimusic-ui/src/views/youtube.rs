@@ -36,7 +36,7 @@ pub fn YouTubeView() -> Element {
             div { class: "section-header",
                 div {
                     h1 { class: "section-title", "YouTube" }
-                    p { class: "youtube-lead", "Cole um link para tocar no player oficial, dentro do app. Anúncios aparecem normalmente para quem não tem Premium." }
+                    p { class: "youtube-lead", "Cole um link para tocar no player oficial, dentro do app." }
                 }
             }
             form { class: "youtube-form", onsubmit: submit, "data-no-media-keys": "true",

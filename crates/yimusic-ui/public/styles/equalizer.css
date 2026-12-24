@@ -436,32 +436,3 @@
   color: var(--accent-bright);
   background: rgba(0, 0, 0, 0.18);
 }
-
-.eq-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--space-1);
-}
-
-.eq-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.eq-reset-btn:hover {
-  color: var(--c-white);
-}
-
-.eq-done-btn {
-  background: var(--c-white);
-  color: var(--c-black);
-  padding: var(--space-2) var(--space-5);
-}

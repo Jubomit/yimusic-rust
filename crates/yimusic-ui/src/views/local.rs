@@ -162,14 +162,13 @@ pub fn LocalView() -> Element {
             AsyncState { loading: *local.loading.read() && total == 0, error: None, list: true, label: "Carregando suas músicas…" }
             if total > 0 {
                 TrackToolbar {
-                    key: "{query}",
                     query: query.clone(),
                     on_query: move |v| nav.search.set(v),
                     sort: sort(),
                     on_sort: move |v| sort.set(v),
                     shown: visible.len(),
                     total,
-                    placeholder: "Buscar na biblioteca",
+                    search: false,
                 }
                 if visible.is_empty() {
                     EmptyState {

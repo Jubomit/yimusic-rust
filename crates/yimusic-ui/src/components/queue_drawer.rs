@@ -399,9 +399,9 @@ pub fn QueueDrawer() -> Element {
                                 icon: icons::DISC3,
                                 title: "Nada a seguir",
                                 text: if previous.is_empty() {
-                                    "Toque uma playlist ou use o rádio automático para continuar."
+                                    "Toque uma playlist para continuar."
                                 } else {
-                                    "Fim das próximas faixas. Ative o repetir ou o rádio automático."
+                                    "Fim da fila. Ative o repetir para continuar."
                                 },
                             }
                         } else {

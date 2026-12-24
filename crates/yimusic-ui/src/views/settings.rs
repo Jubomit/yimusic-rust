@@ -547,7 +547,7 @@ pub fn SettingsView() -> Element {
                 }
                 Row {
                     title: "Normalizar volume",
-                    desc: "Deixa todas as músicas com volume parecido (alvo de -14 LUFS). Usa o ReplayGain do arquivo quando existe.",
+                    desc: "Deixa todas as músicas com volume parecido.",
                     Switch { checked: normalize, label: "Normalizar volume", on_change: move |v| player.set_normalize(v) }
                 }
                 Row {
@@ -557,7 +557,7 @@ pub fn SettingsView() -> Element {
                 }
                 Row {
                     title: "Timer de desligar",
-                    desc: "Pausa a música depois de um tempo ou no fim da faixa atual. Desligado por padrão e some ao fechar o app.",
+                    desc: "Pausa a música depois de um tempo ou no fim da faixa atual. Some ao fechar o app.",
                     SleepTimerSetting {}
                 }
                 Row {
@@ -576,7 +576,7 @@ pub fn SettingsView() -> Element {
                 if login_supported {
                     Row {
                         title: "Iniciar com o Windows",
-                        desc: "Liga o YiMusic sozinho quando o Windows inicia (registro do Windows).",
+                        desc: "Liga o YiMusic sozinho quando o Windows inicia.",
                         Switch { checked: dp.start_with_windows, label: "Iniciar com o Windows", on_change: move |v| desktop.set_login_item(v, dp.start_minimized) }
                     }
                     Row {
@@ -596,7 +596,7 @@ pub fn SettingsView() -> Element {
                 }
                 Row {
                     title: "Notificar faixas novas",
-                    desc: "Aviso do Windows com o nome da faixa quando a janela não está em foco. Desligado por padrão.",
+                    desc: "Aviso do Windows com o nome da faixa quando a janela não está em foco.",
                     Switch { checked: dp.desktop_notifications, label: "Notificar faixas novas", on_change: move |v| desktop.update(|p| p.desktop_notifications = v) }
                 }
             }
@@ -644,8 +644,8 @@ pub fn SettingsView() -> Element {
                 h2 { class: "st-card-title", Icon { svg: icons::INFO, size: 16 } "Sobre" }
                 div { class: "st-row",
                     div { class: "st-row-text",
-                        strong { if version().is_empty() { "YiMusic Pro" } else { "YiMusic Pro v{version}" } }
-                        span { "Player de música para Windows • por Junior" }
+                        strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
+                        span { "Player de música para Windows • por Jubo" }
                     }
                 }
             }
