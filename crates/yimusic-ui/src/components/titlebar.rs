@@ -39,9 +39,7 @@ pub fn TitleBar(
                             nav.tab.set(Tab::Home);
                         }
                     },
-                    div { class: "logo-badge",
-                        Icon { svg: icons::PLAY, size: 24, fill: "currentColor", stroke_width: 0.0 }
-                    }
+                    img { class: "logo-badge", src: "/favicon.svg", alt: "", width: "28", height: "28", draggable: "false" }
                     span { class: "logo-text", "YiMusic" }
                 }
             }

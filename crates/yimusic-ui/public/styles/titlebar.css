@@ -44,8 +44,8 @@
 }
 
 .logo-badge {
-  display: flex;
-  color: var(--accent-red);
+  display: block;
+  flex-shrink: 0;
 }
 
 .logo-text {
