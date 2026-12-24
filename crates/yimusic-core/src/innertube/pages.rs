@@ -209,13 +209,17 @@ pub async fn library(client: &Client) -> Result<LibraryData, InnertubeError> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let grid = sections
-        .iter()
-        .find_map(|s| {
-            s.get("gridRenderer")
-                .or_else(|| s.get("musicShelfRenderer"))
-        })
-        .ok_or(InnertubeError::GuestLibrary)?;
+    let grid = sections.iter().find_map(|s| {
+        s.get("gridRenderer")
+            .or_else(|| s.get("musicShelfRenderer"))
+    });
+    let Some(grid) = grid else {
+        return if client.ytcfg().await?.logged_in {
+            Ok(LibraryData::default())
+        } else {
+            Err(InnertubeError::GuestLibrary)
+        };
+    };
     let mut cards = library_cards(
         grid.get("items")
             .or_else(|| grid.get("contents"))
@@ -282,6 +286,9 @@ fn playlist_shelf(res: &Value) -> Option<&Value> {
 /// faixas, é erro de parsing (antes virava playlist vazia e o sync gravava).
 fn checked_playlist_shelf(res: &Value) -> Result<Option<&Value>, InnertubeError> {
     match playlist_shelf(res) {
+        Some(shelf) if shelf.get("contents").is_none() && shelf.get("emptyState").is_some() => {
+            Ok(None)
+        }
         Some(shelf) => {
             // `contents` tem de ser lista; cada item, faixa ou marcador de
             // continuação. Renderer desconhecido no meio também é erro.
@@ -618,6 +625,10 @@ mod tests {
             { "musicPlaylistShelfRenderer": { "contents": [] } }
         ] } }));
         assert!(matches!(checked_playlist_shelf(&shelf_empty), Ok(Some(_))));
+        let empty_state = base(json!({ "sectionListRenderer": { "contents": [
+            { "musicPlaylistShelfRenderer": { "emptyState": { "messageRenderer": {} } } }
+        ] } }));
+        assert!(matches!(checked_playlist_shelf(&empty_state), Ok(None)));
         // Itens que não são faixas: formato mudou, é erro.
         let unknown = base(json!({ "sectionListRenderer": { "contents": [
             { "musicPlaylistShelfRenderer": { "contents": [ { "novoRenderer": {} } ] } }
