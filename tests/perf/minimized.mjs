@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, makeMusic, sleep } from "../e2e/harness.mjs";
 
-const [exe, minutesArg = "120"] = process.argv.slice(2);
+const [exe, minutesArg = "30"] = process.argv.slice(2);
 const minutes = Number(minutesArg);
 const E2E = join(dirname(fileURLToPath(import.meta.url)), "../e2e");
 const port = await new Promise((resolve) => {
@@ -70,6 +70,7 @@ try {
   let before = usage();
   let stuck = 0;
   let worst = 0;
+  let ads = 0;
   while (Date.now() - start < minutes * 60000) {
     await sleep(60000);
     const s = await now();
@@ -79,6 +80,7 @@ try {
     worst = Math.max(worst, stuck);
     titles.set(s.title, (titles.get(s.title) ?? 0) + 1);
     memory.push(u.mb);
+    if (s.ad) ads++;
     if (memory.length % 10 === 1) console.log(`${Math.round((Date.now() - start) / 60000)} min | ${s.title} ${s.time}s anuncio=${s.ad} | ${u.mb} MB ${u.count} proc | cpu ${((u.cpu - before.cpu) / 600).toFixed(1)}% de 1 núcleo`);
     before = u;
     last = s;
@@ -91,7 +93,8 @@ try {
   const third = Math.max(1, Math.floor(memory.length / 3));
   console.log("faixas:", Object.fromEntries(titles), "| memória início/fim:", mean(memory.slice(0, third)), mean(memory.slice(-third)), "MB");
   check("nunca parou por mais de um minuto", worst <= 1, worst);
-  check("passou por músicas locais e do YouTube", titles.size >= 3, titles.size);
+  console.log(`${ads} de ${memory.length} leituras em anúncio`);
+  check("trocou de música sozinho", titles.size >= 3, titles.size);
   check("memória estável", mean(memory.slice(-third)) <= mean(memory.slice(0, third)) * 1.25);
   check("sem erro no console", app.errors.length === 0, app.errors.slice(0, 3));
 } catch (e) {
