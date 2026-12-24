@@ -803,8 +803,3 @@
     grid-template-columns: 1fr;
   }
 }
-
-.app-container.login-mode {
-  --theme-ambient: #ff0033;
-  --theme-secondary: #7928ca;
-}

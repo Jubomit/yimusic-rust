@@ -1,137 +1,91 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { launch, sleep } from "./harness.mjs";
 
 const [exe, shot] = process.argv.slice(2);
-const dataDir = mkdtempSync(join(tmpdir(), "yimusic-contained-"));
 const VIDEO = "aaaaaaaaaaa";
-const library = join(dataDir, "local", "downloads");
-mkdirSync(join(library, "audio"), { recursive: true });
-const audio = join(library, "audio", `${VIDEO}.webm`);
-writeFileSync(audio, Buffer.alloc(2048, 1));
-writeFileSync(
-  join(library, "index.json"),
-  JSON.stringify({ version: 1, tracks: [{ id: VIDEO, title: "Teste", artist: "Teste", ext: "webm", mimeType: "audio/webm", bytes: 2048 }] }),
-);
-writeFileSync(join(library, "queue.json"), JSON.stringify([{ id: "bbbbbbbbbbb", title: "Fila", artist: "Teste" }]));
-const vault = join(dataDir, "vault.rs.enc");
-writeFileSync(vault, "sessao-falsa");
-writeFileSync(join(dataDir, "state.json"), JSON.stringify({ history: [{ id: VIDEO, title: "Teste", artist: "Teste" }], liked: [{ id: VIDEO, title: "Teste", artist: "Teste" }] }));
-
-const port = await new Promise((resolve, reject) => {
-  const server = createServer();
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => {
-    const { port } = server.address();
-    server.close(() => resolve(port));
-  });
+const LOCAL = "local-0123456789abcdef";
+const song = (id) => ({ id, title: "Teste", artist: "Teste", played_at: 1 });
+let audio, vault;
+const app = await launch(exe, {
+  seed: (data) => {
+    const library = join(data, "local", "downloads");
+    mkdirSync(join(library, "audio"), { recursive: true });
+    audio = join(library, "audio", `${VIDEO}.webm`);
+    writeFileSync(audio, Buffer.alloc(2048, 1));
+    writeFileSync(join(library, "index.json"), JSON.stringify({ version: 1, tracks: [{ ...song(VIDEO), ext: "webm", mimeType: "audio/webm", bytes: 2048 }] }));
+    vault = join(data, "vault.rs.enc");
+    writeFileSync(vault, "sessao-falsa");
+    writeFileSync(
+      join(data, "state.json"),
+      JSON.stringify({ history: [song(VIDEO), song(LOCAL)], liked: [VIDEO, LOCAL] }),
+    );
+  },
 });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failed = 0;
-const check = (name, ok, extra = "") => {
-  if (!ok) failed++;
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && extra ? ` — ${extra}` : ""}`);
-};
+const { check } = app;
+const titles = () => app.js(`[...document.querySelectorAll(".nav-item")].map((b) => b.title)`);
+const state = async () => (await app.invoke("store_get_all")).v;
+const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`;
 
-const child = spawn(exe, [], {
-  env: { ...process.env, YIMUSIC_DATA_DIR: dataDir, YIMUSIC_TEST_NO_REVOKE: "1", YIMUSIC_MAIN_DEBUG_PORT: String(port), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-  stdio: "ignore",
-});
 try {
-  const pages = async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((t) => t.type === "page");
-  let target;
-  for (let i = 0; i < 60 && !target; i++) {
-    await sleep(500);
-    target = await pages().then((l) => l[0], () => undefined);
+  check("abre sem exigir login", await app.until(has(".home-view")));
+  check("sem conta não mostra telas da conta", !(await titles()).includes("Explorar"));
+  await app.click(".header-login-btn");
+  check("botão abre a janela de login", await app.until(has("#login-dialog #btn-google-login-native")));
+  if (shot) await app.shot(shot);
+  await app.click(".lg-advanced-toggle");
+  check("opções avançadas abrem", await app.until(has("#lg-cookie-input")));
+  await app.click(".lg-close");
+  check("janela de login fecha", await app.until(`!${has("#login-dialog")}`));
+
+  const bad = await app.invoke("auth_import_cookie", { cookie: "nada" });
+  check("cookie inválido é recusado", !!bad?.code, bad);
+  for (const cmd of ["sync_login_google", "sync_now"]) {
+    const r = await app.invoke(cmd);
+    check(`${cmd} continua desligado`, r?.code === "contained", r);
   }
-  if (!target) throw new Error("CDP não respondeu");
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((r) => (ws.onopen = r));
-  let id = 0;
-  const pending = new Map();
-  ws.onmessage = (m) => {
-    const msg = JSON.parse(m.data);
-    pending.get(msg.id)?.(msg.result);
-    pending.delete(msg.id);
-  };
-  const send = (method, params = {}) => new Promise((r) => (pending.set(++id, r), ws.send(JSON.stringify({ id, method, params }))));
-  const js = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
-  const until = async (expression) => {
-    for (let i = 0; i < 40; i++) {
-      if (await js(expression)) return true;
-      await sleep(250);
-    }
-    return false;
-  };
-  const invoke = (cmd, args = {}) =>
-    js(`window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ code: e?.code ?? String(e) }))`);
+  check("nenhuma janela oculta ao abrir", (await app.pages()).filter((p) => p.type === "page").length === 1);
 
-  check("abre no modo local", await until(`!!document.querySelector(".home-view")`));
-  await js(`document.querySelector('.nav-item[title="Ajustes"]').click()`);
-  await until(`!!document.querySelector("#btn-stored")`);
-  await js(`document.querySelector("#btn-stored").click()`);
-  check("dados antigos aparecem", await until(`!!document.querySelector("#stored-view")`));
-  check("tela de login não existe", !(await js(`!!document.querySelector("#btn-google-login-native")`)));
-  check("oferece apagar sessão e faixas", await until(`!!document.querySelector("#btn-erase-session") && !!document.querySelector("#btn-erase-downloads")`));
-  if (shot) writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
+  await app.stop();
+  const file = join(app.data, "state.json");
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...saved, account: { isConnected: true, name: "Pessoa Teste" } }));
+  await app.start();
+  check("com conta aparecem as telas dela", await app.until(`[...document.querySelectorAll(".nav-item")].some((b) => b.title === "Explorar")`));
+  await app.click(".user-profile-avatar-btn");
+  check("conta mostra o nome", await app.until(`document.querySelector(".am-name")?.textContent === "Pessoa Teste"`));
+  await app.js(`[...document.querySelectorAll(".am-foot .am-link")].at(-1).click()`);
+  check("sair volta ao modo sem conta", await app.until(`${has(".header-login-btn")} && ![...document.querySelectorAll(".nav-item")].some((b) => b.title === "Explorar")`));
+  await sleep(1500);
+  const after = await state();
+  check("sair apaga a sessão", !existsSync(vault) && !after.account);
+  check("histórico local fica, o da conta sai", JSON.stringify(after.history?.map((h) => h.id)) === JSON.stringify([LOCAL]), after.history);
+  check("curtida local fica, a da conta sai", JSON.stringify(after.liked) === JSON.stringify([LOCAL]), after.liked);
 
-  for (const [cmd, args] of [
-    ["auth_browser_login"],
-    ["auth_import_cookie", { cookie: "SAPISID=x; SID=y; __Secure-3PAPISID=z" }],
-    ["auth_get_account"],
-    ["auth_sync_library"],
-    ["ytm_home"],
-    ["ytm_search", { query: "teste" }],
-    ["downloads_add", { tracks: [{ id: VIDEO, title: "x", artist: "y" }] }],
-    ["sync_login_google"],
-    ["sync_now"],
-  ]) {
-    const r = await invoke(cmd, args);
-    check(`${cmd} contido`, r?.code === "contained", JSON.stringify(r));
-  }
-  for (const [cmd, args] of [
-    ["player_load", { videoId: VIDEO, autoplay: true, token: 1, at: 0 }],
-    ["player_preload", { videoId: VIDEO, token: 1 }],
-  ]) {
-    const r = await invoke(cmd, args);
-    check(`${cmd} recusa vídeo do YouTube`, r?.code === "invalid", JSON.stringify(r));
-  }
-  const list = (await invoke("downloads_list"))?.v;
-  check("fila antiga não é retomada", list?.queue?.length === 0, JSON.stringify(list?.queue));
-  check("nenhuma janela oculta", (await pages()).length === 1);
-  check("faixa antiga preservada até a pessoa apagar", existsSync(audio));
-
-  check("oferece apagar histórico e curtidas", await until(`!!document.querySelector("#btn-erase-library")`));
-
-  const click = (sel) => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
-  const confirmErase = async (sel) => {
-    await click(sel);
-    const asked = await until(`!!document.querySelector("#contained-warning")`);
-    check(`${sel} pede confirmação`, asked);
-    await click("#btn-confirm-erase");
-    return until(`!document.querySelector(${JSON.stringify(sel)}) && !document.querySelector("#contained-warning")`);
+  await app.nav("Ajustes");
+  await app.click("#btn-stored");
+  await app.until(has("#stored-view"));
+  const erase = async (sel) => {
+    await app.click(sel);
+    check(`${sel} pede confirmação`, await app.until(has("#contained-warning")));
+    await app.click("#btn-confirm-erase");
+    return app.until(`!${has(sel)} && !${has("#contained-warning")}`);
   };
   const locker = spawn("powershell", ["-NoProfile", "-Command", `$f=[IO.File]::Open('${audio}','Open','Read','None'); 'ok'; Start-Sleep 60; $f.Close()`]);
   await new Promise((r) => locker.stdout.once("data", r));
-  await click("#btn-erase-downloads");
-  await until(`!!document.querySelector("#btn-confirm-erase")`);
-  await click("#btn-confirm-erase");
-  check("faixa em uso: avisa que nem tudo foi apagado", await until(`!!document.querySelector(".app-toast-error") && !document.querySelector(".app-toast-success")`));
-  check("faixa em uso: continua na lista e no disco", (await until(`!!document.querySelector("#btn-erase-downloads")`)) && existsSync(audio));
+  await app.click("#btn-erase-downloads");
+  await app.click("#btn-confirm-erase");
+  check("faixa em uso: avisa que nem tudo foi apagado", await app.until(`${has(".app-toast-error")}`));
+  check("faixa em uso: continua no disco", existsSync(audio));
   const released = new Promise((r) => locker.once("exit", r));
   locker.kill();
   await released;
-  check("apagar faixas funciona", (await confirmErase("#btn-erase-downloads")) && !existsSync(audio));
-  check("apagar histórico e curtidas funciona", (await confirmErase("#btn-erase-library")) && !((await invoke("store_get_all"))?.v?.history?.length || (await invoke("store_get_all"))?.v?.liked?.length));
-  check("apagar sessão funciona", (await confirmErase("#btn-erase-session")) && !existsSync(vault));
-  ws.close();
+  check("apagar faixas funciona", (await erase("#btn-erase-downloads")) && !existsSync(audio));
+  check("apagar histórico e curtidas funciona", (await erase("#btn-erase-library")) && !(await state())?.history?.length);
+  check("sem erro no console", app.errors.length === 0, app.errors);
 } catch (e) {
-  check("execução", false, e.message);
+  check("execução", false, e.stack);
 } finally {
-  child.kill();
-  await sleep(1500);
-  rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  await app.finish();
 }
-process.exit(failed ? 1 : 0);

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::{containment, HomeData, SearchResult, Section, Track};
+use yimusic_types::{HomeData, SearchResult, Section, Track};
 
 use crate::cache::use_ytm;
 use crate::components::motion::{CoverSwap, Disc};
@@ -199,7 +199,7 @@ fn HomeHero(all: Rc<Vec<Track>>) -> Element {
                         Icon { svg: if playing { icons::PAUSE } else { icons::PLAY }, size: 20, fill: "currentColor", stroke_width: if playing { 3.0 } else { 0.0 } }
                         span { "{action}" }
                     }
-                    if !containment::LOCAL_ONLY {
+                    if *player.connected.read() {
                     button {
                         r#type: "button",
                         class: "btn btn--secondary btn--lg hero-shuffle-btn",

@@ -314,7 +314,7 @@ pub fn QueueDrawer() -> Element {
                 }
                 if n > 0 {
                     div { class: "queue-toolbar",
-                        if !yimusic_types::containment::LOCAL_ONLY {
+                        if *player.connected.read() {
                         button {
                             r#type: "button",
                             class: if save_open() { "queue-tool-chip active" } else { "queue-tool-chip" },

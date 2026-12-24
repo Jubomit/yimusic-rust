@@ -3,7 +3,8 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use yimusic_types::{
-    containment, events, store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus,
+    containment, events, is_local_id, store_keys, Account, AccountStatus, StoreSetArgs,
+    SyncOutcome, SyncStatus,
 };
 
 use crate::bridge;
@@ -113,10 +114,6 @@ impl Session {
         }
     }
 
-    pub fn valid(&self) -> bool {
-        self.account.read().as_ref().is_some_and(is_account_valid)
-    }
-
     pub fn load(mut self, state: &Map<String, Value>) {
         let stored = state
             .get(store_keys::ACCOUNT)
@@ -136,14 +133,31 @@ impl Session {
             };
             if is_account_valid(&acc) {
                 self.account.set(Some(acc));
-                self.apply_account_ok();
+                self.apply_connected();
             }
         }
     }
 
-    fn apply_account_ok(&self) {
-        let mut p = self.player;
-        p.account_ok.set(containment::LOCAL_ONLY || self.valid());
+    fn apply_connected(&self) {
+        let mut connected = self.player.connected;
+        let valid = self.account.peek().as_ref().is_some_and(is_account_valid);
+        if *connected.peek() != valid {
+            connected.set(valid);
+        }
+    }
+
+    fn drop_account_playback(&self) {
+        let mut player = self.player;
+        let foreign = |id: &str| !id.is_empty() && !is_local_id(id);
+        let mixed = foreign(&player.current.peek().id)
+            || player.queue.peek().iter().any(|t| foreign(&t.id));
+        if mixed {
+            player.reset_playback();
+        }
+        player
+            .lyric_offsets
+            .write()
+            .retain(|(id, _)| is_local_id(id));
     }
 
     pub fn connect(mut self, acc: Account) -> bool {
@@ -159,9 +173,8 @@ impl Session {
             ..acc
         };
         if is_account_switch(self.account.peek().as_ref(), &acc) {
-            let mut player = self.player;
-            player.reset_playback();
-            self.data.reset_keep_history();
+            self.drop_account_playback();
+            self.data.leave_account(true);
             cache::invalidate_all();
             // A navegação (busca, aba, playlist, artista) também é da conta.
             let mut nav = self.nav;
@@ -175,18 +188,18 @@ impl Session {
         persist_account(&acc);
         self.account.set(Some(acc));
         self.notice.set(String::new());
-        self.apply_account_ok();
+        self.apply_connected();
         true
     }
 
     pub fn disconnect(mut self) {
         *self.epoch.write() += 1;
-        let mut player = self.player;
-        player.reset_playback();
-        self.data.reset();
+        self.drop_account_playback();
+        self.data.leave_account(false);
         self.account.set(None);
+        let mut player = self.player;
         player.show_account_modal.set(false);
-        player.account_ok.set(false);
+        self.apply_connected();
         cache::invalidate_all();
         let mut nav = self.nav;
         nav.tab.set(Tab::Home);
@@ -200,9 +213,8 @@ impl Session {
         self.cloud_sync.set(SyncStatus::default());
         self.last_sync.set(String::new());
         spawn_forever(async {
-            for key in [store_keys::ACCOUNT, store_keys::SESSION] {
-                let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": key })).await;
-            }
+            let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::ACCOUNT }))
+                .await;
         });
     }
 
@@ -258,7 +270,7 @@ impl Session {
             let mut this = self;
             this.refresh_prefs().await;
             this.ready.set(true);
-            this.apply_account_ok();
+            this.apply_connected();
             if containment::YOUTUBE_PRIVATE_ENABLED {
                 this.verify().await;
             }

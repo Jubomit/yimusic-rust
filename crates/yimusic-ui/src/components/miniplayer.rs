@@ -13,10 +13,7 @@ use crate::userdata::UserData;
 const CLOSE_MS: i32 = 200;
 
 pub fn set_mini(mut player: Player, on: bool) {
-    let on = on
-        && !*player.video_open.peek()
-        && *player.account_ok.peek()
-        && !player.current.peek().id.is_empty();
+    let on = on && !*player.video_open.peek() && !player.current.peek().id.is_empty();
     player.mini.set(on);
     dioxus::core::spawn_forever(async move {
         // Alinha a UI ao estado real da janela: se o backend recusar (

@@ -4,9 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use yimusic_types::{
-    containment, is_local_id, is_track_id, store_keys, LyricLine, LyricsData, StoreSetArgs,
-};
+use yimusic_types::{is_local_id, is_track_id, store_keys, LyricLine, LyricsData, StoreSetArgs};
 
 use crate::bridge;
 use crate::state::{is_hex_color, Player};
@@ -156,7 +154,7 @@ impl Player {
     pub fn track_changed(self) {
         let track = self.current.peek().clone();
         let mut lyrics = self.lyrics;
-        if track.id.is_empty() || !*self.account_ok.peek() {
+        if track.id.is_empty() {
             lyrics.set(LyricsState::default());
             return;
         }
@@ -164,7 +162,7 @@ impl Player {
             self.local_lyrics(track.id);
             return;
         }
-        if containment::LOCAL_ONLY {
+        if !*self.connected.peek() {
             lyrics.set(LyricsState {
                 id: track.id,
                 ..LyricsState::default()

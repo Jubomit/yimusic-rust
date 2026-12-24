@@ -3,12 +3,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_core::browser_login::{self, LoginError};
 use yimusic_core::security::{Prefs, PrefsStore};
 use yimusic_core::service::Ytm;
 use yimusic_core::vault::VaultKind;
-use yimusic_types::{containment, store_keys, Account, AppError};
+use yimusic_types::{containment, is_local_id, store_keys, Account, AppError};
 use zeroize::Zeroizing;
 
 use crate::state::AppState;
@@ -359,6 +360,33 @@ const USER_KEYS: [&str; 8] = [
     store_keys::SAVED_PLAYLISTS,
 ];
 
+fn own_part(key: &str, value: &Value) -> Option<Value> {
+    let id = |v: &Value| {
+        v.as_str()
+            .or_else(|| v.get("id")?.as_str())
+            .is_some_and(is_local_id)
+    };
+    if key == store_keys::SESSION {
+        let queue = value.get("queue")?.as_array()?;
+        return queue.iter().all(id).then(|| value.clone());
+    }
+    match value {
+        Value::Array(list) => {
+            let kept: Vec<Value> = list.iter().filter(|v| id(v)).cloned().collect();
+            (!kept.is_empty()).then_some(Value::Array(kept))
+        }
+        Value::Object(map) => {
+            let kept: serde_json::Map<String, Value> = map
+                .iter()
+                .filter(|(k, _)| is_local_id(k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            (!kept.is_empty()).then_some(Value::Object(kept))
+        }
+        _ => None,
+    }
+}
+
 pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
     let state = app.state::<AppState>();
     app.state::<AuthFlows>().cancel_all();
@@ -400,7 +428,19 @@ pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
             .copied()
             .filter(|k| !USER_KEYS.contains(k))
             .collect();
+        let own: Vec<_> = [
+            store_keys::HISTORY,
+            store_keys::LIKED,
+            store_keys::LYRICS_OFFSETS,
+            store_keys::SESSION,
+        ]
+        .into_iter()
+        .filter_map(|key| Some((key, own_part(key, &state.store.get(key)?)?)))
+        .collect();
         state.store.remove_all_except(&keep);
+        for (key, value) in own {
+            let _ = state.store.set(key, value);
+        }
         report.app_session = state.store.flush().is_ok();
         report.downloads = true;
         report.logs = true;
@@ -462,6 +502,34 @@ pub async fn auth_panic_purge(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logout_keeps_only_what_belongs_to_the_computer() {
+        let local = "local-0123456789abcdef";
+        let mixed = serde_json::json!([{ "id": local }, { "id": "dQw4w9WgXcQ" }]);
+        assert_eq!(
+            own_part(store_keys::HISTORY, &mixed),
+            Some(serde_json::json!([{ "id": local }]))
+        );
+        assert_eq!(
+            own_part(
+                store_keys::LIKED,
+                &serde_json::json!([local, "dQw4w9WgXcQ"])
+            ),
+            Some(serde_json::json!([local]))
+        );
+        assert_eq!(
+            own_part(
+                store_keys::LYRICS_OFFSETS,
+                &serde_json::json!({ "dQw4w9WgXcQ": 1 })
+            ),
+            None
+        );
+        assert_eq!(
+            own_part(store_keys::SESSION, &serde_json::json!({ "queue": mixed })),
+            None
+        );
+    }
 
     #[test]
     fn security_status_follows_real_vault_kind() {

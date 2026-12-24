@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{containment, is_track_id, store_keys, PlaylistCard, StoreSetArgs, Track};
+use yimusic_types::{is_local_id, is_track_id, store_keys, PlaylistCard, StoreSetArgs, Track};
 
 use crate::bridge;
 use crate::cache;
@@ -46,6 +46,7 @@ pub struct UserData {
     pub saved: Signal<Vec<SavedPlaylist>>,
     pub search_history: Signal<Vec<String>>,
     pub reconnect: Signal<bool>,
+    pub connected: Signal<bool>,
     toasts: Toasts,
 }
 
@@ -126,6 +127,7 @@ impl UserData {
             saved: Signal::new(Vec::new()),
             search_history: Signal::new(Vec::new()),
             reconnect: Signal::new(false),
+            connected: Signal::new(false),
             toasts,
         }
     }
@@ -160,11 +162,23 @@ impl UserData {
         self.clear_memory();
     }
 
-    /// Troca de conta: preserva o histórico local por compatibilidade.
-    pub fn reset_keep_history(mut self) {
+    pub fn leave_account(mut self, keep_history: bool) {
         HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
-        persist(store_keys::HISTORY, json!(*self.history.peek()));
+        let mut history = self.history.peek().clone();
+        if !keep_history {
+            history.retain(|h| is_local_id(&h.track.id));
+        }
+        let mut liked = self.liked.peek().clone();
+        liked.retain(|id| is_local_id(id));
+        let mut tracks = self.liked_tracks.peek().clone();
+        tracks.retain(|id, _| is_local_id(id));
         self.clear_memory();
+        self.history.set(history);
+        self.liked_index.set(liked.iter().cloned().collect());
+        self.liked.set(liked);
+        self.liked_tracks.set(tracks);
+        self.save_liked();
+        persist(store_keys::HISTORY, json!(*self.history.peek()));
     }
 
     fn clear_memory(&mut self) {
@@ -242,7 +256,7 @@ impl UserData {
             },
             Kind::Success,
         );
-        if containment::LOCAL_ONLY {
+        if is_local_id(&id) || !*self.connected.peek() {
             return;
         }
         spawn_forever(async move {
@@ -275,7 +289,7 @@ impl UserData {
         });
     }
 
-    pub fn merge_account_likes(mut self, tracks: &[Track], complete: bool) {
+    pub fn merge_account_likes(mut self, tracks: &[Track], complete: bool, own: &HashSet<String>) {
         let unliked = self.unliked.peek().clone();
         let mut next: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
@@ -290,8 +304,8 @@ impl UserData {
         for id in self.liked_tracks.peek().keys() {
             add(id, &mut next);
         }
-        if !complete {
-            for id in self.liked.peek().iter() {
+        for id in self.liked.peek().iter() {
+            if !complete || is_local_id(id) || own.contains(id) {
                 add(id, &mut next);
             }
         }

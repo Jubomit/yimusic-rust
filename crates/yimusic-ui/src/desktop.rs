@@ -131,7 +131,6 @@ pub fn DesktopSync() -> Element {
     let t = player.current.read().clone();
     let playing = *player.playing.read();
     let duration = *player.duration.read();
-    let account_ok = *player.account_ok.read();
     let step = (*player.current_time.read() / 5.0) as u64;
     let n = tick();
     let (id, title, artist) = (t.id.clone(), t.title.clone(), t.artist.clone());
@@ -142,7 +141,6 @@ pub fn DesktopSync() -> Element {
         artist,
         playing,
         duration,
-        account_ok,
         step,
         n,
     )| {
@@ -158,7 +156,7 @@ pub fn DesktopSync() -> Element {
         } else {
             -1.0
         };
-        let has = !id.is_empty() && account_ok;
+        let has = !id.is_empty();
         let media = json!({ "id": id, "album": player.current.peek().album, "position": time, "duration": dur });
         spawn(async move {
             let _ = bridge::invoke::<_, ()>(

@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 
 use crate::bridge;
-use crate::components::login::GoogleLogo;
+use crate::components::login::{GoogleLogo, LoginDialog};
 use crate::components::shared::Avatar;
 use crate::dom::ModalA11y;
 use crate::icons::{self, Icon};
@@ -14,9 +14,11 @@ use crate::toast::{Kind, Toasts};
 const DIALOG_ID: &str = "account-dialog";
 
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct PurgeReport {
     success: bool,
+    vault: bool,
+    app_session: bool,
 }
 
 #[component]
@@ -28,7 +30,9 @@ pub fn AccountModal() -> Element {
     let mut confirm_panic = use_signal(|| false);
     let mut purging = use_signal(|| false);
     let Some(acc) = session.account.read().clone() else {
-        return rsx! {};
+        return rsx! {
+            LoginDialog {}
+        };
     };
     let syncing = *session.syncing.read();
     let mut close = move || player.show_account_modal.set(false);
@@ -38,7 +42,12 @@ pub fn AccountModal() -> Element {
     let logout = move |_| {
         spawn_forever(async move {
             match bridge::invoke0::<PurgeReport>("auth_logout").await {
-                Ok(r) if r.success => session.disconnect(),
+                Ok(r) if r.vault && r.app_session => {
+                    session.disconnect();
+                    if !r.success {
+                        toasts.show("Você saiu, mas restaram arquivos temporários do navegador neste computador.", Kind::Info);
+                    }
+                }
                 Ok(_) => toasts.show(
                     "A sessão salva não foi apagada. Tente de novo antes de desconectar.",
                     Kind::Error,
@@ -116,7 +125,7 @@ pub fn AccountModal() -> Element {
                         }
                     }
                     if acc.is_premium == Some(false) {
-                        p { class: "am-free-note", "Conta sem Premium: algumas faixas podem conter anúncios." }
+                        p { class: "am-free-note", "Conta sem Premium: algumas faixas podem ter anúncios." }
                     }
                     div { class: "am-stats",
                         div { class: "am-stat",

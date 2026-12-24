@@ -6,8 +6,7 @@ use dioxus::prelude::*;
 use serde_json::json;
 use wasm_bindgen::JsCast;
 use yimusic_types::{
-    containment, is_local_id, AddOutcome, AppError, LibraryData, SearchResult, Track,
-    PLAYLIST_PENDING_TTL_MS,
+    is_local_id, AddOutcome, AppError, LibraryData, SearchResult, Track, PLAYLIST_PENDING_TTL_MS,
 };
 
 use crate::bridge;
@@ -19,7 +18,7 @@ use crate::components::shared::{
 };
 use crate::dom::{self, Listener, ModalA11y};
 use crate::icons::{self, Icon};
-use crate::playlists::Playlists;
+use crate::playlists::{is_own_playlist, Playlists};
 use crate::state::{Nav, Player, QueueResult};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, normalize};
@@ -192,6 +191,7 @@ fn TrackMenu(state: MenuState) -> Element {
         ctx: row,
         now,
     } = state;
+    let connected = *player.connected.read();
     let mut pos = use_signal(|| (x, y));
     let liked = data.is_liked(&track.id);
     let heart_fill = if liked { "currentColor" } else { "none" };
@@ -200,9 +200,9 @@ fn TrackMenu(state: MenuState) -> Element {
     let taken = track.clone();
     let in_playlist = row
         .as_ref()
-        .filter(|_| containment::LOCAL_ONLY)
+        .filter(|r| is_own_playlist(&r.playlist_id))
         .map(|r| r.playlist_id.clone());
-    let editable = row.filter(|_| !containment::LOCAL_ONLY);
+    let editable = row.filter(|r| connected && !is_own_playlist(&r.playlist_id));
 
     let listeners = use_hook(move || {
         let opener = dom::document().and_then(|d| d.active_element());
@@ -341,7 +341,7 @@ fn TrackMenu(state: MenuState) -> Element {
                 Icon { svg: icons::LIST_END, size: 18 }
                 span { "Adicionar à fila" }
             }
-            if !containment::LOCAL_ONLY {
+            if connected && !on_disk {
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
                     close();
@@ -392,7 +392,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     }
                 }
             }
-            if let Some(a) = artist.filter(|_| !containment::LOCAL_ONLY) {
+            if let Some(a) = artist.filter(|_| connected) {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -410,8 +410,7 @@ fn TrackMenu(state: MenuState) -> Element {
                 Icon { svg: icons::HEART, size: 18, fill: heart_fill }
                 span { if liked { "Remover das curtidas" } else { "Curtir" } }
             }
-            if containment::LOCAL_ONLY {
-                if saved {
+            if saved {
                     button { r#type: "button", role: "menuitem", id: "menu-forget",
                         onclick: move |_| {
                             close();
@@ -424,8 +423,8 @@ fn TrackMenu(state: MenuState) -> Element {
                         Icon { svg: icons::TRASH2, size: 18 }
                         span { if on_disk { "Tirar da biblioteca" } else { "Tirar da lista" } }
                     }
-                }
-            } else if dl_downloaded {
+            }
+            if dl_downloaded {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -443,7 +442,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     Icon { svg: icons::X, size: 16 }
                     span { "Cancelar download" }
                 }
-            } else {
+            } else if connected && !on_disk {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -1112,6 +1111,7 @@ pub fn TrackMenuHost() -> Element {
     let add = use_last(ctx.add_to.read().clone());
     let replace_open = ctx.replace.read().is_some();
     let replace = use_last(ctx.replace.read().clone());
+    let connected = *use_context::<Player>().connected.read();
     rsx! {
         Presence { open: menu_open, exit_ms: 100,
             for m in menu {
@@ -1120,7 +1120,7 @@ pub fn TrackMenuHost() -> Element {
         }
         Presence { open: add_open,
             for t in add {
-                if containment::LOCAL_ONLY {
+                if !connected || is_local_id(&t.id) {
                     LocalAddModal { key: "{t.id}", track: t }
                 } else {
                     AddToPlaylistModal { key: "{t.id}", track: t }

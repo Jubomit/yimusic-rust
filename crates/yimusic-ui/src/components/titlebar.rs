@@ -1,16 +1,9 @@
 use dioxus::prelude::*;
-use yimusic_types::containment;
 
 use crate::bridge;
 use crate::components::header::{AccountButton, HeaderAccount};
 use crate::icons::{self, Icon};
-use crate::state::{Nav, Tab};
-
-const RESULTS: Tab = if containment::LOCAL_ONLY {
-    Tab::Local
-} else {
-    Tab::Search
-};
+use crate::state::{Nav, Player, Tab};
 
 fn window_cmd(cmd: &'static str) {
     spawn(async move {
@@ -20,16 +13,17 @@ fn window_cmd(cmd: &'static str) {
 
 #[component]
 pub fn TitleBar(
-    #[props(default)] is_login: bool,
     maximized: ReadSignal<bool>,
     #[props(default)] account: Option<HeaderAccount>,
 ) -> Element {
     let mut nav = use_context::<Nav>();
+    let connected = *use_context::<Player>().connected.read();
+    let results = if connected { Tab::Search } else { Tab::Local };
     let search = nav.search.read().clone();
 
     rsx! {
         header {
-            class: if is_login { "titlebar select-none titlebar-login-mode" } else { "titlebar select-none" },
+            class: "titlebar select-none",
             "data-tauri-drag-region": "true",
             div { class: "titlebar-left", "data-tauri-drag-region": "true",
                 div {
@@ -37,12 +31,12 @@ pub fn TitleBar(
                     "aria-label": "Início",
                     role: "button",
                     tabindex: "0",
-                    onclick: move |_| if !is_login { nav.tab.set(Tab::Home) },
+                    onclick: move |_| nav.tab.set(Tab::Home),
                     onkeydown: move |e| {
                         if matches!(e.key(), Key::Enter) || e.code() == Code::Space {
                             e.prevent_default();
                             e.stop_propagation();
-                            if !is_login { nav.tab.set(Tab::Home) }
+                            nav.tab.set(Tab::Home);
                         }
                     },
                     div { class: "logo-badge",
@@ -52,7 +46,6 @@ pub fn TitleBar(
                 }
             }
             div { class: "titlebar-center", "data-tauri-drag-region": "true",
-                if !is_login {
                     div { class: "desktop-search-box",
                         Icon { svg: icons::SEARCH, size: 18, class: "search-icon" }
                         input {
@@ -62,8 +55,8 @@ pub fn TitleBar(
                             value: "{search}",
                             oninput: move |e| {
                                 let v = e.value();
-                                if *nav.tab.peek() != RESULTS && !v.trim().is_empty() {
-                                    nav.tab.set(RESULTS);
+                                if *nav.tab.peek() != results && !v.trim().is_empty() {
+                                    nav.tab.set(results);
                                 }
                                 nav.search.set(v);
                             },
@@ -81,12 +74,9 @@ pub fn TitleBar(
                             }
                         }
                     }
-                }
             }
             div { class: "titlebar-right", "data-tauri-drag-region": "true",
-                if !is_login && !containment::LOCAL_ONLY {
-                    AccountButton { account: account.unwrap_or_default() }
-                }
+                AccountButton { account: account.unwrap_or_default() }
                 div { class: "window-controls",
                     button { class: "win-btn win-minimize", title: "Minimizar", "aria-label": "Minimizar", onclick: move |_| window_cmd("window_minimize"),
                         Icon { svg: icons::MINUS, size: 18 }

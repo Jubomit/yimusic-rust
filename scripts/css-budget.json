@@ -132,17 +132,28 @@
     "box-shadow": 0
   },
   "google-login-screen.css": {
-    "hex": 11,
-    "rgb": 9,
+    "hex": 0,
+    "rgb": 4,
     "font-size": 0,
     "font-weight": 0,
-    "radius": 1,
-    "spacing": 1,
+    "radius": 0,
+    "spacing": 0,
     "duration": 0,
     "z-index": 0,
-    "box-shadow": 1
+    "box-shadow": 0
   },
   "header.css": {
+    "hex": 0,
+    "rgb": 0,
+    "font-size": 0,
+    "font-weight": 0,
+    "radius": 0,
+    "spacing": 0,
+    "duration": 0,
+    "z-index": 0,
+    "box-shadow": 0
+  },
+  "local.css": {
     "hex": 0,
     "rgb": 0,
     "font-size": 0,
@@ -192,7 +203,7 @@
     "font-size": 0,
     "font-weight": 0,
     "radius": 0,
-    "spacing": 2,
+    "spacing": 1,
     "duration": 0,
     "z-index": 0,
     "box-shadow": 0

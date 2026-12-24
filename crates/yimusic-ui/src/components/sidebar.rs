@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::{containment, LibraryData};
+use yimusic_types::LibraryData;
 
 use crate::cache::use_ytm;
 use crate::components::shared::CoverImage;
@@ -37,14 +37,15 @@ fn NavItem(
 pub fn Sidebar() -> Element {
     let mut nav = use_context::<Nav>();
     let data = use_context::<UserData>();
+    let connected = *data.connected.read();
     let collapsed = *nav.sidebar_collapsed.read();
-    let likes_badge = if !containment::LOCAL_ONLY && *data.likes_loading.read() {
+    let likes_badge = if connected && *data.likes_loading.read() {
         "–".to_owned()
     } else {
         data.liked.read().len().to_string()
     };
     let q = use_ytm::<LibraryData>(
-        (!containment::LOCAL_ONLY).then(|| "library".into()),
+        (connected).then(|| "library".into()),
         "ytm_library",
         json!({}),
     );
@@ -68,7 +69,7 @@ pub fn Sidebar() -> Element {
     rsx! {
         aside { class: if collapsed { "sidebar collapsed" } else { "sidebar" },
             nav { class: "nav-group",
-                if containment::LOCAL_ONLY {
+                if !connected {
                     NavItem { tab: Tab::Home, label: "Início", title: "Início", svg: icons::HOME }
                     NavItem { tab: Tab::YouTube, label: "YouTube", title: "YouTube", svg: icons::COMPASS }
                     NavItem { tab: Tab::Local, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
@@ -78,19 +79,19 @@ pub fn Sidebar() -> Element {
                     NavItem { tab: Tab::Library, label: "Biblioteca", title: "Biblioteca", svg: icons::LIBRARY }
                 }
                 NavItem { tab: Tab::Liked, label: "Curtidas", title: "Músicas Curtidas", svg: icons::HEART,
-                    if !containment::LOCAL_ONLY {
+                    if connected {
                         span { class: "nav-badge", "{likes_badge}" }
                     }
                 }
                 NavItem { tab: Tab::History, label: "Histórico", title: "Histórico", svg: icons::HISTORY }
-                if !containment::LOCAL_ONLY {
+                if connected {
                     NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
                 }
             }
-            if containment::LOCAL_ONLY {
+            if !connected {
                 LocalPlaylists {}
             }
-            if !containment::LOCAL_ONLY {
+            if connected {
             div { class: "sidebar-section-header", span { "Playlists" } }
             div { class: "playlists-list custom-scrollbar",
                 if q.data.is_some() && playlists.is_empty() {

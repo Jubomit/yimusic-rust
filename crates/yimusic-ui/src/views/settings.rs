@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::{containment, SyncStatus};
+use yimusic_types::SyncStatus;
 
 use crate::bridge;
 use crate::components::security_panel::SecurityPanel;
@@ -12,7 +12,7 @@ use crate::state::{Nav, Player, Tab};
 use crate::toast::{Kind, Toasts};
 
 #[component]
-fn Row(title: &'static str, desc: &'static str, children: Element) -> Element {
+fn Row(title: &'static str, #[props(into)] desc: String, children: Element) -> Element {
     rsx! {
         div { class: "st-row",
             div { class: "st-row-text",
@@ -472,6 +472,15 @@ fn CloudSyncCard() -> Element {
 #[component]
 pub fn SettingsView() -> Element {
     let mut player = use_context::<Player>();
+    let connected = *player.connected.read();
+    let account_desc = use_context::<Session>()
+        .account
+        .read()
+        .as_ref()
+        .map_or_else(
+            || "Opcional. Libera busca, biblioteca, playlists e downloads da sua conta.".to_owned(),
+            |a| format!("Conectado como {}.", a.name),
+        );
     let auto_radio = *player.auto_radio.read();
     let normalize = *player.normalize.read();
     let compressor = *player.compressor.read();
@@ -503,6 +512,16 @@ pub fn SettingsView() -> Element {
                 }
             }
             section { class: "st-card glass-panel",
+                h2 { class: "st-card-title", Icon { svg: icons::USER_ROUND, size: 16 } "Conta" }
+                Row {
+                    title: "YouTube Music",
+                    desc: account_desc,
+                    button { r#type: "button", class: "btn btn--secondary am-btn", id: "btn-account", onclick: move |_| player.show_account_modal.set(true),
+                        if connected { "Gerenciar" } else { "Entrar" }
+                    }
+                }
+            }
+            section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::PALETTE, size: 16 } "Aparência" }
                 Row { title: "Tema", desc: "Claro, escuro ou seguir o sistema.", ThemeToggle {} }
                 Row {
@@ -513,7 +532,7 @@ pub fn SettingsView() -> Element {
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::RADIO, size: 16 } "Reprodução" }
-                if !containment::LOCAL_ONLY {
+                if connected {
                 Row {
                     title: "Continuar com músicas parecidas",
                     desc: "Quando a fila acaba (repetição desligada), toca faixas relacionadas à última em vez de parar.",
@@ -600,7 +619,7 @@ pub fn SettingsView() -> Element {
                     Switch { checked: dp.desktop_notifications, label: "Notificar faixas novas", on_change: move |v| desktop.update(|p| p.desktop_notifications = v) }
                 }
             }
-            if !containment::LOCAL_ONLY {
+            if connected {
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::DOWNLOAD, size: 16 } "Downloads" }
                 Row {
@@ -621,24 +640,21 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
+            }
             // Telas-4: título de seção como os outros cards (navegação por cabeçalhos).
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
-                SecurityPanel {}
-            }
-            }
-            if CLOUD_SYNC_UI {
-                CloudSyncCard {}
-            }
-            if containment::LOCAL_ONLY {
-            section { class: "st-card glass-panel",
-                h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
+                if connected {
+                    SecurityPanel {}
+                }
                 Row {
                     title: "Dados guardados",
-                    desc: "Veja e apague a sessão antiga do Google, downloads, histórico, curtidas e playlists.",
+                    desc: "Veja e apague a sessão do Google, downloads, histórico, curtidas e playlists.",
                     button { r#type: "button", class: "btn btn--secondary am-btn", id: "btn-stored", onclick: move |_| nav.tab.set(Tab::Stored), "Ver dados" }
                 }
             }
+            if CLOUD_SYNC_UI {
+                CloudSyncCard {}
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::INFO, size: 16 } "Sobre" }

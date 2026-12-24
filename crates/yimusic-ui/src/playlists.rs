@@ -24,6 +24,10 @@ pub struct Playlists {
     toasts: Toasts,
 }
 
+pub fn is_own_playlist(id: &str) -> bool {
+    id.starts_with("pl-")
+}
+
 pub fn clean_name(raw: &str) -> Option<String> {
     let name: String = raw.trim().chars().take(MAX_NAME).collect();
     (!name.is_empty()).then_some(name)

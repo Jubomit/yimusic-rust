@@ -9,7 +9,6 @@
   border-radius: var(--radius-full);
 }
 .theme-toggle-btn.active { background: var(--c-white); color: var(--c-black); }
-.theme-toggle-corner { position: absolute; top: var(--space-3); right: var(--space-3); z-index: var(--z-raised-3); }
 
 .sidebar { transition: width var(--transition-smooth); overflow: hidden; }
 .sidebar-collapse-btn {

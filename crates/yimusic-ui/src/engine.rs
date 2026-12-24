@@ -5,8 +5,7 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use yimusic_types::{
-    containment, events, is_local_id, is_track_id, is_video_id, store_keys, RelatedData,
-    StoreSetArgs, Track,
+    events, is_local_id, is_track_id, is_video_id, store_keys, RelatedData, StoreSetArgs, Track,
 };
 
 use crate::bridge;
@@ -434,8 +433,11 @@ impl Player {
         }
         self.sleep_timer.set(None);
         self.lyrics.set(crate::lyrics::LyricsState::default());
-        self.lyric_offsets.set(Vec::new());
         self.video_open.set(false);
+        spawn_forever(async {
+            let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::SESSION }))
+                .await;
+        });
     }
 
     pub(crate) fn clear_played(&self) {
@@ -538,9 +540,6 @@ impl Player {
     }
 
     pub fn save_session(&self) {
-        if !*self.account_ok.peek() {
-            return;
-        }
         let queue = self.queue.peek();
         if queue.is_empty() {
             return;
@@ -894,7 +893,7 @@ impl Player {
     }
 
     fn next_preload_id(&self) -> String {
-        if self.is_video() || !*self.account_ok.peek() {
+        if self.is_video() {
             return String::new();
         }
         let current = self.current.peek().id.clone();
@@ -919,7 +918,7 @@ impl Player {
     fn start_track(&mut self) {
         let track = self.current.peek().clone();
         self.refs().last_cmd = now();
-        if !*self.account_ok.peek() || track.id.is_empty() {
+        if track.id.is_empty() {
             self.transport("pause", Value::Null);
             self.playing.set(false);
             return;
@@ -1006,11 +1005,6 @@ impl Player {
     }
 
     pub fn toggle_play(&mut self) {
-        if !*self.account_ok.peek() {
-            self.playing.set(false);
-            self.transport("pause", Value::Null);
-            return;
-        }
         if self.current.peek().id.is_empty() {
             return;
         }
@@ -1037,12 +1031,6 @@ impl Player {
     }
 
     pub fn play_track(&mut self, track: &Track, queue: &[Track]) {
-        if !*self.account_ok.peek() {
-            self.playing.set(false);
-            self.toasts
-                .show("Conecte sua conta para tocar músicas.", Kind::Info);
-            return;
-        }
         if track.id.is_empty() {
             return;
         }
@@ -1106,7 +1094,7 @@ impl Player {
 
     pub fn next_track(&mut self, auto: bool) {
         let len = self.queue.peek().len();
-        if !*self.account_ok.peek() || len == 0 {
+        if len == 0 {
             return;
         }
         let current_id = self.current.peek().id.clone();
@@ -1134,10 +1122,7 @@ impl Player {
             }
         }
         if auto && repeat == Repeat::Off && reached_end {
-            if containment::YOUTUBE_PRIVATE_ENABLED
-                && *self.auto_radio.peek()
-                && !current_id.is_empty()
-            {
+            if *self.connected.peek() && *self.auto_radio.peek() && is_video_id(&current_id) {
                 self.continue_with_radio();
                 return;
             }
@@ -1157,7 +1142,7 @@ impl Player {
 
     pub fn prev_track(&mut self) {
         let len = self.queue.peek().len();
-        if !*self.account_ok.peek() || len == 0 {
+        if len == 0 {
             return;
         }
         if *self.current_time.peek() > 4.0 {
@@ -1190,7 +1175,7 @@ impl Player {
     }
 
     pub fn seek_to(&mut self, secs: f64) {
-        if !*self.account_ok.peek() || !secs.is_finite() {
+        if !secs.is_finite() {
             return;
         }
         let secs = secs.max(0.0);

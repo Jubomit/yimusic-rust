@@ -11,7 +11,7 @@
 
 :root[data-theme="sunset"] .app-container { --theme-ambient: #a8522f !important; }
 
-.app-container:not(.login-mode),
+.app-container,
 .np-backdrop,
 .lyrics-modal-backdrop,
 .visualizer-overlay-modal {
@@ -51,12 +51,12 @@
   --danger-strong: light-dark(#a01616, #ff9a9a);
 }
 
-.app-container:not(.login-mode) {
+.app-container {
   background: var(--bg-base);
   color: var(--text-primary);
 }
 
-:root[data-theme="oled"] .app-container:not(.login-mode),
+:root[data-theme="oled"] .app-container,
 :root[data-theme="oled"] .np-backdrop,
 :root[data-theme="oled"] .lyrics-modal-backdrop,
 :root[data-theme="oled"] .visualizer-overlay-modal {

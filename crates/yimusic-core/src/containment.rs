@@ -13,7 +13,7 @@ fn is_private_url(url: &reqwest::Url) -> bool {
 }
 
 pub fn url_allowed(raw: &str) -> bool {
-    YOUTUBE_PRIVATE_ENABLED || reqwest::Url::parse(raw).is_ok_and(|u| !is_private_url(&u))
+    reqwest::Url::parse(raw).is_ok_and(|u| YOUTUBE_PRIVATE_ENABLED || !is_private_url(&u))
 }
 
 #[cfg(test)]
@@ -21,17 +21,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn private_hosts_are_blocked() {
+    fn private_hosts_are_recognized() {
         for url in [
             "https://music.youtube.com/",
             "https://www.youtube.com/youtubei/v1/browse",
             "https://youtubei.googleapis.com/youtubei/v1/player",
             "https://rr1---sn-x.googlevideo.com/videoplayback?x=1",
             "https://ACCOUNTS.google.com/Logout",
-            "não é url",
         ] {
-            assert!(!url_allowed(url), "{url}");
+            assert!(is_private_url(&reqwest::Url::parse(url).unwrap()), "{url}");
         }
+        assert!(!url_allowed("não é url"));
     }
 
     #[test]

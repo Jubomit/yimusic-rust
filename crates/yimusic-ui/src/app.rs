@@ -8,7 +8,6 @@ use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
-use crate::components::login::GoogleLoginScreen;
 use crate::components::lyrics_modal::LyricsModal;
 use crate::components::miniplayer::MiniPlayer;
 use crate::components::motion::Presence;
@@ -39,7 +38,7 @@ fn shortcut_reaches(code: &str, tag: &str, role: &str, clicked: bool) -> bool {
     }
 }
 
-fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
+fn install_shortcuts(mut player: Player, mut nav: Nav) {
     dom::track_clicked_control();
     dom::on_window_keydown(move |e| {
         if e.code() == "Tab" {
@@ -60,7 +59,7 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
         if matches!(e.code().as_str(), "Space" | "Enter") {
             dom::flash_keyboard_input();
         }
-        if e.repeat() || !(containment::LOCAL_ONLY || session.valid()) {
+        if e.repeat() {
             return;
         }
         if let Some(t) = &target {
@@ -129,12 +128,14 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
 #[component]
 fn LikesSync() -> Element {
     let data = use_context::<UserData>();
+    let links = use_context::<Player>().links;
     let q = use_ytm::<PlaylistData>(Some("liked".into()), "ytm_liked", serde_json::json!({}));
     let loaded = q.data.clone();
     let failed = q.error.is_some();
     use_effect(use_reactive!(|(loaded, failed)| {
         if let Some(d) = loaded {
-            data.merge_account_likes(&d.tracks, d.complete);
+            let own = links.list.peek().iter().map(|t| t.id.clone()).collect();
+            data.merge_account_likes(&d.tracks, d.complete, &own);
         } else if failed {
             data.likes_settled();
         }
@@ -180,7 +181,7 @@ pub fn App() -> Element {
     });
 
     use_hook(move || {
-        install_shortcuts(player, nav, session);
+        install_shortcuts(player, nav);
         player.install();
         local.install();
         spawn(async move {
@@ -225,27 +226,13 @@ pub fn App() -> Element {
             div { class: "app-container", "aria-busy": "true" }
         };
     }
-    let account_valid = session.valid();
-    if !containment::LOCAL_ONLY && !account_valid {
-        return rsx! {
-            div { class: "app-container login-mode",
-                div { class: "ambient-background",
-                    div { class: "ambient-glow glow-1" }
-                    div { class: "ambient-glow glow-2" }
-                }
-                TitleBar { is_login: true, maximized }
-                GoogleLoginScreen {}
-                ToastHost {}
-            }
-        };
-    }
     let header_account = session.account.read().as_ref().map(|a| HeaderAccount {
         connected: true,
         name: a.name.clone(),
         avatar: a.avatar.clone(),
         premium: a.is_premium == Some(true),
     });
-    let likes_on = !containment::LOCAL_ONLY && *player.account_ok.read();
+    let connected = *player.connected.read();
     let video = *player.video_open.read();
 
     let track = player.current.read();
@@ -266,7 +253,7 @@ pub fn App() -> Element {
     } else {
         "app-container"
     };
-    let track_key = format!("{}|{}|{}", track.id, track.cover, *player.account_ok.read());
+    let track_key = format!("{}|{}|{}", track.id, track.cover, connected);
     use_effect(use_reactive!(|track_key| {
         let _ = track_key;
         player.track_changed();
@@ -290,7 +277,7 @@ pub fn App() -> Element {
             div { class: "app-workspace",
                 Sidebar {}
                 div { class: "main-scroll-area custom-scrollbar", id: "main-scroll-area", tabindex: "-1",
-                    if tab == Tab::Home && !containment::LOCAL_ONLY {
+                    if tab == Tab::Home && connected {
                         Header {}
                     }
                     main { class: "content-container",
@@ -300,10 +287,10 @@ pub fn App() -> Element {
                 crate::youtube::YouTubeDock {}
             }
             PlayerBar {}
-            if likes_on {
+            if connected {
                 LikesSync {}
             }
-            if !containment::LOCAL_ONLY {
+            if connected {
                 crate::downloads::DownloadsSync {}
             }
             crate::desktop::DesktopSync {}

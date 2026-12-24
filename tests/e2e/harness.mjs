@@ -44,7 +44,9 @@ export function makeMusic(dir) {
 export async function launch(exe, { env = {}, seed } = {}) {
   const root = mkdtempSync(join(tmpdir(), "yimusic-e2e-"));
   const data = join(root, "dados");
+  const temp = join(root, "temp");
   mkdirSync(data, { recursive: true });
+  mkdirSync(temp, { recursive: true });
   seed?.(data, root);
   const port = await freePort();
   const app = { root, data, failed: 0 };
@@ -52,6 +54,8 @@ export async function launch(exe, { env = {}, seed } = {}) {
     app.child = spawn(exe, [], {
       env: {
         ...process.env,
+        TEMP: temp,
+        TMP: temp,
         YIMUSIC_DATA_DIR: data,
         YIMUSIC_TEST_MUTE: "1",
         YIMUSIC_TEST_NO_REVOKE: "1",

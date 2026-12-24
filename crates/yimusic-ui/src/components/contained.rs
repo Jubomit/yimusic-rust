@@ -48,7 +48,7 @@ enum Erase {
 impl Erase {
     fn warning(self) -> &'static str {
         match self {
-            Self::Session => "Apaga deste computador a sessão antiga, o histórico, as curtidas e as playlists locais. Não dá para desfazer. A sessão no Google só termina pela página de dispositivos da sua conta.",
+            Self::Session => "Sai da conta neste computador e apaga o histórico e as curtidas que vieram dela. Suas músicas e playlists locais ficam. A sessão no Google só termina pela página de dispositivos da sua conta.",
             Self::Downloads => "Apaga deste computador todas as faixas baixadas. Não dá para desfazer.",
             Self::Library => "Apaga deste computador o histórico, as curtidas, as playlists locais e os links do YouTube. Não dá para desfazer. Se você usa a sincronização, a limpeza pode valer também para os outros aparelhos quando ela voltar.",
         }
@@ -188,6 +188,7 @@ pub fn StoredView() -> Element {
     let toasts = use_context::<Toasts>();
     let data = use_context::<crate::userdata::UserData>();
     let player = use_context::<crate::state::Player>();
+    let session = use_context::<crate::session::Session>();
     let playlists = use_context::<crate::playlists::Playlists>();
     let mut vault = use_signal(|| false);
     let mut library = use_signal(|| false);
@@ -214,7 +215,10 @@ pub fn StoredView() -> Element {
         busy.set(true);
         spawn(async move {
             let result = run_erase(what).await;
-            if result.is_ok() && what != Erase::Downloads {
+            if result.is_ok() && what == Erase::Session {
+                session.disconnect();
+            }
+            if result.is_ok() && what == Erase::Library {
                 data.reset();
                 let mut links = player.links.list;
                 links.set(Vec::new());
@@ -238,7 +242,7 @@ pub fn StoredView() -> Element {
                 div {
                     h1 { class: "section-title", "Dados guardados" }
                     p { class: "youtube-lead",
-                        "O que versões anteriores guardaram fica aqui até você apagar."
+                        "O que o app guarda neste computador fica aqui até você apagar."
                     }
                 }
             }
@@ -246,8 +250,8 @@ pub fn StoredView() -> Element {
                 section { class: "contained-stored", "aria-label": "Guardado neste computador",
                     ul {
                         if vault() {
-                            StoredRow { what: Erase::Session, title: "Sessão antiga do Google", asking, busy, on_erase: erase,
-                                "Criptografada. O app não usa mais. "
+                            StoredRow { what: Erase::Session, title: "Sessão do Google", asking, busy, on_erase: erase,
+                                "Criptografada neste computador. "
                                 button {
                                     r#type: "button",
                                     class: "contained-link",
@@ -258,7 +262,7 @@ pub fn StoredView() -> Element {
                         }
                         if count > 0 {
                             StoredRow { what: Erase::Downloads, title: downloads_label(count), asking, busy, on_erase: erase,
-                                "{format_bytes(bytes)}. Não tocam mais no app."
+                                "{format_bytes(bytes)} em disco."
                             }
                         }
                         if library() {
@@ -269,7 +273,7 @@ pub fn StoredView() -> Element {
                     }
                 }
             } else {
-                EmptyState { icon: icons::SHIELD_CHECK, title: "Nada guardado", text: "Não há sessão, downloads nem listas de versões antigas neste computador." }
+                EmptyState { icon: icons::SHIELD_CHECK, title: "Nada guardado", text: "Não há sessão, downloads nem listas neste computador." }
             }
         }
     }

@@ -1,8 +1,7 @@
 use crate::AppError;
 
-pub const YOUTUBE_PRIVATE_ENABLED: bool = false;
+pub const YOUTUBE_PRIVATE_ENABLED: bool = true;
 pub const SYNC_ENABLED: bool = false;
-pub const LOCAL_ONLY: bool = !YOUTUBE_PRIVATE_ENABLED;
 
 pub const CODE: &str = "contained";
 
@@ -31,7 +30,7 @@ mod tests {
 
     #[test]
     fn contained_flows_return_the_contained_code() {
-        assert_eq!(youtube().unwrap_err().code, CODE);
+        assert!(youtube().is_ok());
         assert_eq!(sync().unwrap_err().code, CODE);
         assert!(gate(true, "").is_ok());
     }
