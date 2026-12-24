@@ -106,6 +106,42 @@ pub fn slider_or_field_focused() -> bool {
         || el.closest("[role=\"slider\"]").ok().flatten().is_some()
 }
 
+const INTERACTIVE: &str = "button, a, input, select, summary, [role='button'], [role='link'], [role='slider'], [role='switch'], [role='checkbox'], [role='menuitem'], [role='option'], [role='tab'], [role='radio']";
+
+pub fn interactive_owner(el: &Element) -> Option<Element> {
+    el.closest(INTERACTIVE).ok().flatten()
+}
+
+thread_local! {
+    static CLICKED: RefCell<Option<Element>> = const { RefCell::new(None) };
+}
+
+pub fn track_clicked_control() {
+    let on_pointer = Closure::<dyn FnMut(web_sys::Event)>::new(|e: web_sys::Event| {
+        let owner = e
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .and_then(|t| interactive_owner(&t));
+        CLICKED.with(|c| *c.borrow_mut() = owner);
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.add_event_listener_with_callback_and_bool(
+            "pointerdown",
+            on_pointer.as_ref().unchecked_ref(),
+            true,
+        );
+    }
+    on_pointer.forget();
+}
+
+pub fn forget_clicked_control() {
+    CLICKED.with(|c| *c.borrow_mut() = None);
+}
+
+pub fn was_clicked(el: &Element) -> bool {
+    CLICKED.with(|c| c.borrow().as_ref() == Some(el))
+}
+
 pub fn on_window_keydown(handler: impl FnMut(KeyboardEvent) + 'static) {
     let closure = Closure::<dyn FnMut(KeyboardEvent)>::new(handler);
     if let Some(w) = web_sys::window() {

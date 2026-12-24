@@ -16,12 +16,12 @@
 .lyrics-modal-backdrop,
 .visualizer-overlay-modal {
   --room: var(--theme-ambient);
-  --room-ground: light-dark(oklch(from var(--room) 0.955 min(c * 0.18, 0.02) h), oklch(from var(--room) 0.285 min(c * 0.5, 0.05) h));
-  --room-side: light-dark(oklch(from var(--room) 0.925 min(c * 0.2, 0.025) h), oklch(from var(--room) 0.24 min(c * 0.5, 0.045) h));
-  --room-up: light-dark(oklch(from var(--room) 0.895 min(c * 0.24, 0.03) h), oklch(from var(--room) 0.355 min(c * 0.5, 0.055) h));
-  --room-line: light-dark(oklch(from var(--room) 0.81 min(c * 0.24, 0.03) h), oklch(from var(--room) 0.44 min(c * 0.5, 0.06) h));
-  --room-soft: light-dark(oklch(from var(--room) 0.4 min(c * 0.3, 0.03) h), oklch(from var(--room) 0.85 min(c * 0.3, 0.03) h));
-  --room-muted: light-dark(oklch(from var(--room) 0.43 min(c * 0.3, 0.03) h), oklch(from var(--room) 0.785 min(c * 0.3, 0.03) h));
+  --room-ground: light-dark(oklch(from var(--room) 0.955 min(c * 0.18, 0.02) h), oklch(from var(--room) 0.292 min(c * 0.38, 0.065) h));
+  --room-side: light-dark(oklch(from var(--room) 0.925 min(c * 0.2, 0.025) h), oklch(from var(--room) 0.252 min(c * 0.32, 0.056) h));
+  --room-up: light-dark(oklch(from var(--room) 0.895 min(c * 0.24, 0.03) h), oklch(from var(--room) 0.358 min(c * 0.45, 0.079) h));
+  --room-line: light-dark(oklch(from var(--room) 0.81 min(c * 0.24, 0.03) h), oklch(from var(--room) 0.425 min(c * 0.48, 0.087) h));
+  --room-soft: light-dark(oklch(from var(--room) 0.4 min(c * 0.3, 0.03) h), oklch(from var(--room) 0.826 min(c * 0.24, 0.048) h));
+  --room-muted: light-dark(oklch(from var(--room) 0.43 min(c * 0.3, 0.03) h), oklch(from var(--room) 0.785 min(c * 0.24, 0.048) h));
 
   --bg-base: var(--room-ground);
   --bg-titlebar: var(--room-side);
@@ -35,15 +35,15 @@
   --bg-card-tint: var(--room-side);
   --border-glass: var(--room-line);
   --border-glass-hover: var(--room-line);
-  --text-primary: light-dark(#1b1917, #f6f1e8);
+  --text-primary: light-dark(#1b1917, #f4efe6);
   --text-secondary: var(--room-soft);
   --text-muted: var(--room-muted);
   --text-soft: var(--room-soft);
-  --c-white: light-dark(#1b1917, #f6f1e8);
+  --c-white: light-dark(#1b1917, #f4efe6);
   --c-black: light-dark(#fbf9f5, #1a1214);
   --play-hover: light-dark(#38332f, #ffffff);
   --play-active: light-dark(#4b4540, #ddd6ca);
-  --accent-red: light-dark(#c4112f, #ff5369);
+  --accent-red: light-dark(#c4112f, #ff3d57);
   --accent-red-hover: light-dark(#a50d26, #ff7687);
   --accent-bright: light-dark(#a50d26, #ff7687);
   --warning: light-dark(#8f3f04, #ffb703);
@@ -69,40 +69,34 @@
 .sleeve {
   position: relative;
   display: block;
-  aspect-ratio: 1.42;
+  aspect-ratio: 1.41;
 }
 
 .sleeve-cover {
   position: absolute;
   inset: 0 auto 0 0;
-  height: 100%;
   aspect-ratio: 1;
   border-radius: var(--radius-2xs);
   object-fit: cover;
   box-shadow: var(--shadow-sleeve);
+  width: 71%;
 }
 
 .disc {
   position: absolute;
-  inset: 2.5% 0 2.5% auto;
-  height: 95%;
+  left: 32%;
+  top: 2%;
+  width: 68%;
   aspect-ratio: 1;
-  border-radius: 50%;
-  background:
-    conic-gradient(from 20deg, transparent 0 4%, var(--ov-disc) 9%, transparent 14% 52%, var(--ov-disc) 58%, transparent 64%),
-    repeating-radial-gradient(circle, transparent 0 7px, var(--ov-disc) 7px 8px),
-    var(--disc-ink);
+  overflow: visible;
 }
 
-.disc-label {
-  position: absolute;
-  inset: 33%;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle, var(--disc-ink) 0 9%, transparent 10%),
-    conic-gradient(from 0deg, transparent 0 8%, var(--disc-ink) 8% 9.5%, transparent 9.5% 58%, var(--disc-ink) 58% 59.5%, transparent 59.5%),
-    var(--track-color, var(--theme-ambient));
-}
+.disc-ink { fill: var(--disc-ink); }
+.disc-rings { fill: none; stroke: var(--disc-ring); }
+.disc-shine { fill: var(--on-media); opacity: 0.09; }
+.disc-label { transform-origin: 100px 100px; }
+.disc-tint { fill: oklch(from var(--track-color, var(--theme-secondary, var(--theme-ambient))) 0.73 min(c, 0.17) h); }
+.disc-mark { fill: none; stroke: var(--disc-ink); stroke-width: 5; stroke-linecap: round; }
 
 @keyframes disc-turn { to { transform: rotate(360deg); } }
 

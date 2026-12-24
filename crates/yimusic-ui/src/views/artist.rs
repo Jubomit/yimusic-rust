@@ -7,7 +7,7 @@ use yimusic_types::{ArtistData, ArtistRef, Track};
 use crate::cache::use_ytm;
 use crate::components::shared::{
     play_all, use_hero_accent, AsyncState, CoverImage, EmptyState, PlaylistCardView, TrackCard,
-    TrackToolbar, TracksHeader, VirtualTrackList,
+    TrackToolbar, VirtualTrackList,
 };
 use crate::dom;
 use crate::icons::{self, Icon};
@@ -182,7 +182,6 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                         }
                     } else {
                         div { class: "top-tracks-table",
-                            TracksHeader {}
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }

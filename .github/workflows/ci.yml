@@ -73,7 +73,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # Mesma spec do `cargo tauri build` (release + custom-protocol,
-      # panic = "abort"); pega codigo que so compila no bundle.
+      # panic = "unwind"); pega codigo que so compila no bundle.
       - name: clippy (spec do cargo tauri build)
         run: cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings
 

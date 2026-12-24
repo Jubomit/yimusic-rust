@@ -13,6 +13,7 @@ use crate::lyrics::parse_lrc;
 use crate::util::write_atomic;
 
 const INDEX: &str = "library.json";
+const BROKEN: &str = "library.corrompida.json";
 const COVERS: &str = "covers";
 const COVER_ROUTE: &str = "http://yimusic-media.localhost/local-cover/";
 const MAX_TRACKS: usize = 20_000;
@@ -54,6 +55,35 @@ struct Index {
     version: u32,
     folders: Vec<PathBuf>,
     tracks: Vec<Entry>,
+    hidden: Vec<Hidden>,
+}
+
+fn load(bytes: &[u8]) -> serde_json::Result<(Index, usize)> {
+    let mut raw: serde_json::Value = serde_json::from_slice(bytes)?;
+    let mut skipped = 0;
+    if let Some(tracks) = raw.get_mut("tracks").and_then(|t| t.as_array_mut()) {
+        let total = tracks.len();
+        tracks.retain(|t| Entry::deserialize(t).is_ok());
+        skipped = total - tracks.len();
+    }
+    Ok((serde_json::from_value(raw)?, skipped))
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Hidden {
+    path: PathBuf,
+    modified: u64,
+    size: u64,
+}
+
+impl Hidden {
+    fn covers(&self, path: &Path) -> bool {
+        path_key(&self.path) == path_key(path)
+            || self.path.file_name() == path.file_name()
+                && std::fs::metadata(path).is_ok_and(|m| stamp(&m) == (self.modified, self.size))
+                && missing(&self.path)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -61,6 +91,7 @@ pub struct Report {
     pub added: usize,
     pub updated: usize,
     pub removed: usize,
+    pub moved: usize,
     pub failed: usize,
 }
 
@@ -107,11 +138,51 @@ fn plain(meta: &std::fs::Metadata) -> bool {
     }
 }
 
-fn id_for(path: &Path) -> String {
-    let key = path.to_string_lossy().to_lowercase();
-    let hash = Sha256::digest(key.as_bytes());
-    let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
-    format!("{LOCAL_PREFIX}{hex}")
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+fn id_for(path: &Path, taken: &HashSet<String>) -> String {
+    let mut key = path_key(path);
+    loop {
+        let hash = Sha256::digest(key.as_bytes());
+        let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+        let id = format!("{LOCAL_PREFIX}{hex}");
+        if !taken.contains(&id) {
+            return id;
+        }
+        key.push('|');
+    }
+}
+
+fn missing(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
+fn left_library(path: &Path, folders: &[PathBuf]) -> bool {
+    let root = folders
+        .iter()
+        .find(|f| path.starts_with(f))
+        .map(PathBuf::as_path)
+        .or_else(|| path.parent());
+    missing(path) && root.is_some_and(|r| r.is_dir() || r.parent().is_some_and(Path::is_dir))
+}
+
+fn find_moved(
+    path: &Path,
+    size_and_date: (u64, u64),
+    lost: &[Entry],
+    arrivals: &HashMap<(u64, u64), usize>,
+) -> Option<usize> {
+    let same = |t: &Entry| (t.modified, t.size) == size_and_date;
+    let mut named =
+        (0..lost.len()).filter(|&i| same(&lost[i]) && lost[i].path.file_name() == path.file_name());
+    if let Some(first) = named.next() {
+        return named.next().is_none().then_some(first);
+    }
+    let mut any = (0..lost.len()).filter(|&i| same(&lost[i]));
+    let only = any.next()?;
+    (any.next().is_none() && arrivals.get(&size_and_date) == Some(&1)).then_some(only)
 }
 
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
@@ -188,7 +259,9 @@ fn read_file(path: &Path, id: &str) -> Result<Read, String> {
     entry.album = clean(&tags.album);
     entry.genre = clean(&tags.genre);
     entry.gain = tags.gain;
-    entry.duration = tags.duration;
+    entry.duration = Some(tags.duration)
+        .filter(|d| d.is_finite())
+        .unwrap_or_default();
     let mut picture = tags.picture;
     if entry.title.is_empty() {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -242,11 +315,16 @@ impl Library {
     pub fn open(dir: PathBuf) -> Self {
         let path = dir.join(INDEX);
         let (index, blocked) = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Index>(&bytes) {
-                Ok(index) => (index, false),
+            Ok(bytes) => match load(&bytes) {
+                Ok((index, 0)) => (index, false),
+                Ok((index, skipped)) => {
+                    tracing::warn!("biblioteca local: {skipped} faixa(s) ilegível(is) ignorada(s)");
+                    let kept = std::fs::copy(&path, dir.join(BROKEN));
+                    (index, kept.is_err())
+                }
                 Err(e) => {
                     tracing::warn!("biblioteca local ilegível: {e}");
-                    let kept = std::fs::rename(&path, dir.join("library.corrompida.json"));
+                    let kept = std::fs::rename(&path, dir.join(BROKEN));
                     (Index::default(), kept.is_err())
                 }
             },
@@ -316,21 +394,52 @@ impl Library {
     }
 
     fn import(&self, files: Vec<PathBuf>, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Report {
-        let known: HashMap<String, (u64, u64)> = self
-            .lock()
-            .tracks
-            .iter()
-            .map(|t| (t.id.clone(), (t.modified, t.size)))
-            .collect();
+        let tracks = self.lock().tracks.clone();
+        let known: HashMap<String, &Entry> =
+            tracks.iter().map(|t| (path_key(&t.path), t)).collect();
+        let mut taken: HashSet<String> = tracks.iter().map(|t| t.id.clone()).collect();
         let mut seen = HashSet::new();
         let mut todo = Vec::new();
+        let mut arrived = Vec::new();
+        let mut arrivals: HashMap<(u64, u64), usize> = HashMap::new();
         for path in files {
             let Ok(path) = std::fs::canonicalize(&path) else {
                 continue;
             };
-            let id = id_for(&path);
-            let same = std::fs::metadata(&path).is_ok_and(|m| known.get(&id) == Some(&stamp(&m)));
-            if seen.insert(id.clone()) && !same {
+            if !seen.insert(path_key(&path)) {
+                continue;
+            }
+            let found = std::fs::metadata(&path).map(|m| stamp(&m)).ok();
+            match known.get(&path_key(&path)) {
+                Some(t) if found == Some((t.modified, t.size)) => {}
+                Some(t) => todo.push((t.id.clone(), path)),
+                None => {
+                    let found = found.unwrap_or_default();
+                    *arrivals.entry(found).or_default() += 1;
+                    arrived.push((path, found));
+                }
+            }
+        }
+        let mut lost: Vec<Entry> = if arrived.is_empty() {
+            Vec::new()
+        } else {
+            tracks
+                .iter()
+                .filter(|t| missing(&t.path))
+                .cloned()
+                .collect()
+        };
+        let mut moved = HashMap::new();
+        for (path, found) in arrived {
+            if let Some(at) = find_moved(&path, found, &lost, &arrivals) {
+                let old = lost.swap_remove(at);
+                if old.path.file_name() != path.file_name() {
+                    todo.push((old.id.clone(), path.clone()));
+                }
+                moved.insert(old.id, path);
+            } else {
+                let id = id_for(&path, &taken);
+                taken.insert(id.clone());
                 todo.push((id, path));
             }
         }
@@ -365,14 +474,26 @@ impl Library {
         done.sort_by_key(|(i, _)| *i);
         let mut report = Report::default();
         let mut index = self.lock();
+        for t in &mut index.tracks {
+            if let Some(path) = moved.remove(&t.id) {
+                t.path = path;
+                report.moved += 1;
+            }
+        }
         for (_, entry) in done {
             match entry {
                 Ok(mut e) => {
                     let at = index.tracks.iter().position(|t| t.id == e.id);
                     if let Some(at) = at {
                         e.added_at = index.tracks[at].added_at;
+                        let renamed = (e.modified, e.size)
+                            == (index.tracks[at].modified, index.tracks[at].size);
+                        if renamed {
+                            e.loudness = index.tracks[at].loudness;
+                        } else {
+                            report.updated += 1;
+                        }
                         index.tracks[at] = e;
-                        report.updated += 1;
                     } else if index.tracks.len() < MAX_TRACKS {
                         index.tracks.push(e);
                         report.added += 1;
@@ -407,8 +528,16 @@ impl Library {
                 files.push(path.clone());
             }
         }
+        let chosen: HashSet<String> = files
+            .iter()
+            .filter_map(|p| std::fs::canonicalize(p).ok())
+            .map(|p| path_key(&p))
+            .collect();
         let report = self.import(files, on_progress);
         let mut index = self.lock();
+        index
+            .hidden
+            .retain(|h| !chosen.contains(&path_key(&h.path)));
         for f in folders {
             if !index.folders.contains(&f) {
                 index.folders.push(f);
@@ -419,17 +548,21 @@ impl Library {
     }
 
     pub fn refresh(&self, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Report, String> {
-        let folders = self.lock().folders.clone();
+        let (folders, hidden) = {
+            let index = self.lock();
+            (index.folders.clone(), index.hidden.clone())
+        };
         let mut files = Vec::new();
         for f in folders.iter().filter(|f| f.is_dir()) {
             walk(f, 0, &mut files);
         }
+        files.retain(|p| !hidden.iter().any(|h| h.covers(p)));
         let mut report = self.import(files, on_progress);
         let mut index = self.lock();
         let gone: HashSet<String> = index
             .tracks
             .iter()
-            .filter(|t| !t.path.is_file() && t.path.ancestors().nth(1).is_some_and(Path::is_dir))
+            .filter(|t| left_library(&t.path, &folders))
             .map(|t| t.id.clone())
             .collect();
         report.removed = gone.len();
@@ -443,11 +576,24 @@ impl Library {
 
     pub fn remove(&self, ids: &[String]) -> Result<usize, String> {
         let mut index = self.lock();
-        let before = index.tracks.len();
-        index.tracks.retain(|t| !ids.contains(&t.id));
-        let removed = before - index.tracks.len();
+        let (out, kept): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut index.tracks)
+            .into_iter()
+            .partition(|t| ids.contains(&t.id));
+        index.tracks = kept;
+        let removed = out.len();
         if index.tracks.is_empty() {
             index.folders.clear();
+            index.hidden.clear();
+        } else {
+            for t in out {
+                if index.folders.iter().any(|f| t.path.starts_with(f)) {
+                    index.hidden.push(Hidden {
+                        path: t.path,
+                        modified: t.modified,
+                        size: t.size,
+                    });
+                }
+            }
         }
         self.save(&mut index)?;
         for id in ids.iter().filter(|id| is_local_id(id)) {
@@ -531,6 +677,97 @@ mod tests {
         assert!(music.join("01 - Banda - Canção.mp3").exists());
     }
 
+    fn quiet(_: usize, _: usize) {}
+
+    fn ids(lib: &Library) -> Vec<String> {
+        let mut ids: Vec<_> = lib.tracks().into_iter().map(|t| t.id).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn a_renamed_folder_keeps_the_same_tracks() {
+        let (_tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        let before = ids(&lib);
+        std::fs::rename(music.join("disco"), music.join("disco novo")).unwrap();
+        let report = lib.refresh(&quiet).unwrap();
+        assert_eq!((report.moved, report.added, report.removed), (1, 0, 0));
+        assert_eq!(ids(&lib), before);
+        assert!(before.iter().all(|id| lib.get(id).unwrap().path.is_file()));
+        let again = lib.refresh(&quiet).unwrap();
+        assert_eq!((again.moved, again.added, again.removed), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_renamed_file_keeps_its_id_and_reads_the_new_name() {
+        let (_tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        let before = ids(&lib);
+        std::fs::rename(
+            music.join("disco/Outra.webm"),
+            music.join("disco/Renomeada.webm"),
+        )
+        .unwrap();
+        let report = lib.refresh(&quiet).unwrap();
+        assert_eq!((report.moved, report.added, report.updated), (1, 0, 0));
+        assert_eq!(ids(&lib), before);
+        assert!(lib.tracks().iter().any(|t| t.title == "Renomeada"));
+    }
+
+    #[test]
+    fn a_new_file_in_the_old_place_gets_its_own_id() {
+        let (_tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        std::fs::rename(music.join("disco"), music.join("outro")).unwrap();
+        lib.refresh(&quiet).unwrap();
+        std::fs::create_dir(music.join("disco")).unwrap();
+        std::fs::copy(fixture("tone.ogg"), music.join("disco/Outra.webm")).unwrap();
+        assert_eq!(lib.refresh(&quiet).unwrap().added, 1);
+        let mut unique = ids(&lib);
+        unique.dedup();
+        assert_eq!(unique.len(), 3);
+        assert!(unique.iter().all(|id| is_local_id(id)));
+    }
+
+    #[test]
+    fn a_deleted_folder_leaves_but_an_unplugged_one_stays() {
+        let (tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        std::fs::remove_dir_all(music.join("disco")).unwrap();
+        assert_eq!(lib.refresh(&quiet).unwrap().removed, 1);
+        assert_eq!(lib.tracks().len(), 1);
+
+        let drive = tmp.path().join("disco externo");
+        std::fs::create_dir_all(drive.join("musicas")).unwrap();
+        std::fs::copy(fixture("tone.ogg"), drive.join("musicas/Fora.ogg")).unwrap();
+        lib.add(&[drive.join("musicas")], &quiet).unwrap();
+        std::fs::rename(&drive, tmp.path().join("desligado")).unwrap();
+        assert_eq!(lib.refresh(&quiet).unwrap().removed, 0);
+        assert_eq!(lib.tracks().len(), 2);
+    }
+
+    #[test]
+    fn removed_tracks_stay_out_until_chosen_again() {
+        let (tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        let id = lib
+            .tracks()
+            .into_iter()
+            .find(|t| t.title == "Outra")
+            .unwrap()
+            .id;
+        lib.remove(&[id]).unwrap();
+        let lib = Library::open(tmp.path().join("local"));
+        assert_eq!(lib.refresh(&quiet).unwrap().added, 0);
+        std::fs::rename(music.join("disco"), music.join("outro")).unwrap();
+        assert_eq!(lib.refresh(&quiet).unwrap().added, 0);
+        assert_eq!(lib.tracks().len(), 1);
+        assert_eq!(lib.add(&[music], &quiet).unwrap().added, 1);
+        assert_eq!(lib.refresh(&quiet).unwrap().removed, 0);
+        assert_eq!(lib.tracks().len(), 2);
+    }
+
     #[test]
     fn sidecar_lyrics_are_read() {
         let (_tmp, music, lib) = setup();
@@ -552,6 +789,47 @@ mod tests {
         let lib = Library::open(tmp.path().to_owned());
         assert!(lib.tracks().is_empty());
         assert!(tmp.path().join("library.corrompida.json").exists());
+    }
+
+    fn wav(rate: u32) -> Vec<u8> {
+        let mut out = b"RIFF".to_vec();
+        out.extend((36u32 + 16_000).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend([1, 0, 1, 0]);
+        out.extend(rate.to_le_bytes());
+        out.extend(16_000u32.to_le_bytes());
+        out.extend([2, 0, 16, 0]);
+        out.extend(b"data");
+        out.extend(16_000u32.to_le_bytes());
+        out.resize(44 + 16_000, 0);
+        out
+    }
+
+    #[test]
+    fn a_zero_rate_wav_is_refused_and_the_library_survives() {
+        let (tmp, music, lib) = setup();
+        std::fs::write(music.join("boa.wav"), wav(8000)).unwrap();
+        std::fs::write(music.join("zero.wav"), wav(0)).unwrap();
+        let report = lib.add(&[music], &quiet).unwrap();
+        assert_eq!((report.added, report.failed), (3, 2));
+        assert_eq!(Library::open(tmp.path().join("local")).tracks().len(), 3);
+    }
+
+    #[test]
+    fn one_unreadable_track_does_not_drop_the_others() {
+        let (tmp, music, lib) = setup();
+        lib.add(&[music], &quiet).unwrap();
+        let dir = tmp.path().join("local");
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(INDEX)).unwrap()).unwrap();
+        raw["tracks"][0]["duration"] = serde_json::Value::Null;
+        std::fs::write(dir.join(INDEX), raw.to_string()).unwrap();
+        let lib = Library::open(dir.clone());
+        assert_eq!(lib.tracks().len(), 1);
+        assert!(dir.join(BROKEN).exists());
+        assert_eq!(lib.refresh(&quiet).unwrap().added, 1);
+        assert_eq!(Library::open(dir).tracks().len(), 2);
     }
 
     #[test]

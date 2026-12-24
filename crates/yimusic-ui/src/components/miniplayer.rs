@@ -1,13 +1,16 @@
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use crate::bridge;
 use crate::components::shared::{ArtistLink, CoverImage};
-use crate::components::trackmenu::TrackMenuCtx;
+use crate::dom::sleep_ms;
 use crate::icons::{self, Icon};
 use crate::lyrics::active_index;
 use crate::state::{format_time, Player};
 use crate::timeline::use_timeline_drag;
 use crate::userdata::UserData;
+
+const CLOSE_MS: i32 = 200;
 
 pub fn set_mini(mut player: Player, on: bool) {
     let on = on
@@ -32,14 +35,12 @@ pub fn set_mini(mut player: Player, on: bool) {
 pub fn MiniPlayer() -> Element {
     let mut player = use_context::<Player>();
     let data = use_context::<UserData>();
-    let menu = use_context::<TrackMenuCtx>();
     let track = player.current.read().clone();
     let playing = *player.playing.read();
-    let muted = *player.muted.read();
     let liked = data.is_liked(&track.id);
     let has = !track.id.is_empty();
     let heart_fill = if liked { "currentColor" } else { "none" };
-    let (t1, t2) = (track.clone(), track.clone());
+    let t1 = track.clone();
 
     rsx! {
         div { class: "mini-player-overlay is-native-window",
@@ -49,37 +50,28 @@ pub fn MiniPlayer() -> Element {
                 }
                 div { class: "mini-side",
                 div { class: "mini-topbar", "data-tauri-drag-region": "true", ondoubleclick: move |_| set_mini(player, false),
-                    div { class: "mini-logo", "data-tauri-drag-region": "true",
-                        MiniTimeReadout {}
-                    }
                     div { class: "mini-top-actions", ondoubleclick: move |e| e.stop_propagation(),
                         button {
                             r#type: "button",
                             class: "mini-icon-btn",
-                            title: if muted { "Ativar som" } else { "Silenciar" },
-                            "aria-label": if muted { "Ativar som" } else { "Silenciar" },
-                            onclick: move |_| player.toggle_mute(),
-                            Icon { svg: if muted { icons::VOLUME_X } else { icons::VOLUME2 }, size: 16 }
+                            title: "Abrir janela completa",
+                            "aria-label": "Abrir janela completa",
+                            onclick: move |_| set_mini(player, false),
+                            Icon { svg: icons::SQUARE, size: 14 }
                         }
                         button {
                             r#type: "button",
                             class: "mini-icon-btn",
-                            title: "Minimizar janela",
-                            "aria-label": "Minimizar janela",
+                            title: "Fechar mini player",
+                            "aria-label": "Fechar mini player",
                             onclick: move |_| {
-                                spawn(async move {
+                                set_mini(player, false);
+                                spawn_forever(async move {
+                                    sleep_ms(CLOSE_MS).await;
                                     let _ = bridge::invoke0::<()>("window_minimize").await;
                                 });
                             },
-                            Icon { svg: icons::MINUS, size: 16 }
-                        }
-                        button {
-                            r#type: "button",
-                            class: "mini-icon-btn",
-                            title: "Expandir para o App Completo",
-                            "aria-label": "Expandir para o App Completo",
-                            onclick: move |_| set_mini(player, false),
-                            Icon { svg: icons::MAXIMIZE2, size: 16 }
+                            Icon { svg: icons::X, size: 16 }
                         }
                     }
                 }
@@ -88,54 +80,30 @@ pub fn MiniPlayer() -> Element {
                         h4 { class: "mini-title", title: "{track.title}", "{track.title}" }
                         MiniLyric { track: track.clone() }
                         div { class: "mini-controls-row",
-                            button {
-                                r#type: "button",
-                                class: if liked { "mini-like-btn liked" } else { "mini-like-btn" },
-                                title: if liked { "Remover das curtidas" } else { "Curtir" },
-                                "aria-label": if liked { "Remover das curtidas" } else { "Curtir" },
-                                disabled: !has,
-                                onclick: move |_| data.toggle_like(&t1),
-                                Icon { svg: icons::HEART, size: 18, fill: heart_fill }
-                            }
-                            if !yimusic_types::containment::LOCAL_ONLY {
-                            button {
-                                r#type: "button",
-                                class: "mini-like-btn",
-                                title: "Adicionar à playlist",
-                                "aria-label": "Adicionar à playlist",
-                                disabled: !has,
-                                onclick: move |_| {
-                                    set_mini(player, false);
-                                    menu.open_add_to_playlist(&t2);
-                                },
-                                Icon { svg: icons::LIST_PLUS, size: 18 }
-                            }
-                            }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
-                                Icon { svg: icons::SKIP_BACK, size: 20 }
+                                Icon { svg: icons::SKIP_BACK, size: 19 }
                             }
                             button {
                                 r#type: "button",
                                 class: if playing { "mini-play-btn is-playing" } else { "mini-play-btn" },
-                                title: if playing { "Pausar" } else { "Reproduzir" },
-                                "aria-label": if playing { "Pausar" } else { "Reproduzir" },
+                                title: if playing { "Pausar" } else { "Tocar" },
+                                "aria-label": if playing { "Pausar" } else { "Tocar" },
                                 onclick: move |_| player.toggle_play(),
-                                Icon { svg: icons::PLAY, size: 22, fill: "currentColor", class: "pp-icon play-icon" }
-                                Icon { svg: icons::PAUSE, size: 22, fill: "currentColor", class: "pp-icon pause-icon" }
+                                Icon { svg: icons::PLAY, size: 20, fill: "currentColor", stroke_width: 0.0, class: "pp-icon play-icon" }
+                                Icon { svg: icons::PAUSE, size: 20, stroke_width: 3.0, class: "pp-icon pause-icon" }
                             }
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false),
-                                Icon { svg: icons::SKIP_FORWARD, size: 20 }
+                                Icon { svg: icons::SKIP_FORWARD, size: 19 }
                             }
                             button {
                                 r#type: "button",
-                                class: "mini-lyrics-btn",
-                                title: "Letras Sincronizadas",
-                                "aria-label": "Letras Sincronizadas",
-                                onclick: move |_| {
-                                    set_mini(player, false);
-                                    player.show_lyrics.set(true);
-                                },
-                                Icon { svg: icons::MIC2, size: 18 }
+                                class: if liked { "mini-ctrl-btn liked" } else { "mini-ctrl-btn" },
+                                title: if liked { "Remover das curtidas" } else { "Curtir" },
+                                "aria-label": if liked { "Remover das curtidas" } else { "Curtir" },
+                                "aria-pressed": "{liked}",
+                                disabled: !has,
+                                onclick: move |_| data.toggle_like(&t1),
+                                Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                             }
                         }
                     }
@@ -144,19 +112,6 @@ pub fn MiniPlayer() -> Element {
                 MiniProgress {}
             }
         }
-    }
-}
-
-#[component]
-fn MiniTimeReadout() -> Element {
-    let player = use_context::<Player>();
-    let duration = *player.duration.read();
-    if duration <= 0.0 {
-        return rsx! {};
-    }
-    let current = *player.current_time.read();
-    rsx! {
-        span { class: "mini-time-readout", "{format_time(current)} / {format_time(duration)}" }
     }
 }
 
@@ -187,7 +142,7 @@ fn MiniProgress() -> Element {
             onpointerup: move |e| drag.up(&e, duration, |t| player.seek_to(t)),
             onpointercancel: move |_| drag.cancel(),
             onpointerleave: move |_| drag.leave(),
-            div { class: "mini-progress-fill", style: "width: {progress}%;" }
+            div { class: "mini-progress-fill", style: "transform: scaleX({progress / 100.0});" }
         }
     }
 }

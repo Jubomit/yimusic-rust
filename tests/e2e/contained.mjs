@@ -68,7 +68,11 @@ try {
   const invoke = (cmd, args = {}) =>
     js(`window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ code: e?.code ?? String(e) }))`);
 
-  check("tela de contenção aparece", await until(`!!document.querySelector("#contained-screen")`));
+  check("abre no modo local", await until(`!!document.querySelector(".home-view")`));
+  await js(`document.querySelector('.nav-item[title="Ajustes"]').click()`);
+  await until(`!!document.querySelector("#btn-stored")`);
+  await js(`document.querySelector("#btn-stored").click()`);
+  check("dados antigos aparecem", await until(`!!document.querySelector("#stored-view")`));
   check("tela de login não existe", !(await js(`!!document.querySelector("#btn-google-login-native")`)));
   check("oferece apagar sessão e faixas", await until(`!!document.querySelector("#btn-erase-session") && !!document.querySelector("#btn-erase-downloads")`));
   if (shot) writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot")).data, "base64"));
@@ -80,14 +84,19 @@ try {
     ["auth_sync_library"],
     ["ytm_home"],
     ["ytm_search", { query: "teste" }],
-    ["player_load", { videoId: VIDEO }],
-    ["player_preload", { videoId: VIDEO }],
     ["downloads_add", { tracks: [{ id: VIDEO, title: "x", artist: "y" }] }],
     ["sync_login_google"],
     ["sync_now"],
   ]) {
     const r = await invoke(cmd, args);
     check(`${cmd} contido`, r?.code === "contained", JSON.stringify(r));
+  }
+  for (const [cmd, args] of [
+    ["player_load", { videoId: VIDEO, autoplay: true, token: 1, at: 0 }],
+    ["player_preload", { videoId: VIDEO, token: 1 }],
+  ]) {
+    const r = await invoke(cmd, args);
+    check(`${cmd} recusa vídeo do YouTube`, r?.code === "invalid", JSON.stringify(r));
   }
   const list = (await invoke("downloads_list"))?.v;
   check("fila antiga não é retomada", list?.queue?.length === 0, JSON.stringify(list?.queue));

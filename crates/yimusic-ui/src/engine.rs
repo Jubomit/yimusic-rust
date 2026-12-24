@@ -110,7 +110,7 @@ struct Advanced {
     video_id: String,
 }
 
-/// PLAYER-A2: a sessão guarda `set_video_ids`/`copies` (identidade da
+/// A sessão guarda `set_video_ids`/`copies` (identidade da
 /// ocorrência na playlist) e o `setVideoId` da faixa atual, para restaurar a
 /// ocorrência exata e "remover" mirar a linha certa.
 fn session_snapshot(queue: &[Track], index: usize, time: f64) -> Value {
@@ -1025,6 +1025,7 @@ impl Player {
         if *self.playing.peek() {
             self.transport("pause", Value::Null);
             self.playing.set(false);
+            self.save_session();
         } else if self.refs.peek().needs_reload {
             self.reload_at_current_time();
         } else if self.track_finished() {
@@ -1122,7 +1123,7 @@ impl Player {
         } else {
             i + 1 >= len
         };
-        // PLAYER-A4 (review #28): "próxima" manual no fim da fila enquanto a
+        // "próxima" manual no fim da fila enquanto a
         // continuação automática do rádio carrega fica pendente, em vez de
         // voltar ao início da fila e fazer o rádio descartar a resposta.
         if !auto && reached_end {

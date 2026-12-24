@@ -114,6 +114,7 @@ fn init_logging(data_dir: &Path) {
             return;
         }
         yimusic_core::logging::write(&panic_dir, "backend", "panic", &info.to_string(), "");
+        IN_PANIC.store(false, Ordering::Release);
     }));
 }
 

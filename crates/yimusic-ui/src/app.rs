@@ -28,20 +28,23 @@ use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
 use crate::views::ActiveView;
 
-fn is_interactive_shortcut_target(tag: &str, role: &str) -> bool {
-    // Space em link/aba/opção/chave pertence ao elemento, não ao
-    // atalho global de play/pause (ex.: `ArtistLink` é `role="link"`).
-    const ROLES: [&str; 8] = [
-        "button", "menuitem", "link", "tab", "option", "switch", "checkbox", "slider",
-    ];
-    matches!(
-        tag.to_ascii_lowercase().as_str(),
-        "button" | "a" | "input" | "select" | "summary"
-    ) || ROLES.iter().any(|r| role.eq_ignore_ascii_case(r))
+fn shortcut_reaches(code: &str, tag: &str, role: &str, clicked: bool) -> bool {
+    let tag = tag.to_ascii_lowercase();
+    let role = role.to_ascii_lowercase();
+    match (tag.as_str(), role.as_str()) {
+        (_, "menuitem" | "option" | "tab" | "radio") | ("select", _) => false,
+        (_, "slider") => !matches!(code, "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"),
+        (_, "switch" | "checkbox") | ("input" | "summary", _) => code != "Space",
+        _ => code != "Space" || clicked,
+    }
 }
 
 fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
+    dom::track_clicked_control();
     dom::on_window_keydown(move |e| {
+        if e.code() == "Tab" {
+            dom::forget_clicked_control();
+        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -61,14 +64,16 @@ fn install_shortcuts(mut player: Player, mut nav: Nav, session: Session) {
             return;
         }
         if let Some(t) = &target {
-            let role = t.get_attribute("role").unwrap_or_default();
-            if is_interactive_shortcut_target(&t.tag_name(), &role)
-                || t.closest("button, a, select, summary, [role='button'], [role='menuitem'], [role='link'], [role='tab'], [role='option'], [role='switch'], [role='checkbox']")
-                    .ok()
-                    .flatten()
-                    .is_some()
-            {
-                return;
+            if let Some(owner) = dom::interactive_owner(t) {
+                let role = if owner.get_attribute("type").as_deref() == Some("range") {
+                    "slider".to_owned()
+                } else {
+                    owner.get_attribute("role").unwrap_or_default()
+                };
+                let clicked = dom::was_clicked(&owner);
+                if !shortcut_reaches(&e.code(), &owner.tag_name(), &role, clicked) {
+                    return;
+                }
             }
             if t.closest("[data-no-media-keys]").ok().flatten().is_some() {
                 return;
@@ -145,11 +150,7 @@ pub fn App() -> Element {
     let player = use_context_provider(|| Player::new(data, toasts));
     use_context_provider(TrackMenuCtx::new);
     let nav = use_context_provider(|| Nav {
-        tab: Signal::new(if containment::LOCAL_ONLY {
-            Tab::Local
-        } else {
-            Tab::Home
-        }),
+        tab: Signal::new(Tab::Home),
         mood: Signal::new("all".to_owned()),
         search: Signal::new(String::new()),
         sidebar_collapsed: Signal::new(
@@ -161,12 +162,14 @@ pub fn App() -> Element {
         playlist: Signal::new(None),
         playlist_highlight: Signal::new(None),
         artist: Signal::new(None),
+        local_playlist: Signal::new(String::new()),
         artist_return: Signal::new(None),
     });
     let session = use_context_provider(|| Session::new(player, data, nav, theme_ctx, toasts));
     let downloads = use_context_provider(|| crate::downloads::Downloads::new(toasts));
     let desktop = use_context_provider(crate::desktop::Desktop::new);
     let local = use_context_provider(|| crate::local::Local::new(toasts));
+    let playlists = use_context_provider(|| crate::playlists::Playlists::new(toasts));
     let mut maximized = use_signal(|| false);
 
     use_effect(move || {
@@ -185,6 +188,7 @@ pub fn App() -> Element {
                 theme::load_from_store(theme_ctx, &state);
                 data.load(&state);
                 player.links.load(&state);
+                playlists.load(&state);
                 player.load(&state);
                 player.load_lyrics_prefs(&state);
                 downloads.load(&state);
@@ -210,6 +214,7 @@ pub fn App() -> Element {
         let _ = nav.tab.read();
         let _ = nav.playlist.read();
         let _ = nav.artist.read();
+        let _ = nav.local_playlist.read();
         if let Some(el) = dom::element_by_id("main-scroll-area") {
             el.set_scroll_top(0);
         }
@@ -247,10 +252,10 @@ pub fn App() -> Element {
     // Só as cores extraídas da capa vão inline; sem elas valem os padrões
     // de `.app-container` em views.css.
     let mut theme_vars = format!("--swap-dir: {};", *player.direction.read());
-    if !track.color.is_empty() {
+    if !track.id.is_empty() && !track.color.is_empty() {
         theme_vars.push_str(&format!("--theme-ambient: {};", track.color));
     }
-    if !track.secondary_color.is_empty() {
+    if !track.id.is_empty() && !track.secondary_color.is_empty() {
         theme_vars.push_str(&format!("--theme-secondary: {};", track.secondary_color));
     }
     let mini = *player.mini.read();
@@ -285,7 +290,7 @@ pub fn App() -> Element {
             div { class: "app-workspace",
                 Sidebar {}
                 div { class: "main-scroll-area custom-scrollbar", id: "main-scroll-area", tabindex: "-1",
-                    if tab == Tab::Home {
+                    if tab == Tab::Home && !containment::LOCAL_ONLY {
                         Header {}
                     }
                     main { class: "content-container",
@@ -323,17 +328,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn space_shortcut_ignores_interactive_targets() {
-        assert!(is_interactive_shortcut_target("BUTTON", ""));
-        assert!(is_interactive_shortcut_target("button", ""));
-        assert!(is_interactive_shortcut_target("A", ""));
-        assert!(is_interactive_shortcut_target("DIV", "button"));
-        assert!(is_interactive_shortcut_target("DIV", "MENUITEM"));
-        assert!(!is_interactive_shortcut_target("DIV", ""));
-        // `ArtistLink` (span role=link) e abas não disparam play/pause.
-        assert!(is_interactive_shortcut_target("SPAN", "link"));
-        assert!(is_interactive_shortcut_target("DIV", "tab"));
-        assert!(is_interactive_shortcut_target("SELECT", ""));
-        assert!(!is_interactive_shortcut_target("BODY", "presentation"));
+    fn space_belongs_to_the_control_unless_it_was_clicked() {
+        for (tag, role) in [
+            ("BUTTON", ""),
+            ("a", ""),
+            ("DIV", "button"),
+            ("SPAN", "link"),
+        ] {
+            assert!(!shortcut_reaches("Space", tag, role, false), "{tag} {role}");
+            assert!(shortcut_reaches("Space", tag, role, true), "{tag} {role}");
+            assert!(shortcut_reaches("KeyM", tag, role, false), "{tag} {role}");
+            assert!(
+                shortcut_reaches("ArrowRight", tag, role, false),
+                "{tag} {role}"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_keep_the_keys_they_use() {
+        assert!(shortcut_reaches("Space", "DIV", "slider", false));
+        assert!(!shortcut_reaches("ArrowRight", "DIV", "slider", true));
+        assert!(!shortcut_reaches("Space", "BUTTON", "switch", true));
+        assert!(shortcut_reaches("KeyM", "INPUT", "", true));
+        assert!(!shortcut_reaches("Space", "INPUT", "", true));
+        for role in ["menuitem", "OPTION", "tab", "radio"] {
+            assert!(!shortcut_reaches("KeyM", "BUTTON", role, true), "{role}");
+        }
+        assert!(!shortcut_reaches("Space", "SELECT", "", true));
     }
 }

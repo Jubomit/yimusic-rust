@@ -3,6 +3,7 @@ pub mod containment;
 pub mod cover;
 pub mod downloads;
 pub mod innertube;
+#[cfg(not(target_os = "android"))]
 pub mod local;
 pub mod logging;
 pub mod lyrics;

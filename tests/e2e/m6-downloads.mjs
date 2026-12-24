@@ -93,7 +93,7 @@ try {
   let app = await launch(dir, 9381, 9391);
   check("app aberto com a conta", !!(await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000)));
 
-  await app.nav("Configurações");
+  await app.nav("Ajustes");
   check("cota salva aparece (Ilimitado)", !!(await app.waitFor(`document.querySelector('select[aria-label="Limite de espaço dos downloads em GB"]')?.selectedOptions[0]?.textContent === "Ilimitado"`)));
   await app.call("player_load", { videoId: FAKE_OLD, autoplay: false });
   await sleep(1500);

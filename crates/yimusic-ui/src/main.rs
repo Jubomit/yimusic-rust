@@ -11,6 +11,7 @@ mod icons;
 mod local;
 mod lyrics;
 mod playlist_io;
+mod playlists;
 mod queue;
 mod session;
 mod state;

@@ -10,6 +10,7 @@ pub enum Tab {
     Liked,
     Search,
     Local,
+    LocalPlaylist,
     YouTube,
     Stored,
     History,
@@ -46,6 +47,7 @@ pub struct Nav {
     pub playlist: Signal<Option<PlaylistCard>>,
     pub playlist_highlight: Signal<Option<String>>,
     pub artist: Signal<Option<ArtistRef>>,
+    pub local_playlist: Signal<String>,
     pub artist_return: Signal<Option<(Tab, Option<PlaylistCard>)>>,
 }
 
@@ -157,8 +159,8 @@ impl Player {
             eq: Signal::new(crate::eq::EqState::default()),
             sleep_timer: Signal::new(None),
             lyrics: Signal::new(crate::lyrics::LyricsState::default()),
-            lyrics_font: Signal::new(32.0),
-            cover_spin: Signal::new(false),
+            lyrics_font: Signal::new(34.0),
+            cover_spin: Signal::new(true),
             lyric_offsets: Signal::new(Vec::new()),
             keep_pitch: Signal::new(true),
             gapless: Signal::new(true),

@@ -1,3 +1,6 @@
+#[cfg(panic = "abort")]
+compile_error!("yimusic-audio precisa de panic = \"unwind\"");
+
 mod deck;
 pub mod decode;
 mod dsp;

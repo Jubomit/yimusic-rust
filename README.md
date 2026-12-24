@@ -3,12 +3,13 @@
 </p>
 
 <p align="center">
-  Player não oficial para o <strong>YouTube Music</strong>, em português.
+  Suas músicas e links do <strong>YouTube</strong> em um só player, em português.
 </p>
 
 <p align="center">
   <img src=".github/assets/badge-windows.svg" alt="Windows 10 e 11" height="30">
   <img src=".github/assets/badge-rust.svg" alt="Feito em Rust" height="30">
+  <img src=".github/assets/badge-android.svg" alt="Android em desenvolvimento" height="30">
   <img src=".github/assets/badge-status.svg" alt="Em migração" height="30">
 </p>
 
@@ -20,54 +21,54 @@
 </p>
 
 > [!IMPORTANT]
-> **Nesta versão, login, reprodução, downloads e sincronização estão desativados** enquanto o app migra para as APIs oficiais. Por enquanto, ele abre o YouTube Music no navegador e permite apagar os dados guardados por versões anteriores.
+> O app de Windows está migrando para as APIs oficiais do YouTube. **Login, playlists da conta, downloads e sincronização estão desativados.** As músicas do seu computador e os links do YouTube já tocam.
 
 ## Recursos
-
-Pausados durante a migração:
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
-      <strong>Descobrir</strong><br>
-      Início, explorar e busca por músicas, vídeos, artistas e playlists.
+      <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
+      <strong>Tocar suas músicas</strong><br>
+      MP3, FLAC, M4A, OGG, Opus, WebM e WAV. Sem pausa entre as faixas ou com crossfade.
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-ouvir.svg" alt="" width="44" height="44"><br>
-      <strong>Ouvir</strong><br>
-      Fila de reprodução, letras e mini player.
+      <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
+      <strong>Usar sem internet</strong><br>
+      Sua biblioteca toca sem conexão e sem conta. Os arquivos ficam onde estão.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-som.svg" alt="" width="44" height="44"><br>
       <strong>Ajustar o som</strong><br>
-      Equalizador e visualizador de espectro.
+      Equalizador de 10 bandas, volume nivelado, velocidade sem mudar o tom e espectro.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-organizar.svg" alt="" width="44" height="44"><br>
       <strong>Organizar</strong><br>
-      Curtidas, histórico e playlists.
+      Playlists, curtidas, histórico, fila, letras <code>.lrc</code> e timer de desligar. As cores do app seguem a capa da música.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/icon-offline.svg" alt="" width="44" height="44"><br>
-      <strong>Ouvir offline</strong><br>
-      Download de faixas para tocar sem internet.
+      <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
+      <strong>Tocar links do YouTube</strong><br>
+      Cole um link e ele toca no player oficial, dentro do app.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-windows.svg" alt="" width="44" height="44"><br>
       <strong>Integração com o Windows</strong><br>
-      Teclas de mídia, bandeja e barra de tarefas.
+      Teclas de mídia, escolha da saída de áudio, bandeja, barra de tarefas e mini player.
     </td>
   </tr>
 </table>
 
+No YouTube, valem as regras do player oficial: anúncios aparecem para quem não tem Premium, o vídeo pausa quando a janela é minimizada e alguns vídeos não tocam fora do site. Equalizador, crossfade e volume nivelado só funcionam nas suas músicas.
+
 ## Como abrir
 
-Ainda não há instalador publicado. Para usar o app, é preciso compilar:
+Ainda não há instalador publicado. Para usar o app no Windows, é preciso compilar:
 
 **1. Prepare o ambiente**
 
@@ -88,24 +89,29 @@ git clone https://github.com/Jubomit/yimusic-rust.git
 
 Na pasta `yimusic-rust`, dê dois cliques em `Abrir YiMusic.bat`. A primeira vez leva alguns minutos. Depois disso, o mesmo arquivo abre o app direto.
 
+No **Início**, clique em **Adicionar pasta** e escolha onde estão suas músicas. Depois, elas ficam em **Biblioteca**.
+
+Mini player, espectro e velocidade ficam no botão **…** da tela **Tocando agora**, que abre ao clicar na música da barra de baixo.
+
 ## Seus dados
 
 | Assunto | O que saber |
 |---|---|
-| **Onde ficam** | Em `%APPDATA%\YiMusic`, no seu computador. As faixas baixadas ficam na subpasta `downloads`. |
+| **Suas músicas** | O app só lê os arquivos. Tirar uma música da biblioteca não apaga o arquivo. |
+| **Onde ficam os dados** | Preferências, playlists, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
 | **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
-| **Downloads antigos** | Continuam no disco, mas não tocam nesta versão. |
-| **Como apagar** | Quando há sessão ou downloads guardados, a tela inicial mostra os botões para apagá-los. A ação não pode ser desfeita. |
+| **Downloads antigos** | Continuam no disco, mas não tocam mais no app. |
+| **Como apagar** | Em **Ajustes**, na parte **Privacidade**, clique em **Ver dados**. A ação não pode ser desfeita. |
 
 > [!NOTE]
 > Apagar a sessão no app não encerra o acesso no Google. Para isso, use a página de [dispositivos da sua conta](https://myaccount.google.com/device-activity).
 
 ## Para desenvolvedores
 
-O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.com) (WASM) na interface. O ambiente é o mesmo de [Como abrir](#como-abrir).
+Os dois apps usam o mesmo núcleo em Rust. O de Windows é feito com [Tauri 2](https://tauri.app) e [Dioxus](https://dioxuslabs.com) (WASM), e o ambiente é o mesmo de [Como abrir](#como-abrir). O de Android é feito com Kotlin e Jetpack Compose, e continua com login, busca e downloads.
 
 <details>
-<summary><strong>Comandos</strong></summary>
+<summary><strong>Comandos do Windows</strong></summary>
 
 | Comando | O que faz |
 |---|---|
@@ -117,15 +123,33 @@ O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.
 </details>
 
 <details>
+<summary><strong>Android (em desenvolvimento)</strong></summary>
+
+Requer Android 8 ou mais recente no aparelho. Para compilar, instale o JDK 17 da Microsoft e o Android SDK com o NDK 28.2.13676358. Depois:
+
+```powershell
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked
+scripts\android.ps1 testDebugUnitTest assembleDebug
+```
+
+Para gerar o APK de release, crie a chave uma vez com `scripts\criar-chave.ps1` e rode `scripts\android.ps1 assembleRelease`.
+
+</details>
+
+<details>
 <summary><strong>Estrutura do projeto</strong></summary>
 
 | Pasta | Conteúdo |
 |---|---|
-| `crates/yimusic-ui` | Interface |
-| `crates/yimusic-core` | Armazenamento, rede, downloads e migração |
-| `crates/yimusic-player` | Script do player |
+| `crates/yimusic-ui` | Interface do Windows |
+| `crates/yimusic-core` | Biblioteca local, armazenamento, rede e migração |
+| `crates/yimusic-audio` | Motor de áudio do Windows |
+| `crates/yimusic-player` | Script do player do Android |
 | `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
-| `src-tauri` | Janelas, comandos e instalador |
+| `crates/yimusic-android` | Ponte entre o núcleo e o app Android |
+| `android` | App Android |
+| `src-tauri` | Janelas, comandos e instalador do Windows |
 | `tests` | Testes de ponta a ponta, visuais e de desempenho |
 
 </details>
@@ -139,6 +163,7 @@ Abra uma [issue](https://github.com/Jubomit/yimusic-rust/issues). Nunca inclua s
 <p align="center">
   <sub>
     Todos os direitos reservados ao autor. O código não tem licença de uso aberta.<br>
+    As fontes Mona Sans, Outfit, Plus Jakarta Sans e Host Grotesk usam a SIL Open Font License 1.1, incluída em cada app.<br>
     Projeto independente, sem vínculo com Google ou YouTube. "YouTube" e "YouTube Music" são marcas de seus donos.
   </sub>
 </p>

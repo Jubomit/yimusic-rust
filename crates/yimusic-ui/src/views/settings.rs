@@ -8,7 +8,7 @@ use crate::components::shared::ThemeToggle;
 use crate::eq::SleepTimer;
 use crate::icons::{self, Icon};
 use crate::session::Session;
-use crate::state::Player;
+use crate::state::{Nav, Player, Tab};
 use crate::toast::{Kind, Toasts};
 
 #[component]
@@ -475,6 +475,8 @@ pub fn SettingsView() -> Element {
     let auto_radio = *player.auto_radio.read();
     let normalize = *player.normalize.read();
     let compressor = *player.compressor.read();
+    let spin = *player.cover_spin.read();
+    let mut nav = use_context::<Nav>();
     let gapless = *player.gapless.read();
     let skip_silence = *player.skip_silence.read();
     let keep_pitch = *player.keep_pitch.read();
@@ -497,12 +499,17 @@ pub fn SettingsView() -> Element {
         div { class: "settings-view",
             div { class: "section-header",
                 div {
-                    h1 { class: "section-title", "Configurações" }
+                    h1 { class: "section-title", "Ajustes" }
                 }
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::PALETTE, size: 16 } "Aparência" }
                 Row { title: "Tema", desc: "Claro, escuro ou seguir o sistema.", ThemeToggle {} }
+                Row {
+                    title: "Girar o disco",
+                    desc: "Em Tocando agora e no Início, o selo do disco gira enquanto a música toca.",
+                    Switch { checked: spin, label: "Girar o disco", on_change: move |_| player.toggle_cover_spin() }
+                }
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::RADIO, size: 16 } "Reprodução" }
@@ -622,6 +629,16 @@ pub fn SettingsView() -> Element {
             }
             if CLOUD_SYNC_UI {
                 CloudSyncCard {}
+            }
+            if containment::LOCAL_ONLY {
+            section { class: "st-card glass-panel",
+                h2 { class: "st-card-title", Icon { svg: icons::SHIELD_CHECK, size: 16 } "Privacidade" }
+                Row {
+                    title: "Dados guardados",
+                    desc: "Veja e apague a sessão antiga do Google, downloads, histórico, curtidas e playlists.",
+                    button { r#type: "button", class: "btn btn--secondary am-btn", id: "btn-stored", onclick: move |_| nav.tab.set(Tab::Stored), "Ver dados" }
+                }
+            }
             }
             section { class: "st-card glass-panel",
                 h2 { class: "st-card-title", Icon { svg: icons::INFO, size: 16 } "Sobre" }

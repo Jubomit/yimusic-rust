@@ -31,7 +31,7 @@ tracing = "0.1"
 lto = "thin"
 codegen-units = 1
 strip = true
-panic = "abort"
+panic = "unwind"
 
 [profile.dev]
 # Smaller target/: line tables keep backtraces, drop full DWARF.
@@ -49,6 +49,7 @@ codegen-units = 16
 inherits = "release"
 strip = false
 opt-level = "z"
+panic = "abort"
 
 [profile.wasm-dev]
 inherits = "dev"

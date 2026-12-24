@@ -167,6 +167,7 @@ impl Source {
         } else {
             params
                 .sample_rate
+                .filter(|rate| *rate > 0)
                 .ok_or("taxa de amostragem desconhecida")?
         };
         let declared = match (track.num_frames, track.duration, time_base) {

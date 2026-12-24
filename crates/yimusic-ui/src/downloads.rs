@@ -656,7 +656,7 @@ pub fn DownloadsSync() -> Element {
     let auto = *dl.auto.read();
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();
-    // DAT-25-03: faixa apagada pela cota não volta pelo automático (loop
+    // Faixa apagada pela cota não volta pelo automático (loop
     // baixa → cota apaga → baixa).
     let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
     use_effect(use_reactive!(|(auto, id, playing, known)| {
