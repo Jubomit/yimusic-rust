@@ -1,9 +1,3 @@
-# Gate local: o mesmo que o CI roda, na mesma ordem, com tempo por etapa.
-#   .\scripts\verify.ps1            fmt, clippy host/WASM, testes, audit, deny, security-check
-#   .\scripts\verify.ps1 -Build     + UI (dx), clippy na spec do cargo tauri build e instalador
-#   .\scripts\verify.ps1 -Offline   cargo audit/deny sem buscar o advisory-db
-# Requer as versoes do CI: dioxus-cli 0.7.10 e tauri-cli 2.12.6 (so com -Build),
-# cargo-audit 0.23.0 e cargo-deny 0.22.1.
 param(
     [switch]$Build,
     [switch]$Offline
@@ -36,8 +30,9 @@ try {
     if (Test-Tool "node") {
         Invoke-Step "testes JS (preload)" { node tests/unit/preload-settings.mjs }
         Invoke-Step "css-audit (literais do design system)" { node scripts/css-audit.mjs }
+        Invoke-Step "compliance-guard" { node scripts/compliance-guard.mjs }
     } else {
-        Write-Host "(node ausente: testes JS do preload e css-audit nao rodaram)"
+        Write-Host "(node ausente: testes JS do preload, css-audit e compliance-guard nao rodaram)"
     }
 
     $auditArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts\audit-ignores.ps1")
@@ -49,7 +44,6 @@ try {
     if ($Build) {
         if (-not (Test-Tool "dx")) { throw "dx (dioxus-cli 0.7.10) nao encontrado; necessario para -Build" }
         Invoke-Step "UI (WASM)" { powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-ui.ps1 }
-        # Mesma spec do cargo tauri build (release + custom-protocol).
         Invoke-Step "clippy (spec do cargo tauri build)" { cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings }
         . (Join-Path $PSScriptRoot "cargo-neutro.ps1")
         Invoke-Step "instalador" { cargo tauri build }

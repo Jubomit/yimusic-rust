@@ -14,8 +14,6 @@ use crate::util::write_atomic;
 pub const VAULT_FILE: &str = "vault.rs.enc";
 pub const ELECTRON_VAULT_FILE: &str = "vault.enc";
 pub const ELECTRON_LOCAL_STATE: &str = "Local State";
-/// Um cofre antigo protegido por PIN usa outro cabeçalho (`YMV2`): aparece como
-/// ilegível e o próximo login o sobrescreve.
 const MAGIC_V1: &[u8; 4] = b"YMV1";
 
 const AUTH_COOKIE_MARKERS: [&str; 5] = [
@@ -41,7 +39,6 @@ pub enum VaultError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultKind {
     Missing,
-    /// Cofre cifrado com DPAPI.
     Legacy,
 }
 
@@ -150,8 +147,6 @@ pub(crate) mod dpapi {
     }
 }
 
-/// Cifra do sistema fora do Windows: o app Android registra o Android Keystore.
-/// Sem registro, nada é gravado (o cofre recusa em vez de salvar em claro).
 #[cfg(not(windows))]
 pub trait Protector: Send + Sync {
     fn protect(&self, data: &[u8]) -> Option<Vec<u8>>;
@@ -161,7 +156,6 @@ pub trait Protector: Send + Sync {
 #[cfg(not(windows))]
 static PROTECTOR: std::sync::OnceLock<Box<dyn Protector>> = std::sync::OnceLock::new();
 
-/// Só o primeiro registro vale.
 #[cfg(not(windows))]
 pub fn set_protector(protector: Box<dyn Protector>) {
     let _ = PROTECTOR.set(protector);
@@ -287,11 +281,8 @@ impl Vault {
     pub fn clear(&self) -> Result<(), VaultError> {
         if let Some(dir) = self.path.parent() {
             crate::migration::mark_done(dir);
-            // O cofre legado (app Electron) pode estar na mesma pasta no release.
             let _ = shred_file(&dir.join(ELECTRON_VAULT_FILE));
         }
-        // Cópia do cofre esquecida por crash no meio de um save. Tenta
-        // tudo e devolve a primeira falha (o cofre principal também é tentado).
         let mut first_err = None;
         match crate::util::temp_siblings(&self.path) {
             Ok(temps) => {
@@ -325,9 +316,6 @@ impl Vault {
         let session = read_electron_vault(legacy_dir)?;
         match self.save(&session) {
             Ok(()) => {
-                // O cofre antigo não pode continuar legível por DPAPI depois
-                // que a sessão foi importada. Falha aqui é reportada, mas não
-                // invalida a sessão já gravada.
                 self.shred_imported_electron(legacy_dir);
                 tracing::info!("sessão do app Electron importada para o cofre");
                 Some(session)
@@ -339,11 +327,6 @@ impl Vault {
         }
     }
 
-    /// Apaga o cofre Electron importado só quando ele mora na pasta deste
-    /// cofre (o release usa a mesma pasta do app Electron). Uma pasta legada
-    /// externa (debug/E2E com `YIMUSIC_LEGACY_DIR`) é de outro app e só é
-    /// lida: apagar ali derrubava a sessão do app instalado. O marcador de
-    /// migração já impede reimportar depois de um `clear`.
     fn shred_imported_electron(&self, legacy_dir: &Path) {
         let own = self
             .path
@@ -368,13 +351,6 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Melhor esforço de remoção de um arquivo de credencial.
-///
-/// A sobrescrita só alcança o arquivo lógico. Em SSD/NTFS com wear leveling,
-/// journal/USN e cópias de sombra, os clusters originais podem continuar
-/// recuperáveis. Este procedimento **não** apaga clusters físicos e não é um
-/// shred forense. Para proteção em repouso confie em BitLocker/EFS e na
-/// criptografia do cofre (DPAPI).
 pub fn shred_file(path: &Path) -> std::io::Result<()> {
     let size = match fs::metadata(path) {
         Ok(m) => m.len(),
@@ -536,7 +512,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn legacy_import_shreds_only_its_own_folder() {
-        // Release: o app Electron e o novo dividem a pasta; o cofre antigo some.
         let shared = tempfile::tempdir().unwrap();
         write_electron_fixture(shared.path());
         let vault = Vault::new(shared.path());
@@ -544,7 +519,6 @@ mod tests {
         assert!(!shared.path().join(ELECTRON_VAULT_FILE).exists());
         assert!(!shared.path().join(ELECTRON_LOCAL_STATE).exists());
 
-        // Debug/E2E: pasta legada de outro app (o instalado) fica intacta.
         let data = tempfile::tempdir().unwrap();
         let external = tempfile::tempdir().unwrap();
         write_electron_fixture(external.path());

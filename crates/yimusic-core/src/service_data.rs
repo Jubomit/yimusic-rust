@@ -91,14 +91,10 @@ fn new_added_video(data: &serde_json::Value, before: Option<&PlaylistData>) -> O
     })
 }
 
-/// Só pula a leitura da playlist quando o `setVideoId` veio da UI e
-/// existe cache **não vazio** de membros; cache vazio/expirado lê e valida.
 fn needs_playlist_read(set_video_id: Option<&str>, cached_members: Option<&[Track]>) -> bool {
     set_video_id.is_none() || !cached_members.is_some_and(|members| !members.is_empty())
 }
 
-/// Deduce `setVideoId -> addedAt` da própria leitura da playlist, sem
-/// um segundo `browse` só para remover duplicatas.
 fn added_map(tracks: &[Track]) -> HashMap<String, f64> {
     tracks
         .iter()
@@ -368,7 +364,6 @@ impl Ytm {
         self.home_with(|_| {}).await
     }
 
-    /// `first` recebe a primeira página assim que chega, quando não há cache.
     pub async fn home_with(
         &self,
         first: impl FnOnce(HomeData) + Send,
@@ -601,8 +596,6 @@ impl Ytm {
         let pid = user_playlist_id(playlist_id).ok_or_else(AppError::invalid)?;
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
-        // A UI envia o setVideoId da faixa; só lê a playlist quando
-        // ele não veio (ou quando é preciso validar `editable`).
         let target = match set_video_id {
             Some(set) => set.to_owned(),
             None => {
@@ -646,9 +639,6 @@ impl Ytm {
         let c = self.personal_client().map_err(AppError::from)?;
         let _guard = self.lock_playlist(&pid).await;
         let cached = self.cached_members(&pid);
-        // Com `oldSetVideoId` da UI só pulamos a leitura inteira se o
-        // cache de membros ainda estiver fresco; sem cache, lemos para validar
-        // `editable`/duplicata em vez de confiar cegamente no id.
         let need_read = needs_playlist_read(old_set_video_id, cached.as_deref());
         let pl = if need_read {
             let pl = self.read_playlist(&c, &pid).await.map_err(AppError::from)?;
@@ -841,7 +831,7 @@ impl Ytm {
                 ids.push(id.clone());
             }
         }
-        if ids.is_empty() || ids.len() > 200 {
+        if ids.len() > 200 {
             return Err(AppError::invalid());
         }
         let c = self.personal_client().map_err(AppError::from)?;
@@ -875,8 +865,6 @@ impl Ytm {
         let mut lrclib_failed = false;
         let mut plain_from_lrclib = None;
         if external {
-            // O prazo total fica dentro do `find`, que preserva a letra
-            // simples já achada se a busca estourar.
             match self.lrclib.find(title, artist, album, duration).await {
                 Ok(Some(d)) if d.synced => return self.remember_lyrics(valid_id, key, d, false),
                 Ok(other) => plain_from_lrclib = other,
@@ -1038,7 +1026,6 @@ mod tests {
                 .as_deref(),
             Some("NEW")
         );
-        // A resposta explícita prova a adição mesmo se a leitura anterior falhar.
         assert!(new_added_video(&response("OLD"), None).is_some());
     }
 

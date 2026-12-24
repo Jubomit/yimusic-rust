@@ -1,5 +1,3 @@
-// Smoke do M0 via CDP do WebView2. Uso: node tests/e2e/smoke.mjs <exe> <dataDir> <legacyDir>
-// Desde o M5 sem sessão o app abre na tela de login: a sessão vem da pasta legada (só leitura)
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { createServer } from "node:net";
@@ -87,11 +85,11 @@ await sleep(1500);
 check("UI montou (TitleBar, Sidebar, PlayerBar)", (await evaluate(`!!(document.querySelector(".titlebar") && document.querySelector(".sidebar") && document.querySelector(".playerbar"))`)) === true);
 check("lang pt-BR", (await evaluate(`document.documentElement.lang`)) === "pt-BR");
 check("título", (await evaluate(`document.title`)) === "YiMusic", await evaluate(`document.title`));
-check("fonte carregada", await evaluate(`document.fonts.check('16px "Plus Jakarta Sans"')`));
+check("fonte carregada", await evaluate(`document.fonts.check('16px "Mona Sans"')`));
 check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "1.0.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 
-await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Configurações").click()`);
+await evaluate(`[...document.querySelectorAll(".nav-item")].find(b => b.title === "Ajustes").click()`);
 await sleep(800);
 await evaluate(`document.querySelector('[aria-label="Tema OLED (preto puro)"]').click()`);
 await sleep(1500);

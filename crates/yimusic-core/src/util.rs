@@ -22,8 +22,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        // `create_new` nunca reaproveita um arquivo que já exista com
-        // esse nome (ataque de pré-criação/link no diretório).
         let mut f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -39,13 +37,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Temporários que o `write_atomic` deixa ao lado de `path` quando o
-/// processo cai entre o `create` e o `rename` (`<nome>.<pid>.<nanos>.<seq>.tmp`).
-/// Guardam uma cópia completa do arquivo (cofre, segurança, estado).
-///
-/// Erro ao listar a pasta ou uma entrada volta como `Err`: quem
-/// limpa credenciais não pode declarar sucesso sem ter visto tudo. Pasta
-/// inexistente é lista vazia.
 pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return Ok(Vec::new());
@@ -69,8 +60,6 @@ pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     Ok(out)
 }
 
-/// Boot: apaga `*.tmp` de `write_atomic` com mais de `max_age` na pasta de
-/// dados (sobras de crash). Devolve quantos saíram.
 pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
     let Ok(rd) = fs::read_dir(dir) else {
         return 0;
@@ -95,10 +84,6 @@ pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
     removed
 }
 
-/// `rename` que já está no disco quando retorna. No Windows usa
-/// `MoveFileExW` com `MOVEFILE_WRITE_THROUGH` (`File::open` em pasta falha sem
-/// `FILE_FLAG_BACKUP_SEMANTICS`, então não há fsync de diretório no estilo
-/// POSIX); nos outros sistemas, `rename` + fsync da pasta de destino.
 pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
@@ -151,7 +136,6 @@ mod tests {
         let found = temp_siblings(&vault).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("vault.rs.enc.123.abc.0.tmp"));
-        // Só arquivos velhos saem na varredura do boot.
         assert_eq!(
             sweep_stale_temps(dir.path(), std::time::Duration::from_secs(3600)),
             0

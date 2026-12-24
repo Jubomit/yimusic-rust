@@ -67,7 +67,6 @@ import com.yimusic.mobile.core.Collection
 import com.yimusic.mobile.core.Section
 import com.yimusic.mobile.player.Track
 
-/** Fim das listas: sobra espaço para a barra flutuante. */
 @Composable
 fun endSpace() = PaddingValues(bottom = LocalBottomSpace.current)
 
@@ -100,7 +99,6 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () 
     }
 }
 
-/** Rolagem da lista principal de uma aba; tocar na aba já aberta volta ao topo. */
 @Composable
 fun rememberTabList(model: AppModel, tab: Tab): LazyListState {
     val list = rememberLazyListState()
@@ -120,7 +118,6 @@ private fun Cards(model: AppModel, cards: List<Card>, posters: Boolean = false) 
     }
 }
 
-/** `appear`: as linhas entram aos poucos quando a lista chega depois da tela. */
 private fun androidx.compose.foundation.lazy.LazyListScope.tracks(model: AppModel, list: List<Track>, appear: Boolean = false) {
     itemsIndexed(list, key = if (appear) { i, _ -> "faixa-$i" } else null) { index, track ->
         TrackRow(
@@ -133,7 +130,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.tracks(model: AppMode
     }
 }
 
-/** `posters`: a primeira prateleira de playlists sai em destaque. */
 private fun androidx.compose.foundation.lazy.LazyListScope.sections(model: AppModel, sections: List<Section>, posters: Boolean = false) {
     val first = if (posters) sections.indexOfFirst { it.playlists.isNotEmpty() } else -1
     sections.forEachIndexed { i, section ->
@@ -153,7 +149,6 @@ private fun HomeActions(model: AppModel) {
     RoundButton(YiIcons.Settings, "Configurações") { model.open(Screen.Settings) }
 }
 
-/** A música da vez abre o início, em capa cheia. */
 @Composable
 private fun Hero(model: AppModel, track: Track) {
     val state = model.playerUi
@@ -164,7 +159,6 @@ private fun Hero(model: AppModel, track: Track) {
             Spacer(Modifier.weight(1f))
             HomeActions(model)
         }
-        // O lugar do título é fixo: a lista embaixo não pula quando a faixa muda.
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 296.dp)) {
             AnimatedContent(track, transitionSpec = { replaceText() }, contentAlignment = Alignment.BottomStart, contentKey = { it.id }, label = "destaque") { shown ->
                 Column(Modifier.fillMaxWidth()) {
@@ -172,7 +166,6 @@ private fun Hero(model: AppModel, track: Track) {
                     val left = state.durationMs - state.positionMs
                     Text(
                         when {
-                            // A que está saindo não mostra o tempo da que entra.
                             shown.id != track.id -> shown.artist
                             state.ad -> "Anúncio do YouTube"
                             state.durationMs > 0 && left > 0 -> "${shown.artist}, faltam ${formatTime(left)}"
@@ -366,7 +359,6 @@ private fun LikedTile(cover: String?, onClick: () -> Unit) {
     }
 }
 
-/** Capa que vai de borda a borda e se dissolve no fundo, com o nome por cima. */
 @Composable
 private fun CoverHeader(cover: String?, title: String, subtitle: String?, content: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxWidth()) {
@@ -384,7 +376,6 @@ private fun CoverHeader(cover: String?, title: String, subtitle: String?, conten
     }
 }
 
-/** Voltar e ações ficam parados sobre a capa enquanto a lista rola. */
 @Composable
 private fun FloatingActions(onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -401,11 +392,9 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Col
             Centered(state.message, "Tentar de novo", model::retryDetail)
         } else {
             val tracks = (state as? Load.Ready)?.value?.tracks
-            // Nome e capa vêm de quem abriu a tela: só a lista espera a rede.
             LazyColumn(Modifier.testTag("collection"), contentPadding = endSpace()) {
                 item(key = "capa") {
                     val loaded = (state as? Load.Ready)?.value?.cover.orEmpty()
-                    // Curtidas não têm capa própria: usa a da primeira música.
                     val cover = loaded.ifEmpty { screen.cover }.ifEmpty { tracks?.firstOrNull()?.artworkUrl }
                     val count = when (tracks?.size) {
                         null -> "Carregando"
@@ -416,7 +405,6 @@ fun CollectionScreen(model: AppModel, screen: Screen.Collection, state: Load<Col
                         val some = !tracks.isNullOrEmpty()
                         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { model.player.play(tracks.orEmpty()) }, Modifier.weight(1f).height(56.dp), enabled = some) {
-                                // Desligado, o botão é cinza: o recorte do Y precisa da mesma cor que está atrás.
                                 PlayGlyph(28.dp, LocalContentColor.current, if (some) Yi.colors.pop else Yi.colors.ground)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Tocar")

@@ -14,18 +14,15 @@ import java.io.File
 import kotlin.math.min
 import kotlin.math.pow
 
-/** Arquivo baixado e a loudness medida (para normalizar). */
 data class OfflineAudio(val path: String, val lkfs: Double?)
 
 private const val TARGET_LKFS = -14.0
 
-/** Ganho linear da normalização; só atenua, para não distorcer. */
 fun localGain(settings: AudioSettings, lkfs: Double?): Float {
     val normalize = if (settings.normalize && lkfs != null) min(0.0, TARGET_LKFS - lkfs) else 0.0
     return (settings.volume * 10.0.pow(normalize / 20.0)).toFloat().coerceIn(0f, 1f)
 }
 
-/** Faixas baixadas tocam no ExoPlayer: sem internet e sem WebView. Só na thread principal. */
 class LocalEngine(
     private val context: Context,
     private val onState: (EngineState) -> Unit,

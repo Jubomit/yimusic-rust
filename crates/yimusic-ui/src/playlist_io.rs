@@ -19,8 +19,6 @@ fn id_from_line(line: &str) -> Option<&str> {
     is_video_id(line).then_some(line)
 }
 
-/// Quebra de linha ou controle dentro de um campo abriria uma
-/// linha nova no M3U (e um `#` no início viraria diretiva).
 fn m3u_field(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -129,8 +127,6 @@ pub fn safe_file_name(title: &str, ext: &str) -> String {
     format!("{stem}.{ext}")
 }
 
-/// O objeto URL precisa sobreviver ao clique: revogar no mesmo tick pode
-/// cancelar o download no WebView. 1,5 s dá tempo de o Chromium iniciar.
 const REVOKE_DELAY_MS: i32 = 1_500;
 
 fn revoke_later(url: String) {
@@ -143,8 +139,6 @@ fn revoke_later(url: String) {
     let Ok(func) = callback.dyn_into::<js_sys::Function>() else {
         return;
     };
-    // Se o timer não for agendado, o objeto URL fica vivo até o documento
-    // fechar; é preferível a arriscar cortar o download.
     let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&func, REVOKE_DELAY_MS);
 }
 
@@ -176,7 +170,6 @@ pub fn download_text(filename: &str, text: &str, mime: &str) -> Result<(), &'sta
     result
 }
 
-/// Payload usado pelo download; separado para testar nome, MIME e conteúdo.
 fn export_payload(tracks: &[Track], title: &str, as_json: bool) -> (String, String, &'static str) {
     if as_json {
         (
@@ -240,7 +233,6 @@ mod tests {
         let text = to_m3u(&tracks, "Mix");
         assert!(text.starts_with("#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:62,Band - Song\n"));
         assert!(text.contains("#EXTINF:-1,Desconhecida\n"));
-        // Quebra de linha e `#` não viram linha nem diretiva.
         let hostile = vec![t("ccccccccccc", "a\n#EXTINF:0,x", "b\r\nc", 1.0)];
         let text2 = to_m3u(&hostile, "T\n#PLAYLIST:outra");
         assert_eq!(text2.lines().count(), 4);

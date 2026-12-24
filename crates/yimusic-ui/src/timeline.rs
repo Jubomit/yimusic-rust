@@ -65,7 +65,6 @@ impl TimelineDrag {
         }
     }
 
-    /// Esquece a geometria ao sair da barra. Um novo ponteiro mede uma vez.
     fn forget_rect(mut self) {
         self.rect.set(None);
     }
@@ -115,8 +114,6 @@ impl TimelineDrag {
         }
     }
 
-    /// Guarda só o último valor por frame; `get_bounding_client_rect` roda uma
-    /// vez por entrada na barra, não a cada pointermove.
     pub fn moved(mut self, e: &PointerEvent, duration: f64) {
         if !*self.dragging.peek() && !self.hover_preview {
             return;

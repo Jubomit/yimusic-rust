@@ -16,6 +16,7 @@ type CmdResult<T> = Result<T, AppError>;
 
 fn guard(window: &WebviewWindow, state: &AppState, command: &'static str) -> CmdResult<()> {
     crate::main_only(window)?;
+    yimusic_types::containment::youtube()?;
     if !state.rate.allow(command) {
         return Err(AppError::new(
             "rate_limited",
@@ -440,13 +441,10 @@ pub async fn ytm_playlist_create(
     video_ids: Vec<String>,
 ) -> CmdResult<String> {
     guard(&window, &state, "ytm_playlist_create")?;
-    if video_ids.is_empty() || video_ids.len() > 200 {
+    if video_ids.len() > 200 {
         return Err(AppError::invalid());
     }
     let id = state.ytm.playlist_create(&title, &video_ids).await?;
-    // A playlist nova ainda não tem snapshot em `pending`; relê para gravar
-    // com timestamp de mutação. Falha/leitura incompleta fica pendente para a
-    // próxima leitura completa.
     refresh_playlist_snapshot(
         &state,
         &id,

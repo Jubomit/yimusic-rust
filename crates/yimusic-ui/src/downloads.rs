@@ -13,11 +13,7 @@ use crate::toast::{Kind, Toasts};
 pub const QUOTA_OPTIONS: [u64; 5] = [10, 20, 50, 100, 0];
 const DEFAULT_QUOTA_GB: u64 = 10;
 const AUTO_AFTER_MS: i32 = 20_000;
-/// Cada IPC `downloads_add` leva no máximo este lote; listas grandes são
-/// fatiadas e o resultado final informa “X de Y”.
 pub const DOWNLOAD_BATCH: usize = 50;
-/// O comando é limitado a 10 chamadas por 10 s no backend; espaçamos antes de
-/// estourar a janela e repetimos com backoff se outra chamada consumir a cota.
 const RATE_LIMIT_MAX: usize = 10;
 const RATE_WINDOW_MS: i32 = 10_100;
 const RATE_RETRY_MAX: u32 = 8;
@@ -65,8 +61,6 @@ pub struct DlState {
     pub migration: Migration,
 }
 
-/// Forma leve do evento `downloads:progress`: sem tracks.
-/// Campos opcionais mantêm a UI defensiva se o evento ainda não existir.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DlProgress {
@@ -76,8 +70,6 @@ pub struct DlProgress {
 }
 
 impl DlState {
-    /// Mudanças que exigem novo diff da biblioteca/fila: ids, status e erros.
-    /// Progresso, contagem regressiva e bytes ficam no sinal leve de progresso.
     fn same_structure(&self, other: &Self) -> bool {
         self.total_bytes == other.total_bytes
             && self.migration.running == other.migration.running
@@ -120,8 +112,6 @@ pub struct Downloads {
     pub error: Signal<Option<AppError>>,
     pub auto: Signal<bool>,
     pub quota_gb: Signal<u64>,
-    /// Apagadas pela cota nesta sessão; o download automático não
-    /// as busca de novo (o manual continua livre).
     pub evicted: Signal<HashSet<String>>,
     pending: Signal<Option<DlState>>,
     flush_scheduled: Signal<bool>,
@@ -164,21 +154,10 @@ pub fn format_bytes(n: u64) -> String {
     }
 }
 
-/// Só mostra "nenhuma música baixada" quando a carga terminou sem erro.
 pub fn should_show_empty(loading: bool, failed: bool, total: usize, queue_empty: bool) -> bool {
     !loading && !failed && total == 0 && queue_empty
 }
 
-/// Rótulo do card “Downloads Offline” da biblioteca, com número e tamanho reais.
-pub fn offline_summary(count: usize, bytes: u64) -> String {
-    match count {
-        0 => "Nenhuma faixa salva".into(),
-        1 => format!("1 faixa salva • {}", format_bytes(bytes)),
-        n => format!("{n} faixas salvas • {}", format_bytes(bytes)),
-    }
-}
-
-/// Feedback final de um envio fatiado: nunca promete mais do que entrou na fila.
 pub fn download_many_feedback(
     added: usize,
     total: usize,
@@ -252,14 +231,11 @@ struct BatchReport {
     retries: u32,
 }
 
-/// Backoff exponencial para `rate_limited`: 500 ms, 1 s, 2 s, 4 s, 8 s…
 fn retry_delay_ms(attempt: u32) -> i32 {
     let exp = attempt.saturating_sub(1).min(4);
     500_i32.saturating_mul(1 << exp).min(8_000)
 }
 
-/// Máquina de estados síncrona do envio em lotes. O chamador assíncrono só
-/// executa `Send`/`Sleep`, o que deixa o espaçamento e o retry testáveis.
 struct BatchDriver {
     total: usize,
     cursor: usize,
@@ -438,7 +414,6 @@ impl Downloads {
         }
     }
     fn receive_progress(mut self, progress: DlProgress) {
-        // Evento leve: não traz tracks e nunca compara a biblioteca.
         if let Some(queue) = progress.queue {
             let queued: HashSet<String> = queue.iter().map(|q| q.id.clone()).collect();
             if *self.queued.peek() != queued {
@@ -615,9 +590,17 @@ impl Downloads {
     pub async fn clear(self) {
         match bridge::invoke0::<DlState>("downloads_clear").await {
             Ok(s) => {
+                let done = s.tracks.is_empty();
                 self.commit(s);
-                self.toasts
-                    .show("Todos os downloads offline foram removidos", Kind::Info);
+                if done {
+                    self.toasts
+                        .show("Todos os downloads offline foram removidos", Kind::Info);
+                } else {
+                    self.toasts.show(
+                        "Alguns downloads estão em uso e não foram removidos. Tente de novo.",
+                        Kind::Error,
+                    );
+                }
             }
             Err(_) => self
                 .toasts
@@ -645,15 +628,21 @@ pub fn DownloadsSync() -> Element {
     let dl = use_context::<Downloads>();
     let player = use_context::<crate::state::Player>();
     use_effect(move || dl.refresh());
+    let mut offline = player.offline;
+    use_effect(move || offline.set(dl.ids.read().clone()));
     let auto = *dl.auto.read();
     let id = player.current.read().id.clone();
     let playing = *player.playing.read();
-    let ad = *player.is_ad.read();
     // Faixa apagada pela cota não volta pelo automático (loop
     // baixa → cota apaga → baixa).
     let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
-    use_effect(use_reactive!(|(auto, id, playing, ad, known)| {
-        if !auto || !playing || ad || id.is_empty() || known {
+    use_effect(use_reactive!(|(auto, id, playing, known)| {
+        if !yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED
+            || !auto
+            || !playing
+            || !yimusic_types::is_video_id(&id)
+            || known
+        {
             return;
         }
         spawn(async move {
@@ -754,16 +743,6 @@ mod tests {
     }
 
     #[test]
-    fn offline_summary_has_real_count_and_size() {
-        assert_eq!(offline_summary(0, 0), "Nenhuma faixa salva");
-        assert_eq!(offline_summary(1, 1024), "1 faixa salva • 1 KB");
-        assert_eq!(
-            offline_summary(321, 3 * 1024 * 1024),
-            "321 faixas salvas • 3,0 MB"
-        );
-    }
-
-    #[test]
     fn download_many_reports_x_of_y() {
         let (ok, kind) = download_many_feedback(80, 80, 0, 0, "“Mix”");
         assert_eq!(kind, Kind::Success);
@@ -797,7 +776,6 @@ mod tests {
         assert_eq!(retry_delay_ms(99), 8_000);
     }
 
-    /// 600 faixas = 12 lotes: o driver espaça a janela e nada se perde.
     #[test]
     fn six_hundred_tracks_are_paced_without_loss() {
         let total = 600;
@@ -827,13 +805,10 @@ mod tests {
         assert!(clock >= RATE_WINDOW_MS);
     }
 
-    /// Servidor já cheio: o primeiro lote recebe 429, o backoff libera e os
-    /// 600 itens seguem até o fim sem perder lote.
     #[test]
     fn rate_limited_batches_are_retried_without_loss() {
         let total = 600;
         let mut clock = 0i32;
-        // Janela cheia em t=0 (10 chamadas feitas por outra ação).
         let mut hits: Vec<i32> = vec![0; RATE_LIMIT_MAX];
         let mut driver = BatchDriver::new(total);
         let mut accepted = 0;

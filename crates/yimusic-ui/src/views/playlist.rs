@@ -9,7 +9,7 @@ use crate::bridge;
 use crate::cache::{self, use_ytm};
 use crate::components::shared::{
     play_all, use_hero_accent, ArtistLink, AsyncState, CoverImage, EmptyState, MosaicCover, RowCtx,
-    TrackToolbar, TracksHeader, VirtualTrackList,
+    TrackToolbar, VirtualTrackList,
 };
 use crate::icons::{self, Icon};
 use crate::playlist_io;
@@ -19,7 +19,6 @@ use crate::tracklist;
 use crate::userdata::UserData;
 
 const IMPORT_MAX_TRACKS: usize = 200;
-/// M3U/JSON de playlist bem maior que isso não é uma playlist real.
 const IMPORT_MAX_BYTES: usize = 2 * 1024 * 1024;
 const IMPORT_INPUT: &str = "playlist-import-input";
 
@@ -42,7 +41,6 @@ fn edit_error(e: &AppError, cookie_text: &str, fallback: &str) -> String {
     }
 }
 
-/// Texto do estado vazio: álbum e playlist têm causas e ações diferentes.
 fn empty_state_copy(is_album: bool) -> (&'static str, &'static str) {
     if is_album {
         (
@@ -67,7 +65,6 @@ async fn import_file(title: String, toasts: Toasts) {
     let file = input.files().and_then(|f| f.get(0));
     input.set_value("");
     let Some(file) = file else { return };
-    // Arquivo grande não é lido inteiro para a memória da UI.
     if file.size() > IMPORT_MAX_BYTES as f64 {
         toasts.show(
             format!(
@@ -141,8 +138,6 @@ async fn import_file(title: String, toasts: Toasts) {
     }
 }
 
-/// Formulário filho: o estado de digitação fica aqui, então cada tecla não
-/// re-renderiza a playlist inteira nem refaz filtro/ordenação.
 #[component]
 fn PlaylistEditForm(
     playlist_id: String,
@@ -344,16 +339,16 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
     let stats = if tracks.is_empty() {
         "YouTube Music".to_owned()
     } else {
-        format!("YouTube Music • {} músicas", tracks.len())
+        format!("{} músicas", tracks.len())
     };
     let dup_label = if duplicates > 1 {
-        format!(" • {duplicates} repetidas")
+        format!(", {duplicates} repetidas")
     } else {
-        format!(" • {duplicates} repetida")
+        format!(", {duplicates} repetida")
     };
 
     rsx! {
-        div { class: "playlist-detail-view animate-fade-in", style: "{style}",
+        div { class: "playlist-detail-view", style: "{style}",
             div { class: "playlist-detail-hero",
                 div { class: "detail-cover-box",
                     if !cover.is_empty() {
@@ -363,7 +358,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                     }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", if is_album { "ÁLBUM" } else { "PLAYLIST" } }
+                    span { class: "sr-only", if is_album { "Álbum" } else { "Playlist" } }
                     if !album_artists.is_empty() {
                         ArtistLink {
                             track: Track {
@@ -393,7 +388,7 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         if !visible.is_empty() {
                             button { r#type: "button", class: "btn btn--primary btn--lg hero-play-btn", onclick: move |_| play_all(player, data, &v1, false),
                                 Icon { svg: icons::PLAY, size: 18, fill: "currentColor" }
-                                span { "Reproduzir" }
+                                span { "Tocar" }
                             }
                             button { r#type: "button", class: "btn btn--secondary btn--lg hero-shuffle-btn", onclick: move |_| play_all(player, data, &v2, true),
                                 Icon { svg: icons::SHUFFLE, size: 18 }
@@ -425,29 +420,33 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                         if editable {
                             button {
                                 r#type: "button",
-                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
+                                class: "icon-btn hero-icon-btn",
+                                title: "Editar",
+                                "aria-label": "Editar playlist",
                                 "aria-expanded": "{edit_open()}",
                                 onclick: move |_| {
                                     delete.set(Step::Idle);
                                     edit_open.toggle();
                                 },
-                                Icon { svg: icons::PENCIL, size: 16 }
-                                span { "Editar" }
+                                Icon { svg: icons::PENCIL, size: 19 }
                             }
                             button {
                                 r#type: "button",
-                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
+                                class: "icon-btn hero-icon-btn",
+                                title: "Excluir",
+                                "aria-label": "Excluir playlist",
                                 onclick: move |_| {
                                     edit_open.set(false);
                                     let next = if *delete.peek() == Step::Confirm { Step::Idle } else { Step::Confirm };
                                     delete.set(next);
                                 },
-                                Icon { svg: icons::TRASH2, size: 16 }
-                                span { "Excluir" }
+                                Icon { svg: icons::TRASH2, size: 19 }
                             }
                             button {
                                 r#type: "button",
-                                class: "btn btn--secondary btn--lg hero-shuffle-btn",
+                                class: "icon-btn hero-icon-btn",
+                                title: "Importar",
+                                "aria-label": "Importar playlist",
                                 disabled: importing(),
                                 onclick: move |_| {
                                     if let Some(el) = crate::dom::element_by_id(IMPORT_INPUT) {
@@ -457,9 +456,8 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                                 if importing() {
                                     Icon { svg: icons::LOADER2, size: 16, class: "animate-spin" }
                                 } else {
-                                    Icon { svg: icons::UPLOAD, size: 16 }
+                                    Icon { svg: icons::UPLOAD, size: 19 }
                                 }
-                                span { "Importar" }
                             }
                             input {
                                 id: IMPORT_INPUT,
@@ -610,7 +608,6 @@ pub fn PlaylistDetailView(playlist: PlaylistCard) -> Element {
                 }
                 if !visible.is_empty() {
                     div { class: "top-tracks-table",
-                        TracksHeader {}
                         VirtualTrackList { tracks: visible.clone(), queue: visible.clone(), row_ctx }
                     }
                 }

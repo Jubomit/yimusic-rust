@@ -1,11 +1,4 @@
-﻿# Checagem de segurança antes do instalador (equivalente ao security-check.ps1 do app antigo).
-# Uso: scripts\security-check.ps1 [-Strict] [-Installer <caminho do .exe>] [-Payload <pasta>]
-# - Segredos no repositório (cookies do Google, tokens OAuth, chaves), pastas pessoais (C:\Users\nome) e arquivos que nunca podem entrar.
-# - CSP sem 'unsafe-eval'/'unsafe-inline' em script e capabilities sem permissões amplas.
-# - Payload (opcional): árvore não comprimida da UI (JS/WASM/HTML) antes do empacotamento.
-# - Instalador (opcional): bytes crus em UTF-8, UTF-16LE e UTF-16BE (payload comprimido não é extraído).
-# -Strict: qualquer achado falha (código 1).
-param([switch]$Strict, [string]$Installer = "", [string]$Payload = "")
+﻿param([switch]$Strict, [string]$Installer = "", [string]$Payload = "")
 $ErrorActionPreference = "Stop"
 Set-Location $(if ($PSScriptRoot) { Join-Path $PSScriptRoot ".." } else { (Get-Location).Path })
 $findings = New-Object System.Collections.Generic.List[string]
@@ -16,7 +9,6 @@ $patterns = @(
   @{ name = "cookie de sessão com valor"; re = '(?:__Secure-[13]PSID|SAPISID|HSID|SSID)=[A-Za-z0-9_\-/+]{20,}' },
   @{ name = "chave privada"; re = '-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----' },
   @{ name = "chave de API do Google"; re = 'AIza[0-9A-Za-z_\-]{35}' },
-  # "x" e "old" são os nomes fictícios usados nos testes.
   @{ name = "pasta pessoal do Windows"; re = '(?i)[a-z]:[\\/]{1,2}Users[\\/]{1,2}(?!(?:x|old|Public)[\\/])[^\\/\s"''<>|:*?%$]+[\\/]' },
   @{ name = "pasta deste projeto"; re = [regex]::Escape((Get-Location).Path) }
 )
@@ -24,8 +16,6 @@ $skipExtensions = '\.(png|ico|icns|woff2?|ttf|jpg|jpeg|gif|webp|zip|gz|7z|exe|dl
 
 function Find-Secrets([byte[]]$bytes, [string]$label) {
   if (-not $bytes -or $bytes.Length -eq 0) { return }
-  # UTF-8 cobre ASCII e arquivos web; UTF-16LE/BE cobrem strings do Windows
-  # e recursos empacotados em wide string.
   $texts = @(
     [System.Text.Encoding]::UTF8.GetString($bytes),
     [System.Text.Encoding]::Unicode.GetString($bytes),
@@ -53,7 +43,6 @@ foreach ($f in $files) {
   try {
     Find-Secrets ([System.IO.File]::ReadAllBytes($f)) $f
   } catch {
-    # Arquivo binário/ilegível: o instalador e o payload são checados abaixo.
   }
 }
 
@@ -75,13 +64,8 @@ else {
   if ($extraConnect.Count -gt 0) { $findings.Add("connect-src com host remoto: $($extraConnect -join ', ')") }
 }
 if ($conf.app.withGlobalTauri -ne $false) { $findings.Add("withGlobalTauri deve ser false") }
-# freezePrototype do Tauri vale para TODAS as webviews, inclusive a página
-# remota music.youtube.com; não há override por janela. Mantido desligado para
-# não quebrar o player remoto (risco residual aceito).
 if ($conf.app.security.dangerousDisableAssetCspModification) { $findings.Add("modificação de CSP desligada") }
 
-# Assinatura do instalador e updater: desativados até existir certificado/chave
-# real. Nunca inventar chave; se o updater for habilitado, pubkey é obrigatória.
 $updater = $conf.plugins.updater
 if ($updater) {
   if (-not $updater.pubkey) { $findings.Add("updater habilitado sem pubkey") }

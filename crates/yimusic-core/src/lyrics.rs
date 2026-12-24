@@ -9,7 +9,6 @@ const LRC_MAX_CHARS: usize = 512 * 1024;
 const LRC_MAX_LINES: usize = 5000;
 const LRCLIB_MAX_BYTES: usize = 512 * 1024;
 const LRCLIB_TIMEOUT: Duration = Duration::from_secs(8);
-/// Teto da busca inteira (get exato, get limpo e search).
 pub const LRCLIB_TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 
 static PAREN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*[(\[]([^)\]]*)[)\]]").unwrap());
@@ -97,10 +96,6 @@ fn norm(s: &str) -> String {
         .join(" ")
 }
 
-/// O `/api/get` devolve o primeiro registro com letra; sem esta
-/// conferência, "Intro" ou "Home" de outro artista aparecia sincronizada.
-/// Título e artista principal normalizados têm de bater (um contém o outro)
-/// e a duração, quando as duas são conhecidas, diferir no máximo 5 s.
 pub fn lyrics_record_matches(rec: &Value, title: &str, artist: &str, duration: f64) -> bool {
     let field = |k: &str| rec.get(k).and_then(Value::as_str).unwrap_or("");
     let close =
@@ -169,7 +164,6 @@ pub fn serialize_lrc(lines: &[LyricLine], title: &str, artist: &str, offset: f64
             safe(artist).chars().take(200).collect::<String>()
         ));
     }
-    // Ordena antes de cortar; o corte fica com o início da letra.
     let mut sorted: Vec<(f64, String)> = lines
         .iter()
         .map(|l| (if l.time.is_finite() { l.time } else { 0.0 }, safe(&l.text)))
@@ -343,8 +337,6 @@ impl Lrclib {
                 ("duration", dur.clone()),
             ],
         ];
-        // Um prazo só para as três etapas. Etapa que estoura conta
-        // como falha, mas a letra simples já achada antes continua valendo.
         let deadline = tokio::time::Instant::now() + LRCLIB_TOTAL_TIMEOUT;
         let timed_out = || LrclibError::Other("tempo esgotado".into());
         let mut seen = Vec::new();
@@ -380,7 +372,6 @@ impl Lrclib {
         .await
         .unwrap_or_else(|_| Err(timed_out()));
         let found = match search {
-            // A busca também passa pela conferência de título, artista e duração.
             Ok(Some(Value::Array(list))) => pick_lyrics_result(
                 &Value::Array(
                     list.into_iter()
@@ -527,7 +518,6 @@ mod tests {
             "[00:10.00]a b c\r\n"
         );
         assert_eq!(serialize_lrc(&[], "", "", 0.0), "");
-        // Entrada fora de ordem acima do teto mantém as primeiras.
         let mut many: Vec<LyricLine> = (0..LRC_MAX_LINES + 10).map(|i| l(i as f64, "x")).collect();
         many.reverse();
         let out = serialize_lrc(&many, "", "", 0.0);
@@ -556,10 +546,6 @@ mod tests {
         ));
     }
 
-    /// A tela ativa a linha em `tempo + offset` (positivo = linha
-    /// antes; `yimusic-ui` `active_index` com `current_time + offset`). O
-    /// arquivo exportado com esse offset, lido de volta sem ajuste, tem de
-    /// ativar a mesma linha no mesmo instante do player.
     #[test]
     fn export_round_trip_matches_screen_offset() {
         let lines = [l(5.0, "a"), l(10.0, "b"), l(20.0, "c"), l(31.25, "d")];
@@ -567,7 +553,6 @@ mod tests {
         for off in [-10.0, -2.5, -0.25, 0.0, 0.25, 1.0, 3.0, 10.0] {
             let back = parse_lrc(&serialize_lrc(&lines, "", "", off));
             assert_eq!(back.len(), lines.len(), "offset {off}");
-            // Passo fora da grade de 0,01 s para nao cair exatamente na borda.
             let mut t = 0.013;
             while t < 45.0 {
                 assert_eq!(

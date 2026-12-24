@@ -20,20 +20,17 @@ import kotlinx.coroutines.launch
 private const val SIDE = 720
 private val VIDEO_THUMB = Regex("^(https://i\\.ytimg\\.com/vi/[\\w-]+/)[\\w-]+\\.jpg")
 
-/** Endereços a tentar, do mais nítido ao original. Nem todo vídeo tem as versões grandes. */
 fun coverCandidates(url: String): List<String> {
     val base = VIDEO_THUMB.find(url)?.groupValues?.get(1) ?: return listOf(url)
     return listOf("${base}maxresdefault.jpg", "${base}hq720.jpg", url).distinct()
 }
 
-/** Recorte (x, y, lado) do meio. Miniatura 4:3 do YouTube traz faixas pretas em cima e embaixo. */
 fun coverCrop(width: Int, height: Int, video: Boolean): Triple<Int, Int, Int> {
     val letterboxed = video && width * 3 == height * 4
     val side = minOf(width, if (letterboxed) width * 9 / 16 else height)
     return Triple((width - side) / 2, (height - side) / 2, side)
 }
 
-/** Capa quadrada e nítida para a notificação e a tela de bloqueio. */
 class CoverLoader(private val context: Context, private val scope: CoroutineScope) : BitmapLoader {
     override fun supportsMimeType(mimeType: String) = mimeType.startsWith("image/")
 
@@ -50,7 +47,6 @@ class CoverLoader(private val context: Context, private val scope: CoroutineScop
                 result.setException(e)
             }
         }
-        // Serviço encerrado no meio do caminho: ninguém fica esperando.
         job.invokeOnCompletion { if (it != null) result.cancel(false) }
         return result
     }

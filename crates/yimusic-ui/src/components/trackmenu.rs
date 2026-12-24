@@ -6,14 +6,19 @@ use dioxus::prelude::*;
 use serde_json::json;
 use wasm_bindgen::JsCast;
 use yimusic_types::{
-    AddOutcome, AppError, LibraryData, SearchResult, Track, PLAYLIST_PENDING_TTL_MS,
+    is_local_id, AddOutcome, AppError, LibraryData, SearchResult, Track, PLAYLIST_PENDING_TTL_MS,
 };
 
 use crate::bridge;
 use crate::cache::{self, use_ytm};
-use crate::components::shared::{fit_menu, open_external, AsyncState, CoverImage, RowCtx};
+use crate::components::motion::{use_last, Presence};
+use crate::components::nowplaying::next_rate;
+use crate::components::shared::{
+    fit_menu, menu_size, open_external, AsyncState, CoverImage, RowCtx,
+};
 use crate::dom::{self, Listener, ModalA11y};
 use crate::icons::{self, Icon};
+use crate::playlists::{is_own_playlist, Playlists};
 use crate::state::{Nav, Player, QueueResult};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, normalize};
@@ -26,6 +31,7 @@ struct MenuState {
     y: f64,
     flip_y: f64,
     ctx: Option<RowCtx>,
+    now: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +47,13 @@ impl TrackMenuCtx {
             menu: Signal::new(None),
             add_to: Signal::new(None),
             replace: Signal::new(None),
+        }
+    }
+
+    pub fn open_now(mut self, track: &Track, e: &Event<MouseData>) {
+        self.open_at(track, e, None);
+        if let Some(m) = self.menu.write().as_mut() {
+            m.now = true;
         }
     }
 
@@ -74,6 +87,7 @@ impl TrackMenuCtx {
             y,
             flip_y,
             ctx,
+            now: false,
         }));
     }
 
@@ -175,12 +189,20 @@ fn TrackMenu(state: MenuState) -> Element {
         y,
         flip_y,
         ctx: row,
+        now,
     } = state;
+    let connected = *player.connected.read();
     let mut pos = use_signal(|| (x, y));
     let liked = data.is_liked(&track.id);
     let heart_fill = if liked { "currentColor" } else { "none" };
     let artist = track.artists.iter().find(|a| !a.id.is_empty()).cloned();
-    let editable = row.clone();
+    let playlists = use_context::<Playlists>();
+    let taken = track.clone();
+    let in_playlist = row
+        .as_ref()
+        .filter(|r| is_own_playlist(&r.playlist_id))
+        .map(|r| r.playlist_id.clone());
+    let editable = row.filter(|r| connected && !is_own_playlist(&r.playlist_id));
 
     let listeners = use_hook(move || {
         let opener = dom::document().and_then(|d| d.active_element());
@@ -271,19 +293,24 @@ fn TrackMenu(state: MenuState) -> Element {
     let dl = use_context::<crate::downloads::Downloads>();
     let (dl_downloaded, dl_queued) = (dl.is_downloaded(&track.id), dl.is_queued(&track.id));
     let td = track.clone();
+    let local = use_context::<crate::local::Local>();
+    let gone = track.clone();
+    let on_disk = is_local_id(&track.id);
+    let rate = *player.rate.read();
+    let saved = on_disk || player.links.list.read().iter().any(|t| t.id == track.id);
     rsx! {
         div {
             class: "track-menu",
             role: "menu",
             "aria-label": "Ações de {track.title}",
             "data-no-media-keys": "true",
-            style: "left: {left}px; top: {top}px;",
+            style: "left: {left}px; top: {top}px; transform-origin: {x - left}px {y - top}px;",
             oncontextmenu: move |e| e.prevent_default(),
             onmounted: move |e| {
                 use dioxus::web::WebEventExt;
                 let el: web_sys::Element = e.as_web_event();
-                let r = el.get_bounding_client_rect();
-                pos.set(fit_menu(x, y, flip_y, r.width(), r.height()));
+                let (w, h) = menu_size(&el);
+                pos.set(fit_menu(x, y, flip_y, w, h));
                 if let Ok(Some(first)) = el.query_selector("[role=\"menuitem\"]") {
                     if let Ok(first) = first.dyn_into::<web_sys::HtmlElement>() {
                         let _ = first.focus();
@@ -299,7 +326,7 @@ fn TrackMenu(state: MenuState) -> Element {
                         QueueResult::Exists => {}
                     }
                 },
-                Icon { svg: icons::SKIP_FORWARD, size: 16 }
+                Icon { svg: icons::SKIP_FORWARD, size: 18 }
                 span { "Tocar a seguir" }
             }
             button { r#type: "button", role: "menuitem",
@@ -311,24 +338,36 @@ fn TrackMenu(state: MenuState) -> Element {
                         QueueResult::Ok => toasts.show("Adicionada à fila", Kind::Success),
                     }
                 },
-                Icon { svg: icons::LIST_END, size: 16 }
+                Icon { svg: icons::LIST_END, size: 18 }
                 span { "Adicionar à fila" }
             }
+            if connected && !on_disk {
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
                     close();
                     player.start_radio(t3.clone());
                 },
-                Icon { svg: icons::RADIO, size: 16 }
+                Icon { svg: icons::RADIO, size: 18 }
                 span { "Iniciar rádio a partir desta faixa" }
+            }
             }
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
                     close();
                     ctx.add_to.set(Some(t4.clone()));
                 },
-                Icon { svg: icons::LIST_PLUS, size: 16 }
+                Icon { svg: icons::LIST_PLUS, size: 18 }
                 span { "Adicionar à playlist" }
+            }
+            if let Some(playlist_id) = in_playlist {
+                button { r#type: "button", role: "menuitem", id: "menu-take",
+                    onclick: move |_| {
+                        close();
+                        playlists.take(&playlist_id, &taken.id);
+                    },
+                    Icon { svg: icons::LIST_MINUS, size: 18 }
+                    span { "Tirar desta playlist" }
+                }
             }
             if let Some(row) = editable {
                 {
@@ -353,7 +392,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     }
                 }
             }
-            if let Some(a) = artist {
+            if let Some(a) = artist.filter(|_| connected) {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -368,8 +407,22 @@ fn TrackMenu(state: MenuState) -> Element {
                     close();
                     data.toggle_like(&t7);
                 },
-                Icon { svg: icons::HEART, size: 16, fill: heart_fill }
+                Icon { svg: icons::HEART, size: 18, fill: heart_fill }
                 span { if liked { "Remover das curtidas" } else { "Curtir" } }
+            }
+            if saved {
+                    button { r#type: "button", role: "menuitem", id: "menu-forget",
+                        onclick: move |_| {
+                            close();
+                            if is_local_id(&gone.id) {
+                                local.remove(&gone);
+                            } else {
+                                player.links.remove(&gone.id);
+                            }
+                        },
+                        Icon { svg: icons::TRASH2, size: 18 }
+                        span { if on_disk { "Tirar da biblioteca" } else { "Tirar da lista" } }
+                    }
             }
             if dl_downloaded {
                 button { r#type: "button", role: "menuitem",
@@ -377,7 +430,7 @@ fn TrackMenu(state: MenuState) -> Element {
                         close();
                         dl.remove(td.id.clone(), td.title.clone());
                     },
-                    Icon { svg: icons::TRASH2, size: 16 }
+                    Icon { svg: icons::TRASH2, size: 18 }
                     span { "Remover dos downloads" }
                 }
             } else if dl_queued {
@@ -389,7 +442,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     Icon { svg: icons::X, size: 16 }
                     span { "Cancelar download" }
                 }
-            } else {
+            } else if yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED && connected && !on_disk {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -399,6 +452,34 @@ fn TrackMenu(state: MenuState) -> Element {
                     span { "Baixar para ouvir offline" }
                 }
             }
+            if now && !*player.video_open.read() {
+                div { class: "track-menu-sep", role: "separator" }
+                button { r#type: "button", role: "menuitem", id: "menu-mini",
+                    onclick: move |_| {
+                        close();
+                        player.show_now_playing.set(false);
+                        crate::components::miniplayer::set_mini(player, true);
+                    },
+                    Icon { svg: icons::PICTURE_IN_PICTURE2, size: 18 }
+                    span { "Mini player" }
+                }
+                button { r#type: "button", role: "menuitem", id: "menu-visualizer",
+                    onclick: move |_| {
+                        close();
+                        player.show_now_playing.set(false);
+                        player.show_visualizer.set(true);
+                    },
+                    Icon { svg: icons::ACTIVITY, size: 18 }
+                    span { "Espectro" }
+                }
+                button { r#type: "button", role: "menuitem", id: "menu-rate",
+                    "aria-label": "Velocidade {rate}×, clique para mudar",
+                    onclick: move |_| player.set_rate(next_rate(rate)),
+                    Icon { svg: icons::CLOCK, size: 18 }
+                    span { "Velocidade: {rate}×" }
+                }
+            }
+            if !on_disk {
             div { class: "track-menu-sep", role: "separator" }
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
@@ -412,7 +493,7 @@ fn TrackMenu(state: MenuState) -> Element {
                         );
                     });
                 },
-                Icon { svg: icons::LINK2, size: 16 }
+                Icon { svg: icons::LINK2, size: 18 }
                 span { "Copiar link" }
             }
             button { r#type: "button", role: "menuitem",
@@ -420,8 +501,9 @@ fn TrackMenu(state: MenuState) -> Element {
                     close();
                     open_external(track_url(&t9));
                 },
-                Icon { svg: icons::EXTERNAL_LINK, size: 16 }
+                Icon { svg: icons::EXTERNAL_LINK, size: 18 }
                 span { "Abrir no YouTube Music" }
+            }
             }
         }
     }
@@ -470,6 +552,9 @@ fn AddToPlaylistModal(track: Track) -> Element {
     let mut filter = use_signal(String::new);
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let q = use_ytm::<LibraryData>(Some("library".into()), "ytm_library", json!({}));
+    let playlists = use_context::<Playlists>();
+    let own = playlists.list.read().clone();
+    let own_track = track.clone();
     let mut close = move || ctx.add_to.set(None);
 
     let all: Vec<yimusic_types::PlaylistCard> = q
@@ -512,7 +597,6 @@ fn AddToPlaylistModal(track: Track) -> Element {
             match bridge::invoke::<_, AddOutcome>("ytm_playlist_add", &args).await {
                 Ok(outcome) => {
                     cache::invalidate(&format!("playlist:{}", pl.id));
-                    // Contagem e ordem da biblioteca/sidebar mudaram.
                     cache::invalidate("library");
                     invalidate_after_pending(pl.id.clone());
                     let AddOutcome {
@@ -693,6 +777,24 @@ fn AddToPlaylistModal(track: Track) -> Element {
                         }
                     }
                     div { class: "atp-list custom-scrollbar",
+                        for p in own.into_iter().filter(|p| fq.is_empty() || normalize(&p.name).contains(&fq)) {
+                            {
+                                let (id, song) = (p.id.clone(), own_track.clone());
+                                rsx! {
+                                    button { key: "{p.id}", r#type: "button", class: "atp-item", disabled: is_busy,
+                                        onclick: move |_| {
+                                            playlists.add(&id, &song);
+                                            ctx.add_to.set(None);
+                                        },
+                                        span { class: "atp-item-cover atp-new-icon", Icon { svg: icons::MONITOR, size: 18 } }
+                                        span { class: "atp-item-text",
+                                            span { class: "atp-item-title", "{p.name}" }
+                                            span { class: "atp-track-artist", "Neste computador" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if q.loading || q.error.is_some() {
                             AsyncState { loading: q.loading, error: q.error.clone(), on_retry: move |_| q.reload.run(), list: true }
                         } else if shown.is_empty() {
@@ -952,20 +1054,103 @@ fn replace_error(e: &AppError, fallback: &str) -> String {
 }
 
 #[component]
+fn LocalAddModal(track: Track) -> Element {
+    let mut ctx = use_context::<TrackMenuCtx>();
+    let playlists = use_context::<Playlists>();
+    let mut a11y = use_signal(|| None::<ModalA11y>);
+    let mut name = use_signal(String::new);
+    let list = playlists.list.read().clone();
+    let first = track.clone();
+    rsx! {
+        div { class: "modal-backdrop atp-backdrop", onclick: move |_| ctx.add_to.set(None),
+            div {
+                id: ADD_DIALOG,
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-label": "Adicionar à playlist",
+                "data-no-media-keys": "true",
+                class: "modal-card atp-card",
+                onclick: move |e| e.stop_propagation(),
+                onmounted: move |_| a11y.set(Some(ModalA11y::open(ADD_DIALOG, move || ctx.add_to.set(None)))),
+                div { class: "atp-header",
+                    div { class: "atp-header-title", h3 { "Adicionar à playlist" } }
+                    button { class: "icon-btn icon-btn--close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| ctx.add_to.set(None),
+                        Icon { svg: icons::X, size: 18 }
+                    }
+                }
+                div { class: "local-add-list custom-scrollbar",
+                    for p in list {
+                        {
+                            let (id, song) = (p.id.clone(), track.clone());
+                            let n = p.tracks.len();
+                            rsx! {
+                                button {
+                                    key: "{p.id}",
+                                    r#type: "button",
+                                    class: "local-add-item",
+                                    onclick: move |_| {
+                                        playlists.add(&id, &song);
+                                        ctx.add_to.set(None);
+                                    },
+                                    strong { "{p.name}" }
+                                    span { if n == 1 { "1 música" } else { "{n} músicas" } }
+                                }
+                            }
+                        }
+                    }
+                }
+                form {
+                    class: "local-add-new",
+                    onsubmit: move |e| {
+                        e.prevent_default();
+                        if playlists.create(&name.peek(), vec![first.clone()]).is_some() {
+                            ctx.add_to.set(None);
+                        }
+                    },
+                    input {
+                        r#type: "text",
+                        "aria-label": "Nome da nova playlist",
+                        placeholder: "Nova playlist",
+                        maxlength: "80",
+                        value: "{name}",
+                        oninput: move |e| name.set(e.value()),
+                    }
+                    button { r#type: "submit", class: "btn btn--primary", disabled: name().trim().is_empty(), "Criar e adicionar" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
 pub fn TrackMenuHost() -> Element {
     let ctx = use_context::<TrackMenuCtx>();
-    let menu = ctx.menu.read().clone();
-    let add = ctx.add_to.read().clone();
-    let replace = ctx.replace.read().clone();
+    let menu_open = ctx.menu.read().is_some();
+    let menu = use_last(ctx.menu.read().clone());
+    let add_open = ctx.add_to.read().is_some();
+    let add = use_last(ctx.add_to.read().clone());
+    let replace_open = ctx.replace.read().is_some();
+    let replace = use_last(ctx.replace.read().clone());
+    let connected = *use_context::<Player>().connected.read();
     rsx! {
-        if let Some(m) = menu {
-            TrackMenu { key: "{m.track.id}-{m.x}-{m.y}", state: m }
+        Presence { open: menu_open, exit_ms: 100,
+            for m in menu {
+                TrackMenu { key: "{m.track.id}-{m.x}-{m.y}", state: m }
+            }
         }
-        if let Some(t) = add {
-            AddToPlaylistModal { track: t }
+        Presence { open: add_open,
+            for t in add {
+                if !connected || is_local_id(&t.id) {
+                    LocalAddModal { key: "{t.id}", track: t }
+                } else {
+                    AddToPlaylistModal { key: "{t.id}", track: t }
+                }
+            }
         }
-        if let Some((t, row)) = replace {
-            ReplaceTrackModal { track: t, row }
+        Presence { open: replace_open,
+            for (t, row) in replace {
+                ReplaceTrackModal { key: "{t.id}", track: t, row }
+            }
         }
     }
 }

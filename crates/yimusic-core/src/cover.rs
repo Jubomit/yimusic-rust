@@ -8,9 +8,8 @@ use thiserror::Error;
 
 const HUE_BUCKETS: usize = 24;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
-/// Capa de playlist/álbum não precisa de 4096² para extrair cores.
 const MAX_SIDE: u32 = 1600;
-const MAX_PIXELS: u64 = MAX_SIDE as u64 * MAX_SIDE as u64;
+const LOCAL_SIDE: u32 = 6000;
 const CACHE_MAX: usize = 200;
 const NEUTRAL: (&str, &str) = ("#a0a0a0", "#707070");
 
@@ -151,14 +150,14 @@ pub fn dominant_colors(rgba: &[u8]) -> (String, String) {
     (hsl_to_hex(h1, s1, 0.55), hsl_to_hex(h2, s2, 0.45))
 }
 
-fn decode_limited(bytes: &[u8]) -> Result<image::DynamicImage, CoverError> {
+fn decode_limited(bytes: &[u8], side: u32) -> Result<image::DynamicImage, CoverError> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| CoverError::Decode)?;
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_PIXELS * 4);
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(u64::from(side) * u64::from(side) * 4);
     reader.limits(limits);
     reader.decode().map_err(|_| CoverError::Decode)
 }
@@ -169,11 +168,21 @@ fn colors_of(img: &image::DynamicImage) -> (String, String) {
 }
 
 pub fn colors_from_bytes(bytes: &[u8]) -> Result<(String, String), CoverError> {
-    Ok(colors_of(&decode_limited(bytes)?))
+    Ok(colors_of(&decode_limited(bytes, MAX_SIDE)?))
 }
 
 pub fn offline_cover_jpeg(bytes: &[u8]) -> Result<(Vec<u8>, (String, String)), CoverError> {
-    let img = decode_limited(bytes)?;
+    square_jpeg(decode_limited(bytes, MAX_SIDE)?)
+}
+
+pub fn local_cover_jpeg(bytes: &[u8]) -> Result<(Vec<u8>, (String, String)), CoverError> {
+    let img = decode_limited(bytes, LOCAL_SIDE)?;
+    let side = img.width().min(img.height());
+    let (x, y) = ((img.width() - side) / 2, (img.height() - side) / 2);
+    square_jpeg(img.crop_imm(x, y, side, side))
+}
+
+fn square_jpeg(img: image::DynamicImage) -> Result<(Vec<u8>, (String, String)), CoverError> {
     let colors = colors_of(&img);
     let img = if img.width().max(img.height()) > 512 {
         img.resize_exact(512, 512, FilterType::CatmullRom)
@@ -202,7 +211,6 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     if res.content_length().is_some_and(|l| l as usize > MAX_BYTES) {
         return Err(CoverError::TooLarge);
     }
-    // Só imagem. Página de erro/portal com 200 não vira "capa".
     let content_type = res
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -233,7 +241,6 @@ pub async fn fetch_cover(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, C
     Ok(out)
 }
 
-/// Assinatura de JPEG, PNG, WebP ou GIF (os formatos das capas).
 pub fn looks_like_image(bytes: &[u8]) -> bool {
     const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     bytes.starts_with(&[0xFF, 0xD8, 0xFF])
@@ -287,8 +294,6 @@ impl CoverColors {
         cache.push_back((url.to_owned(), colors.clone()));
     }
 
-    /// Cores já conhecidas pelo `Track`: evita rede/decodificação
-    /// quando a UI envia a cor da faixa.
     pub fn known(&self, url: &str, color: &str, secondary: &str) -> Option<(String, String)> {
         if !is_hex_color(color) || !is_hex_color(secondary) {
             return None;

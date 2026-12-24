@@ -94,7 +94,6 @@ fun formatTime(ms: Long): String {
     return if (minutes >= 60) "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}:$seconds" else "$minutes:$seconds"
 }
 
-/** Imagem que ocupa o espaço dado, com uma nota no lugar enquanto não chega. */
 @Composable
 fun Art(url: String?, modifier: Modifier = Modifier) {
     Box(modifier.background(Yi.colors.lift), contentAlignment = Alignment.Center) {
@@ -102,7 +101,6 @@ fun Art(url: String?, modifier: Modifier = Modifier) {
         if (!url.isNullOrEmpty()) {
             val context = LocalContext.current
             val request = remember(url, context) { 
-                // A versão pequena que já está na memória segura o lugar enquanto a grande abre.
                 ImageRequest.Builder(context).data(url).memoryCacheKey(url).placeholderMemoryCacheKey(url).crossfade(Motion.FADE).build()
             }
             AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -110,7 +108,6 @@ fun Art(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** Imagem que muda no mesmo lugar: a nova aparece sobre a antiga, sem piscar o fundo. */
 @Composable
 fun SwapArt(url: String?, modifier: Modifier = Modifier) {
     Crossfade(url, modifier, animationSpec = tween(Motion.ENTER), label = "capa") { Art(it, Modifier.fillMaxSize()) }
@@ -121,7 +118,6 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, round: Boolean 
     Art(url, modifier.size(size).clip(if (round) CircleShape else RoundedCornerShape(corner)))
 }
 
-/** Some aos poucos até o fundo; cada par é altura (0 a 1) e opacidade. */
 fun Modifier.dissolveBottom(vararg stops: Pair<Float, Float>, strength: () -> Float = { 1f }): Modifier {
     val fade = Brush.verticalGradient(*stops.map { (at, alpha) -> at to Color.Black.copy(alpha = alpha) }.toTypedArray())
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -189,7 +185,6 @@ fun CardTile(card: Card, onClick: () -> Unit) {
     }
 }
 
-/** Cartão alto, pintado com a cor da própria capa. */
 @Composable
 fun Poster(card: Card, onClick: () -> Unit) {
     val look = if (Yi.colors.light) Look.LIGHT else Look.DARK
@@ -213,7 +208,6 @@ fun SectionTitle(text: String, first: Boolean = false) {
     )
 }
 
-/** Escurece (ou clareia) o alto da tela, para a hora e a bateria seguirem legíveis sobre as capas. */
 @Composable
 fun StatusScrim() {
     val ground = Yi.colors.ground
@@ -221,7 +215,6 @@ fun StatusScrim() {
     Box(Modifier.fillMaxWidth().height(height).background(Brush.verticalGradient(0f to ground.copy(alpha = 0.85f), 0.6f to ground.copy(alpha = 0.6f), 1f to ground.copy(alpha = 0f))))
 }
 
-/** Linha de uma ação só: menu, busca recente, ajuste. */
 @Composable
 fun LineItem(text: String, icon: ImageVector? = null, detail: String? = null, onClick: () -> Unit) {
     Row(
@@ -235,7 +228,6 @@ fun LineItem(text: String, icon: ImageVector? = null, detail: String? = null, on
     }
 }
 
-/** Barra grossa que se enche até o dedo, sem bolinha. Tocar pula, arrastar acompanha e a barra engrossa. */
 @Composable
 fun BarSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onCancel: () -> Unit = {}, onDone: () -> Unit = {}) {
     val pop = Yi.colors.pop
@@ -270,7 +262,6 @@ fun BarSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modi
                         held = false
                         done()
                     },
-                    // O sistema tomou o gesto: a música fica onde está.
                     onDragCancel = {
                         held = false
                         cancel()
@@ -307,7 +298,6 @@ fun Centered(text: String, action: String? = null, onAction: () -> Unit = {}) {
     }
 }
 
-/** Esqueleto enquanto carrega, erro com nova tentativa, ou o conteúdo; um dissolve no outro. */
 @Composable
 fun <T> Loaded(
     state: Load<T>,
@@ -319,7 +309,6 @@ fun <T> Loaded(
         state,
         Modifier.fillMaxSize(),
         transitionSpec = { fadeIn(tween(Motion.ENTER)) togetherWith fadeOut(Motion.fade()) using null },
-        // Dados novos na mesma tela não animam.
         contentKey = {
             when (it) {
                 Load.Idle, Load.Loading -> 0
@@ -337,7 +326,6 @@ fun <T> Loaded(
     }
 }
 
-/** Pulsa o desenho inteiro de uma vez e o anuncia como um só item. */
 @Composable
 fun Skeleton(content: @Composable () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "esqueleto")
@@ -359,10 +347,8 @@ private fun Bone(modifier: Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
     Box(modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape))
 }
 
-/** Linhas com as medidas de `TrackRow`, para nada pular quando o conteúdo entra. */
 @Composable
 fun ListSkeleton() {
-    // A coluna passa do fim da tela de propósito; o que sobra é cortado.
     Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
         repeat(12) { i ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -4,7 +4,6 @@ import com.yimusic.mobile.player.AudioSettings
 import com.yimusic.mobile.player.Repeat
 import com.yimusic.mobile.player.Track
 
-/** Retrato do player para a interface. */
 data class PlayerUi(
     val queue: List<Track> = emptyList(),
     val index: Int = 0,
@@ -15,9 +14,7 @@ data class PlayerUi(
     val repeat: Repeat = Repeat.OFF,
     val shuffle: Boolean = false,
     val error: String? = null,
-    /** Anúncio do YouTube antes da faixa. */
     val ad: Boolean = false,
-    /** Para onde `next()` e `previous()` levam agora; -1 = lugar nenhum. */
     val nextIndex: Int = -1,
     val previousIndex: Int = -1,
 ) {
@@ -42,6 +39,5 @@ interface PlayerControls {
     fun toggleShuffle()
     fun setAudio(settings: AudioSettings)
     fun stop()
-    /** Minutos até pausar; 0 cancela; -1 no fim da faixa. */
     fun setSleep(minutes: Int)
 }

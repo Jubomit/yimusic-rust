@@ -1,17 +1,3 @@
-// Captura de estilos computados no app real (CDP do WebView2), para provar que
-// uma mudança de CSS não mexeu onde não devia. Compare duas capturas com
-// tests/visual/style-diff.mjs.
-//
-// Uso: node tests/visual/style-snapshot.mjs <exe> <dataDir> <saida> [legacyDir]
-//   exe       build debug com a UI embutida (cargo tauri build --debug --no-bundle)
-//   dataDir   pasta temporária (YIMUSIC_DATA_DIR); fora do repositório
-//   saida     recebe <tela>/<tema>.png e <tela>/<tema>.json, mais report.txt
-//   legacyDir sessão para importar (YIMUSIC_LEGACY_DIR). Sem ela o app abre no
-//             login e só as telas sem sessão são capturadas.
-// Com sessão as capturas têm dados da conta: a saída fica fora do repositório.
-// O conteúdo dinâmico (feeds, capas) muda entre execuções; o diff de estilos
-// casa elementos pelo caminho, então telas com listas de tamanho diferente
-// aparecem como elementos a mais/a menos.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -86,12 +72,9 @@ const evaluate = async (expr) => {
   return res.result?.exceptionDetails ? `erro: ${res.result.exceptionDetails.exception?.description || res.result.exceptionDetails.text}` : res.result?.result?.value;
 };
 
-// ---- passos (mesmos seletores de compare.mjs) ----
 const FREEZE = `(() => { if (document.getElementById("visual-freeze")) return "ok"; const s = document.createElement("style"); s.id = "visual-freeze";
   s.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";
   document.head.appendChild(s); return "ok"; })()`;
-// Antes de cada captura: termina/cancela animações da Web Animations API (o
-// FREEZE só pega as de CSS) e tira o foco, que depende de a janela estar ativa.
 const SETTLE = `(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch { a.cancel(); } }
   document.activeElement?.blur?.(); return "ok"; })()`;
 const click = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return "sem " + ${JSON.stringify(sel)}; e.click(); return "ok"; })()`;
@@ -132,8 +115,8 @@ const APP_SCENES = [
   },
   { name: "artista", steps: [click(".top-track-row .artist-link"), waitFor(".artist-hero"), toTop] },
   { name: "fila", steps: [nav("Início"), click('button[title="Fila de Reprodução"]'), waitFor(".queue-drawer")], after: [closeModal] },
-  { name: "equalizador", steps: [click('button[title="Equalizador DSP"]'), waitFor(".eq-modal-card")], after: [closeModal] },
-  { name: "letras", steps: [click('button[title="Letras Sincronizadas (Karaokê)"]'), waitFor(".lyrics-modal-backdrop")], after: [closeModal] },
+  { name: "equalizador", steps: [click('button[title="Equalizador"]'), waitFor(".eq-modal-card")], after: [closeModal] },
+  { name: "letras", steps: [click('button[title="Letras"]'), waitFor(".lyrics-modal-backdrop")], after: [closeModal] },
   { name: "visualizador", steps: [click('button[title="Espectro Visualizador de Áudio"]'), waitFor(".visualizer-card")], after: [closeModal] },
   { name: "conta", steps: [click(".user-profile-avatar-btn"), waitFor(".am-name")], after: [closeModal] },
   { name: "atalhos", steps: [shortcuts, waitFor(".shortcuts-modal")], after: [closeModal] },
@@ -145,8 +128,6 @@ const APP_SCENES = [
   { name: "config-fim", steps: [`(() => { const a = document.querySelector(".main-scroll-area"); if (!a) return "sem scroll"; a.scrollTo(0, a.scrollHeight); return "ok"; })()`] }
 ];
 
-// ---- coleta de estilos ----
-// Valores "neutros" são omitidos para encolher o JSON; o diff trata ausente como neutro.
 const COLLECT = `(() => {
   const PROPS = ["color", "background-color", "background-image", "border-top", "border-right", "border-bottom", "border-left",
     "border-radius", "outline", "padding", "margin", "gap", "font-size", "font-weight", "font-family", "line-height",
@@ -204,7 +185,6 @@ for (let i = 0; i < 120 && !mode; i++) {
   mode = await evaluate(`document.querySelector(".playerbar") ? "app" : document.querySelector(".google-login-viewport") ? "login" : ""`);
   if (!mode) await sleep(250);
 }
-// A tela de login aparece por um instante antes de a sessão salva carregar: confirma o modo.
 if (mode === "login") {
   for (let i = 0; i < 40; i++) {
     await sleep(250);

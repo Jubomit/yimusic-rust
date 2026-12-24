@@ -16,12 +16,10 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import kotlin.coroutines.resume
 
-/** URLs de stream vistas pela página e os dados para escolher a certa. */
 data class Capture(val urls: List<String>, val metaJson: String)
 
 class CaptureException(message: String) : Exception(message)
 
-// Mesmos scripts de observação do desktop (src-tauri/src/downloads.rs).
 private const val OBSERVER = """
 (() => {
   if (window.top !== window || location.hostname !== "music.youtube.com") return;
@@ -67,7 +65,6 @@ private fun pollScript(id: String) = """
 })()
 """
 
-/** Lê a resposta do script de coleta; devolve null enquanto não há dados. */
 fun parsePoll(result: String?): Capture? {
     val o = runCatching { JSONTokener(result ?: "null").nextValue() as? JSONObject }.getOrNull() ?: return null
     o.optString("unplayable").takeIf { it.isNotEmpty() }?.let { throw CaptureException(it.take(160)) }
@@ -76,7 +73,6 @@ fun parsePoll(result: String?): Capture? {
     return Capture((0 until urls.length()).map(urls::getString), meta.toString())
 }
 
-/** Resumo para o diário: só parâmetros do formato, nunca a URL. */
 private fun describe(raw: String, seen: Capture?): String {
     val urls = seen?.urls ?: runCatching {
         val a = (JSONTokener(raw).nextValue() as JSONObject).getJSONArray("urls")
@@ -92,14 +88,9 @@ private fun describe(raw: String, seen: Capture?): String {
     return "urls=${urls.size} formatos=$formats meta=${seen != null} clens=$clens"
 }
 
-/** WebView muda, só para descobrir a URL do áudio de uma faixa a baixar. */
 class CaptureEngine(private val context: Context) {
     val userAgent: String by lazy { desktopUserAgent(android.webkit.WebSettings.getDefaultUserAgent(context)) }
 
-    /**
-     * Abre a faixa e chama `pick` a cada coleta até ela devolver um stream.
-     * Uma página nova por faixa: assim as URLs não se misturam.
-     */
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     suspend fun <T : Any> capture(videoId: String, pick: (Capture) -> T?): T = withContext(Dispatchers.Main) {
         require(isVideoId(videoId))

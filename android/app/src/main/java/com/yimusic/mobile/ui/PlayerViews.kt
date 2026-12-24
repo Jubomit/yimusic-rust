@@ -129,7 +129,6 @@ fun MiniPlayer(model: AppModel, motion: PlayerMotion) {
             .height(MINI_HEIGHT)
             .clip(CircleShape)
             .background(Yi.colors.lift)
-            // O fundo se enche conforme a música anda.
             .drawBehind { drawRect(fill, size = size.copy(width = size.width * state.fraction)) }
             .swipeTracks(swipe)
             .dragPlayer(model, motion)
@@ -205,15 +204,12 @@ private fun MiniFace(state: PlayerUi, track: Track, motion: PlayerMotion) {
     }
 }
 
-/** Quanto da faixa já tocou, de 0 a 1. */
 val PlayerUi.fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 
-/** A pessoa mandou tocar, mesmo que ainda esteja carregando. */
 val PlayerUi.active: Boolean get() = playing || buffering
 
 private const val WAIT_AFTER_MS = 300L
 
-/** Botão principal: claro sobre a cor da capa, com o play da marca. */
 @Composable
 fun PlayButton(state: PlayerUi, toggle: () -> Unit, size: DpSize, glyph: Dp, modifier: Modifier = Modifier, icon: Modifier = Modifier) {
     val touch = remember { MutableInteractionSource() }
@@ -228,7 +224,6 @@ fun PlayButton(state: PlayerUi, toggle: () -> Unit, size: DpSize, glyph: Dp, mod
     ) { PlayPauseIcon(state, glyph, icon) }
 }
 
-/** Encolhe sob o dedo e volta com mola. */
 @Composable
 private fun Modifier.pressScale(touch: MutableInteractionSource): Modifier {
     val pressed by touch.collectIsPressedAsState()
@@ -274,7 +269,6 @@ fun PlayPauseIcon(state: PlayerUi, size: Dp, modifier: Modifier = Modifier) {
 @Composable
 fun LikeButton(liked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scale = remember { Animatable(1f) }
-    // Só o toque da pessoa pula; curtidas que chegam da conta apenas mudam a cor.
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(liked) {
         if (liked && touched) {
@@ -369,7 +363,6 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
                         AnimatedContent(
                             track,
                             Modifier.weight(1f),
-                            // Um nome sai antes de o outro entrar: juntos, os dois ficam ilegíveis.
                             transitionSpec = { replaceText() },
                             contentAlignment = Alignment.BottomStart,
                             contentKey = { it.id },
@@ -397,7 +390,6 @@ fun NowPlaying(model: AppModel, motion: PlayerMotion) {
     }
 }
 
-/** Troca de um texto por outro no mesmo lugar, um de cada vez. */
 fun <T> AnimatedContentTransitionScope<T>.replaceText(): ContentTransform =
     fadeIn(tween(Motion.ENTER - 90, delayMillis = 90)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) { _, _ -> snap() }
 
@@ -523,7 +515,6 @@ private fun Transport(state: PlayerUi, player: PlayerControls, motion: PlayerMot
     }
 }
 
-/** Ícone num círculo. `clear` só pinta o círculo quando está ligado. */
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, clear: Boolean = false, onClick: () -> Unit) {
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(Motion.FADE), label = "ligado")
@@ -536,7 +527,6 @@ fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     }
 }
 
-/** A próxima faixa; tocar abre a fila. */
 @Composable
 private fun UpNext(state: PlayerUi, modifier: Modifier, onClick: () -> Unit) {
     val next = state.upNext
@@ -564,10 +554,8 @@ private fun UpNext(state: PlayerUi, modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** Onde o painel fica quando fechado: no topo do mini player. */
 private fun PlayerMotion.closedTop(height: Float) = if (mini.top > 0f) mini.top else height
 
-/** O painel nasce com o tamanho e a forma do mini player e se abre até ocupar a tela. */
 private fun GraphicsLayerScope.growPanel(motion: PlayerMotion) {
     val pulled = resistPull(motion.progress.value)
     if (pulled >= 1f) return
@@ -593,7 +581,6 @@ private fun GraphicsLayerScope.growPanel(motion: PlayerMotion) {
     )
 }
 
-/** A capa redonda do mini player cresce e se abre até virar a grande, presa ao painel. */
 private fun GraphicsLayerScope.growCover(motion: PlayerMotion) {
     val pulled = resistPull(motion.progress.value)
     if (pulled == 1f || !motion.ready) return
@@ -675,19 +662,16 @@ private fun Modifier.staged(motion: PlayerMotion, start: Float) = graphicsLayer 
     translationY = motion.ride(p) + (1 - alpha) * 22.dp.toPx()
 }
 
-/** Um pedaço arredondado da camada, em pixels. */
 private class RoundedPart(private val part: Rect, private val radius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
         Outline.Rounded(RoundRect(part, CornerRadius(radius)))
 }
 
-/** O painel segue o dedo: puxar o mini player para cima abre, puxar a tela para baixo fecha. */
 @Composable
 private fun Modifier.dragPlayer(model: AppModel, motion: PlayerMotion): Modifier {
     val scope = rememberCoroutineScope()
     return pointerInput(motion) {
         var wasOpen = false
-        // Quanto o painel já saiu de onde estava, para baixo.
         var moved = 0f
         val tracker = VelocityTracker()
         fun travel() = motion.closedTop(size.height.toFloat()).coerceAtLeast(1f)

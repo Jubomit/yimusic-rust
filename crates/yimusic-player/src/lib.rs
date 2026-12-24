@@ -6,9 +6,6 @@ pub fn script(token: &str) -> String {
     PRELOAD.replace("__YIMUSIC_TOKEN__", token)
 }
 
-/// O comando vai como JSON do `serde_json` (literal JS válido),
-/// com U+2028/U+2029 escapados para engines antigos; o token só entra no
-/// nome da função se for alfanumérico ASCII.
 pub fn command_js(token: &str, cmd: &serde_json::Value) -> String {
     if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return String::new();
@@ -18,6 +15,13 @@ pub fn command_js(token: &str, cmd: &serde_json::Value) -> String {
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
     format!("window.__yimusic_{token}?.({json})")
+}
+
+pub fn skip_js(token: &str) -> String {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return String::new();
+    }
+    format!("window.__yimusic_skip_{token}?.()")
 }
 
 pub const PLAYER_HOSTS: [&str; 6] = [
@@ -44,6 +48,11 @@ pub struct PlayerState {
     pub duration: f64,
     pub buffering: bool,
     pub ad: bool,
+    pub skippable: bool,
+    #[serde(alias = "stalled")]
+    pub lost: bool,
+    #[serde(skip_deserializing)]
+    pub token: u64,
     pub ended: bool,
     pub unavailable: bool,
     pub error: String,
@@ -128,8 +137,6 @@ mod tests {
             command_js("t", &serde_json::json!({"type": "play"})),
             r#"window.__yimusic_t?.({"type":"play"})"#
         );
-        // Token fora do formato não vira código; separadores de
-        // linha Unicode saem escapados.
         assert_eq!(command_js("a);alert(1);(", &serde_json::json!({})), "");
         assert_eq!(
             command_js("t", &serde_json::json!({"v": "a\u{2028}b"})),

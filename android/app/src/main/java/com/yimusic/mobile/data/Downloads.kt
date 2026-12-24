@@ -26,7 +26,6 @@ enum class JobStatus { QUEUED, CAPTURING, DOWNLOADING, ERROR }
 
 data class Job(val track: Track, val status: JobStatus, val progress: Float = 0f, val error: String = "")
 
-/** Lê `{ tracks, totalBytes }` da biblioteca offline do núcleo. */
 fun parseDownloads(json: String): Pair<List<Downloaded>, Long> {
     val o = JSONObject(json)
     val array = o.optJSONArray("tracks")
@@ -49,7 +48,6 @@ fun parseDownloads(json: String): Pair<List<Downloaded>, Long> {
     return tracks to o.optLong("totalBytes")
 }
 
-/** Fila de downloads, um por vez. Vive enquanto o processo do app viver. */
 class Downloads private constructor(private val context: Context, private val scope: CoroutineScope) {
     private val core by lazy { CoreProvider.get(context) }
     private val capture = CaptureEngine(context)

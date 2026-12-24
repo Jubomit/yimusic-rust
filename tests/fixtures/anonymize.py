@@ -1,7 +1,3 @@
-"""Troca nomes, títulos, IDs, miniaturas e descrições das fixtures por valores fictícios (mesma estrutura).
-Uso: python -I tests/fixtures/anonymize.py [pasta]   (padrão: a pasta deste script)
-Rode depois de sanitize.py, uma vez por conjunto de respostas novas. Determinístico: mesma entrada, mesma saída.
-"""
 import base64
 import hashlib
 import json

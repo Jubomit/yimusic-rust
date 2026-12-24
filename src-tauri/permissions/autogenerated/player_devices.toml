@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-player-devices"
+description = "Enables the player_devices command without any pre-configured scope."
+commands.allow = ["player_devices"]
+
+[[permission]]
+identifier = "deny-player-devices"
+description = "Denies the player_devices command without any pre-configured scope."
+commands.deny = ["player_devices"]

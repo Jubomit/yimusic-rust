@@ -6,13 +6,10 @@ logs/
 *.tmp
 .env
 .env.*
-# Gerados pelo tauri build
 src-tauri/gen/
 sbom.json
 
-# Documentação interna (funcionalidades, segurança, auditorias): nunca versionar
 docs/
 SECURITY.md
 
-# Perfil temporário do Chrome headless criado pelos scripts de captura
 .chrome-profile/

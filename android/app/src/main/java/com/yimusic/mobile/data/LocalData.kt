@@ -6,7 +6,6 @@ import com.yimusic.mobile.player.Track
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Armazenamento de preferências (o `store` do núcleo, com as chaves do desktop). */
 interface KeyValue {
     fun get(key: String): String
     fun set(key: String, value: String)
@@ -28,7 +27,6 @@ private fun Track.toCoreJson(): JSONObject = JSONObject()
         if (artistId.isNotEmpty()) put("artists", JSONArray().put(JSONObject().put("name", artist).put("id", artistId)))
     }
 
-/** Histórico, buscas, tema e áudio, no mesmo formato gravado pelo desktop. */
 class LocalData(private val store: KeyValue) {
     private fun array(key: String) = runCatching { JSONArray(store.get(key)) }.getOrDefault(JSONArray())
     private fun prefs() = runCatching { JSONObject(store.get("prefs")) }.getOrDefault(JSONObject())
@@ -75,7 +73,6 @@ class LocalData(private val store: KeyValue) {
         )
     }
 
-    /** Mantém as demais preferências que o desktop grava no mesmo objeto. */
     fun setAudio(settings: AudioSettings) {
         val p = prefs()
             .put("normalize", settings.normalize)

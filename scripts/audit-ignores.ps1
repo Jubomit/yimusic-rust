@@ -1,14 +1,5 @@
-# cargo audit le o Cargo.lock inteiro e nao filtra o grafo por alvo
-# (--target-arch/--target-os so filtram advisories com metadado de plataforma).
-# Os 7 avisos abaixo existem no lock, mas em crates que so entram em alvos
-# que o app nao distribui. Este script so aceita o ignore quando:
-#   1. a data de revisao nao venceu; e
-#   2. o crate nao aparece no grafo de nenhum alvo distribuido.
-# Depois roda o cargo audit com --deny warnings e esses ignores.
-# O cargo deny (deny.toml, [graph] targets) ja audita so os alvos e roda sem ignore.
 param(
     [switch]$Offline,
-    # So a verificacao de grafo e validade, sem rodar o cargo audit.
     [switch]$SkipAudit
 )
 $ErrorActionPreference = "Stop"
@@ -35,8 +26,6 @@ foreach ($ig in $ignores) {
     foreach ($t in $targets) {
         $cargoArgs = @("tree", "--locked", "-i", $ig.Crate, "--target", $t, "-e", "normal,build,dev", "--depth", "0")
         if ($Offline) { $cargoArgs += "--offline" }
-        # Windows PowerShell 5.1 transforma stderr de executavel em erro com
-        # ErrorActionPreference=Stop; o "nothing to print" sai no stderr.
         $prev = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         $out = & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" }

@@ -27,7 +27,6 @@ sealed interface Load<out T> {
 enum class Tab(val label: String) { HOME("Início"), SEARCH("Buscar"), LIBRARY("Biblioteca"), DOWNLOADS("Downloads") }
 
 sealed interface Screen {
-    /** `cover` já é conhecida por quem abriu: aparece antes de o resto chegar. */
     data class Collection(val kind: Kind, val id: String, val title: String, val cover: String = "") : Screen
     data class Artist(val id: String, val name: String, val cover: String = "") : Screen
     data object Settings : Screen
@@ -38,7 +37,6 @@ sealed interface Screen {
 
 private const val MAX_SEEN = 20
 
-/** Estado e ações da interface. Sem dependência do Android, para ser testável. */
 class AppModel(
     private val source: MusicSource,
     val player: PlayerControls,
@@ -85,11 +83,9 @@ class AppModel(
     var audio by mutableStateOf(AudioSettings())
         private set
 
-    /** Muda quando a pessoa toca na aba em que já está: a lista volta ao topo. */
     var topRequests by mutableStateOf(0)
         private set
 
-    /** O que as telas abertas já mostraram: voltar a uma delas não carrega de novo. */
     private val seen = object : LinkedHashMap<Screen, Any>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Screen, Any>) = size > MAX_SEEN
     }
@@ -112,7 +108,6 @@ class AppModel(
         }
     }
 
-    /** Para o coração já vir marcado. Sem aviso em caso de falha: a tela de curtidas mostra o erro. */
     private fun loadLikes() {
         scope.launch {
             try {
@@ -135,7 +130,6 @@ class AppModel(
         }
     }
 
-    /** Ação sem tela própria: o erro vira aviso. */
     private fun act(success: String? = null, block: suspend () -> Unit) {
         scope.launch {
             try {
@@ -170,7 +164,6 @@ class AppModel(
         loadDetail(screen)
     }
 
-    /** Devolve false quando não há o que fechar (o Android sai do app). */
     fun back(): Boolean {
         when {
             menuTrack != null -> menuTrack = null
@@ -187,7 +180,6 @@ class AppModel(
         return true
     }
 
-    /** Ao voltar, vale o que a tela já tinha; ao abrir, sempre busca de novo. */
     private fun loadDetail(screen: Screen, returning: Boolean = false) {
         detailJob?.cancel()
         val kept = if (returning) seen[screen] else null
@@ -227,7 +219,6 @@ class AppModel(
 
     fun loadHome() = loadHome(saved = false)
 
-    /** `saved`: mostra o último Início enquanto o novo não chega (e se ele não chegar). */
     private fun loadHome(saved: Boolean) {
         homeJob?.cancel()
         homeJob = scope.launch {
@@ -360,7 +351,6 @@ class AppModel(
     }
 }
 
-/** Mensagem para a pessoa: os erros do núcleo já vêm em português. */
 fun Throwable.userMessage(): String {
     val core = (this as? uniffi.yimusic_android.CoreException.App)?.reason
     return core?.takeIf { it.isNotBlank() } ?: "Não foi possível concluir. Verifique a internet e tente de novo."

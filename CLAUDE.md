@@ -4,9 +4,9 @@ Um repositório, dois apps separados que usam o mesmo núcleo Rust.
 
 | Parte | Pastas |
 |---|---|
-| Desktop (Tauri + Dioxus) | `src-tauri/`, `crates/yimusic-ui/` |
-| Android (Kotlin + Compose) | `android/`, `crates/yimusic-android/` |
-| Compartilhado | `crates/yimusic-core/`, `crates/yimusic-types/`, `crates/yimusic-player/src/preload.js` |
+| Desktop (Tauri + Dioxus) | `src-tauri/`, `crates/yimusic-ui/`, `crates/yimusic-audio/` |
+| Android (Kotlin + Compose) | `android/`, `crates/yimusic-android/`, `crates/yimusic-player/src/preload-android.js` |
+| Compartilhado | `crates/yimusic-core/`, `crates/yimusic-types/` |
 
 ## Branches e merge
 
@@ -21,6 +21,6 @@ Um repositório, dois apps separados que usam o mesmo núcleo Rust.
 
 - Desktop ou núcleo: `scripts\verify.ps1` (o mesmo que o CI roda).
 - Android: `scripts\android.ps1 testDebugUnitTest assembleDebug`.
-- Mudou algo compartilhado: rode os dois. O `preload.js` roda nos dois players; confira o som em ambos.
+- Mudou algo compartilhado: rode os dois.
 - Desempenho no celular: `scripts\medir-celular.ps1`.
 - Não rode `connectedDebugAndroidTest` no celular de uso diário sem avisar: ele pode desinstalar o app e apagar os dados.

@@ -25,13 +25,10 @@ import org.json.JSONObject
 import uniffi.yimusic_android.Core
 import uniffi.yimusic_android.HomeFirst
 
-/** O que a interface precisa do catálogo. Os testes usam uma versão falsa. */
 interface MusicSource {
     val signedIn: Boolean
-    /** `onFirst` recebe o começo do Início, antes de o resto chegar. */
     suspend fun home(onFirst: (List<Section>) -> Unit = {}): List<Section>
 
-    /** O último Início carregado, para abrir o app sem esperar a rede. */
     suspend fun savedHome(): List<Section> = emptyList()
     suspend fun search(query: String): SearchResult
     suspend fun library(): List<Card>
@@ -50,7 +47,6 @@ interface MusicSource {
 }
 
 class CoreSource(private val homeFile: File?, private val core: () -> Core) : MusicSource {
-    /** Muda ao sair da conta: um Início que ainda estava chegando não é gravado depois. */
     private var homeOwner = 0
 
     private suspend fun <T> io(block: suspend Core.() -> T): T = withContext(Dispatchers.IO) { core().block() }

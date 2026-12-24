@@ -1,5 +1,3 @@
-// Manifesto de comandos IPC. Compartilhado entre o build (geração de permissões)
-// e os testes que conferem se as capabilities cobrem tudo.
 pub const COMMANDS: &[&str] = &[
     "app_ready",
     "app_get_version",
@@ -44,10 +42,16 @@ pub const COMMANDS: &[&str] = &[
     "player_load",
     "player_preload",
     "player_cmd",
+    "player_devices",
+    "player_skip_ad",
     "player_ready",
     "player_state",
     "player_spectrum",
-    "player_media_action",
+    "local_list",
+    "local_add",
+    "local_refresh",
+    "local_remove",
+    "local_lyrics",
     "downloads_list",
     "downloads_add",
     "downloads_remove",

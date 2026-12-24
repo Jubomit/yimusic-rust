@@ -9,11 +9,27 @@ pub enum Tab {
     Library,
     Liked,
     Search,
+    LocalPlaylist,
+    YouTube,
+    Stored,
     History,
     Downloads,
     Settings,
     PlaylistDetail,
     ArtistDetail,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LibraryFilter {
+    All,
+    YouTube,
+    Computer,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NewPlaylistIn {
+    Account,
+    Computer,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,13 +56,43 @@ pub struct Nav {
     pub search: Signal<String>,
     pub sidebar_collapsed: Signal<bool>,
     pub show_shortcuts: Signal<bool>,
+    pub new_playlist: Signal<Option<NewPlaylistIn>>,
+    pub library_filter: Signal<LibraryFilter>,
     pub playlist: Signal<Option<PlaylistCard>>,
     pub playlist_highlight: Signal<Option<String>>,
     pub artist: Signal<Option<ArtistRef>>,
+    pub local_playlist: Signal<String>,
     pub artist_return: Signal<Option<(Tab, Option<PlaylistCard>)>>,
 }
 
+const SIDEBAR_KEY: &str = "yimusic_sidebar";
+const SIDEBAR_COLLAPSED: &str = "collapsed";
+
+pub fn sidebar_starts_collapsed() -> bool {
+    let narrow = web_sys::window()
+        .and_then(|w| w.match_media("(max-width: 900px)").ok().flatten())
+        .is_some_and(|m| m.matches());
+    narrow
+        || crate::theme::local_storage()
+            .and_then(|s| s.get_item(SIDEBAR_KEY).ok().flatten())
+            .is_some_and(|v| v == SIDEBAR_COLLAPSED)
+}
+
 impl Nav {
+    pub fn toggle_sidebar(mut self) {
+        let collapsed = !*self.sidebar_collapsed.peek();
+        self.sidebar_collapsed.set(collapsed);
+        if let Some(storage) = crate::theme::local_storage() {
+            let value = if collapsed { SIDEBAR_COLLAPSED } else { "open" };
+            let _ = storage.set_item(SIDEBAR_KEY, value);
+        }
+    }
+
+    pub fn open_computer_library(mut self) {
+        self.library_filter.set(LibraryFilter::Computer);
+        self.tab.set(Tab::Library);
+    }
+
     pub fn open_playlist(mut self, pl: PlaylistCard) {
         self.playlist_highlight.set(None);
         self.playlist.set(Some(pl));
@@ -106,17 +152,30 @@ pub struct Player {
     pub sleep_timer: Signal<Option<crate::eq::SleepTimer>>,
     pub lyrics: Signal<crate::lyrics::LyricsState>,
     pub lyrics_font: Signal<f64>,
+    pub cover_spin: Signal<bool>,
     pub lyric_offsets: Signal<Vec<(String, f64)>>,
-    pub is_ad: Signal<bool>,
+    pub keep_pitch: Signal<bool>,
+    pub gapless: Signal<bool>,
+    pub skip_silence: Signal<bool>,
+    pub crossfade: Signal<f64>,
+    pub blend: Signal<String>,
+    pub device: Signal<String>,
+    pub hidden: Signal<bool>,
+    pub video_open: Signal<bool>,
+    pub links: crate::youtube::Links,
     pub buffering: Signal<bool>,
+    pub ad: Signal<bool>,
+    pub skippable: Signal<bool>,
     pub queue: Signal<Vec<Track>>,
     pub index: Signal<usize>,
     pub spectrum: Signal<Vec<u8>>,
-    pub account_ok: Signal<bool>,
+    pub connected: Signal<bool>,
+    pub offline: Signal<std::collections::HashSet<String>>,
     pub show_lyrics: Signal<bool>,
     pub show_visualizer: Signal<bool>,
     pub show_equalizer: Signal<bool>,
     pub show_queue: Signal<bool>,
+    pub direction: Signal<i8>,
     pub show_now_playing: Signal<bool>,
     pub mini: Signal<bool>,
     pub show_account_modal: Signal<bool>,
@@ -144,18 +203,31 @@ impl Player {
             eq: Signal::new(crate::eq::EqState::default()),
             sleep_timer: Signal::new(None),
             lyrics: Signal::new(crate::lyrics::LyricsState::default()),
-            lyrics_font: Signal::new(32.0),
+            lyrics_font: Signal::new(34.0),
+            cover_spin: Signal::new(true),
             lyric_offsets: Signal::new(Vec::new()),
-            is_ad: Signal::new(false),
+            keep_pitch: Signal::new(true),
+            gapless: Signal::new(true),
+            skip_silence: Signal::new(false),
+            crossfade: Signal::new(0.0),
+            blend: Signal::new("linear".to_owned()),
+            device: Signal::new(String::new()),
+            hidden: Signal::new(false),
+            video_open: Signal::new(false),
+            links: crate::youtube::Links::new(),
             buffering: Signal::new(false),
+            ad: Signal::new(false),
+            skippable: Signal::new(false),
             queue: Signal::new(Vec::new()),
             index: Signal::new(0),
             spectrum: Signal::new(Vec::new()),
-            account_ok: Signal::new(false),
+            connected: data.connected,
+            offline: Signal::new(std::collections::HashSet::new()),
             show_lyrics: Signal::new(false),
             show_visualizer: Signal::new(false),
             show_equalizer: Signal::new(false),
             show_queue: Signal::new(false),
+            direction: Signal::new(1),
             show_now_playing: Signal::new(false),
             mini: Signal::new(false),
             show_account_modal: Signal::new(false),

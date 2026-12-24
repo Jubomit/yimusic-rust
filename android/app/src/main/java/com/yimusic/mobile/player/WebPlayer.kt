@@ -17,14 +17,11 @@ import com.google.common.util.concurrent.ListenableFuture
 
 private const val STALL_MS = 30_000L
 
-/** Tempo de faixa tocada antes de carregar a próxima: quem pula várias seguidas não baixa todas. */
 private const val PRELOAD_AFTER_MS = 5_000L
 private const val AD_LABEL = "Anúncio do YouTube"
 
-/** Expõe o [WebEngine] e a fila como um `Player` do Media3 (notificação, fone, tela de bloqueio). */
 class WebPlayer(
     context: Context,
-    /** Arquivo baixado da faixa, se houver: aí quem toca é o ExoPlayer. */
     private val offline: (String) -> OfflineAudio? = { null },
 ) : SimpleBasePlayer(Looper.getMainLooper()), WebEngine.Listener {
     private val web = WebEngine(context, this)
@@ -34,10 +31,8 @@ class WebPlayer(
         private set
     val playingAd: Boolean get() = state.ad
 
-    /** A faixa atual vem da internet, não de um arquivo baixado. */
     val streaming: Boolean get() = active === web
 
-    /** Timer de sono: horário (elapsedRealtime) ou fim da faixa atual. */
     var sleepAt = 0L
         private set
     var sleepAtTrackEnd = false
@@ -47,7 +42,6 @@ class WebPlayer(
         pause()
     }
 
-    /** `minutes` > 0 programa; 0 cancela; -1 para no fim da faixa. */
     fun setSleep(minutes: Int) {
         handler.removeCallbacks(sleep)
         sleepAt = 0
@@ -78,10 +72,8 @@ class WebPlayer(
     private var lastLog = 0L
     private var failures = 0
     private var retried: Long? = null
-    /** Entrada da fila que está aberta na WebView. */
     private var loadedKey: Long? = null
     private var error: String? = null
-    /** Última faixa pré-carregada: cada uma é tentada uma vez só. */
     private var preloaded: String? = null
 
     private val stall = Runnable {
@@ -91,7 +83,6 @@ class WebPlayer(
     private var playlist: List<MediaItemData> = emptyList()
     private var playlistKey: Any? = null
 
-    /** A lista do Media3 só é refeita quando a fila, a faixa, a duração dela ou o anúncio mudam. */
     private fun playlist(): List<MediaItemData> {
         val key = listOf(queue.version, queue.current?.key, state.durationMs, state.ad)
         if (key != playlistKey) {
@@ -99,7 +90,6 @@ class WebPlayer(
                 val t = entry.track
                 val duration = if (entry.key == queue.current?.key && state.durationMs > 0) state.durationMs else t.durationMs
                 val item = t.toMediaItem()
-                // Só o que a notificação mostra muda: a faixa em si (`MediaItem`) segue com o artista.
                 val ad = state.ad && entry.key == queue.current?.key
                 MediaItemData.Builder(entry.key)
                     .setMediaItem(item)
@@ -120,7 +110,6 @@ class WebPlayer(
             prepared = prepared,
             failed = error != null,
             ended = endHandled && queue.indexAfterEnd(repeat) == null,
-            // Durante o anúncio a página já toca: mostrar "carregando" esconderia o pausar.
             loading = wantPlaying && (state.buffering || (!started && !(state.ad && state.playing))),
         )
         val position = if (started) state.positionMs else resumeAtMs
@@ -173,10 +162,8 @@ class WebPlayer(
         if (next == null || next == queue.current?.track?.id || offline(next) != null) web.dropPreload() else web.preload(next)
     }
 
-    /** Pouca memória: a próxima faixa carrega só na vez dela. */
     fun dropPreload() = web.dropPreload()
 
-    /** Faixa com problema: avisa e segue, sem rodar a fila inteira em falhas seguidas. */
     private fun fail(message: String) {
         log.add("falha: $message")
         failures++
@@ -188,7 +175,6 @@ class WebPlayer(
             handler.removeCallbacks(stall)
             error = message
             wantPlaying = false
-            // A página ficou quebrada: o próximo play recarrega a faixa de onde parou.
             if (started) resumeAtMs = this.state.positionMs
             started = false
             loadedKey = null
@@ -217,9 +203,7 @@ class WebPlayer(
                 wantPlaying = false
             }
         } else if (state.ad) {
-            // Anúncio não conta como começo da faixa; o relógio de travamento segue parado.
             handler.removeCallbacks(stall)
-            // Anúncio que nasce parado trava a faixa. Só no começo: depois disso, pausa é pausa.
             if (wantPlaying && !state.playing && !state.buffering && state.positionMs < 1_000) active.play()
         } else if (!started) {
             if (state.playing && !state.buffering) {
@@ -228,7 +212,6 @@ class WebPlayer(
                 handler.removeCallbacks(stall)
                 if (resumeAtMs > 0) {
                     active.seek(resumeAtMs)
-                    // Até a página confirmar o pulo, a barra já fica no ponto certo em vez de passar pelo zero.
                     this.state = state.copy(positionMs = resumeAtMs)
                 }
                 if (!wantPlaying) active.pause()
@@ -276,7 +259,6 @@ class WebPlayer(
     override fun onEngineLost() {
         log.add("WebView encerrada pelo sistema; recarregando")
         loadedKey = null
-        // Com erro na tela, só o próximo play recarrega.
         if (error != null) return
         loadCurrent(state.positionMs)
         invalidateState()
@@ -290,10 +272,8 @@ class WebPlayer(
             if (endHandled) loadCurrent() else if (loadedKey == queue.current?.key) active.play() else if (prepared) loadCurrent(resumeAtMs)
         } else {
             active.pause()
-            // A página avisa a posição uma vez por segundo; sem isto a barra voltaria até lá ao pausar.
             state = state.copy(playing = false, positionMs = if (started && !state.ad) contentPosition else state.positionMs)
         }
-        // Primeiro play de uma fila restaurada: o controlador não chama prepare().
         if (playWhenReady && !prepared && queue.current != null) {
             prepared = true
             loadCurrent(resumeAtMs)
@@ -320,7 +300,6 @@ class WebPlayer(
         return done()
     }
 
-    /** Fila, posição e modos, para voltar de onde parou. */
     fun snapshot() = SavedQueue(
         tracks = queue.entries.map { it.track },
         index = queue.index,
@@ -328,7 +307,6 @@ class WebPlayer(
         repeat = repeat,
     )
 
-    /** Devolve a fila salva, parada: nada é carregado até o primeiro play. */
     fun restore(saved: SavedQueue) {
         if (queue.current != null || saved.tracks.isEmpty()) return
         queue.set(saved.tracks, saved.index)

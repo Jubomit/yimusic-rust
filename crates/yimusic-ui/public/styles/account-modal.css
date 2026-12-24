@@ -126,7 +126,7 @@
   height: 64px;
   border-radius: 50%;
   object-fit: cover;
-  background: #27272a;
+  background: var(--bg-surface-elevated);
   box-shadow: 0 0 0 2px var(--ov-10);
 }
 
@@ -167,8 +167,8 @@
   gap: var(--space-1);
   padding: var(--space-0_5) var(--space-2);
   border-radius: var(--radius-full);
-  background: rgba(251, 191, 36, 0.12);
-  color: #fbbf24;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
   font-size: var(--text-2xs);
   font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
@@ -221,7 +221,7 @@
 }
 .am-stat-value svg { color: var(--accent-red); }
 
-.am-stat-label { font-size: var(--text-xs); color: #8b8b94; }
+.am-stat-label { font-size: var(--text-xs); color: var(--text-secondary); }
 
 .am-sync {
   display: flex;
@@ -233,10 +233,10 @@
 .am-sync-text { font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.4; }
 .am-sync-text strong { color: var(--text-soft); font-weight: var(--weight-semibold); }
 
-/* Botão de diálogo: forma própria (raio 10, borda 1px) sobre .btn. */
 .am-btn {
+  min-height: 36px;
   border: 1px solid transparent;
-  border-radius: var(--radius-10);
+  border-radius: var(--radius-full);
   white-space: nowrap;
 }
 .am-btn.btn--secondary { border-color: var(--ov-12); background: var(--ov-06); }
@@ -247,12 +247,11 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-3_5);
   border-radius: var(--radius-12);
-  background: rgba(34, 197, 94, 0.07);
-  border: 1px solid rgba(34, 197, 94, 0.18);
+  background: var(--bg-surface-elevated);
 }
 .am-security > svg { flex-shrink: 0; margin-top: 1px; color: var(--success-bright); }
 
-.am-security strong { display: block; font-size: var(--text-md); color: #86efac; }
+.am-security strong { display: block; font-size: var(--text-md); color: var(--text-primary); }
 .am-security span { display: block; margin-top: var(--space-0_5); font-size: var(--text-sm); line-height: 1.45; color: var(--text-secondary); }
 .am-security code { font-size: var(--text-xs); color: var(--text-soft); }
 
@@ -265,7 +264,7 @@
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
-.am-confirm strong { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); color: #fecaca; }
+.am-confirm strong { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); color: var(--text-primary); }
 .am-confirm p { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--danger-muted); }
 .am-confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 

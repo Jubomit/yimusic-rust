@@ -14,11 +14,9 @@ use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
 use crate::userdata::UserData;
 
+const MARQUEE_SPEED: f64 = 32.0;
 const COVER_RETRY_DELAYS: [i32; 5] = [1500, 4000, 8000, 15000, 30000];
 
-/// Valor seguro para `background-image` em CSS inline. Só capa remota
-/// `https://` ou servida pelo protocolo local de mídia; aspas, parênteses,
-/// `;`, barra invertida e espaços fechariam o `url()` e injetariam CSS.
 pub fn css_image_url(raw: &str) -> String {
     let s = raw.trim();
     let scheme_ok = s.starts_with("https://") || s.starts_with("http://yimusic-media.localhost/");
@@ -47,7 +45,6 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
 
     if src.is_empty() || failed || waiting {
         return rsx! {
-            // Capa decorativa (alt vazio): o fallback também some do leitor de tela.
             div {
                 class: "cover-fallback {class}",
                 role: (!alt.is_empty()).then_some("img"),
@@ -74,6 +71,37 @@ pub fn CoverImage(src: String, alt: String, #[props(default)] class: String) -> 
     };
     rsx! {
         img { key: "{attempt}", src: "{src}", alt: "{alt}", class: "{class}", loading: "lazy", decoding: "async", onerror: on_error }
+    }
+}
+
+const YT_MUSIC_MARK: &str = r##"<circle cx="12" cy="12" r="11" fill="#fff"/><path fill="#f00" d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/>"##;
+
+#[component]
+pub fn YtMusicMark(#[props(default = 18)] size: u32) -> Element {
+    rsx! {
+        svg { class: "ytm-mark", width: "{size}", height: "{size}", view_box: "0 0 24 24", "aria-hidden": "true", dangerous_inner_html: YT_MUSIC_MARK }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Origin {
+    YouTube,
+    Computer,
+}
+
+#[component]
+pub fn OriginBadge(origin: Origin) -> Element {
+    let label = match origin {
+        Origin::YouTube => "YouTube Music",
+        Origin::Computer => "Neste computador",
+    };
+    rsx! {
+        span { class: "card-origin-badge", role: "img", "aria-label": "{label}",
+            match origin {
+                Origin::YouTube => rsx! { YtMusicMark { size: 18 } },
+                Origin::Computer => rsx! { Icon { svg: icons::MONITOR, size: 14 } },
+            }
+        }
     }
 }
 
@@ -325,8 +353,6 @@ pub struct RowCtx {
     pub playlist_id: String,
 }
 
-/// Faixas repetidas na mesma playlist precisam de chave única: o id do vídeo
-/// sozinho faz o diff keyed trocar/hover no item errado.
 fn track_row_key(track: &Track, index: usize) -> String {
     format!("{}-{index}", track.id)
 }
@@ -338,8 +364,6 @@ fn highlight_index(tracks: &[Track], set_video_id: Option<&str>) -> Option<usize
         .position(|t| t.set_video_ids.iter().any(|set| set == set_video_id))
 }
 
-/// Marquee do título: o botão primário cobre a linha, então o hover é lido no
-/// contêiner e repassado ao título.
 fn toggle_title_marquee(e: &Event<MouseData>, on: bool) {
     use dioxus::web::WebEventExt;
     let Some(target) = e
@@ -364,6 +388,10 @@ fn toggle_title_marquee(e: &Event<MouseData>, on: bool) {
     }
     let over = title.scroll_width() - title.client_width();
     if over > 4 {
+        let secs = (f64::from(over) / MARQUEE_SPEED).max(1.5);
+        let _ = title
+            .style()
+            .set_property("--marquee-time", &format!("{secs:.2}s"));
         let _ = title
             .style()
             .set_property("--marquee-shift", &format!("-{}px", over + 12));
@@ -416,7 +444,6 @@ pub fn TrackRow(
                         "{index + 1}"
                     }
                 }
-                // O botão da linha já diz "Reproduzir <título>"; a capa é decorativa.
                 CoverImage { src: track.cover.clone(), alt: "", class: "track-row-thumb" }
                 div { class: "track-row-meta",
                     span {
@@ -445,7 +472,7 @@ pub fn TrackRow(
                             e.stop_propagation();
                             data.toggle_like(&t4);
                         },
-                        Icon { svg: icons::HEART, size: 16, fill: heart_fill }
+                        Icon { svg: icons::HEART, size: 19, fill: heart_fill }
                     }
                     button {
                         class: "icon-btn track-more-btn",
@@ -456,7 +483,7 @@ pub fn TrackRow(
                             e.stop_propagation();
                             menu.open_at(&t5, &e, c2.clone());
                         },
-                        Icon { svg: icons::ELLIPSIS, size: 16 }
+                        Icon { svg: icons::ELLIPSIS, size: 19 }
                     }
                 }
             }
@@ -465,7 +492,7 @@ pub fn TrackRow(
 }
 
 #[component]
-fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
+fn SortMenu(sort: String, natural: &'static str, on_sort: EventHandler<String>) -> Element {
     let mut open = use_signal(|| false);
     let listeners = use_hook(|| Rc::new(RefCell::new(Vec::<Listener>::new())));
     let l2 = listeners.clone();
@@ -491,7 +518,7 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
         }));
     });
     use_drop(move || listeners.borrow_mut().clear());
-    let label = tracklist::sort_label(&sort);
+    let label = tracklist::sort_label(&sort, natural);
     let is_open = open();
     rsx! {
         div { class: "tracks-sort",
@@ -502,13 +529,11 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
                 "aria-expanded": "{is_open}",
                 "aria-label": "Ordenar músicas: {label}",
                 onclick: move |_| open.set(!is_open),
-                Icon { svg: icons::ARROW_UP_DOWN, size: 14 }
                 span { "{label}" }
-                Icon { svg: icons::CHEVRON_DOWN, size: 14, class: "tracks-sort-chevron" }
             }
             if is_open {
                 ul { class: "tracks-sort-menu", role: "listbox", "aria-label": "Ordenar músicas",
-                    for (key, text) in SORT_OPTIONS {
+                    for (key, _) in SORT_OPTIONS {
                         li { key: "{key}", role: "option", "aria-selected": "{key == sort}",
                             button {
                                 r#type: "button",
@@ -517,7 +542,7 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
                                     on_sort.call(key.to_owned());
                                     open.set(false);
                                 },
-                                span { "{text}" }
+                                span { {tracklist::sort_label(key, natural)} }
                                 if key == sort {
                                     Icon { svg: icons::CHECK, size: 14 }
                                 }
@@ -531,20 +556,26 @@ fn SortMenu(sort: String, on_sort: EventHandler<String>) -> Element {
 }
 
 #[component]
-pub fn TrackToolbar(
+pub fn SearchField(
     query: String,
     on_query: EventHandler<String>,
-    sort: String,
-    on_sort: EventHandler<String>,
-    shown: usize,
-    total: usize,
+    placeholder: &'static str,
 ) -> Element {
     let mut local = use_signal(|| query.clone());
     let mut generation = use_signal(|| 0u32);
+    let mut applied = use_signal(|| query.clone());
+    use_effect(use_reactive!(|query| {
+        if *applied.peek() != query {
+            applied.set(query.clone());
+            local.set(query);
+            generation += 1;
+        }
+    }));
     let mut apply = move |value: String, immediate: bool| {
         local.set(value.clone());
         generation += 1;
         if immediate {
+            applied.set(value.clone());
             on_query.call(value);
             return;
         }
@@ -552,14 +583,14 @@ pub fn TrackToolbar(
         spawn(async move {
             sleep_ms(200).await;
             if *generation.peek() == mine {
+                applied.set(value.clone());
                 on_query.call(value);
             }
         });
     };
     rsx! {
-        div { class: "tracks-toolbar",
             div { class: "tracks-search",
-                Icon { svg: icons::SEARCH, size: 16 }
+                Icon { svg: icons::SEARCH, size: 18 }
                 input {
                     r#type: "text",
                     value: "{local}",
@@ -570,8 +601,8 @@ pub fn TrackToolbar(
                             apply(String::new(), true);
                         }
                     },
-                    placeholder: "Buscar nesta lista",
-                    "aria-label": "Buscar nesta lista",
+                    placeholder,
+                    "aria-label": placeholder,
                     maxlength: "100",
                 }
                 if !query.is_empty() {
@@ -580,7 +611,27 @@ pub fn TrackToolbar(
                     }
                 }
             }
-            SortMenu { sort, on_sort }
+    }
+}
+
+#[component]
+pub fn TrackToolbar(
+    query: String,
+    on_query: EventHandler<String>,
+    sort: String,
+    on_sort: EventHandler<String>,
+    shown: usize,
+    total: usize,
+    #[props(default = "Buscar nesta lista")] placeholder: &'static str,
+    #[props(default = "Ordem da lista")] natural: &'static str,
+    #[props(default = true)] search: bool,
+) -> Element {
+    rsx! {
+        div { class: "tracks-toolbar",
+            if search {
+                SearchField { query: query.clone(), on_query, placeholder }
+            }
+            SortMenu { sort, natural, on_sort }
             if !query.trim().is_empty() {
                 span { class: "tracks-count", "{shown} de {total} músicas" }
             }
@@ -595,6 +646,9 @@ pub fn DownloadAllButton(
     done_word: &'static str,
 ) -> Element {
     let dl = use_context::<crate::downloads::Downloads>();
+    if !yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
+        return rsx! {};
+    }
     let all = !tracks.is_empty() && tracks.iter().all(|t| dl.is_downloaded(&t.id));
     let some_queued = tracks.iter().any(|t| dl.is_queued(&t.id));
     let list = tracks.clone();
@@ -612,20 +666,6 @@ pub fn DownloadAllButton(
                 Icon { svg: icons::DOWNLOAD_CLOUD, size: 18 }
             }
             span { if all { "{done_word}" } else if some_queued { "Baixando…" } else { "Baixar" } }
-        }
-    }
-}
-
-#[component]
-pub fn TracksHeader() -> Element {
-    rsx! {
-        div { class: "tracks-table-header",
-            span { class: "th-num", "#" }
-            span { class: "th-cover" }
-            span { class: "th-title", "TÍTULO" }
-            span { class: "th-album", "ÁLBUM" }
-            span { class: "th-time", Icon { svg: icons::CLOCK, size: 15 } }
-            span { class: "th-action" }
         }
     }
 }
@@ -689,7 +729,6 @@ pub fn TrackListSection(tracks: Rc<Vec<Track>>) -> Element {
             }
         } else {
             div { class: "top-tracks-table",
-                TracksHeader {}
                 VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
             }
         }
@@ -881,6 +920,15 @@ pub fn open_external(url: String) {
 
 pub const EDGE: f64 = 8.0;
 
+pub fn menu_size(el: &web_sys::Element) -> (f64, f64) {
+    use wasm_bindgen::JsCast;
+    let r = el.get_bounding_client_rect();
+    el.dyn_ref::<web_sys::HtmlElement>()
+        .map_or((r.width(), r.height()), |e| {
+            (f64::from(e.offset_width()), f64::from(e.offset_height()))
+        })
+}
+
 pub fn fit_menu(x: f64, y: f64, flip_y: f64, w: f64, h: f64) -> (f64, f64) {
     let (vw, vh) = web_sys::window()
         .map(|win| {
@@ -952,8 +1000,8 @@ fn PlaylistMenu(playlist: PlaylistCard, x: f64, y: f64, on_close: EventHandler<(
             onmounted: move |e| {
                 use dioxus::web::WebEventExt;
                 let el: web_sys::Element = e.as_web_event();
-                let r = el.get_bounding_client_rect();
-                pos.set(fit_menu(x, y, y, r.width(), r.height()));
+                let (w, h) = menu_size(&el);
+                pos.set(fit_menu(x, y, y, w, h));
             },
             button { r#type: "button", role: "menuitem",
                 onclick: move |_| {
@@ -1015,6 +1063,7 @@ pub fn PlaylistCardView(
     #[props(default)] community: bool,
     #[props(default)] removable: bool,
     #[props(default = true)] savable: bool,
+    #[props(default)] origin: bool,
     #[props(default)] tracks: Option<Rc<Vec<Track>>>,
 ) -> Element {
     let nav = use_context::<Nav>();
@@ -1073,8 +1122,11 @@ pub fn PlaylistCardView(
                         Icon { svg: if saved { icons::BOOKMARK_CHECK } else { icons::BOOKMARK }, size: 14 }
                     }
                 }
+                if origin {
+                    OriginBadge { origin: Origin::YouTube }
+                }
                 if community {
-                    span { class: "card-community-badge", title: "Playlist salva da comunidade", Icon { svg: icons::USERS, size: 13 } }
+                    span { class: "card-community-badge", "Salva no app" }
                 }
                 if removable {
                     button {

@@ -86,7 +86,6 @@ import com.yimusic.mobile.player.Track
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
-/** Partes que dependem do Android (login, downloads) entram por aqui. */
 class AppSlots(
     val onSignIn: () -> Unit = {},
     val version: String = "",
@@ -103,13 +102,11 @@ private val ICONS = mapOf(
     Tab.DOWNLOADS to YiIcons.Download,
 )
 
-/** Quanto a barra flutuante cobre do fim das telas. */
 val LocalBottomSpace = compositionLocalOf { 0.dp }
 
 private val TABS_HEIGHT = 52.dp
 private val DOCK_GAP = 8.dp
 
-/** Quanto o player desce enquanto o gesto de voltar ainda não foi solto. */
 private const val BACK_PEEK = 0.15f
 
 @Composable
@@ -126,7 +123,6 @@ fun App(model: AppModel, slots: AppSlots = AppSlots()) {
             model.nowPlayingOpen || model.stack.isNotEmpty() || model.tab != Tab.HOME
         BackHandler(enabled = somethingToClose) { model.back() }
 
-        // Cada aviso sai em quem está por cima; a fila, que é outra janela, tem o seu.
         val covered = model.nowPlayingOpen || model.lyricsOpen
 
         val motion = remember { PlayerMotion(model.nowPlayingOpen) }
@@ -289,7 +285,6 @@ private fun Tabs(model: AppModel, tabs: TabMotion, modifier: Modifier) {
     }
 }
 
-/** Onde a pessoa está. A profundidade distingue a mesma tela aberta duas vezes. */
 private data class Place(val tab: Tab, val screen: Screen?, val depth: Int)
 
 /** As abas lado a lado, presas à cápsula. */
@@ -343,10 +338,8 @@ private fun TabPlaces(model: AppModel, slots: AppSlots, tab: Tab, memory: Saveab
         val key = place.toString()
         memory.SaveableStateProvider(key) {
             DisposableEffect(key) {
-                // Saiu da pilha: abrir de novo começa do topo.
                 onDispose { if (!model.keeps(place)) memory.removeState(key) }
             }
-            // Fundo próprio: durante a passagem uma tela cobre a outra.
             Box(Modifier.fillMaxSize().background(Yi.colors.ground)) {
                 when (val screen = place.screen) {
                     null -> when (place.tab) {
@@ -365,11 +358,9 @@ private fun TabPlaces(model: AppModel, slots: AppSlots, tab: Tab, memory: Saveab
     }
 }
 
-/** A tela ainda pode voltar a aparecer: é a raiz de uma aba ou está na pilha. */
 private fun AppModel.keeps(place: Place) =
     place.screen == null || (place.tab == tab && stack.getOrNull(place.depth - 1) == place.screen)
 
-/** Playlist e artista têm um estado só no modelo: a tela que sai guarda o último que mostrou. */
 @Composable
 private fun <T> held(value: T, leaving: Boolean): T {
     val last = remember { arrayOf<Any?>(value) }

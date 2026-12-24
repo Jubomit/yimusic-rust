@@ -39,33 +39,24 @@ import kotlin.math.roundToInt
 
 enum class Look { DARK, BLACK, LIGHT }
 
-/** Cores do app, todas do mesmo matiz. */
 data class Palette(
-    /** Fundo das telas. */
     val ground: Color,
-    /** Peças sobre o fundo: barra flutuante, campos, painéis. */
     val slab: Color,
     val lift: Color,
-    /** Parte já tocada no mini player. */
     val fill: Color,
-    /** Fundo do "Tocando agora", da letra e da fila. */
     val field: Color,
     val ink: Color,
-    /** Texto secundário sobre `ground` e `slab`; `soft` é o que vale sobre `lift`, `fill` e `field`. */
     val dim: Color,
     val soft: Color,
-    /** Botão principal e o que está em cima dele. */
     val pop: Color,
     val onPop: Color,
     val heart: Color,
     val light: Boolean,
 )
 
-/** Claridade fixa e só o matiz livre: assim nenhuma capa deixa o texto ilegível. */
 fun paletteOf(seed: Seed, look: Look): Palette {
     val (h, c) = seed
     fun tone(strength: Float, lightness: Float) = Color.hsl(h.coerceIn(0f, 360f), strength.coerceIn(0f, 1f), lightness)
-    // Texto e botão não ficam mais coloridos que a capa.
     fun tint(most: Float, lightness: Float) = tone(minOf(most, c * 1.6f), lightness)
     if (look == Look.LIGHT) {
         return Palette(
@@ -99,7 +90,6 @@ object Yi {
     val colors: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
 }
 
-/** O tema "Pôr do sol" é o único que não segue a capa. */
 private val SUNSET_SEED = Seed(18f, 0.7f)
 
 fun lookOf(theme: String, systemDark: Boolean): Look = when (theme) {
@@ -134,12 +124,9 @@ private val TYPE = Typography().run {
     fun TextStyle.host() = copy(fontFamily = HOST, letterSpacing = 0.sp)
     Typography(
         displayLarge.host(), displayMedium.host(),
-        // Nome da tela, da música, da playlist.
         TextStyle(fontFamily = HOST, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 42.sp, letterSpacing = (-0.04).em),
-        // Linha da letra.
         TextStyle(fontFamily = HOST, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp, letterSpacing = (-0.035).em),
         headlineMedium.host(),
-        // Título de seção.
         TextStyle(fontFamily = HOST, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.02).em),
         TextStyle(fontFamily = HOST, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = (-0.02).em),
         TextStyle(fontFamily = HOST, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
@@ -153,19 +140,16 @@ private val TYPE = Typography().run {
     )
 }
 
-/** Algarismos de largura igual: o tempo não treme enquanto a música anda. */
 val TextStyle.steady get() = copy(fontFeatureSettings = "tnum")
 
 private const val COLOR_STEPS = 16f
 
-/** `coverUrl` é a capa que está tocando: dela sai a cor do app inteiro. */
 @Composable
 fun YiTheme(theme: String, coverUrl: String? = null, content: @Composable () -> Unit) {
     val target = paletteOf(seedFor(theme, rememberSeed(coverUrl)), lookOf(theme, isSystemInDarkTheme()))
     var from by remember { mutableStateOf(target) }
     var to by remember { mutableStateOf(target) }
     val step = remember { Animatable(1f) }
-    // Cada passo redesenha o app inteiro, bem na hora em que a capa desliza: 16 passos bastam para o olho.
     val part by remember { derivedStateOf { (step.value * COLOR_STEPS).roundToInt() / COLOR_STEPS } }
     val shown = remember(from, to, part) { mix(from, to, part) }
     val latest by rememberUpdatedState(shown)

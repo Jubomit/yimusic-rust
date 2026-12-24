@@ -1,6 +1,3 @@
-// M5 no app Rust: conta salva abre na hora, janela da conta, sair da conta (sem revogar no Google: a sessão é
-// a do app antigo), tela de login e cookie falso recusado.
-// Uso: node tests/e2e/m5-security.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

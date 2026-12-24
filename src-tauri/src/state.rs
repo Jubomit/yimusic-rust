@@ -13,6 +13,7 @@ pub struct AppState {
     pub rate: yimusic_core::rate::RateLimiter,
     pub security: std::sync::Mutex<PrefsStore>,
     pub maximized: AtomicBool,
+    pub hidden: AtomicBool,
     /// Preserva a ordem dos `store_set`/`store_remove` quando eles saem da
     /// thread principal para o pool bloqueante.
     pub store_lock: tokio::sync::Mutex<()>,

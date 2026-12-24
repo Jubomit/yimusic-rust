@@ -1,8 +1,3 @@
-// Teste visual: mesmas telas no app Electron e no app Rust, mesma janela e mesma conta.
-// Uso: node tests/visual/compare.mjs <react-dir> <rust-exe> <saida> [fase]
-// Electron: cópia temporária do perfil de dev (react/scripts/dev-session.mjs). Rust: build debug com
-// YIMUSIC_DATA_DIR temporário e a mesma sessão importada (YIMUSIC_LEGACY_DIR). Capturas têm dados da conta:
-// a pasta de saída fica fora do repositório.
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,8 +61,8 @@ const SCENES = {
       ]
     },
     { name: "fila", steps: [click('button[title="Fila de Reprodução"]'), waitFor(".queue-item")], after: [closeModal] },
-    { name: "equalizador", steps: [click('button[title="Equalizador DSP"]'), waitFor(".eq-modal-card")], after: [closeModal] },
-    { name: "letras", steps: [click('button[title="Letras Sincronizadas (Karaokê)"]'), waitFor(".lyrics-line")], after: [closeModal] },
+    { name: "equalizador", steps: [click('button[title="Equalizador"]'), waitFor(".eq-modal-card")], after: [closeModal] },
+    { name: "letras", steps: [click('button[title="Letras"]'), waitFor(".lyrics-line")], after: [closeModal] },
     { name: "tocando-agora", steps: [click(".thumb-expand-btn"), waitFor(".np-line")], after: [closeModal] },
     { name: "visualizador", steps: [click('button[title="Espectro Visualizador de Áudio"]'), waitFor(".visualizer-canvas")], after: [closeModal] },
     { name: "configuracoes", steps: [nav("Configurações"), toTop] }

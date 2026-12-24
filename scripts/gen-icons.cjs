@@ -1,5 +1,3 @@
-// Gera crates/yimusic-ui/src/icons.rs com o miolo SVG dos ícones lucide usados pelo app React.
-// Uso: node gen-icons.cjs <react-dir> <out.rs> <Nome1> <Nome2> ...
 const { createRequire } = require("node:module");
 const fs = require("node:fs");
 const path = require("node:path");

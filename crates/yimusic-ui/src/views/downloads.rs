@@ -3,7 +3,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use crate::components::shared::{
-    play_all, AsyncState, CoverImage, EmptyState, TrackToolbar, TracksHeader, VirtualTrackList,
+    play_all, AsyncState, CoverImage, EmptyState, TrackToolbar, VirtualTrackList,
 };
 use crate::downloads::{format_bytes, should_show_empty, Downloads, QueueItem};
 use crate::icons::{self, Icon};
@@ -49,8 +49,6 @@ fn queue_status(item: &QueueItem) -> String {
 
 fn use_online() -> Signal<bool> {
     let mut online = use_signal(|| web_sys::window().is_none_or(|w| w.navigator().on_line()));
-    // Listeners removidos no unmount: com `forget()` cada visita à aba deixava
-    // dois closures presos à window escrevendo em um signal já descartado.
     let listeners = use_hook(|| {
         let ls: Vec<crate::dom::Listener> = [("online", true), ("offline", false)]
             .into_iter()
@@ -88,8 +86,6 @@ pub fn DownloadsView() -> Element {
     let failed = error.is_some();
     let auto = *dl.auto.read();
     let total = state.tracks.len();
-    // Filtrar e ordenar só quando a lista, a busca ou a ordenação mudam,
-    // não a cada render da view.
     let visible = use_memo(move || {
         let s = dl.state.read();
         Rc::new(tracklist::sort_tracks(
@@ -103,7 +99,7 @@ pub fn DownloadsView() -> Element {
     let clear_state = clear();
 
     rsx! {
-        div { class: "downloads-view animate-fade-in",
+        div { class: "downloads-view",
             if !online() {
                 div { class: "downloads-offline-banner", role: "status",
                     Icon { svg: icons::WIFI_OFF, size: 15 }
@@ -129,7 +125,6 @@ pub fn DownloadsView() -> Element {
                     Icon { svg: icons::DOWNLOAD_CLOUD, size: 80, stroke_width: 1.8 }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "ARMAZENAMENTO OFFLINE DESKTOP" }
                     h1 { class: "detail-title", "Downloads Offline" }
                     p { class: "detail-desc",
                         "Músicas salvas no seu computador para ouvir sem internet, com equalizador, normalização e letras em cache."
@@ -146,6 +141,7 @@ pub fn DownloadsView() -> Element {
                                 span { "Aleatório" }
                             }
                         }
+                        if yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
                         button {
                             r#type: "button",
                             class: if auto { "downloads-auto-toggle active" } else { "downloads-auto-toggle" },
@@ -154,6 +150,7 @@ pub fn DownloadsView() -> Element {
                             onclick: move |_| dl.set_auto(!auto),
                             Icon { svg: if auto { icons::CHECK } else { icons::SPARKLES }, size: 16 }
                             span { "Baixar ao ouvir" }
+                        }
                         }
                         if total > 0 {
                             button {
@@ -227,7 +224,6 @@ pub fn DownloadsView() -> Element {
                         }
                     } else {
                         div { class: "top-tracks-table",
-                            TracksHeader {}
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }

@@ -25,15 +25,28 @@ pub async fn edit_playlist(
     Ok((interpret_edit_response(Some(&res)), res))
 }
 
-pub(crate) fn delete_succeeded(data: &Value) -> bool {
-    interpret_edit_response(Some(data)) == EditResult::Ok
+pub(crate) fn delete_succeeded(data: &Value, playlist_id: &str) -> bool {
+    match interpret_edit_response(Some(data)) {
+        EditResult::Ok => true,
+        EditResult::Failed => false,
+        EditResult::Unknown => data
+            .pointer("/command/commandExecutorCommand/commands")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|c| {
+                c.pointer("/handlePlaylistDeletionCommand/playlistId")?
+                    .as_str()
+            })
+            .any(|id| id == playlist_id),
+    }
 }
 
 pub async fn delete_playlist(client: &Client, playlist_id: &str) -> Result<(), InnertubeError> {
     let res = client
         .post("playlist/delete", json!({ "playlistId": playlist_id }))
         .await?;
-    if delete_succeeded(&res) {
+    if delete_succeeded(&res, playlist_id) {
         Ok(())
     } else {
         Err(InnertubeError::Other(
@@ -42,16 +55,21 @@ pub async fn delete_playlist(client: &Client, playlist_id: &str) -> Result<(), I
     }
 }
 
+fn create_body(title: &str, video_ids: &[String]) -> Value {
+    let mut body = json!({ "title": title, "privacyStatus": "PRIVATE" });
+    if !video_ids.is_empty() {
+        body["videoIds"] = json!(video_ids);
+    }
+    body
+}
+
 pub async fn create_playlist(
     client: &Client,
     title: &str,
     video_ids: &[String],
 ) -> Result<String, InnertubeError> {
     let res = client
-        .post(
-            "playlist/create",
-            json!({ "title": title, "privacyStatus": "PRIVATE", "videoIds": video_ids }),
-        )
+        .post("playlist/create", create_body(title, video_ids))
         .await?;
     res.get("playlistId")
         .and_then(Value::as_str)
@@ -64,10 +82,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_playlists_are_private_and_may_be_empty() {
+        let empty = create_body("Foco", &[]);
+        assert_eq!(
+            empty,
+            json!({ "title": "Foco", "privacyStatus": "PRIVATE" })
+        );
+        let ids = ["dQw4w9WgXcQ".to_owned()];
+        let filled = create_body("Foco", &ids);
+        assert_eq!(filled["videoIds"], json!(["dQw4w9WgXcQ"]));
+    }
+
+    #[test]
     fn delete_requires_explicit_success() {
-        assert!(delete_succeeded(&json!({ "status": "STATUS_SUCCEEDED" })));
-        assert!(!delete_succeeded(&json!({ "status": "STATUS_FAILED" })));
-        assert!(!delete_succeeded(&json!({})));
-        assert!(!delete_succeeded(&Value::Null));
+        let ok = |data: Value| delete_succeeded(&data, "PL1");
+        let confirmed = |id: &str| {
+            json!({ "command": { "commandExecutorCommand": { "commands": [
+            { "handlePlaylistDeletionCommand": { "playlistId": id } },
+            { "removeFromGuideSectionAction": {} }
+        ] } } })
+        };
+        assert!(ok(json!({ "status": "STATUS_SUCCEEDED" })));
+        assert!(ok(confirmed("PL1")));
+        assert!(!ok(confirmed("PL2")));
+        assert!(!ok(json!({ "status": "STATUS_FAILED" })));
+        assert!(!ok(json!({})));
+        assert!(!ok(Value::Null));
     }
 }

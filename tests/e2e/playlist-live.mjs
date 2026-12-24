@@ -1,6 +1,3 @@
-// Escritas reais na conta (opt-in, como react/tests/e2e/playlist.live.mjs): playlist PRIVADA temporária
-// "YiMusic teste <hora>" criada e apagada no fim (e sobras "YiMusic teste *"); curtir e descurtir uma faixa
-// que não estava nas curtidas. Uso: node tests/e2e/playlist-live.mjs <exe> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
 import { silence } from "./audio.mjs";
 

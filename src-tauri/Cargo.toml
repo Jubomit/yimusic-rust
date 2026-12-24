@@ -18,28 +18,27 @@ tauri-build = { version = "=2.7.5", features = [] }
 [dependencies]
 yimusic-types.workspace = true
 yimusic-core.workspace = true
+yimusic-audio.workspace = true
 yimusic-player.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber = "0.3"
 tauri = { version = "=2.12.6", features = ["tray-icon"] }
-# M7: notificação de faixa (toast do Windows) e instância única
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
-# Já no projeto pelo core: download em fatias e fila dos downloads
 reqwest = { version = "0.13", default-features = false }
 tokio = { version = "1", features = ["time", "sync"] }
 zeroize = { version = "1", features = ["std"] }
-# Token de mídia por janela (protocolo yimusic-media)
 getrandom = "0.2"
+
+rfd = { version = "0.17", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-# Mesmas versões que o wry usa (nada novo baixado): cookies com domínio e mudo do WebView2
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_WinRT", "Foundation", "Media", "Storage_Streams"] }
 # Iniciar com o Windows (Registro); já no projeto pelo core
 windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }

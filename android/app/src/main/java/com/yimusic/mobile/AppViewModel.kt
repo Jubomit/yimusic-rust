@@ -49,17 +49,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Fora da tela, a posição não precisa andar; ao voltar, é lida na hora. */
     var visible = false
         set(value) {
             field = value
             if (value) player.publish()
         }
 
-    /**
-     * O Google troca cookies da sessão com o uso. Os novos ficam no pote das WebViews;
-     * aqui eles voltam para o cofre. Se a conferência falhar, o cofre antigo é mantido.
-     */
     private fun refreshVault() {
         if (!model.signedIn) return
         val cookie = CookieManager.getInstance().getCookie("https://music.youtube.com").orEmpty()

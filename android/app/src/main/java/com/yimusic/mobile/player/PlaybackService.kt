@@ -26,14 +26,9 @@ import com.yimusic.mobile.data.Downloads
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 
-/**
- * O serviço é exportado porque o sistema precisa dele (notificação, fone, tela de bloqueio).
- * Só entram o próprio app e quem o Android autoriza a controlar mídia; outro app instalado, não.
- */
 internal fun mayControl(ownUid: Boolean, trusted: Boolean, legacyUnknown: Boolean, sdk: Int): Boolean =
     ownUid || trusted || (legacyUnknown && sdk < Build.VERSION_CODES.P)
 
-/** Antes do Android 9 o sistema não diz quem mandou o comando: recusar aí mataria o botão do fone. */
 private fun accepts(controller: MediaSession.ControllerInfo) = mayControl(
     ownUid = controller.uid == Process.myUid(),
     trusted = controller.isTrusted,
@@ -49,7 +44,6 @@ class PlaybackService : MediaSessionService() {
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var wifi: WifiManager.WifiLock
 
-    /** Fone desconectado: pausa em vez de tocar no alto-falante. */
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             DebugLog(context).add("fone desconectado")
@@ -75,7 +69,6 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = holdLocks(playWhenReady)
 
             override fun onEvents(player: Player, events: Player.Events) {
-                // A faixa nova pode ser baixada (sem Wi-Fi) ou da internet.
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) holdLocks(player.playWhenReady)
                 if (events.containsAny(
                         Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
@@ -159,7 +152,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
-        /** Acesso no mesmo processo para ajustes que o `Player` não cobre (normalização, volume interno). */
         var current: WebPlayer? = null
             private set
     }

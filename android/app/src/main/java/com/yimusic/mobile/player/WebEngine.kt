@@ -20,8 +20,6 @@ import java.security.SecureRandom
 
 private val ALLOWED_HOSTS = setOf("music.youtube.com", "accounts.youtube.com", "consent.youtube.com", "accounts.google.com")
 
-/** WebView fora da tela que toca no player oficial do YouTube Music. Só na thread principal. */
-/** O que o [WebPlayer] precisa de um motor de áudio. */
 interface Engine {
     var settings: AudioSettings
     fun play()
@@ -46,12 +44,11 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
     private val token = ByteArray(16).also { SecureRandom().nextBytes(it) }
         .joinToString("") { "%02x".format(it) }
     private val script = playerScript(
-        context.assets.open("preload.js").bufferedReader().use { it.readText() },
+        context.assets.open("preload-android.js").bufferedReader().use { it.readText() },
         token,
     )
     private var web: WebView? = null
 
-    /** Página reserva, com a próxima faixa carregada e parada. */
     private class Spare(val view: WebView, val videoId: String, var ready: Boolean = false)
     private var spare: Spare? = null
 
@@ -77,13 +74,11 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         spare = null
     }
 
-    /** A reserva vira o player, se for a faixa pedida. */
     private fun promote(videoId: String): Boolean {
         val next = spare?.takeIf { it.videoId == videoId } ?: return false
         spare = null
         web?.destroy()
         web = next.view
-        // Se ela ainda não se apresentou, `player_ready` já responde como página principal.
         if (next.ready) {
             next.view.evaluateJavascript("window.__yimusicRelease?.()", null)
             command("activate", settings.toJson(autoplay))
@@ -91,7 +86,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
         return true
     }
 
-    // `autoplay` também vale para uma página que ainda está carregando.
     override fun play() {
         autoplay = true
         command("play", null)
@@ -168,7 +162,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
             if (isMainFrame) message.data?.let { if (v === web) receive(v, it) else if (v === spare?.view) receiveSpare(v, it) }
         }
         WebViewCompat.addDocumentStartJavaScript(view, script, origins)
-        // Sem janela, a página precisa de um tamanho para montar o player.
         view.measure(
             View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
@@ -186,7 +179,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
                 val initial = settings.toJson(autoplay = false).put("preloaded", true).put("held", true)
                 view.evaluateJavascript("window.__yimusicReady?.($initial)", null)
             }
-            // Na vez dela, a faixa carrega do jeito normal, com nova tentativa e aviso.
             "player_broken" -> view.post { if (spare?.view === view) dropPreload() }
         }
     }
@@ -210,7 +202,6 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
     }
 }
 
-/** A mesma versão do player do desktop: o YouTube Music entrega outra página para celular. */
 internal fun desktopUserAgent(current: String): String {
     val chrome = Regex("Chrome/(\\d+)").find(current)?.groupValues?.get(1) ?: "140"
     return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +

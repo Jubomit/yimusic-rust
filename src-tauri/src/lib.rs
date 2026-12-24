@@ -2,10 +2,16 @@ mod auth;
 mod commands;
 mod desktop;
 mod downloads;
+mod local;
 pub mod manifest;
 mod player;
+#[cfg(windows)]
+mod smtc;
 mod state;
 mod sync_commands;
+mod web_player;
+mod webview;
+mod youtube;
 mod ytm_commands;
 
 use std::io::Write;
@@ -19,7 +25,7 @@ use tauri::{
     Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use yimusic_core::{paths, service::Ytm, storage::Store};
-use yimusic_types::events;
+use yimusic_types::{containment, events};
 
 use state::AppState;
 
@@ -27,7 +33,6 @@ pub const MAIN_WINDOW: &str = "main";
 const STORE_FLUSH_EVERY: Duration = Duration::from_millis(500);
 const SHOW_FALLBACK_AFTER: Duration = Duration::from_secs(4);
 
-/// Comandos restritos à janela principal recusam qualquer outro rótulo.
 pub(crate) fn main_only(window: &WebviewWindow) -> Result<(), yimusic_types::AppError> {
     if window.label() == MAIN_WINDOW {
         Ok(())
@@ -41,9 +46,6 @@ pub(crate) fn main_only(window: &WebviewWindow) -> Result<(), yimusic_types::App
 const SYNC_LOOP_MIN: Duration = Duration::from_secs(2);
 const SYNC_LOOP_MAX: Duration = Duration::from_secs(300);
 
-/// Writer do `tracing` que manda cada linha pelo mesmo filtro de segredos do
-/// log de erros. Sem isto os `tracing::warn!` do backend não vão para lugar
-/// nenhum no build de release.
 struct LogWriter {
     dir: PathBuf,
     buf: Vec<u8>,
@@ -104,11 +106,11 @@ fn init_logging(data_dir: &Path) {
     let panic_dir = data_dir.to_path_buf();
     static IN_PANIC: AtomicBool = AtomicBool::new(false);
     std::panic::set_hook(Box::new(move |info| {
-        // Evita recursão se o próprio logging entrar em panic.
         if IN_PANIC.swap(true, Ordering::AcqRel) {
             return;
         }
         yimusic_core::logging::write(&panic_dir, "backend", "panic", &info.to_string(), "");
+        IN_PANIC.store(false, Ordering::Release);
     }));
 }
 
@@ -116,8 +118,6 @@ fn next_sync_wait(current: Duration) -> Duration {
     (current * 2).min(SYNC_LOOP_MAX)
 }
 
-/// A janela principal só pode navegar para os assets empacotados (ou o dev
-/// server). Qualquer outro HTTP(S) abre no navegador do sistema.
 pub(crate) fn is_main_app_url(url: &Url) -> bool {
     match (url.scheme(), url.host_str().unwrap_or("")) {
         ("tauri", "localhost") => true,
@@ -131,11 +131,6 @@ fn is_external_web(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
 }
 
-/// Com `withGlobalTauri` desligado, a ponte empacotada usa
-/// `__TAURI_INTERNALS__` e `__yimusicBridge__` (apenas na janela local).
-/// Também desvia `setAttribute("style")` para a CSSOM, permitindo CSP
-/// `style-src 'self'` sem `'unsafe-inline'` (a UI Dioxus define estilos
-/// dinamicamente).
 const MAIN_SHIM: &str = r#"(function () {
   var internals = function () { return window.__TAURI_INTERNALS__; };
   if (!window.__TAURI__) {
@@ -163,8 +158,6 @@ const MAIN_SHIM: &str = r#"(function () {
       configurable: false,
       writable: false
     });
-    // Ponte empacotada usada pelo wasm:
-    // wasm-bindgen não aceita namespace com ponto/nome composto.
     Object.defineProperty(window, "__yimusicBridge__", {
       value: { listen: listen },
       configurable: false,
@@ -193,22 +186,38 @@ pub(crate) fn show_main(window: &WebviewWindow) {
     }
     if start_minimized {
         let _ = window.minimize();
-    } else if !window.is_focused().unwrap_or(false) {
+    } else if !on_second_display() && !window.is_focused().unwrap_or(false) {
         let _ = window.set_focus();
+    }
+}
+
+fn on_second_display() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_SECOND_DISPLAY").is_some()
+}
+
+fn move_to_second_display(window: &WebviewWindow) {
+    let first = window.primary_monitor().ok().flatten();
+    let other = window
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| first.as_ref().is_none_or(|p| p.position() != m.position()));
+    if let Some(other) = other {
+        let at = other.position();
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x + 20, at.y + 20));
     }
 }
 
 fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()));
-    // Só debug: porta CDP explícita para o smoke E2E. O WebView2 158 deixou
-    // de abrir a porta só com WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
     let builder = match std::env::var("YIMUSIC_MAIN_DEBUG_PORT")
         .ok()
         .filter(|p| cfg!(debug_assertions) && p.parse::<u16>().is_ok())
     {
         Some(port) => builder.additional_browser_args(&format!(
-            "{} --remote-debugging-port={port}",
-            player::BROWSER_ARGS
+            "--autoplay-policy=no-user-gesture-required \
+             --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+             --remote-debugging-port={port}"
         )),
         None => builder,
     };
@@ -219,6 +228,8 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         .center()
         .decorations(false)
         .visible(false)
+        .focused(!on_second_display())
+        .focusable(!on_second_display())
         .background_color(Color(3, 3, 5, 255))
         .data_directory(paths::local_dir().join("webview-main"))
         .initialization_script(MAIN_SHIM)
@@ -263,8 +274,6 @@ fn migrate_local_storage(data_dir: &std::path::Path, legacy: Option<&std::path::
 pub fn run() {
     let data_dir = paths::data_dir();
     init_logging(&data_dir);
-    // Um perfil do WebView já existente indica que o app novo já rodou; não
-    // reimportar credenciais antigas nem depois de uma purga pré-marcador.
     let fresh_install = !paths::local_dir().join("webview-main").exists()
         && yimusic_core::migration::should_migrate(&data_dir);
     let legacy_candidate = legacy_dir(&data_dir);
@@ -273,7 +282,9 @@ pub fn run() {
     let store = Arc::new(Store::open(&data_dir));
     let flush_store = Arc::clone(&store);
     let security = yimusic_core::security::PrefsStore::open(&data_dir, legacy);
-    let legacy_for_vault = legacy_candidate.as_deref().filter(|_| fresh_install);
+    let legacy_for_vault = legacy_candidate
+        .as_deref()
+        .filter(|_| fresh_install && containment::YOUTUBE_PRIVATE_ENABLED);
     let ytm = match Ytm::open(&data_dir, legacy_for_vault) {
         Ok(ytm) => Arc::new(ytm),
         Err(e) => {
@@ -312,9 +323,12 @@ pub fn run() {
             rate: yimusic_core::rate::RateLimiter::default(),
             security: std::sync::Mutex::new(security),
             maximized: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
             store_lock: tokio::sync::Mutex::new(()),
         })
-        .manage(player::Player::new())
+        .manage(Arc::new(yimusic_core::local::Library::open(
+            paths::local_dir().join("library"),
+        )))
         .manage(auth::AuthFlows::default())
         .manage(downloads)
         .manage(desktop::Desktop::default())
@@ -325,6 +339,9 @@ pub fn run() {
                 req,
                 responder,
             );
+        })
+        .register_uri_scheme_protocol("yimusic-youtube", |ctx, req| {
+            youtube::serve(ctx.webview_label(), &req)
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
@@ -370,10 +387,16 @@ pub fn run() {
             player::player_load,
             player::player_preload,
             player::player_cmd,
-            player::player_ready,
-            player::player_state,
-            player::player_spectrum,
-            player::player_media_action,
+            player::player_devices,
+            player::player_skip_ad,
+            web_player::player_ready,
+            web_player::player_state,
+            web_player::player_spectrum,
+            local::local_list,
+            local::local_add,
+            local::local_refresh,
+            local::local_remove,
+            local::local_lyrics,
             downloads::downloads_list,
             downloads::downloads_add,
             downloads::downloads_remove,
@@ -398,10 +421,10 @@ pub fn run() {
             sync_commands::sync_now,
         ])
         .on_window_event(|window, event| {
-            if window.label().starts_with(player::LABEL_PREFIX) {
+            if window.label().starts_with(web_player::LABEL_PREFIX) {
                 if let WindowEvent::Destroyed = event {
                     window
-                        .state::<player::Player>()
+                        .state::<web_player::WebPlayer>()
                         .forget_window(window.label());
                 }
                 return;
@@ -409,14 +432,19 @@ pub fn run() {
             if window.label() != MAIN_WINDOW {
                 return;
             }
-            // Fechar a janela principal encerra o app. As janelas ocultas do
-            // player manteriam o processo vivo sem o `exit` explícito.
             if let WindowEvent::CloseRequested { .. } = event {
                 window.app_handle().exit(0);
             }
             if let WindowEvent::Resized(_) = event {
                 let max = window.is_maximized().unwrap_or(false);
                 let state = window.state::<AppState>();
+                let hidden = window.is_minimized().unwrap_or(false);
+                if state.hidden.swap(hidden, Ordering::Relaxed) != hidden {
+                    let _ = window.emit_to(MAIN_WINDOW, events::WINDOW_HIDDEN, hidden);
+                    if let Some(main) = window.app_handle().get_webview_window(MAIN_WINDOW) {
+                        webview::set_visible(&main, !hidden);
+                    }
+                }
                 if state.maximized.swap(max, Ordering::Relaxed) != max {
                     let _ = window.emit_to(MAIN_WINDOW, events::WINDOW_MAXIMIZED, max);
                 }
@@ -424,6 +452,7 @@ pub fn run() {
         })
         .setup(move |app| {
             yimusic_core::browser_login::cleanup_abandoned_profiles();
+            std::thread::spawn(yimusic_core::browser_login::finish_interrupted_login);
             // Temporários de credencial/estado esquecidos por crash.
             let swept = yimusic_core::util::sweep_stale_temps(
                 &yimusic_core::paths::data_dir(),
@@ -432,14 +461,27 @@ pub fn run() {
             if swept > 0 {
                 tracing::info!("{swept} temporário(s) antigo(s) removido(s) da pasta de dados");
             }
-            // Perfis de login esquecidos também saem durante o uso,
-            // não só no próximo boot ou login.
             std::thread::spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(3600));
                 yimusic_core::browser_login::cleanup_stale_profiles();
             });
+            app.manage(web_player::WebPlayer::new());
+            app.manage(player::Player::new(app.handle().clone()));
+            web_player::WebPlayer::start_rotation(app.handle().clone());
             let main = create_main_window(app)?;
-            player::Player::start_rotation(app.handle().clone());
+            if on_second_display() {
+                move_to_second_display(&main);
+            }
+            youtube::identify(&main);
+            if cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_MUTE").is_some() {
+                let window = main.clone();
+                std::thread::spawn(move || webview::set_muted(&window, true));
+            }
+            #[cfg(windows)]
+            {
+                app.manage(smtc::Controls::default());
+                smtc::Controls::install(app.handle());
+            }
             downloads::Downloads::start(app.handle().clone());
             desktop::Desktop::install_tray(app.handle());
             let fallback = main.clone();
@@ -457,6 +499,9 @@ pub fn run() {
             });
             let sync_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                if !containment::SYNC_ENABLED {
+                    return;
+                }
                 // Falha (422, 5xx, rede) dobra a espera até 5 min, em
                 // vez de reenviar o mesmo lote a cada 2 s.
                 let mut wait = SYNC_LOOP_MIN;
@@ -468,9 +513,6 @@ pub fn run() {
                                 wait = SYNC_LOOP_MIN;
                                 if !out.changed_keys.is_empty() {
                                     let _ = bg_sync_store.flush();
-                                    // A UI pode estar com uma lista antiga;
-                                    // sem este aviso, o próximo like podia
-                                    // tombstonear uma curtida só remota.
                                     let _ = sync_handle.emit_to(
                                         MAIN_WINDOW,
                                         events::SYNC_CHANGED,
@@ -497,7 +539,8 @@ pub fn run() {
 
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
-            app.state::<player::Player>().destroy(app);
+            app.state::<player::Player>().stop();
+            app.state::<web_player::WebPlayer>().destroy(app);
             let downloads = app.state::<downloads::Downloads>();
             downloads.freeze_queue();
             downloads.stop_worker(app);

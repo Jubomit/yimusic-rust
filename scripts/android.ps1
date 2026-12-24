@@ -1,7 +1,3 @@
-# Compila a ponte Rust, gera as ligações Kotlin e roda o Gradle do app Android,
-# sem alterar o ambiente do sistema.
-# Uso: scripts\android.ps1 assembleDebug testDebugUnitTest
-# 'Continue': no PowerShell 5.1 o stderr do cargo redirecionado abortaria o script; vale o código de saída
 $ErrorActionPreference = 'Continue'
 $jdk = Get-ChildItem 'C:\Program Files\Microsoft' -Directory -Filter 'jdk-17*' | Select-Object -Last 1
 if (-not $jdk) { throw 'JDK 17 nao encontrado em C:\Program Files\Microsoft' }
@@ -11,7 +7,6 @@ $env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\ndk\28.2.13676358"
 
 $root = Split-Path $PSScriptRoot
 $android = Join-Path $root 'android'
-# Com mais de um aparelho no adb (ex.: uma TV), os testes instrumentados rodariam em todos
 $phones = @(adb devices | Select-Object -Skip 1 | Where-Object { $_ -match "\sdevice$" })
 if (-not $env:ANDROID_SERIAL -and $phones.Count -gt 1) { Write-Warning 'Varios aparelhos no adb: defina ANDROID_SERIAL antes de instalar ou testar.' ; if ("$args" -match 'connected|install') { exit 1 } }
 . (Join-Path $PSScriptRoot 'cargo-neutro.ps1')

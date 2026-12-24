@@ -1,9 +1,5 @@
 package com.yimusic.mobile.player
 
-/**
- * Ponte entre o preload.js do desktop e o Android: imita o `__TAURI_INTERNALS__`
- * usando um WebMessageListener restrito à origem do YouTube Music.
- */
 internal const val BRIDGE_NAME = "yimusicBridge"
 internal const val PLAYER_ORIGIN = "https://music.youtube.com"
 
@@ -14,7 +10,6 @@ private val SHIM = """
   if (!bridge) return;
   const decoder = new TextDecoder();
   const post = (cmd, body) => bridge.postMessage(JSON.stringify({ cmd, body }));
-  // O app calcula a posição sozinho: se só ela andou, um aviso por segundo basta.
   let lastKey = "", lastAt = 0, lastTime = 0;
   const repeated = (body) => {
     const { currentTime, ...rest } = JSON.parse(body);
@@ -23,8 +18,6 @@ private val SHIM = """
     lastKey = key; lastAt = now; lastTime = currentTime;
     return false;
   };
-  // Página reserva (próxima faixa): carrega, mas nenhum play acontece até ela ser a da vez.
-  // Dois players tocando disputariam o foco de áudio, e a música atual pararia.
   let held = true;
   const waiting = [];
   const play = HTMLMediaElement.prototype.play;
@@ -43,7 +36,6 @@ private val SHIM = """
         return new Promise((resolve) => {
           window.__yimusicReady = (initial) => {
             resolve(initial);
-            // Depois do preload.js guardar os ajustes.
             if (!initial.preloaded) setTimeout(release, 0);
           };
           post(cmd, "");
@@ -56,13 +48,11 @@ private val SHIM = """
       return Promise.resolve();
     },
   };
-  // A WebView fica fora da tela: a página não pode achar que foi para o fundo.
   Object.defineProperty(document, "visibilityState", { get: () => "visible" });
   Object.defineProperty(document, "hidden", { get: () => false });
   document.addEventListener("visibilitychange", (e) => e.stopImmediatePropagation(), true);
   let broken = false;
   setInterval(() => {
-    // Tela "Algo deu errado" do player: o <video> não dispara erro, então avisa o app.
     if (!broken && document.querySelector(".ytp-error")?.textContent.trim()) {
       broken = true;
       post("player_broken", "");

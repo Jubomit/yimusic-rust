@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -15,7 +15,6 @@ use crate::service::clean_text;
 use crate::util::write_atomic;
 
 pub const DL_CHUNK_BYTES: u64 = 1024 * 1024;
-/// Buffer de escrita/streaming do áudio.
 pub const DOWNLOAD_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 pub const MEDIA_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_AUDIO_BYTES: u64 = 250 * 1024 * 1024;
@@ -190,24 +189,15 @@ pub struct Library {
     dir: PathBuf,
     entries: HashMap<String, Entry>,
     unreadable: bool,
-    /// Mutações em memória só gravam o índice em `flush`, no fim do
-    /// job ou de um comando, em vez de reescrever/sincronizar por faixa.
     dirty: bool,
-    /// Contador de gravações efetivas do índice (teste de gravação em lote).
     writes: AtomicU64,
 }
 
-/// Listagem única em `open`, indexada por id, para não varrer
-/// `Vec<String>` com `format!` uma vez por entrada.
 struct Listing {
     audio_names: HashSet<String>,
-    /// Nome em minúsculas -> nome real no disco. O NTFS não
-    /// diferencia caixa, então o arquivo de um id existe mesmo com caixa
-    /// diferente; o id em si nunca é normalizado.
     audio_lower: HashMap<String, String>,
     cover_ids: HashSet<String>,
     lyric_ids: HashSet<String>,
-    /// Capas e letras em minúsculas, para casar sem diferenciar caixa.
     cover_lower: HashSet<String>,
     lyric_lower: HashSet<String>,
 }
@@ -344,8 +334,6 @@ impl Library {
             lib.rebuild_entries(&listed, &listing, &HashSet::new());
             dirty = !lib.entries.is_empty();
         } else if let Some(index) = parsed {
-            // Nomes de áudio (minúsculas) já atribuídos a uma entrada. Quem
-            // casa exatamente com o nome no disco tem prioridade.
             let mut claimed: HashSet<String> = HashSet::new();
             let mut fuzzy: Vec<(String, Entry)> = Vec::new();
             for raw in index.tracks {
@@ -361,8 +349,6 @@ impl Library {
                 let name = format!("{}.{}", e.id, e.ext);
                 let lower = name.to_lowercase();
                 if listing.audio_names.contains(&name) {
-                    // Mesmo id sem diferenciar caixa com outra extensão: a
-                    // segunda reivindicação também é recusada (arquivo fica).
                     if !claimed.insert(e.id.to_lowercase()) {
                         tracing::warn!(
                             "downloads: {} disputa o id de outra entrada (só difere na caixa); entrada descartada, arquivo mantido",
@@ -381,9 +367,6 @@ impl Library {
                 }
             }
             for (lower, mut e) in fuzzy {
-                // Um arquivo, um dono: dois ids que só diferem na caixa não
-                // podem apontar para o mesmo áudio (remover um apagaria o do
-                // outro). A entrada extra sai do índice; o arquivo fica.
                 if !claimed.insert(lower) {
                     tracing::warn!(
                         "downloads: {} disputa o áudio de outro id (só difere na caixa); entrada descartada, arquivo mantido",
@@ -396,8 +379,6 @@ impl Library {
                 e.has_lyrics = listing.has_lyrics(&e.id);
                 lib.entries.insert(e.id.clone(), e);
             }
-            // Áudio válido fora do índice (flush perdido no
-            // fechamento) é reconstruído, não apagado.
             let before = lib.entries.len();
             lib.rebuild_entries(&listed, &listing, &claimed);
             let recovered = lib.entries.len() - before;
@@ -405,7 +386,6 @@ impl Library {
                 tracing::warn!("downloads: {recovered} faixa(s) fora do índice reconstruída(s)");
                 dirty = true;
             }
-            // Capa e letra órfãs só saem se nenhum id casar, sem diferenciar caixa.
             let ids_lower: HashSet<String> = lib.entries.keys().map(|k| k.to_lowercase()).collect();
             let sweeps: [(usize, &[&str]); 2] = [(2, &["jpg"]), (3, &["json"])];
             for (i, exts) in sweeps {
@@ -419,8 +399,6 @@ impl Library {
             }
         }
         if dirty {
-            // `flush` só grava com `self.dirty`; sem isto a reconstrução
-            // ficava só em memória e o `Drop` também pulava a gravação.
             lib.dirty = true;
             if let Err(e) = lib.flush() {
                 tracing::warn!("downloads: falha ao regravar index.json: {e}");
@@ -451,8 +429,6 @@ impl Library {
             let Some(id) = track_file_id(name, &["webm", "m4a"]) else {
                 continue;
             };
-            // Um id (sem diferenciar caixa) tem um só dono, entre extensões
-            // e entre arquivos reconstruídos.
             let lower = id.to_lowercase();
             if self.entries.contains_key(id)
                 || claimed.contains(&lower)
@@ -546,8 +522,6 @@ impl Library {
         self.dirty
     }
 
-    /// Grava o índice em lote. Chamar no fim do job/comando; chamadas
-    /// repetidas sem mutação não reescrevem o arquivo.
     pub fn flush(&mut self) -> std::io::Result<()> {
         if !self.dirty {
             return Ok(());
@@ -578,11 +552,7 @@ impl Library {
     }
 
     pub fn insert(&mut self, e: Entry) -> std::io::Result<()> {
-        // Nunca aceitar entrada que não poderá ser persistida.
         self.ensure_writable()?;
-        // Sem I/O por faixa. O crash antes do `flush` perde apenas os
-        // metadados ricos desta entrada; o áudio no disco é reconstruído no
-        // próximo `open` com id/ext/bytes (título volta a ser o id).
         self.entries.insert(e.id.clone(), e);
         self.dirty = true;
         Ok(())
@@ -598,12 +568,9 @@ impl Library {
     }
 
     fn remove_files(&self, id: &str) {
-        // O id vira nome de arquivo; só ids válidos chegam ao disco.
         if !is_video_id(id) {
             return;
         }
-        // No NTFS `AbC…` e `abc…` são o mesmo arquivo: se outra entrada ainda
-        // tem o mesmo id sem diferenciar caixa, os arquivos são dela.
         let lower = id.to_lowercase();
         if self
             .entries
@@ -613,11 +580,30 @@ impl Library {
             tracing::warn!("downloads: arquivos de {id} pertencem a outra entrada; mantidos");
             return;
         }
-        for ext in ["webm", "m4a", "part"] {
-            let _ = fs::remove_file(self.audio_path(id, ext));
+        self.delete_files(id);
+    }
+
+    fn delete_files(&self, id: &str) -> bool {
+        if !is_video_id(id) {
+            return true;
         }
-        let _ = fs::remove_file(self.cover_path(id));
-        let _ = fs::remove_file(self.lyrics_path(id));
+        let files = [
+            self.audio_path(id, "webm"),
+            self.audio_path(id, "m4a"),
+            self.audio_path(id, "part"),
+            self.cover_path(id),
+            self.lyrics_path(id),
+        ];
+        let mut gone = true;
+        for file in files {
+            if let Err(e) = fs::remove_file(&file) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!("downloads: arquivo de {id} não foi apagado: {e}");
+                    gone = false;
+                }
+            }
+        }
+        gone
     }
 
     pub fn remove(&mut self, id: &str) {
@@ -628,13 +614,16 @@ impl Library {
     }
 
     pub fn clear(&mut self) {
-        for id in self.entries.keys() {
-            self.remove_files(id);
-        }
-        if !self.entries.is_empty() {
+        let kept: HashSet<String> = self
+            .entries
+            .keys()
+            .filter(|id| !self.delete_files(id))
+            .cloned()
+            .collect();
+        if kept.len() != self.entries.len() {
             self.dirty = true;
         }
-        self.entries.clear();
+        self.entries.retain(|id, _| kept.contains(id));
     }
 
     pub fn wipe(&mut self) -> bool {
@@ -684,8 +673,6 @@ impl Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        // Último lote pendente não pode se perder no fechamento. Falha
-        // aqui é best-effort; o áudio no disco permite reconstruir o índice.
         if self.dirty && !self.unreadable {
             if let Err(e) = self.save() {
                 tracing::error!("downloads: índice não foi gravado no fechamento: {e}");
@@ -722,8 +709,6 @@ pub fn is_valid_audio_header(buf: &[u8]) -> bool {
     buf.len() >= 12 && (buf[..4] == [0x1a, 0x45, 0xdf, 0xa3] || &buf[4..8] == b"ftyp")
 }
 
-/// Acumula até 12 bytes iniciais de stream e valida quando completos.
-/// Retorna `Some(false)` assim que os 12 bytes forem recebidos e não baterem com WebM/MP4.
 fn probe_audio_header(probe: &mut Vec<u8>, chunk: &[u8]) -> Option<bool> {
     if probe.len() >= 12 {
         return Some(true);
@@ -858,13 +843,13 @@ pub async fn download_audio(
         ));
     }
     let clean = clean_stream_url(url).ok_or_else(|| fail("Stream de áudio inválido."))?;
+    if !crate::containment::url_allowed(&clean) {
+        return Err(fail("Downloads do YouTube desativados nesta versão."));
+    }
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
-            // O áudio só conta como baixado com o rename no disco.
             crate::util::rename_durable(part, dest).map_err(|e| DlError::Failed(e.to_string()))?;
-            // Só remove a variante antiga depois que o novo arquivo está no
-            // lugar; se o rename falhar, a faixa antiga continua utilizável.
             for ext in ["webm", "m4a"] {
                 let other = dest.with_extension(ext);
                 if other != dest {
@@ -880,9 +865,6 @@ pub async fn download_audio(
     }
 }
 
-/// Um único GET em streaming (com retomada por `Range` só após erro)
-/// e escrita assíncrona com buffer de 8 MiB, em vez de um GET por MiB no
-/// runtime.
 async fn stream_audio(
     http: &reqwest::Client,
     url: &str,
@@ -904,8 +886,6 @@ async fn stream_audio(
     let mut attempts: u32 = 0;
     let mut resets: u32 = 0;
     let mut last = String::from("Falha ao baixar áudio.");
-    // O cabeçalho pode chegar picado em vários chunks (ou em respostas
-    // `Range` seguidas); acumula os 12 primeiros bytes antes de julgar.
     let mut header_probe: Vec<u8> = Vec::with_capacity(12);
     let mut header_ok = false;
     loop {
@@ -943,8 +923,6 @@ async fn stream_audio(
                 continue;
             }
         };
-        // Retomada só vale se o servidor confirmar o offset pedido. Sem isto,
-        // um proxy/CDN que devolve outro trecho é concatenado ao `.part`.
         if offset > 0 && res.status() == reqwest::StatusCode::PARTIAL_CONTENT {
             let start = res
                 .headers()
@@ -955,10 +933,6 @@ async fn stream_audio(
                 return Err(fail("Servidor de mídia retomou em offset inesperado."));
             }
         }
-        // Um servidor/proxy que ignora `Range` devolve 200 com o corpo inteiro;
-        // nesse caso recomeçamos do zero para não duplicar bytes. `set_len`
-        // não move o cursor: sem `seek(Start(0))` o arquivo ficaria com um
-        // prefixo de zeros. Só um reset é aceito para não girar em falso.
         if offset > 0 && res.status() != reqwest::StatusCode::PARTIAL_CONTENT {
             if resets >= 1 {
                 return Err(fail("Servidor de mídia não retomou o download."));
@@ -1049,82 +1023,6 @@ async fn stream_audio(
     Ok(offset)
 }
 
-#[derive(Debug, PartialEq)]
-pub struct MediaSlice {
-    pub status: u16,
-    pub start: u64,
-    pub end: u64,
-    pub total: u64,
-}
-
-pub fn plan_media_slice(range: Option<&str>, total: u64) -> MediaSlice {
-    let bad = MediaSlice {
-        status: 416,
-        start: 0,
-        end: 0,
-        total,
-    };
-    let Some(range) = range else {
-        let end = (total - 1).min(MEDIA_CHUNK_BYTES * 4 - 1);
-        let status = if end + 1 == total { 200 } else { 206 };
-        return MediaSlice {
-            status,
-            start: 0,
-            end,
-            total,
-        };
-    };
-    let Some((a, b)) = range
-        .trim()
-        .strip_prefix("bytes=")
-        .and_then(|r| r.split_once('-'))
-    else {
-        return bad;
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    if !digits(a) || !(b.is_empty() || digits(b)) {
-        return bad;
-    }
-    let Ok(start) = a.parse::<u64>() else {
-        return bad;
-    };
-    if start >= total {
-        return bad;
-    }
-    let wanted = if b.is_empty() {
-        total - 1
-    } else {
-        b.parse::<u64>().unwrap_or(u64::MAX).min(total - 1)
-    };
-    if wanted < start {
-        return bad;
-    }
-    let end = wanted.min(start + MEDIA_CHUNK_BYTES - 1);
-    MediaSlice {
-        status: 206,
-        start,
-        end,
-        total,
-    }
-}
-
-pub fn read_slice(path: &Path, start: u64, end: u64) -> std::io::Result<Vec<u8>> {
-    if end < start {
-        return Err(std::io::Error::other("faixa de bytes inválida"));
-    }
-    let len = end
-        .checked_sub(start)
-        .and_then(|d| d.checked_add(1))
-        .ok_or_else(|| std::io::Error::other("faixa de bytes grande demais"))?;
-    let len =
-        usize::try_from(len).map_err(|_| std::io::Error::other("faixa de bytes grande demais"))?;
-    let mut f = fs::File::open(path)?;
-    f.seek(SeekFrom::Start(start))?;
-    let mut buf = Vec::with_capacity(len);
-    f.take(len as u64).read_to_end(&mut buf)?;
-    Ok(buf)
-}
-
 /// Início declarado em `Content-Range: bytes <start>-<end>/<total>`.
 fn content_range_start(header: &str) -> Option<u64> {
     header
@@ -1135,55 +1033,7 @@ fn content_range_start(header: &str) -> Option<u64> {
         .ok()
 }
 
-/// Cabeçalho `Content-Range` de uma fatia já lida. Devolve `None` quando o
-/// buffer veio vazio ou fora do arquivo, evitando o underflow de `len - 1`.
-pub fn content_range_header(start: u64, len: usize, total: u64) -> Option<String> {
-    let len = u64::try_from(len).ok()?;
-    let last = len.checked_sub(1)?;
-    let end = start.checked_add(last)?;
-    (end < total).then(|| format!("bytes {start}-{end}/{total}"))
-}
-
 pub use yimusic_types::safe_file_stem;
-
-fn escape_html_attr(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '"' => out.push_str("&quot;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// Página do player offline. Título, artista e álbum vão em `data-*` para o
-/// preload preencher o `MediaSession` (controles de mídia do Windows); a capa
-/// fica de fora porque a rota `/cover/` é só da janela principal.
-pub fn offline_player_html(e: &Entry, token: &str) -> String {
-    let lkfs = e
-        .lkfs
-        .filter(|v| v.is_finite())
-        .map(|v| v.to_string())
-        .unwrap_or_default();
-    let dur = Some(e.precise_duration)
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .map(|v| v.to_string())
-        .unwrap_or_default();
-    format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>YiMusic Offline</title></head><body>\
-         <video id=\"offline-video\" src=\"{MEDIA_ORIGIN}/audio/{id}?t={token}\" data-offline=\"1\" data-lkfs=\"{lkfs}\" \
-         data-duration=\"{dur}\" data-title=\"{title}\" data-artist=\"{artist}\"          data-album=\"{album}\" preload=\"auto\"></video></body></html>",
-        id = e.id,
-        token = token,
-        title = escape_html_attr(&e.title),
-        artist = escape_html_attr(&e.artist),
-        album = escape_html_attr(&e.album),
-    )
-}
 
 fn read_index(dir: &Path) -> Option<IndexFile> {
     let bytes = fs::read(dir.join("index.json")).ok()?;
@@ -1207,9 +1057,6 @@ fn audio_ext(name: &str) -> &str {
     name.rsplit_once('.').map_or("webm", |(_, ext)| ext)
 }
 
-/// Garante que o índice cobre todos os áudios existentes (inclusive os que o
-/// legado não listava), com `ext`/`bytes` iguais ao arquivo real. Sem isso a
-/// `Library::open(target)` descartaria entradas e apagaria os órfãos.
 fn ensure_index_coverage(mut index: IndexFile, dirs: &[&Path]) -> IndexFile {
     index.version = INDEX_VERSION;
     let mut by_id: HashMap<String, Value> = index
@@ -1310,8 +1157,6 @@ fn files_equal(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Índice do destino precisa listar cada áudio (com a mesma extensão) tanto do
-/// legado quanto do próprio destino.
 fn index_covers_audio(index: &IndexFile, dir: &Path) -> bool {
     let entries: HashSet<(&str, &str)> = index
         .tracks
@@ -1324,10 +1169,6 @@ fn index_covers_audio(index: &IndexFile, dir: &Path) -> bool {
     })
 }
 
-/// Marca a migração concluída somente depois de o destino ter o índice
-/// cobrindo todos os áudios do legado/destino e todos os arquivos copiados com
-/// conteúdo idêntico. Sem essa validação uma cópia interrompida seria aceita
-/// como definitiva e o legado ficaria ignorado.
 pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
     fn all_present(from: &Path, to: &Path) -> bool {
         if !from.exists() {
@@ -1361,9 +1202,6 @@ pub fn migration_complete(legacy: &Path, target: &Path) -> bool {
             .all(|d| all_present(&legacy.join(d), &target.join(d)))
 }
 
-/// Copia a biblioteca antiga para o destino, mescla os índices por id e valida
-/// sem apagar o legado. O chamador deve trocar a `Library` aberta para o
-/// destino antes de remover a pasta antiga; uma falha deixa o legado intacto.
 pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool> {
     if !legacy.exists() {
         return Ok(false);
@@ -1376,8 +1214,6 @@ pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool>
     }
     let target_index = read_index(target);
     let legacy_index = read_index(legacy);
-    // Sempre copia do legado (não confia em tamanho igual); o index.json é
-    // mesclado separadamente para não apagar faixas que só existem no destino.
     copy_library_files(legacy, target)?;
     let merged =
         ensure_index_coverage(merge_indexes(target_index, legacy_index), &[target, legacy]);
@@ -1389,9 +1225,6 @@ pub fn stage_library_copy(legacy: &Path, target: &Path) -> std::io::Result<bool>
     Ok(true)
 }
 
-/// Migração síncrona completa (rename/cópia + validação + remoção). Usada por
-/// testes e chamadores sem worker concorrente; o app usa
-/// `stage_library_copy` e só remove o legado depois do swap da `Library`.
 pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool> {
     if !legacy.exists() {
         return Ok(false);
@@ -1402,8 +1235,6 @@ pub fn migrate_library_dir(legacy: &Path, target: &Path) -> std::io::Result<bool
     if !target.exists() && fs::rename(legacy, target).is_ok() {
         return Ok(true);
     }
-    // Rename falhou (volume diferente/bloqueio) ou o destino já é parcial:
-    // copia o que falta e valida antes de apagar qualquer coisa do legado.
     if !stage_library_copy(legacy, target)? {
         return Ok(false);
     }
@@ -1419,7 +1250,6 @@ fn copy_library_files(from: &Path, to: &Path) -> std::io::Result<()> {
         if entry.file_type()?.is_dir() {
             copy_library_files(&src, &dst)?;
         } else if entry.file_name() != "index.json" {
-            // Copia sempre do legado: igualdade de tamanho não prova conteúdo.
             fs::copy(&src, &dst)?;
         }
     }
@@ -1528,36 +1358,6 @@ mod tests {
     }
 
     #[test]
-    fn media_ranges() {
-        let mb = 1024 * 1024;
-        assert_eq!(
-            plan_media_slice(Some("bytes=0-"), 10 * mb),
-            MediaSlice {
-                status: 206,
-                start: 0,
-                end: 2 * mb - 1,
-                total: 10 * mb
-            }
-        );
-        assert_eq!(plan_media_slice(Some("bytes=100-199"), 1000).end, 199);
-        assert_eq!(plan_media_slice(Some("bytes=999-"), 1000).end, 999);
-        assert_eq!(plan_media_slice(Some("bytes=1000-"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("bytes=-500"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("bytes=5-2"), 1000).status, 416);
-        assert_eq!(plan_media_slice(Some("items=0-1"), 1000).status, 416);
-        assert_eq!(
-            plan_media_slice(None, 1000),
-            MediaSlice {
-                status: 200,
-                start: 0,
-                end: 999,
-                total: 1000
-            }
-        );
-        assert_eq!(plan_media_slice(None, 20 * mb).status, 206);
-    }
-
-    #[test]
     fn library_roundtrip_sweeps_orphans_and_junk() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("downloads");
@@ -1588,7 +1388,6 @@ mod tests {
             .get("aaaaaaaaaaa")
             .is_some_and(|e| e.has_lyrics && e.lkfs == Some(-9.5)));
         assert!(lib.get("zzzzzzzzzzz").is_none());
-        // Áudio fora do índice volta como entrada, não é apagado.
         assert!(lib.get("ooooooooooo").is_some_and(|e| e.ext == "m4a"));
         assert!(lib.audio_path("ooooooooooo", "m4a").exists());
         assert!(!lib.part_path("bbbbbbbbbbb").exists());
@@ -1612,7 +1411,6 @@ mod tests {
             lib.insert(entry("AbCdEfGhIjK", 1, 5)).unwrap();
             lib.flush().unwrap();
         }
-        // Arquivo renomeado por fora só na caixa (NTFS aceita os dois nomes).
         let audio = root.join("audio");
         fs::rename(
             audio.join("AbCdEfGhIjK.webm"),
@@ -1620,8 +1418,6 @@ mod tests {
         )
         .unwrap();
         let lib = Library::open(&root);
-        // O id do índice é mantido exatamente; nada vira duplicata
-        // em minúsculas e o áudio não é apagado.
         assert!(lib.get("AbCdEfGhIjK").is_some());
         assert!(lib.get("abcdefghijk").is_none());
         assert!(audio.join("abcdefghijk.webm").exists());
@@ -1639,17 +1435,14 @@ mod tests {
             lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
             lib.insert(entry("AbCdEfGhIjK", 1, 6)).unwrap();
             lib.flush().unwrap();
-            // Áudio novo, fora do índice, com capa em caixa diferente.
             fs::write(lib.audio_path("rrrrrrrrrrr", "webm"), b"y").unwrap();
             fs::write(lib.covers_dir().join("RRRRRRRRRRR.jpg"), b"c").unwrap();
         }
         let lib = Library::open(&root);
-        // Um arquivo, um dono: fica quem casa exatamente com o nome no disco.
         assert!(lib.get("abcdefghijk").is_some());
         assert!(lib.get("AbCdEfGhIjK").is_none());
         assert!(lib.get("rrrrrrrrrrr").is_some_and(|e| e.has_cover));
         drop(lib);
-        // A reconstrução foi gravada no índice, não só em memória.
         let index = fs::read_to_string(root.join("index.json")).unwrap();
         assert!(index.contains("rrrrrrrrrrr"));
         assert!(!index.contains("AbCdEfGhIjK"));
@@ -1676,7 +1469,6 @@ mod tests {
             .filter(|id| lib.get(id).is_some())
             .count();
         assert_eq!(owners, 1);
-        // Nenhum arquivo é apagado na disputa.
         assert!(lib.audio_path("AbCdEfGhIjK", "webm").exists());
         assert!(lib.audio_path("abcdefghijk", "m4a").exists());
     }
@@ -1689,7 +1481,6 @@ mod tests {
         fs::create_dir_all(lib.audio_dir()).unwrap();
         fs::write(lib.audio_path("abcdefghijk", "webm"), b"x").unwrap();
         lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
-        // Id descartado (só difere na caixa) não apaga o áudio da entrada que ficou.
         lib.remove("AbCdEfGhIjK");
         assert!(lib.audio_path("abcdefghijk", "webm").exists());
         lib.remove("abcdefghijk");
@@ -1716,23 +1507,6 @@ mod tests {
         assert_eq!(t.duration, 165);
         assert_eq!(t.cover, "http://yimusic-media.localhost/cover/BSTsnWoslP4");
         assert!(!t.has_lyrics);
-        let html = offline_player_html(lib.get("BSTsnWoslP4").unwrap(), "tok123");
-        assert!(html.contains("data-lkfs=\"\"") && html.contains("data-duration=\"164.956\""));
-        assert!(html.contains("/audio/BSTsnWoslP4?t=tok123"));
-    }
-
-    #[test]
-    fn offline_html_escapes_metadata() {
-        let mut e = entry("aaaaaaaaaaa", 100, 1);
-        e.title = "Track \"A\" & <B>".into();
-        e.artist = "Artista".into();
-        e.album = "Álbum".into();
-        e.has_cover = true;
-        let html = offline_player_html(&e, "tok");
-        assert!(html.contains("data-title=\"Track &quot;A&quot; &amp; &lt;B&gt;\""));
-        assert!(html.contains("data-artist=\"Artista\""));
-        assert!(html.contains("data-album=\"Álbum\""));
-        assert!(!html.contains("/cover/"));
     }
 
     #[test]
@@ -1745,17 +1519,6 @@ mod tests {
         assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
         assert_eq!(safe_file_stem("...", "id"), "id");
         assert_eq!(safe_file_stem(&"x".repeat(120), "id").len(), 80);
-    }
-
-    #[test]
-    fn content_range_rejects_empty_and_overflow() {
-        assert_eq!(
-            content_range_header(10, 5, 100).as_deref(),
-            Some("bytes 10-14/100")
-        );
-        assert_eq!(content_range_header(10, 0, 100), None);
-        assert_eq!(content_range_header(u64::MAX, 2, u64::MAX), None);
-        assert_eq!(content_range_header(100, 1, 100), None);
     }
 
     #[test]
@@ -1844,10 +1607,8 @@ mod tests {
         fs::write(legacy.join("audio/bbbbbbbbbbb.webm"), b"b").unwrap();
         fs::write(legacy.join("covers/aaaaaaaaaaa.jpg"), b"img").unwrap();
         fs::write(legacy.join("lyrics/aaaaaaaaaaa.json"), b"{}").unwrap();
-        // Cópia interrompida: destino existe sem marcador e sem o segundo áudio.
         fs::create_dir_all(target.join("audio")).unwrap();
         fs::write(target.join("index.json"), b"{}").unwrap();
-        // Arquivo truncado no destino: a retomada precisa recopiá-lo.
         fs::write(target.join("audio/aaaaaaaaaaa.webm"), b"xx").unwrap();
         assert!(!migration_complete(&legacy, &target));
         assert!(migrate_library_dir(&legacy, &target).unwrap());
@@ -1871,19 +1632,9 @@ mod tests {
         fs::write(legacy.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
         fs::create_dir_all(&target).unwrap();
         assert!(!migration_complete(&legacy, &target));
-        // Sem marcador e com destino vazio: o legado é migrado, não ignorado.
         assert!(migrate_library_dir(&legacy, &target).unwrap());
         assert!(target.join("audio/aaaaaaaaaaa.webm").exists());
         assert!(!legacy.exists());
-    }
-
-    #[test]
-    fn slices_are_read_and_closed() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("a.webm");
-        fs::write(&p, b"0123456789").unwrap();
-        assert_eq!(read_slice(&p, 2, 5).unwrap(), b"2345");
-        fs::remove_file(&p).unwrap();
     }
 
     #[test]
@@ -1911,7 +1662,6 @@ mod tests {
         let root = dir.path();
         fs::create_dir_all(root.join("audio")).unwrap();
         fs::write(root.join("audio/aaaaaaaaaaa.webm"), b"x").unwrap();
-        // index.json como diretório força erro de leitura e escrita.
         fs::create_dir(root.join("index.json")).unwrap();
         let mut lib = Library::open(root);
         assert!(lib.insert(entry("bbbbbbbbbbb", 1, 1)).is_err());
@@ -1938,6 +1688,45 @@ mod tests {
         assert_eq!(raw.tracks.len(), 50);
         lib.flush().unwrap();
         assert_eq!(lib.write_count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clear_keeps_tracks_whose_file_is_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let mut lib = Library::open(&root);
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] {
+            fs::write(lib.audio_path(id, "webm"), b"x").unwrap();
+            lib.insert(entry(id, 1, 5)).unwrap();
+        }
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(lib.audio_path("aaaaaaaaaaa", "webm"))
+            .unwrap();
+        lib.clear();
+        assert!(lib.get("aaaaaaaaaaa").is_some());
+        assert!(lib.get("bbbbbbbbbbb").is_none());
+        drop(locked);
+        lib.clear();
+        assert!(lib.public_tracks().is_empty());
+        assert!(!lib.audio_path("aaaaaaaaaaa", "webm").exists());
+    }
+
+    #[test]
+    fn clear_deletes_files_of_ids_that_differ_only_in_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(&dir.path().join("downloads"));
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        fs::write(lib.audio_path("abcdefghijk", "webm"), b"x").unwrap();
+        lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
+        lib.insert(entry("AbCdEfGhIjK", 1, 6)).unwrap();
+        lib.clear();
+        assert!(lib.public_tracks().is_empty());
+        assert!(!lib.audio_path("abcdefghijk", "webm").exists());
     }
 
     #[test]
@@ -1985,7 +1774,6 @@ mod tests {
                 } else {
                     slice
                 };
-                // 206 real sempre traz `Content-Range`; o cliente confere o início.
                 let content_range = if status.starts_with("206") {
                     format!(
                         "Content-Range: bytes {start}-{}/{}\r\n",
@@ -2011,11 +1799,6 @@ mod tests {
                 response.extend_from_slice(payload);
                 let _ = stream.write_all(&response);
                 let _ = stream.flush();
-                // Fecha só depois do cliente (EOF ou timeout de leitura). Fechar
-                // logo após o `write_all` deixa filtros HTTP de antivírus no
-                // Windows (ESET/Norton) segurarem o fim da resposta no loopback
-                // e derrubarem a conexão com RST ~19 s depois, o que força uma
-                // segunda requisição e quebra a contagem dos testes.
                 let mut sink = [0u8; 1024];
                 while matches!(stream.read(&mut sink), Ok(len) if len > 0) {}
                 if n >= 3 {
@@ -2026,11 +1809,6 @@ mod tests {
         format!("http://{addr}/audio")
     }
 
-    /// Cliente para os testes que cortam a primeira resposta no meio. Com o
-    /// filtro HTTP de antivírus no Windows, o corte não chega como erro: o
-    /// filtro segura o fim da resposta e só derruba a conexão ~19 s depois.
-    /// O `read_timeout` transforma essa espera em erro rápido de leitura, e o
-    /// cliente retoma como faria após o corte.
     fn client_for_cut_connection() -> reqwest::Client {
         reqwest::Client::builder()
             .read_timeout(std::time::Duration::from_millis(500))
@@ -2072,7 +1850,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bytes, body.len() as u64);
-        // Sem `seek(Start(0))` após truncar, o arquivo teria prefixo de zeros.
         assert_eq!(fs::read(&part).unwrap(), body);
         assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
     }

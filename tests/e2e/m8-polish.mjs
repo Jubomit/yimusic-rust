@@ -1,6 +1,3 @@
-// M8 no app Rust: navegação só com teclado (Tab/Enter/Esc, foco visível), movimento reduzido, avisos acessíveis
-// (aria-live), preferências e tema persistindo ao reabrir, log de erros com segredos redigidos e console limpo.
-// Uso: node tests/e2e/m8-polish.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -87,7 +84,7 @@ try {
   check("movimento reduzido: animações praticamente zeradas", /^0(\.0\d*)?ms$|^0\.0[0-9]*ms$|^[0-9](\.\d+)?e-\d+ms$/.test(anim) || parseFloat(anim) <= 10, anim);
   await app.send("Emulation.setEmulatedMedia", { features: [] });
 
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
+  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   await app.waitFor(`!!document.querySelector(".settings-view")`);
   await app.js(`(() => { const b = [...document.querySelectorAll(".theme-toggle button, .st-row button")].find(x => /claro/i.test(x.textContent + (x.title || "") + (x.getAttribute("aria-label") || ""))); if (b) b.click(); return !!b; })()`);
   await app.js(`document.querySelector('input[aria-label="Normalizar volume"]').click(); document.querySelector('input[aria-label="Progresso na barra de tarefas"]').click(); true`);
@@ -106,7 +103,7 @@ try {
 
   app = await launch(dir, 9412);
   await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000);
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
+  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   await app.waitFor(`!!document.querySelector(".settings-view")`);
   const persisted = await app.js(`({ theme: document.documentElement.dataset.theme, normalize: document.querySelector('input[aria-label="Normalizar volume"]').checked, progress: document.querySelector('input[aria-label="Progresso na barra de tarefas"]').checked })`);
   check("tema e preferências persistem ao reabrir", persisted.theme === theme1 && persisted.normalize === false && persisted.progress === false, JSON.stringify({ ...persisted, theme1 }));

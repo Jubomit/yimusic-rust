@@ -8,8 +8,6 @@
 
   --accent-red: #ff0033;
   --accent-red-hover: #ff2255;
-  /* Texto sobre o vermelho de destaque: escuro no tema escuro (5,3:1),
-     branco no tema claro, onde o vermelho é mais fechado. */
   --text-on-accent: #1a0005;
   --accent-glow: rgba(255, 0, 51, 0.35);
   --accent-glow-strong: rgba(255, 0, 51, 0.5);
@@ -27,12 +25,13 @@
   --text-secondary: #a1a1aa;
   --text-muted: #9a9aa6;
 
-  --font-main: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Outfit", sans-serif;
+  --font-main: "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Mona Sans", "Segoe UI", sans-serif;
+  --stretch-heading: 122%;
 
-  --titlebar-height: 48px;
-  --sidebar-width: 260px;
-  --playerbar-height: 84px;
+  --titlebar-height: 60px;
+  --sidebar-width: 236px;
+  --playerbar-height: 92px;
 
   --radius-xs: 6px;
   --radius-sm: 8px;
@@ -84,14 +83,10 @@
   --danger: #ff5470;
   --info: #7cb7ff;
 
-  /* Sempre branco, em todos os temas: ícone/texto sobre capa, foto, véu escuro ou vermelho.
-     (--c-white inverte no tema claro.) Não sobrescrever em theme.css. */
   --on-media: #ffffff;
 
-  /* Fonte monoespaçada (antes só existia como fallback local). */
   --font-mono: ui-monospace, Consolas, monospace;
 
-  /* Espaçamento: base 4px, com meios-passos usados pela UI. */
   --space-0_5: 2px;
   --space-1: 4px;
   --space-1_5: 6px;
@@ -107,12 +102,18 @@
   --space-8: 32px;
   --space-9: 36px;
   --space-10: 40px;
+  --space-11: 44px;
+  --space-0_75: 3px;
+  --space-2_25: 9px;
+  --space-5_5: 22px;
+  --space-6_5: 26px;
+  --space-18: 72px;
   --space-12: 48px;
   --space-14: 56px;
   --space-15: 60px;
   --space-16: 64px;
+  --space-20: 80px;
 
-  /* Tamanho de texto. */
   --text-2xs: 10px;
   --text-xs: 11px;
   --text-sm: 12px;
@@ -124,16 +125,22 @@
   --text-3xl: 20px;
   --text-4xl: 24px;
   --text-5xl: 26px;
+  --text-h1: 32px;
+  --text-hero-lg: clamp(38px, 4.35vw, 60px);
+  --text-lyrics: 34px;
   --text-display: 38px;
+  --text-song: clamp(40px, 4.5vw, 64px);
+  --text-lead: 17px;
+  --text-hero: clamp(34px, 3.6vw, 52px);
 
-  /* Peso. */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
   --weight-bold: 700;
   --weight-black: 800;
+  --weight-title: 750;
+  --weight-song: 650;
 
-  /* Raios extras (a escala xs..lg fica como está). */
   --radius-hairline: 2px;
   --radius-2xs: 4px;
   --radius-10: 10px;
@@ -141,8 +148,6 @@
   --radius-16: 16px;
   --radius-logo: 21.875%;
 
-  /* Camadas. Valores iguais aos que já existiam: a ordem de empilhamento não muda.
-     0..3 são locais (dentro do próprio contexto de empilhamento). */
   --z-base: 0;
   --z-raised: 1;
   --z-raised-2: 2;
@@ -165,24 +170,46 @@
   --z-lock: 100000;
   --z-critical: 100010;
 
-  /* Elevação: alfa escalado por --shadow-k (mais leve no tema claro). */
   --shadow-1: 0 2px 8px rgba(0, 0, 0, calc(var(--shadow-k) * 0.25));
   --shadow-2: 0 8px 24px rgba(0, 0, 0, calc(var(--shadow-k) * 0.45));
   --shadow-3: 0 16px 40px rgba(0, 0, 0, calc(var(--shadow-k) * 0.65));
   --shadow-4: 0 24px 70px rgba(0, 0, 0, calc(var(--shadow-k) * 0.8));
 
+  --shadow-sleeve: 14px 0 28px rgba(0, 0, 0, calc(var(--shadow-k) * 0.45));
+  --shadow-stage: 20px 0 44px rgba(0, 0, 0, calc(var(--shadow-k) * 0.55));
+  --tone-red: #b5152e;
+  --tone-violet: #5a34a8;
+  --tone-green: #0f6655;
+  --toast-height: 56px;
+  --toast-push: calc(-1 * (var(--toast-height) + var(--space-2)));
+  --toast-bg: #f6f1e8;
+  --toast-ink: #1b1917;
+  --toast-success: #15703a;
+  --toast-error: #b3122e;
+  --toast-info: #1d4ed8;
+  --disc-ink: #0c0c0e;
+  --disc-ring: #2b2b2f;
+
   /* Movimento. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-instant: 100ms;
+  --duration-menu: 150ms;
   --duration-fast: 160ms;
   --duration-base: 200ms;
   --duration-smooth: 280ms;
+  --duration-line: 300ms;
+  --duration-toast: 400ms;
+  --duration-sheet: 420ms;
+  --duration-sheet-out: 260ms;
+  --delay-disc: 180ms;
+  --delay-text: 40ms;
+  --duration-room: 600ms;
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   /* Botão pressionado (propriedade `scale`). */
   --press-scale: 0.96;
 
-  /* Desfoque de fundo. */
   --blur-modal: 10px;
 
-  /* Cores de estado (antes --tc-<hex>). */
   --accent-bright: #ff4d6d;
   --danger: #ff5470;
   --danger-strong: #f87171;
@@ -191,7 +218,5 @@
   --success-bright: #4ade80;
   --info: #7cb7ff;
 
-  /* Sempre branco, em todos os temas: ícone/texto sobre capa, foto, véu escuro ou vermelho.
-     (--c-white inverte no tema claro.) Não sobrescrever em theme.css. */
   --on-media: #ffffff;
 }

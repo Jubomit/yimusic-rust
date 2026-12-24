@@ -40,10 +40,6 @@ import kotlinx.coroutines.launch
 private const val MUSIC = "https://music.youtube.com"
 private const val LOGIN = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
-/**
- * Login na própria página do Google. A senha é digitada lá; o app só lê, ao final,
- * os cookies do YouTube Music e os guarda cifrados no cofre.
- */
 class LoginActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var status by mutableStateOf("")
@@ -131,7 +127,6 @@ class LoginActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 CoreSource(null) { CoreProvider.get(applicationContext) }.importCookie(cookie)
-                // O player usa o mesmo pote de cookies das WebViews.
                 if (fromPaste) shareWithPlayer(cookie)
                 CookieManager.getInstance().flush()
                 setResult(RESULT_OK)

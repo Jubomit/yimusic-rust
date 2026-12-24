@@ -40,9 +40,6 @@ fn starts_with_segment(path: &str, names: &[&str]) -> bool {
     names.iter().any(|n| first.eq_ignore_ascii_case(n))
 }
 
-/// Path já decodificado (`%2F`, `%5C` e `%2E` viram `/`, `\` e `.`)
-/// normalizado antes da checagem de redirecionadores: `\` vira `/`, barras
-/// repetidas e segmentos `.` somem e `..` volta um nível.
 fn normalize_path(decoded: &str) -> String {
     let unified = decoded.replace('\\', "/");
     let mut segments: Vec<&str> = Vec::new();
@@ -125,18 +122,10 @@ const MAGIC: &[u8; 4] = b"YMS1";
 
 /// Preferências de privacidade. O arquivo pode trazer campos da antiga trava por
 /// PIN; eles são ignorados e somem na próxima gravação.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub lyrics_external: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            lyrics_external: true,
-        }
-    }
 }
 
 pub struct PrefsStore {
@@ -171,7 +160,6 @@ impl PrefsStore {
         store
     }
 
-    /// Sem saber a escolha do usuário, nada é enviado a terceiros.
     fn unknown(&mut self) {
         self.prefs.lyrics_external = false;
         tracing::warn!("segurança: preferências ilegíveis; letras externas desligadas");
@@ -295,7 +283,6 @@ mod tests {
 
     #[test]
     fn blocks_redirectors_even_encoded() {
-        // Ponto, `..`, barra invertida e barra codificada.
         for url in [
             "https://www.youtube.com/%2E/redirect?q=x",
             "https://www.youtube.com/watch/%2E%2E/redirect?q=x",
@@ -347,12 +334,12 @@ mod tests {
     fn prefs_persist_and_wipe() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = PrefsStore::open(dir.path(), None);
-        assert!(s.lyrics_external());
-        s.set_lyrics_external(false).unwrap();
-        assert!(!PrefsStore::open(dir.path(), None).lyrics_external());
+        assert!(!s.lyrics_external());
+        s.set_lyrics_external(true).unwrap();
+        assert!(PrefsStore::open(dir.path(), None).lyrics_external());
         assert!(s.wipe());
         assert!(!dir.path().join(SECURITY_FILE).exists());
-        assert!(s.lyrics_external());
+        assert!(!s.lyrics_external());
     }
 
     #[cfg(windows)]

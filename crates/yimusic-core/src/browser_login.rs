@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
@@ -14,6 +15,8 @@ use yimusic_types::{is_cookie_name, is_cookie_value, parse_cookie_string};
 use zeroize::{Zeroize, Zeroizing};
 
 const PROFILE_PREFIX: &str = "yimusic-browser-profile-";
+const LOGIN_FOLDER: &str = "login-browser";
+const PENDING: &str = "pending";
 const CDP_START_TIMEOUT: Duration = Duration::from_secs(15);
 const STALE_PROFILE_AGE: Duration = Duration::from_secs(60 * 60);
 pub const LOGIN_URL: &str =
@@ -31,6 +34,11 @@ const CHROMIUM_EXE_NAMES: [&str; 11] = [
     "whale.exe",
     "thorium.exe",
     "yandex.exe",
+];
+const LOGIN_ORIGINS: [&str; 3] = [
+    "https://music.youtube.com",
+    "https://www.youtube.com",
+    "https://accounts.google.com",
 ];
 const STRONG_COOKIE_NAMES: [&str; 2] = ["SAPISID", "__Secure-3PAPISID"];
 
@@ -392,55 +400,112 @@ fn remove_profile_dirs(base: &Path, max_age: Option<Duration>) -> bool {
     ok
 }
 
-/// Remove perfis de login abandonados no início do app. Nenhum login pode
-/// estar em andamento nesse ponto; sobras de crash/panic são apagadas.
 pub fn cleanup_abandoned_profiles() -> bool {
     remove_profile_dirs(&std::env::temp_dir(), None)
 }
 
-/// Limpeza periódica: só remove perfis com mais de uma hora.
 pub fn cleanup_stale_profiles() -> bool {
     remove_profile_dirs(&std::env::temp_dir(), Some(STALE_PROFILE_AGE))
 }
 
-/// Purga: remove todos os perfis de login, inclusive os recentes.
 pub fn purge_profiles() -> bool {
-    remove_profile_dirs(&std::env::temp_dir(), None)
+    let old = remove_profile_dirs(&std::env::temp_dir(), None);
+    finish_interrupted_login() && old
 }
 
-struct ProfileGuard {
+pub fn finish_interrupted_login() -> bool {
+    finish_interrupted(&login_root())
+}
+
+static LOGIN_LOCK: Mutex<()> = Mutex::new(());
+
+fn login_root() -> PathBuf {
+    crate::paths::local_dir().join(LOGIN_FOLDER)
+}
+
+struct LoginProfile {
     path: PathBuf,
-    removed: bool,
+    marker: PathBuf,
 }
 
-impl ProfileGuard {
-    fn new(path: PathBuf) -> Self {
+impl LoginProfile {
+    fn new(root: &Path, browser: &Browser) -> Self {
+        let slug: String = browser
+            .name
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
         Self {
-            path,
-            removed: false,
+            path: root.join(&slug),
+            marker: root.join(slug).with_extension(PENDING),
         }
     }
 
-    /// Tenta remover o perfil com tolerância a arquivos ainda abertos.
-    fn cleanup(&mut self) -> bool {
-        for _ in 0..5 {
-            if !self.path.exists() || std::fs::remove_dir_all(&self.path).is_ok() {
-                self.removed = true;
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(200));
+    fn begin(&self, executable: &Path) -> Result<(), LoginError> {
+        if self.marker.exists() && !self.finish(executable) {
+            return Err(fail(
+                "cleanup-failed",
+                "O login anterior não foi encerrado. Feche a janela de login do navegador e tente de novo.",
+            ));
         }
-        self.removed = !self.path.exists();
-        self.removed
+        let created = !self.path.exists();
+        std::fs::create_dir_all(&self.path).map_err(|e| fail("launch-failed", e.to_string()))?;
+        if created && !restrict_profile_acl(&self.path) {
+            let _ = std::fs::remove_dir_all(&self.path);
+            return Err(fail(
+                "acl-failed",
+                "Não foi possível restringir o acesso ao perfil de login do navegador (icacls indisponível ou bloqueado por política).",
+            ));
+        }
+        std::fs::write(&self.marker, executable.to_string_lossy().as_bytes())
+            .map_err(|e| fail("launch-failed", e.to_string()))
+    }
+
+    fn finish(&self, executable: &Path) -> bool {
+        (!self.path.exists() || wipe(executable, &self.path)) && self.done()
+    }
+
+    fn done(&self) -> bool {
+        if std::fs::remove_file(&self.marker).is_err() && self.marker.exists() {
+            return false;
+        }
+        let _ = std::fs::remove_dir_all(&self.path);
+        true
     }
 }
 
-impl Drop for ProfileGuard {
-    fn drop(&mut self) {
-        if !self.removed {
-            let _ = std::fs::remove_dir_all(&self.path);
+fn wipe(executable: &Path, profile: &Path) -> bool {
+    let Ok((mut child, mut cdp)) = launch_pipe(executable, profile) else {
+        return false;
+    };
+    let forgotten = cdp.forget_session();
+    if forgotten {
+        let _ = cdp.clear_cache();
+    }
+    close_browser(&mut child, cdp) && forgotten
+}
+
+fn finish_interrupted(root: &Path) -> bool {
+    let _guard = LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ok = true;
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let marker = entry.path();
+        if marker.extension().is_none_or(|e| e != PENDING) {
+            continue;
+        }
+        let executable = std::fs::read_to_string(&marker).unwrap_or_default();
+        let executable = Path::new(executable.trim());
+        let profile = LoginProfile {
+            path: marker.with_extension(""),
+            marker,
+        };
+        if !(is_chromium_executable(executable) && profile.finish(executable)) {
+            tracing::warn!("login: a sessão de um login interrompido não foi apagada");
+            ok = false;
         }
     }
+    ok
 }
 
 #[cfg(windows)]
@@ -487,16 +552,13 @@ fn launch_args(profile: &Path, url: &str) -> Vec<String> {
         "--disable-extensions".into(),
         "--disable-component-update".into(),
         "--disable-session-crashed-bubble".into(),
+        "--allow-browser-signin=false".into(),
+        "--disable-save-password-bubble".into(),
+        "--disable-features=OptimizationGuideModelDownloading,OptimizationHints,OptimizationHintsFetching,OptimizationTargetPrediction".into(),
         url.into(),
     ]
 }
 
-/// Nenhuma porta TCP. O Chromium fala CDP pelo pipe herdado.
-/// No Windows o Chromium adota os handles via `--remote-debugging-io-pipes`;
-/// no POSIX seriam os fds 3/4. Não existe listener local para outro processo
-/// descobrir a porta e ler cookies. O pipe anônimo só é alcançável por quem
-/// herda o handle; um processo do mesmo usuário com `PROCESS_DUP_HANDLE`
-/// ainda poderia duplicá-lo, mas esse é o limite da API do Chromium.
 fn pipe_debug_args(input_handle: u32, output_handle: u32) -> Vec<String> {
     vec![
         "--headless=new".into(),
@@ -700,8 +762,6 @@ fn take_message(pending: &mut Vec<u8>) -> Option<Value> {
     loop {
         let end = pending.iter().position(|b| *b == 0)?;
         let mut bytes: Vec<u8> = pending[..=end].to_vec();
-        // O buffer acumulado contém cookies; limpe o prefixo consumido antes
-        // de deslocar o resto.
         pending[..=end].zeroize();
         let rest = pending.len() - end - 1;
         pending.copy_within(end + 1.., 0);
@@ -721,8 +781,6 @@ const CDP_PENDING_MAX: usize = 8 * 1024 * 1024;
 struct CdpPipe {
     reader: File,
     writer: File,
-    /// Cookies em trânsito; zerado ao sair e limitado a
-    /// `CDP_PENDING_MAX` (um perfil hostil não faz o buffer crescer sem fim).
     pending: Zeroizing<Vec<u8>>,
     next: u64,
 }
@@ -779,11 +837,21 @@ impl CdpPipe {
     }
 
     fn send(&mut self, method: &str) -> Option<Value> {
+        self.send_with(method, json!({}))
+    }
+
+    fn send_with(&mut self, method: &str, params: Value) -> Option<Value> {
+        self.send_to(None, method, params)
+    }
+
+    fn send_to(&mut self, session: Option<&str>, method: &str, params: Value) -> Option<Value> {
         let id = self.next;
         self.next += 1;
-        let mut message = json!({ "id": id, "method": method })
-            .to_string()
-            .into_bytes();
+        let mut request = json!({ "id": id, "method": method, "params": params });
+        if let Some(session) = session {
+            request["sessionId"] = json!(session);
+        }
+        let mut message = request.to_string().into_bytes();
         message.push(0);
         self.writer.write_all(&message).ok()?;
         self.writer.flush().ok()?;
@@ -813,6 +881,35 @@ impl CdpPipe {
         let cookies = result.get_mut("cookies")?.take();
         serde_json::from_value(cookies).ok()
     }
+
+    fn forget_session(&mut self) -> bool {
+        self.send("Storage.clearCookies").is_some()
+            && self.cookies().is_some_and(|left| left.is_empty())
+    }
+
+    fn clear_cache(&mut self) -> Option<()> {
+        let targets = self.send("Target.getTargets")?;
+        let page = targets["targetInfos"]
+            .as_array()?
+            .iter()
+            .find(|t| t["type"] == "page")?["targetId"]
+            .as_str()?
+            .to_owned();
+        let attached = self.send_with(
+            "Target.attachToTarget",
+            json!({ "targetId": page, "flatten": true }),
+        )?;
+        let session = attached["sessionId"].as_str()?.to_owned();
+        self.send_to(Some(&session), "Network.clearBrowserCache", json!({}))?;
+        for origin in LOGIN_ORIGINS {
+            self.send_to(
+                Some(&session),
+                "Storage.clearDataForOrigin",
+                json!({ "origin": origin, "storageTypes": "all" }),
+            )?;
+        }
+        Some(())
+    }
 }
 
 #[cfg(windows)]
@@ -838,6 +935,14 @@ impl CdpPipe {
     fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
         None
     }
+
+    fn forget_session(&mut self) -> bool {
+        false
+    }
+
+    fn clear_cache(&mut self) -> Option<()> {
+        None
+    }
 }
 
 fn now_s() -> f64 {
@@ -853,31 +958,29 @@ pub fn capture_cookies(
     cancel: &AtomicBool,
     progress: impl Fn(&str),
 ) -> Result<Zeroizing<String>, LoginError> {
-    cleanup_stale_profiles();
-    let profile = std::env::temp_dir().join(format!(
-        "{PROFILE_PREFIX}{:x}{:x}",
-        std::process::id(),
-        now_s().to_bits()
-    ));
-    std::fs::create_dir_all(&profile).map_err(|e| fail("launch-failed", e.to_string()))?;
-    if !restrict_profile_acl(&profile) {
-        let _ = std::fs::remove_dir_all(&profile);
+    let _guard = LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let profile = LoginProfile::new(&login_root(), browser);
+    profile.begin(&browser.executable)?;
+    let result = run_capture(
+        browser,
+        &profile.path,
+        login_url,
+        timeout,
+        cancel,
+        &progress,
+    );
+    let clean = match &result {
+        Ok((_, true)) => profile.done(),
+        _ => profile.finish(&browser.executable),
+    };
+    let (cookie, _) = result?;
+    if !clean {
         return Err(fail(
-            "acl-failed",
-            "Não foi possível restringir o acesso ao perfil temporário do navegador (icacls indisponível ou bloqueado por política).",
+            "cleanup-failed",
+            "Não foi possível apagar a sessão do navegador de login. Feche a janela dele e tente de novo.",
         ));
     }
-    let mut guard = ProfileGuard::new(profile.clone());
-    let result = run_capture(browser, &profile, login_url, timeout, cancel, &progress);
-    let cleaned = guard.cleanup();
-    match (result, cleaned) {
-        (Err(e), _) => Err(e),
-        (Ok(_), false) => Err(fail(
-            "cleanup-failed",
-            "Não foi possível apagar o perfil temporário do navegador. Feche o navegador e tente de novo.",
-        )),
-        (Ok(cookie), true) => Ok(cookie),
-    }
+    Ok(cookie)
 }
 
 fn run_capture(
@@ -887,7 +990,7 @@ fn run_capture(
     timeout: Duration,
     cancel: &AtomicBool,
     progress: &dyn Fn(&str),
-) -> Result<Zeroizing<String>, LoginError> {
+) -> Result<(Zeroizing<String>, bool), LoginError> {
     let mut child = launch(&browser.executable, profile, login_url)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let outcome = watch_login_window(&mut child, timeout, cancel);
@@ -917,14 +1020,24 @@ fn run_capture(
     let (mut child, mut cdp) = launch_pipe(&browser.executable, profile)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let out = read_cookies(&mut cdp, cancel);
+    let forgotten = cdp.forget_session();
+    if cdp.clear_cache().is_none() {
+        tracing::warn!("login: cache do perfil temporário não foi limpo");
+    }
+    let closed = close_browser(&mut child, cdp);
+    out.map(|cookie| (cookie, forgotten && closed))
+}
+
+fn close_browser(child: &mut Child, mut cdp: CdpPipe) -> bool {
     // Sem esperar resposta: um `Browser.close` pode travar até 10 s.
     cdp.send_nowait("Browser.close");
     drop(cdp);
-    if !wait_exit(&mut child, Duration::from_secs(3)) {
-        kill_tree(&mut child);
-        wait_exit(&mut child, Duration::from_secs(3));
+    if wait_exit(child, Duration::from_secs(8)) {
+        return true;
     }
-    out
+    kill_tree(child);
+    wait_exit(child, Duration::from_secs(3));
+    false
 }
 
 fn read_cookies(cdp: &mut CdpPipe, cancel: &AtomicBool) -> Result<Zeroizing<String>, LoginError> {
@@ -1047,16 +1160,137 @@ mod tests {
         assert_eq!(take_message(&mut pending).unwrap()["id"], 2);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn profile_guard_removes_on_drop() {
+    #[ignore = "abre um navegador real"]
+    fn browser_forgets_the_session_before_closing() {
+        let browser = find_chromium_browser().expect("navegador Chromium");
         let base = tempfile::tempdir().unwrap();
-        let path = base.path().join(format!("{PROFILE_PREFIX}test"));
-        std::fs::create_dir_all(&path).unwrap();
-        std::fs::write(path.join("cookie"), b"x").unwrap();
-        {
-            let _guard = ProfileGuard::new(path.clone());
+        let profile = base.path().join("perfil");
+        std::fs::create_dir_all(&profile).unwrap();
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        let expires = now_s() + 86_400.0;
+        let cookie = json!({ "name": "SAPISID", "value": "falso", "domain": ".youtube.com", "path": "/", "secure": true, "expires": expires });
+        cdp.send_with("Storage.setCookies", json!({ "cookies": [cookie] }))
+            .unwrap();
+        assert!(has_strong_cookies(&cdp.cookies().unwrap(), now_s()));
+        assert!(close_browser(&mut child, cdp));
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        assert!(has_strong_cookies(&cdp.cookies().unwrap(), now_s()));
+        assert!(cdp.forget_session());
+        assert!(close_browser(&mut child, cdp));
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        assert!(cdp.cookies().unwrap().is_empty());
+        assert!(close_browser(&mut child, cdp));
+    }
+
+    #[cfg(windows)]
+    fn folder_size(dir: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .map(|e| match e.metadata() {
+                Ok(m) if m.is_dir() => folder_size(&e.path()),
+                Ok(m) => m.len(),
+                Err(_) => 0,
+            })
+            .sum()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "abre um navegador real e usa a rede"]
+    fn browser_clears_its_cache_before_closing() {
+        let browser = find_chromium_browser().expect("navegador Chromium");
+        let base = tempfile::tempdir().unwrap();
+        let profile = base.path().join("perfil");
+        std::fs::create_dir_all(&profile).unwrap();
+        let mut child =
+            launch(&browser.executable, &profile, "https://music.youtube.com/").unwrap();
+        std::thread::sleep(Duration::from_secs(15));
+        close_windows(child.id());
+        if !wait_exit(&mut child, Duration::from_secs(5)) {
+            kill_tree(&mut child);
+            wait_exit(&mut child, Duration::from_secs(3));
         }
-        assert!(!path.exists());
+        let cache = profile.join("Default").join("Cache");
+        let (cache_before, all_before) = (folder_size(&cache), folder_size(&profile));
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        let started = Instant::now();
+        assert!(cdp.clear_cache().is_some());
+        let took = started.elapsed();
+        assert!(close_browser(&mut child, cdp));
+        let (cache_after, all_after) = (folder_size(&cache), folder_size(&profile));
+        println!(
+            "cache {cache_before} -> {cache_after}; perfil {all_before} -> {all_after}; {took:?}"
+        );
+        assert!(
+            cache_before > 2_000_000,
+            "página não carregou: {cache_before}"
+        );
+        assert!(cache_after < cache_before);
+        let pages = std::fs::read_dir(cache.join("Cache_Data"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("f_"))
+            .count();
+        assert_eq!(pages, 0);
+    }
+
+    #[test]
+    fn unfinished_login_without_a_browser_stays_marked() {
+        let base = tempfile::tempdir().unwrap();
+        assert!(finish_interrupted(base.path()));
+        let marker = base.path().join("googlechrome.pending");
+        std::fs::create_dir_all(base.path().join("googlechrome")).unwrap();
+        std::fs::write(&marker, r"C:\nada\chrome.exe").unwrap();
+        assert!(!finish_interrupted(base.path()));
+        assert!(marker.exists());
+        std::fs::remove_dir_all(base.path().join("googlechrome")).unwrap();
+        assert!(finish_interrupted(base.path()));
+        assert!(!marker.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "abre um navegador real"]
+    fn interrupted_login_is_wiped_and_the_folder_is_reused() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let browser = find_chromium_browser().expect("navegador Chromium");
+        let base = tempfile::tempdir().unwrap();
+        let profile = LoginProfile::new(base.path(), &browser);
+        let cookie = json!({ "name": "SAPISID", "value": "falso", "domain": ".youtube.com", "path": "/", "secure": true, "expires": now_s() + 86_400.0 });
+        for _ in 0..2 {
+            profile.begin(&browser.executable).unwrap();
+            let held = profile.path.join("preso");
+            let lock = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .share_mode(0)
+                .open(&held)
+                .unwrap();
+            let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile.path).unwrap();
+            assert!(cdp.cookies().unwrap().is_empty());
+            cdp.send_with("Storage.setCookies", json!({ "cookies": [cookie] }))
+                .unwrap();
+            assert!(close_browser(&mut child, cdp));
+            assert!(profile.marker.exists());
+            assert!(finish_interrupted(base.path()));
+            assert!(!profile.marker.exists());
+            assert!(held.exists());
+            drop(lock);
+        }
+        profile.begin(&browser.executable).unwrap();
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile.path).unwrap();
+        assert!(cdp.cookies().unwrap().is_empty());
+        assert!(!profile.finish(&browser.executable));
+        assert!(profile.marker.exists());
+        assert!(close_browser(&mut child, cdp));
+        assert!(profile.finish(&browser.executable));
     }
 
     #[test]

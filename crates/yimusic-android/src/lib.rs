@@ -1,6 +1,3 @@
-//! Ponte do app Android para o `yimusic-core`. Os dados voltam como JSON dos
-//! mesmos tipos do desktop (`yimusic-types`), sem duplicar o contrato.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,14 +17,12 @@ pub use downloads::{OfflineFile, Progress, StreamPick};
 #[cfg(target_os = "android")]
 mod tls;
 
-/// Cifra do Android Keystore, implementada em Kotlin.
 #[uniffi::export(callback_interface)]
 pub trait Keystore: Send + Sync {
     fn encrypt(&self, data: Vec<u8>) -> Option<Vec<u8>>;
     fn decrypt(&self, data: Vec<u8>) -> Option<Vec<u8>>;
 }
 
-/// Recebe o começo do Início (JSON) enquanto o resto ainda está chegando.
 #[uniffi::export(callback_interface)]
 pub trait HomeFirst: Send + Sync {
     fn show(&self, json: String);
@@ -111,12 +106,10 @@ impl Core {
         Ok(self.ytm.logout()?)
     }
 
-    /// `{ tracks, totalBytes }` da biblioteca offline.
     pub fn downloads_list(&self) -> String {
         self.downloads.list().to_string()
     }
 
-    /// Arquivo local da faixa, se baixada.
     pub fn download_file(&self, video_id: String) -> Option<OfflineFile> {
         is_video_id(&video_id)
             .then(|| self.downloads.file(&video_id))
@@ -133,12 +126,10 @@ impl Core {
         self.downloads.cancel();
     }
 
-    /// Valor salvo (JSON) ou `null`.
     pub fn store_get(&self, key: String) -> String {
         self.store.get(&key).unwrap_or(Value::Null).to_string()
     }
 
-    /// Grava com as mesmas chaves e limites do desktop.
     pub fn store_set(&self, key: String, value: String) -> Result<(), CoreError> {
         let value: Value = serde_json::from_str(&value).map_err(|_| AppError::invalid())?;
         self.store
@@ -152,7 +143,6 @@ impl Core {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Core {
-    /// Valida o cookie no Google antes de gravar no cofre.
     pub async fn import_cookie(&self, cookie: String) -> Out {
         let cookie = zeroize::Zeroizing::new(cookie);
         let generation = self.ytm.session_generation();
@@ -238,7 +228,6 @@ impl Core {
         Ok(())
     }
 
-    /// Baixa o stream escolhido, com capa e letra.
     #[allow(clippy::too_many_arguments)]
     pub async fn download(
         &self,
@@ -296,7 +285,6 @@ impl Core {
         duration: f64,
     ) -> Out {
         check(is_video_id(&video_id))?;
-        // Faixa baixada: a letra salva vale mesmo sem internet.
         if let Some(saved) = self.downloads.lyrics(&video_id) {
             return json(&saved);
         }

@@ -1,5 +1,4 @@
 @echo off
-rem Abre o YiMusic (Rust). Se o executavel ainda nao existe, compila antes (alguns minutos na 1a vez).
 setlocal
 set "EXE=%~dp0target\release\yimusic.exe"
 if exist "%EXE%" goto abrir
