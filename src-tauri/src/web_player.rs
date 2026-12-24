@@ -472,6 +472,7 @@ impl WebPlayer {
     }
 
     pub async fn preload(&self, app: &AppHandle, video_id: &str) -> CmdResult<()> {
+        let _load = self.load_lock.lock().await;
         if !is_video_id(video_id) {
             self.destroy_warm(app);
             return Ok(());
@@ -489,12 +490,26 @@ impl WebPlayer {
         self.destroy_warm(app);
         let w = self.spawn_window(app)?;
         self.lock().warm = Some((w.label().to_owned(), video_id.to_owned()));
+        let prepared = self.prepare_warm(app, &w, video_id).await;
+        if prepared.is_err() {
+            self.forget_window(w.label());
+            let _ = w.destroy();
+        }
+        prepared
+    }
+
+    async fn prepare_warm(
+        &self,
+        app: &AppHandle,
+        w: &WebviewWindow,
+        video_id: &str,
+    ) -> CmdResult<()> {
         let w2 = w.clone();
         tauri::async_runtime::spawn_blocking(move || webview::set_muted(&w2, true))
             .await
             .map_err(err)?
             .map_err(err)?;
-        self.sync_cookies(app, &w).await?;
+        self.sync_cookies(app, w).await?;
         if self.lock().warm.as_ref().map(|(l, _)| l.as_str()) != Some(w.label()) {
             let _ = w.destroy();
             return Ok(());
