@@ -545,6 +545,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             app.state::<player::Player>().stop();
             app.state::<web_player::WebPlayer>().destroy(app);
+            app.state::<state::AppState>().ytm.save_renewed_session();
             let downloads = app.state::<downloads::Downloads>();
             downloads.freeze_queue();
             downloads.stop_worker(app);

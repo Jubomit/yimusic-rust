@@ -15,6 +15,11 @@ use crate::toast::{Kind, Toasts};
 use crate::userdata::UserData;
 
 const RECHECK_MS: i32 = 10 * 60 * 1000;
+const RETRY_MS: i32 = 60 * 1000;
+
+fn keeps_session(status: &AccountStatus) -> bool {
+    status.is_connected || !matches!(status.reason.as_str(), "no-session" | "vault-unreadable")
+}
 
 pub fn is_account_valid(a: &Account) -> bool {
     a.is_connected
@@ -61,6 +66,7 @@ pub struct Session {
     pub last_sync: Signal<String>,
     pub cloud_sync: Signal<SyncStatus>,
     epoch: Signal<u32>,
+    kept: Signal<bool>,
     player: Player,
     data: UserData,
     nav: Nav,
@@ -100,6 +106,7 @@ impl Session {
             last_sync: Signal::new("Agora mesmo".into()),
             cloud_sync: Signal::new(SyncStatus::default()),
             epoch: Signal::new(0),
+            kept: Signal::new(false),
             player,
             data,
             nav,
@@ -257,7 +264,7 @@ impl Session {
         }
     }
 
-    pub async fn verify(self) {
+    pub async fn verify(mut self) {
         let epoch = *self.epoch.peek();
         let Ok(res) = bridge::invoke0::<AccountStatus>("auth_get_account").await else {
             return;
@@ -265,12 +272,16 @@ impl Session {
         if *self.epoch.peek() != epoch {
             return;
         }
+        self.kept.set(keeps_session(&res));
         match res.reason.as_str() {
             _ if res.is_connected => {
                 if let Some(acc) = res.account {
                     self.confirm(acc);
                 }
             }
+            "revoked"
+                if self.account.peek().is_none()
+                    && *self.player.check.peek() == SessionCheck::Expired => {}
             "revoked" => {
                 self.set_notice(if res.message.is_empty() {
                     "Sua sessão foi revogada. Conecte-se novamente."
@@ -314,8 +325,12 @@ impl Session {
         });
         spawn_forever(async move {
             loop {
-                crate::dom::sleep_ms(RECHECK_MS).await;
-                if containment::YOUTUBE_PRIVATE_ENABLED && self.account.peek().is_some() {
+                let retry = *self.kept.peek()
+                    && self.account.peek().is_none()
+                    && *self.player.check.peek() != SessionCheck::Expired;
+                crate::dom::sleep_ms(if retry { RETRY_MS } else { RECHECK_MS }).await;
+                let known = self.account.peek().is_some() || *self.kept.peek();
+                if containment::YOUTUBE_PRIVATE_ENABLED && known {
                     self.verify().await;
                 }
             }
@@ -479,6 +494,19 @@ mod tests {
             email: "a@b.co".into(),
             ..ok
         }));
+    }
+
+    #[test]
+    fn only_a_missing_session_stops_the_rechecks() {
+        let status = |reason: &str| AccountStatus {
+            reason: reason.into(),
+            ..AccountStatus::default()
+        };
+        for reason in ["offline", "revoked", "signed-out", "error"] {
+            assert!(keeps_session(&status(reason)), "{reason}");
+        }
+        assert!(!keeps_session(&status("no-session")));
+        assert!(!keeps_session(&status("vault-unreadable")));
     }
 
     #[test]

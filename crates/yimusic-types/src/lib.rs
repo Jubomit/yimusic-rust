@@ -323,6 +323,45 @@ pub fn is_cookie_value(value: &str) -> bool {
             .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
 }
 
+pub fn is_rotating_cookie_name(name: &str) -> bool {
+    matches!(
+        name,
+        "__Secure-1PSIDTS" | "__Secure-3PSIDTS" | "__Secure-1PSIDCC" | "__Secure-3PSIDCC" | "SIDCC"
+    )
+}
+
+pub fn apply_rotated_cookies(cookie: &str, rotated: &[(String, String)]) -> Option<String> {
+    let mut pairs = parse_cookie_string(cookie);
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut changed = false;
+    for (name, value) in rotated {
+        if !is_rotating_cookie_name(name) || value.is_empty() || !is_cookie_value(value) {
+            continue;
+        }
+        match pairs.iter().position(|(n, _)| n == name) {
+            Some(i) if pairs[i].1 != *value => {
+                pairs[i].1 = value.clone();
+                changed = true;
+            }
+            Some(_) => {}
+            None if pairs.len() < 80 => {
+                pairs.push((name.clone(), value.clone()));
+                changed = true;
+            }
+            None => {}
+        }
+    }
+    changed.then(|| {
+        pairs
+            .iter()
+            .map(|(n, v)| format!("{n}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
+}
+
 pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for part in cookie.split(';').map(str::trim_start) {
