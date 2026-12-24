@@ -347,7 +347,9 @@ impl Vault {
         write_atomic(&self.paused, &dpapi_with_magic(MAGIC_PAUSED, &plain)?)?;
         if let Err(e) = self.clear() {
             if self.exists() {
-                let _ = self.clear_paused();
+                if self.save(session).is_ok() {
+                    let _ = self.clear_paused();
+                }
                 return Err(e);
             }
             tracing::warn!("cofre: sobra da sessão ativa não apagada: {e}");
@@ -533,6 +535,26 @@ mod tests {
         assert!(v.load_paused().unwrap().is_none());
         fs::write(dir.path().join(PAUSED_FILE), b"YMP1lixo").unwrap();
         assert!(matches!(v.load_paused(), Err(VaultError::Unreadable)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_pause_never_loses_both_copies() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path());
+        let session = cookie("SAPISID=abc; SID=1");
+        v.save(&session).unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(dir.path().join(VAULT_FILE))
+            .unwrap();
+        assert!(v.pause(&session, &Account::default()).is_err());
+        drop(held);
+        let active = v.load().ok().flatten();
+        let paused = v.load_paused().ok().flatten().map(|p| p.session);
+        assert!(active.or(paused) == Some(session));
     }
 
     #[cfg(windows)]

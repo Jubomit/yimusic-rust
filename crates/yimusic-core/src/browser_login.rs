@@ -489,8 +489,23 @@ fn wipe(executable: &Path, profile: &Path) -> bool {
 fn finish_interrupted(root: &Path) -> bool {
     let _guard = LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut ok = true;
-    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-        let marker = entry.path();
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return true,
+        Err(e) => {
+            tracing::warn!("login: perfis pendentes não listados: {e}");
+            return false;
+        }
+    };
+    for entry in entries {
+        let marker = match entry {
+            Ok(entry) => entry.path(),
+            Err(e) => {
+                tracing::warn!("login: perfil pendente ilegível: {e}");
+                ok = false;
+                continue;
+            }
+        };
         if marker.extension().is_none_or(|e| e != PENDING) {
             continue;
         }
@@ -1243,6 +1258,10 @@ mod tests {
     fn unfinished_login_without_a_browser_stays_marked() {
         let base = tempfile::tempdir().unwrap();
         assert!(finish_interrupted(base.path()));
+        assert!(finish_interrupted(&base.path().join("nada")));
+        let file = base.path().join("arquivo");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!finish_interrupted(&file));
         let marker = base.path().join("googlechrome.pending");
         std::fs::create_dir_all(base.path().join("googlechrome")).unwrap();
         std::fs::write(&marker, r"C:\nada\chrome.exe").unwrap();

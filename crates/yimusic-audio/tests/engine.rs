@@ -110,6 +110,43 @@ fn broken_file_reports_and_the_next_load_recovers() {
 }
 
 #[test]
+fn a_repaired_file_plays_again_after_a_seek() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tone.flac");
+    let (e, rx) = start();
+    let mut broken = song(1, "tone.flac", 0.0);
+    let good = std::mem::replace(&mut broken.path, path.clone());
+    e.load(broken, true);
+    state(&rx, "erro", |s| !s.error.is_empty());
+    std::fs::copy(good, &path).unwrap();
+    e.seek(1.0);
+    e.play();
+    state(&rx, "tocando", |s| {
+        s.playing && s.error.is_empty() && s.position > 1.1
+    });
+}
+
+#[test]
+fn seeking_follows_a_moved_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("antes"), dir.path().join("depois"));
+    for d in [&old, &new] {
+        std::fs::create_dir(d).unwrap();
+        std::fs::copy(song(1, "tone.flac", 0.0).path, d.join("tone.flac")).unwrap();
+    }
+    let (e, rx) = start();
+    let mut s = song(1, "tone.flac", 0.0);
+    s.path = old.join("tone.flac");
+    e.load(s, true);
+    state(&rx, "tocando", |s| s.playing && s.position > 0.3);
+    e.relocate(&old, &new);
+    std::fs::remove_dir_all(&old).unwrap();
+    e.seek(2.0);
+    let s = state(&rx, "depois da mudança", |s| s.position > 2.1);
+    assert!(s.error.is_empty());
+}
+
+#[test]
 fn sleep_timer_pauses() {
     let (e, rx) = start();
     e.load(song(1, "tone.flac", 0.0), true);

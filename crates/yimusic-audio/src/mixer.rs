@@ -167,7 +167,7 @@ impl Mixer {
                 self.retire(old, SEEK_FADE);
             }
         }
-        if self.seeking.is_some() {
+        if self.seeking.is_some() || self.current.as_ref().is_some_and(Deck::failed) {
             return;
         }
         let Some(left) = self.current.as_ref().and_then(Deck::music_left) else {
@@ -416,6 +416,25 @@ mod tests {
             .map(|w| w.iter().fold(0f32, |a, v| a.max(v.abs())))
             .fold(1f32, f32::min);
         assert!(quietest > 0.3, "{quietest}");
+    }
+
+    #[test]
+    fn a_failed_song_stays_until_its_error_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = wav(dir.path(), "b.wav", 48_000, sine(440.0, 0.5));
+        for crossfade in [0.0, 2.0] {
+            let mut m = ready();
+            m.skip_silence = true;
+            m.crossfade = crossfade;
+            m.load(deck(1, &dir.path().join("nada.wav"), 0.0));
+            m.stage(Some(deck(2, &b, 0.0)));
+            run(&mut m, 4800);
+            assert!(m.signals.is_empty());
+            assert!(m
+                .current
+                .as_ref()
+                .is_some_and(|d| d.token == 1 && d.failed()));
+        }
     }
 
     #[test]

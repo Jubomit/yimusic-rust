@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -55,6 +55,7 @@ enum Command {
     Blend(String),
     Device(String),
     Sleep(Option<Duration>),
+    Relocate(PathBuf, PathBuf),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,6 +108,7 @@ struct Worker {
     idle_since: Instant,
     sleep_at: Option<Instant>,
     analyzer: Analyzer,
+    moved: Option<(PathBuf, PathBuf)>,
 }
 
 fn finite(v: f64, low: f64, high: f64, fallback: f64) -> f64 {
@@ -136,6 +138,7 @@ impl Worker {
             idle_since: now,
             sleep_at: None,
             analyzer: Analyzer::default(),
+            moved: None,
         }
     }
 
@@ -143,12 +146,19 @@ impl Worker {
         self.mixer.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn located(&self, path: &Path) -> PathBuf {
+        self.moved
+            .as_ref()
+            .and_then(|(from, to)| Some(to.join(path.strip_prefix(from).ok()?)))
+            .unwrap_or_else(|| path.to_owned())
+    }
+
     fn deck(&self, song: &Song) -> Deck {
         let (sink, id) = (Arc::clone(&self.sink), song.id.clone());
         Deck::open(
             Request {
                 token: song.token,
-                path: song.path.clone(),
+                path: self.located(&song.path),
                 at: song.at,
                 gain: song.gain,
                 loudness: song.loudness,
@@ -324,6 +334,7 @@ impl Worker {
                 self.sleep_at = after.map(|d| Instant::now() + d);
                 self.mix().sleep.target = 1.0;
             }
+            Command::Relocate(from, to) => self.moved = Some((from, to)),
         }
     }
 
@@ -372,17 +383,17 @@ impl Worker {
     }
 
     fn collect(&mut self) {
-        let signals = self.mix().signals.drain(..).collect();
-        self.settle(signals);
         let mut failed_seek = None;
-        let seen = {
+        let (signals, seen) = {
             let mut m = self.mix();
+            let signals = m.signals.drain(..).collect();
             if m.seeking.as_ref().is_some_and(Deck::failed) {
                 failed_seek = m.seeking.take();
             }
             let position = m.position();
-            let starved = m.starved || m.seeking.is_some();
-            m.current.as_ref().map(|d| {
+            let seeking = m.seeking.is_some();
+            let starved = m.starved || seeking;
+            let seen = m.current.as_ref().map(|d| {
                 let error = d.failed().then(|| {
                     d.shared
                         .error
@@ -391,13 +402,18 @@ impl Worker {
                         .clone()
                 });
                 (position, d.duration(), starved, error, d.buffered())
-            })
+            });
+            (signals, seen.map(|s| (s, seeking)))
         };
         drop(failed_seek);
-        if let Some((position, duration, starved, error, buffered)) = seen {
+        self.settle(signals);
+        if let Some(((position, duration, starved, error, buffered), seeking)) = seen {
             self.state.position = position;
             self.state.duration = duration;
             self.state.buffering = starved && self.state.playing;
+            if error.is_none() && !seeking {
+                self.state.error.clear();
+            }
             if let Some(error) = error.filter(|_| buffered == 0) {
                 if self.state.error.is_empty() {
                     self.state.error = if error.is_empty() {
@@ -510,6 +526,10 @@ impl Engine {
 
     pub fn set(&self, s: Setting) {
         self.send(Command::Set(s));
+    }
+
+    pub fn relocate(&self, from: &Path, to: &Path) {
+        self.send(Command::Relocate(from.to_owned(), to.to_owned()));
     }
 
     pub fn blend(&self, key: &str) {

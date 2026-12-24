@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_core::browser_login::{self, LoginError};
+use yimusic_core::local::SharedLibrary;
 use yimusic_core::security::{Prefs, PrefsStore};
 use yimusic_core::service::Ytm;
 use yimusic_core::vault::{Session, VaultKind};
@@ -444,6 +445,7 @@ pub struct PurgeReport {
     app_session: bool,
     lock_settings: bool,
     downloads: bool,
+    local_library: bool,
     sync_data: bool,
     logs: bool,
     browser_profiles: bool,
@@ -504,12 +506,9 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
     let state = app.state::<AppState>();
     app.state::<AuthFlows>().cancel_all();
     let to_revoke = if mode != Purge::Pause && can_revoke() {
-        state
-            .ytm
-            .session()
-            .or_else(|| state.ytm.paused().map(|p| p.session))
+        state.ytm.sessions()
     } else {
-        None
+        Vec::new()
     };
     let vault = mode == Purge::Pause || state.ytm.logout().is_ok();
     app.state::<crate::player::Player>().stop();
@@ -522,6 +521,7 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
     };
     if full {
         report.downloads = downloads.wipe_all(app);
+        report.local_library = app.state::<SharedLibrary>().wipe();
         report.app_session = state.store.wipe();
         report.lock_settings = state.prefs().wipe();
         state.ytm.reset_vault_state();
@@ -560,6 +560,7 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
         }
         report.app_session = state.store.flush().is_ok();
         report.downloads = true;
+        report.local_library = true;
         report.logs = true;
         report.player_partition = true;
         report.sync_data = true;
@@ -579,6 +580,7 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
             && report.app_session
             && report.lock_settings
             && report.downloads
+            && report.local_library
             && report.sync_data
             && report.logs
             && report.browser_profiles
@@ -586,8 +588,8 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
     } else {
         report.vault && report.app_session && report.browser_profiles && legacy_ok
     };
-    if let Some(s) = to_revoke {
-        report.remote_revoked = Ytm::revoke_remote(&s).await;
+    for s in &to_revoke {
+        report.remote_revoked |= Ytm::revoke_remote(s).await;
     }
     report
 }
