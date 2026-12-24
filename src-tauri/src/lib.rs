@@ -200,8 +200,25 @@ pub(crate) fn show_main(window: &WebviewWindow) {
     }
     if start_minimized {
         let _ = window.minimize();
-    } else if !window.is_focused().unwrap_or(false) {
+    } else if !on_second_display() && !window.is_focused().unwrap_or(false) {
         let _ = window.set_focus();
+    }
+}
+
+fn on_second_display() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_SECOND_DISPLAY").is_some()
+}
+
+fn move_to_second_display(window: &WebviewWindow) {
+    let first = window.primary_monitor().ok().flatten();
+    let other = window
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| first.as_ref().is_none_or(|p| p.position() != m.position()));
+    if let Some(other) = other {
+        let at = other.position();
+        let _ = window.set_position(tauri::PhysicalPosition::new(at.x + 20, at.y + 20));
     }
 }
 
@@ -227,6 +244,8 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<WebviewWindow> {
         .center()
         .decorations(false)
         .visible(false)
+        .focused(!on_second_display())
+        .focusable(!on_second_display())
         .background_color(Color(3, 3, 5, 255))
         .data_directory(paths::local_dir().join("webview-main"))
         .initialization_script(MAIN_SHIM)
@@ -469,6 +488,9 @@ pub fn run() {
             app.manage(player::Player::new(app.handle().clone()));
             web_player::WebPlayer::start_rotation(app.handle().clone());
             let main = create_main_window(app)?;
+            if on_second_display() {
+                move_to_second_display(&main);
+            }
             youtube::identify(&main);
             if cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_MUTE").is_some() {
                 let window = main.clone();

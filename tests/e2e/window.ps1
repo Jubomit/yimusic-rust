@@ -24,6 +24,6 @@ public static class Win {
 }
 '@
 $handle = [Win]::Find($ProcessId)
-[Win]::ShowWindow($handle, $(if ($Action -eq "minimize") { 6 } else { 9 })) | Out-Null
+[Win]::ShowWindow($handle, $(if ($Action -eq "minimize") { 7 } else { 4 })) | Out-Null
 Start-Sleep -Milliseconds 300
 "$([Win]::IsIconic($handle)) main=$((Get-Process -Id $ProcessId).MainWindowHandle -eq $handle)"

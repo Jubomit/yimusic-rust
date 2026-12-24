@@ -59,6 +59,7 @@ export async function launch(exe, { env = {}, seed } = {}) {
         YIMUSIC_DATA_DIR: data,
         YIMUSIC_TEST_MUTE: "1",
         YIMUSIC_TEST_NO_REVOKE: "1",
+        YIMUSIC_TEST_SECOND_DISPLAY: "1",
         YIMUSIC_MAIN_DEBUG_PORT: String(port),
         ...env,
       },
