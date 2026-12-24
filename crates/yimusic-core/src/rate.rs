@@ -13,14 +13,15 @@ pub fn limit_for(command: &str) -> (usize, Duration) {
         "ytm_playlist_dedupe" => (3, s(60)),
         "ytm_playlist_update" => (10, s(60)),
         "ytm_playlist_delete" => (5, s(60)),
-        "ytm_lyrics" | "ytm_cover_color" | "player_load" => (20, s(10)),
+        "ytm_lyrics" | "ytm_cover_color" => (20, s(10)),
+        "player_load" | "player_preload" => (60, s(10)),
+        "local_add" | "local_refresh" => (10, s(10)),
         "app_log_error" => (20, s(10)),
         "downloads_add" | "downloads_set_quota" | "downloads_export_lyrics" => (10, s(10)),
         "downloads_remove" | "downloads_cancel" | "downloads_clear" => (30, s(10)),
         "auth_get_account" | "open_external" => (10, s(10)),
-        "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library" => {
-            (6, s(60))
-        }
+        "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library"
+        | "auth_disconnect" | "auth_resume" | "auth_forget_paused" => (6, s(60)),
         "sync_set_url"
         | "sync_login_google"
         | "sync_login_password"
@@ -29,9 +30,6 @@ pub fn limit_for(command: &str) -> (usize, Duration) {
         | "sync_logout_all" => (6, s(60)),
         "sync_get_status" | "sync_cancel_login" => (20, s(10)),
         "sync_now" => (15, s(10)),
-        "player_state" | "player_ready" => (20, s(1)),
-        "player_spectrum" => (40, s(1)),
-        "player_media_action" => (10, s(1)),
         c if c.starts_with("ytm_") => (40, s(10)),
         _ => (200, s(1)),
     }

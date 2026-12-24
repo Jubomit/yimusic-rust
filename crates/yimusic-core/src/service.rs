@@ -10,7 +10,7 @@ use yimusic_types::{
 use zeroize::Zeroizing;
 
 use crate::innertube::{account, pages, search, Client, InnertubeError};
-use crate::vault::{looks_authenticated, Session, Vault, VaultError, VaultKind};
+use crate::vault::{looks_authenticated, PausedSession, Session, Vault, VaultError, VaultKind};
 
 const SEARCH_CACHE_MAX: usize = 50;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(3 * 60);
@@ -63,8 +63,6 @@ struct PageSlot<T> {
     value: T,
 }
 
-/// Cache curto por página com single-flight e stale-while-revalidate.
-/// Chaves incluem o id; o cache é limpo quando a sessão/geração muda.
 #[derive(Clone, Default)]
 pub(crate) struct PageCache {
     home: Arc<Mutex<Option<PageSlot<HomeData>>>>,
@@ -221,8 +219,6 @@ pub(crate) struct Inner {
     pub(crate) added: HashMap<String, Vec<(Track, Instant)>>,
     pub(crate) removed: HashMap<String, HashMap<String, Instant>>,
     pub(crate) lyrics_cache: VecDeque<(String, yimusic_types::LyricsData)>,
-    /// Contagens alimentadas pelas páginas já carregadas; o status não
-    /// dispara 27 requests só para contá-las.
     pub(crate) synced_playlists: Option<u32>,
     pub(crate) synced_likes: Option<u32>,
 }
@@ -314,12 +310,13 @@ impl Ytm {
         self.vault.exists()
     }
 
-    /// Formato real do arquivo do cofre (para o status de segurança).
     pub fn vault_kind(&self) -> Option<crate::vault::VaultKind> {
-        self.vault.kind().ok()
+        match self.vault.kind().ok()? {
+            VaultKind::Missing if self.vault.has_paused() => Some(VaultKind::Legacy),
+            kind => Some(kind),
+        }
     }
 
-    /// Estado após purga completa: o próximo login precisa funcionar sem reiniciar.
     pub fn reset_vault_state(&self) {
         let mut inner = self.lock();
         self.clear_session_locked(&mut inner);
@@ -419,8 +416,6 @@ impl Ytm {
                 ..AccountStatus::default()
             },
             Err(e) if e.kind() == "revoked" => {
-                // Um 401 pode ser transitório (proxy, endpoint instável). Mantém o
-                // cofre e só marca a sessão como suspeita; apagar exige logout.
                 let marked = self.mark_revoked(generation);
                 AccountStatus {
                     reason: "revoked".into(),
@@ -443,8 +438,6 @@ impl Ytm {
         self.account_status_with(true).await
     }
 
-    /// Sem rede. Usa as contagens que já vieram de `library()`/`liked()`
-    /// e deixa o status responder sem varrer a biblioteca inteira.
     fn fill_counts(&self, acc: &mut Account) {
         let inner = self.lock();
         acc.synced_playlists = inner.synced_playlists.unwrap_or(0);
@@ -615,6 +608,10 @@ impl Ytm {
     }
 
     pub async fn revoke_remote(session: &Session) -> bool {
+        const LOGOUT_URL: &str = "https://accounts.google.com/Logout";
+        if !crate::containment::url_allowed(LOGOUT_URL) {
+            return false;
+        }
         let Ok(http) = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
@@ -624,7 +621,7 @@ impl Ytm {
         };
         match session {
             Session::Cookie(c) => http
-                .get("https://accounts.google.com/Logout")
+                .get(LOGOUT_URL)
                 .header("Cookie", c.as_str())
                 .header("User-Agent", crate::innertube::client::FALLBACK_USER_AGENT)
                 .send()
@@ -656,6 +653,9 @@ impl Ytm {
             )
         })?;
         self.install_session_locked(&mut inner, Some(session));
+        if let Err(e) = self.vault.clear_paused() {
+            tracing::warn!("cofre: sessão pausada não apagada: {e}");
+        }
         Ok(())
     }
 
@@ -740,15 +740,44 @@ impl Ytm {
 
     pub fn logout(&self) -> Result<(), AppError> {
         let mut inner = self.lock();
-        // A sessão some antes do arquivo. A geração muda sob o mesmo lock,
-        // então rotações antigas não conseguem recriar o cofre.
         self.clear_session_locked(&mut inner);
-        let result = self
-            .vault
-            .clear()
-            .map_err(|e| AppError::new("vault", e.to_string()));
+        let active = self.vault.clear();
+        let paused = self.vault.clear_paused();
         drop(inner);
-        result
+        active
+            .and(paused)
+            .map_err(|e| AppError::new("vault", e.to_string()))
+    }
+
+    pub fn pause(&self, account: &Account) -> Result<(), AppError> {
+        let mut inner = self.lock();
+        let session = inner
+            .session
+            .as_ref()
+            .ok_or_else(|| AppError::new("no-session", "Nenhuma conta conectada."))?;
+        self.vault.pause(session, account).map_err(|e| {
+            AppError::new(
+                "vault",
+                format!("Não foi possível guardar a sessão no cofre: {e}"),
+            )
+        })?;
+        self.clear_session_locked(&mut inner);
+        Ok(())
+    }
+
+    pub fn paused(&self) -> Option<PausedSession> {
+        let _inner = self.lock();
+        self.vault.load_paused().unwrap_or_else(|e| {
+            tracing::warn!("cofre: sessão pausada: {e}");
+            None
+        })
+    }
+
+    pub fn forget_paused(&self) -> Result<(), AppError> {
+        let _inner = self.lock();
+        self.vault
+            .clear_paused()
+            .map_err(|e| AppError::new("vault", e.to_string()))
     }
 
     pub async fn search(&self, query: &str) -> Result<SearchResult, InnertubeError> {
@@ -763,8 +792,6 @@ impl Ytm {
         if let Some(hit) = self.search_cache_hit(&key) {
             return Ok(hit);
         }
-        // Uma busca idêntica em voo é compartilhada; a segunda chamada
-        // espera o resultado da primeira em vez de repetir os POSTs.
         let lock = self.search_lock(&key);
         let _guard = lock.lock().await;
         if let Some(hit) = self.search_cache_hit(&key) {
@@ -939,7 +966,6 @@ mod tests {
             .unwrap();
         let ytm = Ytm::open(dir.path(), None).unwrap();
         ytm.logout().unwrap();
-        // Sequência da purga completa: PrefsStore::wipe + reset do estado do Ytm.
         ytm.reset_vault_state();
         assert!(!ytm.has_cookie());
         let generation = ytm.session_generation();
@@ -947,6 +973,39 @@ mod tests {
             .unwrap();
         assert!(ytm.has_cookie());
         assert!(vault.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn paused_session_survives_restart_until_login_or_logout() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = Account {
+            name: "Pessoa".into(),
+            ..Account::default()
+        };
+        let login = |ytm: &Ytm| {
+            let cookie = Zeroizing::new("SAPISID=abc; SID=1".to_owned());
+            ytm.save_cookie(cookie, ytm.session_generation()).unwrap();
+        };
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(ytm.pause(&account).is_err());
+        login(&ytm);
+        let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
+        ytm.pause(&account).unwrap();
+        assert!(!ytm.has_cookie());
+        assert!(!ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(!ytm.has_cookie());
+        assert_eq!(ytm.vault_kind(), Some(VaultKind::Legacy));
+        assert_eq!(ytm.paused().unwrap().account.name, "Pessoa");
+        login(&ytm);
+        assert!(ytm.paused().is_none());
+
+        ytm.pause(&account).unwrap();
+        ytm.logout().unwrap();
+        assert!(ytm.paused().is_none());
+        assert_eq!(ytm.vault_kind(), Some(VaultKind::Missing));
     }
 
     #[cfg(windows)]

@@ -5,18 +5,20 @@ use std::path::{Path, PathBuf};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use yimusic_types::Account;
 use zeroize::Zeroizing;
 
 use crate::util::write_atomic;
 
 pub const VAULT_FILE: &str = "vault.rs.enc";
+pub const PAUSED_FILE: &str = "vault.paused.enc";
 pub const ELECTRON_VAULT_FILE: &str = "vault.enc";
 pub const ELECTRON_LOCAL_STATE: &str = "Local State";
-/// Um cofre antigo protegido por PIN usa outro cabeçalho (`YMV2`): aparece como
-/// ilegível e o próximo login o sobrescreve.
 const MAGIC_V1: &[u8; 4] = b"YMV1";
+const MAGIC_PAUSED: &[u8; 4] = b"YMP1";
 
 const AUTH_COOKIE_MARKERS: [&str; 5] = [
     "SAPISID",
@@ -41,7 +43,6 @@ pub enum VaultError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultKind {
     Missing,
-    /// Cofre cifrado com DPAPI.
     Legacy,
 }
 
@@ -150,8 +151,6 @@ pub(crate) mod dpapi {
     }
 }
 
-/// Cifra do sistema fora do Windows: o app Android registra o Android Keystore.
-/// Sem registro, nada é gravado (o cofre recusa em vez de salvar em claro).
 #[cfg(not(windows))]
 pub trait Protector: Send + Sync {
     fn protect(&self, data: &[u8]) -> Option<Vec<u8>>;
@@ -161,7 +160,6 @@ pub trait Protector: Send + Sync {
 #[cfg(not(windows))]
 static PROTECTOR: std::sync::OnceLock<Box<dyn Protector>> = std::sync::OnceLock::new();
 
-/// Só o primeiro registro vale.
 #[cfg(not(windows))]
 pub fn set_protector(protector: Box<dyn Protector>) {
     let _ = PROTECTOR.set(protector);
@@ -236,14 +234,56 @@ fn dpapi_with_magic(magic: &[u8; 4], plain: &[u8]) -> Result<Vec<u8>, VaultError
     Ok(out)
 }
 
+#[derive(Serialize)]
+struct PausedRef<'a> {
+    cookie: &'a str,
+    account: &'a Account,
+}
+
+#[derive(Deserialize)]
+struct PausedData {
+    cookie: String,
+    account: Account,
+}
+
+pub struct PausedSession {
+    pub session: Session,
+    pub account: Account,
+}
+
+fn clear_sealed(path: &Path) -> Result<(), VaultError> {
+    let mut first_err = None;
+    match crate::util::temp_siblings(path) {
+        Ok(temps) => {
+            for tmp in temps {
+                if let Err(e) = shred_file(&tmp) {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        Err(e) => {
+            first_err.get_or_insert(e);
+        }
+    }
+    if let Err(e) = shred_file(path) {
+        first_err.get_or_insert(e);
+    }
+    match first_err {
+        Some(e) => Err(e.into()),
+        None => Ok(()),
+    }
+}
+
 pub struct Vault {
     path: PathBuf,
+    paused: PathBuf,
 }
 
 impl Vault {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             path: data_dir.join(VAULT_FILE),
+            paused: data_dir.join(PAUSED_FILE),
         }
     }
 
@@ -287,31 +327,53 @@ impl Vault {
     pub fn clear(&self) -> Result<(), VaultError> {
         if let Some(dir) = self.path.parent() {
             crate::migration::mark_done(dir);
-            // O cofre legado (app Electron) pode estar na mesma pasta no release.
             let _ = shred_file(&dir.join(ELECTRON_VAULT_FILE));
         }
-        // Cópia do cofre esquecida por crash no meio de um save. Tenta
-        // tudo e devolve a primeira falha (o cofre principal também é tentado).
-        let mut first_err = None;
-        match crate::util::temp_siblings(&self.path) {
-            Ok(temps) => {
-                for tmp in temps {
-                    if let Err(e) = shred_file(&tmp) {
-                        first_err.get_or_insert(e);
-                    }
-                }
+        clear_sealed(&self.path)
+    }
+
+    pub fn has_paused(&self) -> bool {
+        self.paused.exists()
+    }
+
+    pub fn pause(&self, session: &Session, account: &Account) -> Result<(), VaultError> {
+        let plain = Zeroizing::new(
+            serde_json::to_vec(&PausedRef {
+                cookie: session.serialize(),
+                account,
+            })
+            .map_err(|_| VaultError::InvalidSession)?,
+        );
+        write_atomic(&self.paused, &dpapi_with_magic(MAGIC_PAUSED, &plain)?)?;
+        if let Err(e) = self.clear() {
+            if self.exists() {
+                let _ = self.clear_paused();
+                return Err(e);
             }
-            Err(e) => {
-                first_err.get_or_insert(e);
-            }
+            tracing::warn!("cofre: sobra da sessão ativa não apagada: {e}");
         }
-        if let Err(e) = shred_file(&self.path) {
-            first_err.get_or_insert(e);
-        }
-        match first_err {
-            Some(e) => Err(e.into()),
-            None => Ok(()),
-        }
+        Ok(())
+    }
+
+    pub fn load_paused(&self) -> Result<Option<PausedSession>, VaultError> {
+        let Some(bytes) = read_raw(&self.paused)? else {
+            return Ok(None);
+        };
+        let blob = bytes
+            .strip_prefix(MAGIC_PAUSED)
+            .ok_or(VaultError::Unreadable)?;
+        let plain = Zeroizing::new(dpapi::unprotect(blob).ok_or(VaultError::Unreadable)?);
+        let data: PausedData =
+            serde_json::from_slice(&plain).map_err(|_| VaultError::Unreadable)?;
+        let session = Session::parse(&Zeroizing::new(data.cookie)).ok_or(VaultError::Unreadable)?;
+        Ok(Some(PausedSession {
+            session,
+            account: data.account,
+        }))
+    }
+
+    pub fn clear_paused(&self) -> Result<(), VaultError> {
+        clear_sealed(&self.paused)
     }
 
     pub fn migrate_from_electron(&self, legacy_dir: &Path) -> Option<Session> {
@@ -325,9 +387,6 @@ impl Vault {
         let session = read_electron_vault(legacy_dir)?;
         match self.save(&session) {
             Ok(()) => {
-                // O cofre antigo não pode continuar legível por DPAPI depois
-                // que a sessão foi importada. Falha aqui é reportada, mas não
-                // invalida a sessão já gravada.
                 self.shred_imported_electron(legacy_dir);
                 tracing::info!("sessão do app Electron importada para o cofre");
                 Some(session)
@@ -339,11 +398,6 @@ impl Vault {
         }
     }
 
-    /// Apaga o cofre Electron importado só quando ele mora na pasta deste
-    /// cofre (o release usa a mesma pasta do app Electron). Uma pasta legada
-    /// externa (debug/E2E com `YIMUSIC_LEGACY_DIR`) é de outro app e só é
-    /// lida: apagar ali derrubava a sessão do app instalado. O marcador de
-    /// migração já impede reimportar depois de um `clear`.
     fn shred_imported_electron(&self, legacy_dir: &Path) {
         let own = self
             .path
@@ -368,13 +422,6 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Melhor esforço de remoção de um arquivo de credencial.
-///
-/// A sobrescrita só alcança o arquivo lógico. Em SSD/NTFS com wear leveling,
-/// journal/USN e cópias de sombra, os clusters originais podem continuar
-/// recuperáveis. Este procedimento **não** apaga clusters físicos e não é um
-/// shred forense. Para proteção em repouso confie em BitLocker/EFS e na
-/// criptografia do cofre (DPAPI).
 pub fn shred_file(path: &Path) -> std::io::Result<()> {
     let size = match fs::metadata(path) {
         Ok(m) => m.len(),
@@ -464,6 +511,32 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn paused_session_is_sealed_and_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path());
+        let session = cookie("SAPISID=abc; SID=1");
+        let account = Account {
+            name: "Pessoa".into(),
+            email: "pessoa@example.com".into(),
+            ..Account::default()
+        };
+        v.save(&session).unwrap();
+        v.pause(&session, &account).unwrap();
+        assert!(!v.exists() && v.has_paused());
+        let raw = fs::read(dir.path().join(PAUSED_FILE)).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(!text.contains("SAPISID") && !text.contains("Pessoa"));
+        let paused = v.load_paused().unwrap().unwrap();
+        assert_eq!(paused.session.cookie(), Some("SAPISID=abc; SID=1"));
+        assert_eq!(paused.account, account);
+        v.clear_paused().unwrap();
+        assert!(v.load_paused().unwrap().is_none());
+        fs::write(dir.path().join(PAUSED_FILE), b"YMP1lixo").unwrap();
+        assert!(matches!(v.load_paused(), Err(VaultError::Unreadable)));
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn clear_shreds_legacy_vault_and_marks_migration() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join(ELECTRON_VAULT_FILE);
@@ -536,7 +609,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn legacy_import_shreds_only_its_own_folder() {
-        // Release: o app Electron e o novo dividem a pasta; o cofre antigo some.
         let shared = tempfile::tempdir().unwrap();
         write_electron_fixture(shared.path());
         let vault = Vault::new(shared.path());
@@ -544,7 +616,6 @@ mod tests {
         assert!(!shared.path().join(ELECTRON_VAULT_FILE).exists());
         assert!(!shared.path().join(ELECTRON_LOCAL_STATE).exists());
 
-        // Debug/E2E: pasta legada de outro app (o instalado) fica intacta.
         let data = tempfile::tempdir().unwrap();
         let external = tempfile::tempdir().unwrap();
         write_electron_fixture(external.path());

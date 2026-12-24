@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/yimusic-types",
     "crates/yimusic-core",
+    "crates/yimusic-audio",
     "crates/yimusic-player",
     "crates/yimusic-ui",
     "crates/yimusic-android",
@@ -13,13 +14,14 @@ members = [
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.90"
-authors = ["Junior"]
+authors = ["Jubo"]
 license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
 yimusic-types = { path = "crates/yimusic-types" }
 yimusic-core = { path = "crates/yimusic-core" }
+yimusic-audio = { path = "crates/yimusic-audio" }
 yimusic-player = { path = "crates/yimusic-player" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
@@ -31,24 +33,21 @@ tracing = "0.1"
 lto = "thin"
 codegen-units = 1
 strip = true
-panic = "abort"
+panic = "unwind"
 
 [profile.dev]
-# Smaller target/: line tables keep backtraces, drop full DWARF.
 debug = "line-tables-only"
 
-# Quick optimized build (no LTO): `cargo build --profile release-fast`.
 [profile.release-fast]
 inherits = "release"
 lto = "off"
 codegen-units = 16
 
-# Perfis usados pelo dx (WASM); sem eles o dx avisa e cria por conta própria
-# Release do WASM: strip apaga a seção `target_features` que o wasm-bindgen lê; o dx roda wasm-opt depois
 [profile.wasm-release]
 inherits = "release"
 strip = false
 opt-level = "z"
+panic = "abort"
 
 [profile.wasm-dev]
 inherits = "dev"
@@ -57,12 +56,34 @@ opt-level = 1
 [profile.server-dev]
 inherits = "dev"
 
-# Biblioteca do app Android: o UniFFI captura panics, então precisa de unwind
 [profile.android-release]
 inherits = "release"
 panic = "unwind"
-# O uniffi-bindgen lê os símbolos; o Gradle remove ao empacotar
 strip = false
 
 [profile.android-dev]
 inherits = "dev"
+
+[profile.dev.package.yimusic-audio]
+opt-level = 3
+
+[profile.dev.package.symphonia-core]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 3
+
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+
+[profile.dev.package.rusty-opus]
+opt-level = 3
+
+[profile.dev.package.ebur128]
+opt-level = 3

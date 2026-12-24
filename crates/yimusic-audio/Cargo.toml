@@ -1,0 +1,20 @@
+[package]
+name = "yimusic-audio"
+description = "Motor de áudio nativo do YiMusic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tracing.workspace = true
+cpal = "0.18"
+ebur128 = "0.1"
+realfft = "3.5"
+rtrb = "0.4"
+rusty-opus = "1.2"
+symphonia = { version = "0.6", default-features = false, features = ["aac", "alac", "flac", "id3v1", "id3v2", "isomp4", "mkv", "mp1", "mp2", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+
+[dev-dependencies]
+tempfile = "3"

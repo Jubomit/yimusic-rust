@@ -159,7 +159,6 @@ pub async fn home(client: &Client) -> Result<HomeData, InnertubeError> {
     home_with(client, |_| {}).await
 }
 
-/// Como `home`, mas entrega a primeira página a `first` antes de buscar as demais.
 pub async fn home_with(
     client: &Client,
     first: impl FnOnce(HomeData) + Send,
@@ -222,13 +221,17 @@ pub async fn library(client: &Client) -> Result<LibraryData, InnertubeError> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let grid = sections
-        .iter()
-        .find_map(|s| {
-            s.get("gridRenderer")
-                .or_else(|| s.get("musicShelfRenderer"))
-        })
-        .ok_or(InnertubeError::GuestLibrary)?;
+    let grid = sections.iter().find_map(|s| {
+        s.get("gridRenderer")
+            .or_else(|| s.get("musicShelfRenderer"))
+    });
+    let Some(grid) = grid else {
+        return if client.ytcfg().await?.logged_in {
+            Ok(LibraryData::default())
+        } else {
+            Err(InnertubeError::GuestLibrary)
+        };
+    };
     let mut cards = library_cards(
         grid.get("items")
             .or_else(|| grid.get("contents"))
@@ -289,15 +292,12 @@ fn playlist_shelf(res: &Value) -> Option<&Value> {
         .or_else(|| res.pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicShelfRenderer"))
 }
 
-/// A primeira página da playlist só vira "vazia" quando a estrutura
-/// da página existe e não há prateleira, ou a prateleira tem `contents: []`.
-/// Página sem a estrutura esperada, ou prateleira com itens que não são
-/// faixas, é erro de parsing (antes virava playlist vazia e o sync gravava).
 fn checked_playlist_shelf(res: &Value) -> Result<Option<&Value>, InnertubeError> {
     match playlist_shelf(res) {
+        Some(shelf) if shelf.get("contents").is_none() && shelf.get("emptyState").is_some() => {
+            Ok(None)
+        }
         Some(shelf) => {
-            // `contents` tem de ser lista; cada item, faixa ou marcador de
-            // continuação. Renderer desconhecido no meio também é erro.
             let items = shelf
                 .get("contents")
                 .and_then(Value::as_array)
@@ -623,14 +623,16 @@ mod tests {
     #[test]
     fn first_page_parse_failure_is_an_error_not_an_empty_playlist() {
         let base = |secondary: Value| json!({ "contents": { "twoColumnBrowseResultsRenderer": { "secondaryContents": secondary } } });
-        // Estrutura presente, sem prateleira: playlist vazia legítima.
         let empty = base(json!({ "sectionListRenderer": { "contents": [] } }));
         assert!(matches!(checked_playlist_shelf(&empty), Ok(None)));
-        // Prateleira com contents vazio: vazia legítima.
         let shelf_empty = base(json!({ "sectionListRenderer": { "contents": [
             { "musicPlaylistShelfRenderer": { "contents": [] } }
         ] } }));
         assert!(matches!(checked_playlist_shelf(&shelf_empty), Ok(Some(_))));
+        let empty_state = base(json!({ "sectionListRenderer": { "contents": [
+            { "musicPlaylistShelfRenderer": { "emptyState": { "messageRenderer": {} } } }
+        ] } }));
+        assert!(matches!(checked_playlist_shelf(&empty_state), Ok(None)));
         // Itens que não são faixas: formato mudou, é erro.
         let unknown = base(json!({ "sectionListRenderer": { "contents": [
             { "musicPlaylistShelfRenderer": { "contents": [ { "novoRenderer": {} } ] } }
@@ -639,8 +641,6 @@ mod tests {
             checked_playlist_shelf(&unknown),
             Err(InnertubeError::Parse)
         ));
-        // Review #29: contents ausente/nulo, item desconhecido misturado com
-        // faixa e sectionListRenderer nulo também são erro.
         for bad in [
             base(json!({ "sectionListRenderer": { "contents": [
                 { "musicPlaylistShelfRenderer": {} }
@@ -661,7 +661,6 @@ mod tests {
                 "{bad}"
             );
         }
-        // Página sem a estrutura esperada: erro.
         assert!(matches!(
             checked_playlist_shelf(&json!({})),
             Err(InnertubeError::Parse)

@@ -1,5 +1,3 @@
-# cargo deny check advisories licenses bans sources
-# Usado no CI (PR/push), no MSRV e em scripts\release.ps1.
 [graph]
 targets = ["x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
 all-features = false
@@ -7,17 +5,10 @@ all-features = false
 [advisories]
 version = 2
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# Crates removidos do crates.io nao podem entrar em release.
 yanked = "deny"
-# Nenhum advisory ignorado: o grafo acima (Windows + WASM) nao contem os 6
-# avisos que o cargo audit ve no lock inteiro. Esses 6 ficam em
-# scripts/audit-ignores.ps1, que falha se o crate entrar no grafo dos alvos
-# ou se a data de revisao vencer. Nao adicionar ignore aqui sem o mesmo
-# controle: a versao fixada do cargo-deny nao garante falha por `expiry`.
 ignore = []
 
 [licenses]
-# Licenças permissivas usadas pelo ecossistema Tauri/Dioxus/RustCrypto
 allow = [
   "MIT",
   "Apache-2.0",
@@ -35,24 +26,13 @@ allow = [
   "0BSD",
 ]
 confidence-threshold = 0.8
-# Crates do próprio workspace (não publicados)
 [licenses.private]
 ignore = true
 
 [bans]
-# Duplicatas ficam visiveis no log do CI mas nao bloqueiam o release. As
-# familias conhecidas vem do lock do Tauri 2 e do Dioxus 0.7, que fixam
-# majors diferentes: reqwest 0.12/0.13, tungstenite 0.27/0.28/0.30,
-# base64 0.21/0.22/0.23, bitflags 1/2, windows-sys 0.59/0.60/0.61.
-# Revisar a cada upgrade; `deny` exigiria skip-tree de quase toda a arvore.
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
-# Familias antigas so podem entrar pela migracao do LevelDB do app
-# antigo em Electron (rusty-leveldb). Qualquer outro caminho falha o gate.
-# aws-lc-rs (C via CMake/NASM) e o provider TLS padrao do rustls 0.23
-# usado pelo reqwest 0.13. Decisao: manter (mantido, sem advisory aberto),
-# mas so atraves do rustls; outro crate puxando aws-lc-* falha o gate.
 deny = [
   { crate = "rand@0.8.8", wrappers = ["rusty-leveldb"], reason = "rand 0.8 so pela migracao do LevelDB" },
   { crate = "errno@0.2.8", wrappers = ["rusty-leveldb"], reason = "errno 0.2 sem manutencao; so pela migracao do LevelDB" },

@@ -1,5 +1,5 @@
 use tauri::{State, WebviewWindow};
-use yimusic_types::{AppError, SyncOutcome, SyncStatus};
+use yimusic_types::{containment, AppError, SyncOutcome, SyncStatus};
 
 use crate::state::AppState;
 
@@ -29,6 +29,7 @@ pub fn sync_set_url(
     url: String,
 ) -> CmdResult<SyncStatus> {
     guard(&window, &state, "sync_set_url")?;
+    containment::sync()?;
     state.sync.set_server_url(&url)
 }
 
@@ -38,6 +39,7 @@ pub async fn sync_login_google(
     state: State<'_, AppState>,
 ) -> CmdResult<SyncStatus> {
     guard(&window, &state, "sync_login_google")?;
+    containment::sync()?;
     state.sync.login_google().await
 }
 
@@ -49,6 +51,7 @@ pub async fn sync_login_password(
     password: String,
 ) -> CmdResult<SyncStatus> {
     guard(&window, &state, "sync_login_password")?;
+    containment::sync()?;
     state.sync.login_password(&email, &password).await
 }
 
@@ -61,6 +64,7 @@ pub async fn sync_register(
     name: String,
 ) -> CmdResult<SyncStatus> {
     guard(&window, &state, "sync_register")?;
+    containment::sync()?;
     state.sync.register(&email, &password, &name).await
 }
 
@@ -89,6 +93,7 @@ pub fn sync_logout(window: WebviewWindow, state: State<'_, AppState>) -> CmdResu
 #[tauri::command]
 pub async fn sync_now(window: WebviewWindow, state: State<'_, AppState>) -> CmdResult<SyncOutcome> {
     guard(&window, &state, "sync_now")?;
+    containment::sync()?;
     let outcome = state.sync.sync_now(&state.store).await?;
     if !outcome.changed_keys.is_empty() {
         let _ = state.store.flush();

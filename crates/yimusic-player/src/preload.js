@@ -1,17 +1,10 @@
-// Script da janela OCULTA do player (music.youtube.com). Porte de react/electron/player-preload.cjs.
-// Observa o <video>, aplica EQ/volume via Web Audio e conversa com o app pelos comandos player_* do Tauri.
-// Diferença do Electron: aqui o script roda no mundo da página (o WebView2 não isola scripts injetados),
-// então o que lá ia por webFrame.executeJavaScript roda direto. Os comandos chegam por uma função com
-// nome sorteado a cada execução do app (__YIMUSIC_TOKEN__), fixada sem poder ser trocada pela página.
 (() => {
-  const IS_LOCAL_MEDIA = location.hostname === "yimusic-media.localhost" && location.pathname === "/player";
-  if (window.top !== window || (location.hostname !== "music.youtube.com" && !IS_LOCAL_MEDIA)) return;
+  if (window.top !== window || location.hostname !== "music.youtube.com") return;
   const TOKEN = "__YIMUSIC_TOKEN__";
   const ipc = window.__TAURI_INTERNALS__;
   if (!ipc || typeof ipc.invoke !== "function") return;
   const invoke = ipc.invoke.bind(ipc);
   const encoder = new TextEncoder();
-  // Corpo binário: o Tauri entrega InvokeBody::Raw sem passar pelo parser JSON.
   const sendRaw = (cmd, value, max) => {
     const data = encoder.encode(JSON.stringify(value));
     return data.length <= max ? invoke(cmd, data).catch(() => {}) : Promise.resolve();
@@ -24,7 +17,8 @@
   };
   Object.defineProperty(window, "onbeforeunload", { get: () => null, set: () => {}, configurable: false });
 
-  const FREQS = [60, 250, 1000, 4000, 14000];
+  const FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const EQ_Q = 1.41;
   const END_MARGIN_S = 0.15;
   const END_FADE_S = 0.08;
   const END_SAFETY_S = 0.15;
@@ -33,9 +27,8 @@
   const NORM_TARGET_LKFS = -14;
   const NORM_TAU_S = 0.08;
 
-  let settings = { eq: [0, 0, 0, 0, 0], preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false, autoplay: true, visualizer: false };
+  let settings = { eq: FREQS.map(() => 0), preamp: 0, volume: 0.8, normalize: true, rate: 1, compressor: false, autoplay: true, visualizer: false, at: 0 };
   let preloaded = false;
-  let mediaSessionInstalled = false;
   let ctx = null;
   let preampNode = null;
   let filters = [];
@@ -57,11 +50,66 @@
   let lastTime = 0;
   const expectedId = new URLSearchParams(location.search).get("v") || "";
 
+  const SKIP = ".ytp-ad-skip-button-modern, .ytp-ad-skip-button, .ytp-skip-ad-button";
+  function skipButton() {
+    if (!isAd()) return null;
+    const visible = [...document.querySelectorAll(SKIP)].find((b) => b.offsetParent !== null && b.offsetWidth > 0 && !b.disabled);
+    return visible ?? null;
+  }
+  function skipPoint() {
+    const button = skipButton();
+    if (!button) return null;
+    button.scrollIntoView({ block: "nearest" });
+    const r = button.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && button.contains(hit) ? { x, y } : null;
+  }
+  let lowered = false;
+  function lowerVideo() {
+    if (lowered || !isSong()) return;
+    try {
+      document.querySelector("#movie_player").setPlaybackQualityRange("tiny", "tiny");
+      lowered = true;
+    } catch {}
+  }
+
   const isAd = () => !!document.querySelector("#movie_player.ad-showing");
   const currentId = () => new URLSearchParams(location.search).get("v") || "";
 
+  let pendingAt = 0;
+  let pendingTries = 0;
+  let pendingSince = 0;
+  function isSong() {
+    if (!video || isAd() || currentId() !== expectedId) return false;
+    if (songDuration) return Math.abs(video.duration - songDuration) < 2.5;
+    try {
+      const mp = document.querySelector("#movie_player");
+      const length = Number(mp.getPlayerResponse()?.videoDetails?.lengthSeconds);
+      return length > 0 && Math.abs(video.duration - length) < 2.5;
+    } catch {
+      return false;
+    }
+  }
+  function applyPendingAt() {
+    if (!pendingAt || !isSong() || video.currentTime <= 0) return;
+    const at = Math.min(pendingAt, video.duration - 0.5);
+    if (Math.abs(video.currentTime - at) < 3 || pendingTries >= 8) {
+      pendingAt = 0;
+      pendingTries = 0;
+      return;
+    }
+    if (Date.now() - pendingSince < 700) return;
+    pendingSince = Date.now();
+    pendingTries += 1;
+    const mp = document.querySelector("#movie_player");
+    if (typeof mp?.seekTo === "function") mp.seekTo(at, true);
+    else video.currentTime = at;
+  }
+
   function lockDuration() {
-    if (songDuration || !video || currentId() !== expectedId || isAd()) return;
+    if (songDuration || !isSong()) return;
     if (Number.isFinite(video.duration) && video.duration > 0) {
       songDuration = video.duration;
       fetchPreciseEnd();
@@ -90,18 +138,6 @@
     }
   }
   function fetchPreciseEnd() {
-    if (IS_LOCAL_MEDIA) {
-      const attr = video?.dataset?.lkfs;
-      const raw = attr ? Number(attr) : NaN;
-      if (trackLkfs === null && Number.isFinite(raw) && raw > -70 && raw < 10) {
-        trackLkfs = raw;
-        applyNormalize();
-      } else if (trackLkfs === null) {
-        trackLkfs = NORM_TARGET_LKFS;
-      }
-      if (!preciseEnd && songDuration > 0) preciseEnd = songDuration;
-      return;
-    }
     if ((preciseEnd && trackLkfs !== null) || preciseTries >= 10 || !/^[\w-]{6,20}$/.test(expectedId)) return;
     if (songDuration) preciseTries += 1;
     const info = readPlayerResponse();
@@ -118,7 +154,6 @@
 
   function cutTime() {
     if (!songDuration) return 0;
-    if (IS_LOCAL_MEDIA) return songDuration;
     return preciseEnd ? Math.min(songDuration, preciseEnd) - END_SAFETY_S : songDuration - END_FALLBACK_S;
   }
 
@@ -133,6 +168,7 @@
       duration: songDuration || (Number.isFinite(video.duration) ? video.duration : 0),
       buffering: !video.paused && video.readyState < 3,
       ad: isAd(),
+      skippable: !!skipButton(),
       ended: false,
       ...extra
     }, 4096);
@@ -162,33 +198,33 @@
     }
   }
 
-  // Valor não finito (NaN, string, Infinity) mantém o anterior em
-  // vez de virar 0 (volume mudo, EQ zerado); finito é limitado à faixa.
   function finite(value, previous, min, max) {
     const n = typeof value === "number" ? value : Number(value);
     if (!Number.isFinite(n)) return previous;
     return Math.min(max, Math.max(min, n));
   }
 
-  // Segunda barreira (a primeira é o `player.rs`): `activate` e `player_ready`
-  // trazem o objeto inteiro de configurações.
   function sanitizeSettings(prev, next) {
     const out = { ...prev, ...next };
     out.volume = finite(out.volume, prev.volume, 0, 1);
     out.preamp = finite(out.preamp, prev.preamp, -12, 12);
     out.rate = finite(out.rate, prev.rate, 0.5, 2);
+    out.at = finite(out.at, 0, 0, 86400);
     const eq = Array.isArray(out.eq) ? out.eq : prev.eq;
-    out.eq = [0, 1, 2, 3, 4].map((i) => finite(eq[i], prev.eq[i] ?? 0, -12, 12));
+    out.eq = FREQS.map((_, i) => finite(eq[i], prev.eq[i] ?? 0, -12, 12));
     return out;
   }
 
+  function keepRate(el) {
+    if (!el || !Number.isFinite(settings.rate) || settings.rate <= 0) return;
+    const rate = isAd() ? 1 : settings.rate;
+    if (el.playbackRate !== rate) el.playbackRate = rate;
+  }
+
   function applySettings() {
-    wireGraph();
     applyVolume();
     if (graphOk()) scheduleEndMute(true);
-    if (video && Number.isFinite(settings.rate) && settings.rate > 0 && video.playbackRate !== settings.rate) {
-      video.playbackRate = settings.rate;
-    }
+    keepRate(video);
     if (ctx && preampNode) {
       const db = finite(settings.preamp, 0, -12, 12);
       preampNode.gain.setTargetAtTime(10 ** (db / 20), ctx.currentTime, 0.04);
@@ -207,7 +243,7 @@
     const g = endGain.gain;
     const now = ctx.currentTime;
     lockDuration();
-    const active = !IS_LOCAL_MEDIA && !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
+    const active = !silenced && video && !video.paused && video.readyState >= 3 && !isAd() && songDuration > 2 && currentId() === expectedId;
     const left = active ? (cutTime() - video.currentTime) / (video.playbackRate || 1) : 0;
     const end = active ? now + Math.max(0, left) : 0;
     if (!force && active && scheduledEnd && Math.abs(end - scheduledEnd) < 0.05) return;
@@ -255,9 +291,7 @@
       source.connect(preampNode);
       routed.add(el);
       el.volume = 1;
-      // `held` (Android): a página reserva não toca nada, então o áudio dela fica parado.
-      if (preloaded && settings.held) ctx.suspend().catch(() => {});
-      else ctx.resume().catch(() => {});
+      ctx.resume().catch(() => {});
       return true;
     } catch (err) {
       console.warn("[YiMusic player] Web Audio indisponível:", err?.message);
@@ -278,35 +312,25 @@
     compressorNode.knee.value = 30;
     compressorNode.attack.value = 0.003;
     compressorNode.release.value = 0.25;
-    filters = FREQS.map((freq, idx) => {
+    filters = FREQS.map((freq) => {
       const f = ctx.createBiquadFilter();
-      f.type = idx === 0 ? "lowshelf" : idx === FREQS.length - 1 ? "highshelf" : "peaking";
-      if (f.type === "peaking") f.Q.value = 1.0;
+      f.type = "peaking";
+      f.Q.value = EQ_Q;
       f.frequency.value = freq;
       return f;
     });
+    preampNode.connect(filters[0]);
+    let last = filters[0];
+    filters.slice(1).forEach((f) => {
+      last.connect(f);
+      last = f;
+    });
+    last.connect(compressorNode);
+    compressorNode.connect(normNode);
     normNode.connect(volGain);
     volGain.connect(endGain);
-    wireGraph();
-  }
-
-  // Só entram no caminho do som os efeitos em uso: parados, eles gastam CPU do mesmo jeito.
-  let wired = "";
-  function wireGraph() {
-    if (!ctx) return;
-    const eqOn = settings.eq.some((g) => Number(g) !== 0);
-    const key = `${eqOn}|${settings.compressor === true}|${settings.visualizer === true}`;
-    if (key === wired) return;
-    wired = key;
-    for (const node of [preampNode, ...filters, compressorNode, endGain, analyser]) node.disconnect();
-    const chain = [preampNode, ...(eqOn ? filters : []), ...(settings.compressor === true ? [compressorNode] : []), normNode];
-    chain.slice(1).forEach((node, i) => chain[i].connect(node));
-    if (settings.visualizer === true) {
-      endGain.connect(analyser);
-      analyser.connect(ctx.destination);
-    } else {
-      endGain.connect(ctx.destination);
-    }
+    endGain.connect(analyser);
+    analyser.connect(ctx.destination);
   }
 
   function attach(el) {
@@ -361,8 +385,10 @@
       });
     }
     on("timeupdate", () => {
+      applyPendingAt();
+      lowerVideo();
       if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
-      if (Number.isFinite(settings.rate) && settings.rate > 0 && el.playbackRate !== settings.rate) el.playbackRate = settings.rate;
+      keepRate(el);
       if ((songDuration && !preciseEnd) || trackLkfs === null) fetchPreciseEnd();
       emit();
       scheduleEndMute();
@@ -431,8 +457,25 @@
     stopHeartbeat();
   }
 
+  const STALL_MS = 20000;
+  let wantPlay = false;
+  let progressAt = Date.now();
+  let progressTime = -1;
+  function watchProgress() {
+    const at = Date.now();
+    if (!wantPlay || preloaded || endedSent || hijacked || video.currentTime !== progressTime) {
+      progressTime = video.currentTime;
+      progressAt = at;
+      return;
+    }
+    if (at - progressAt < STALL_MS) return;
+    progressAt = at;
+    emit({ playing: false, stalled: true, error: "A música parou de carregar." });
+  }
+
   let endTick = 0;
   setInterval(() => {
+    if (video) watchProgress();
     if (!video || preloaded) return;
     if (video.paused && endTick++ % 5) return;
     scanMedia();
@@ -449,7 +492,7 @@
     }
     if (endedSent || isAd() || video.paused) return;
     lockDuration();
-    if (!IS_LOCAL_MEDIA && songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
+    if (songDuration > 2 && cutTime() - video.currentTime < END_MARGIN_S) finishTrack();
   }, 250);
 
   let heartbeat = null;
@@ -464,25 +507,12 @@
     heartbeat = null;
   }
 
-  function sendSpectrum() {
-    if (!analyser || !video || video.paused || preloaded) return;
+  setInterval(() => {
+    if (!settings.visualizer || !analyser || !video || video.paused || preloaded) return;
     const data = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(data);
-    // Uint8Array vira corpo IPC binário (Raw), sem array JSON.
     if (data.length <= 256) invoke("player_spectrum", data).catch(() => {});
-  }
-  // O timer só existe com o visualizador ligado: 30 despertares por segundo gastam bateria.
-  let spectrumTimer = null;
-  function syncSpectrum() {
-    wireGraph();
-    if (!!settings.visualizer === (spectrumTimer !== null)) return;
-    if (settings.visualizer) {
-      spectrumTimer = setInterval(sendSpectrum, 33);
-    } else {
-      clearInterval(spectrumTimer);
-      spectrumTimer = null;
-    }
-  }
+  }, 33);
 
   function onCommand(cmd) {
     if (!cmd || typeof cmd.type !== "string") return;
@@ -490,16 +520,24 @@
     switch (cmd.type) {
       case "play":
         if (silenced) break;
+        wantPlay = true;
         if (!video || !firstPlayHandled) settings.autoplay = true;
         if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
         video?.play().catch(() => {});
         break;
       case "pause":
+        wantPlay = false;
         if (!video || !firstPlayHandled) settings.autoplay = false;
         for (const el of mediaElements()) el.pause();
         break;
       case "seek":
+        if (Number.isFinite(cmd.value) && !isSong()) {
+          pendingAt = Math.max(0, cmd.value);
+          pendingTries = 0;
+          break;
+        }
         if (video && Number.isFinite(cmd.value)) {
+          pendingAt = 0;
           video.currentTime = Math.max(0, Math.min(cmd.value, (songDuration || Infinity) - 0.5));
           endedSent = false;
           if (silenced && !hijacked && currentId() === expectedId) {
@@ -514,7 +552,7 @@
         break;
       case "eq":
         if (Array.isArray(cmd.value)) {
-          settings.eq = cmd.value.slice(0, 5).map((v, i) => finite(v, settings.eq[i] ?? 0, -12, 12));
+          settings.eq = cmd.value.slice(0, FREQS.length).map((v, i) => finite(v, settings.eq[i] ?? 0, -12, 12));
         }
         applySettings();
         break;
@@ -532,26 +570,24 @@
         break;
       case "compressor":
         settings.compressor = cmd.value === true;
-        wireGraph();
         applyCompressor();
         break;
       case "visualizer":
         settings.visualizer = cmd.value === true;
-        syncSpectrum();
         break;
       case "activate": {
         const next = cmd.value && typeof cmd.value === "object" ? cmd.value : {};
         settings = sanitizeSettings(settings, next);
-        syncSpectrum();
         preloaded = false;
         silenced = false;
         endedSent = false;
         pendingFadeIn = true;
-        installMediaSession();
         applySettings();
         if (video) {
           firstPlayHandled = true;
-          if (!isAd() && video.currentTime > 0.35) video.currentTime = 0;
+          pendingAt = settings.at;
+          if (!pendingAt && isSong() && video.currentTime > 0.35) video.currentTime = 0;
+          wantPlay = settings.autoplay;
           if (settings.autoplay) {
             if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
             video.play().catch(() => {});
@@ -568,64 +604,38 @@
   }
   Object.defineProperty(window, `__yimusic_${TOKEN}`, { value: onCommand, writable: false, configurable: false, enumerable: false });
 
-  const ourActions = { play: "play", pause: "pause", stop: "pause", nexttrack: "next", previoustrack: "previous" };
-  const origSetHandler = typeof MediaSession !== "undefined" ? MediaSession.prototype.setActionHandler : null;
-  if (origSetHandler) {
-    MediaSession.prototype.setActionHandler = function (type, handler) {
-      if (Object.prototype.hasOwnProperty.call(ourActions, type)) return;
-      return origSetHandler.call(this, type, handler);
-    };
-  }
-  // Página offline não tem metadados do YouTube: usa os data-* que o
-  // `offline_player_html` grava no <video> para os controles de mídia do SO.
-  function syncOfflineMetadata() {
-    if (!IS_LOCAL_MEDIA || preloaded || !video || !navigator.mediaSession || typeof MediaMetadata === "undefined") return;
-    const { title, artist, album } = video.dataset;
-    if (!title && !artist) return;
+  Object.defineProperty(window, `__yimusic_skip_${TOKEN}`, { value: skipPoint, writable: false, configurable: false, enumerable: false });
+
+  function signedIn() {
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: title || "", artist: artist || "", album: album || "" });
-    } catch {}
-  }
-  function installMediaSession() {
-    syncOfflineMetadata();
-    if (mediaSessionInstalled || !origSetHandler || !navigator.mediaSession) return;
-    mediaSessionInstalled = true;
-    for (const [type, action] of Object.entries(ourActions)) {
-      try {
-        origSetHandler.call(navigator.mediaSession, type, () => {
-          const data = encoder.encode(action);
-          if (data.length <= 32) invoke("player_media_action", data).catch(() => {});
-        });
-      } catch {}
+      const value = window.ytcfg?.get?.("LOGGED_IN");
+      return typeof value === "boolean" ? value : null;
+    } catch {
+      return null;
     }
   }
 
   async function boot() {
     try {
-      const initial = await invoke("player_ready");
+      const initial = await invoke("player_ready", { signedIn: signedIn() });
       if (initial) {
         settings = sanitizeSettings(settings, initial);
-        syncSpectrum();
         preloaded = initial.preloaded === true;
+        pendingAt ||= settings.at;
+        wantPlay ||= settings.autoplay && !preloaded;
       }
     } catch {
     }
-    if (!preloaded) installMediaSession();
     const started = Date.now();
     const timer = setInterval(() => {
       const el = document.querySelector("video");
       if (el) {
         clearInterval(timer);
         attach(el);
-        syncOfflineMetadata();
-        if (IS_LOCAL_MEDIA && settings.autoplay && !preloaded) {
-          if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-          el.play().catch(() => {});
-        }
       } else if (Date.now() - started > 30000) {
         clearInterval(timer);
         sendRaw("player_state", {
-          videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, error: "Player do YouTube Music não carregou."
+          videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, stalled: true, error: "Player do YouTube Music não carregou."
         }, 4096);
       }
     }, 250);

@@ -22,7 +22,7 @@
         "media-src": "'self' blob: http://yimusic-media.localhost",
         "connect-src": "'self' ipc: http://ipc.localhost",
         "object-src": "'none'",
-        "frame-src": "'none'",
+        "frame-src": "http://yimusic-youtube.localhost",
         "base-uri": "'none'",
         "form-action": "'none'",
         "frame-ancestors": "'none'"
@@ -33,7 +33,7 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": false,
-    "publisher": "Junior",
+    "publisher": "Jubo",
     "shortDescription": "Player desktop para YouTube Music",
     "icon": [
       "icons/32x32.png",
