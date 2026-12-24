@@ -185,24 +185,36 @@ fn find_moved(
     (any.next().is_none() && arrivals.get(&size_and_date) == Some(&1)).then_some(only)
 }
 
-fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, failed: &mut usize) {
     if depth > MAX_DEPTH || out.len() >= MAX_TRACKS {
         return;
     }
-    let Ok(list) = std::fs::read_dir(dir) else {
-        return;
+    let list = match std::fs::read_dir(dir) {
+        Ok(list) => list,
+        Err(e) => {
+            tracing::warn!("pasta de músicas não lida: {}", e.kind());
+            *failed += 1;
+            return;
+        }
     };
-    let mut entries: Vec<PathBuf> = list.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    let mut entries = Vec::new();
+    for entry in list {
+        match entry {
+            Ok(e) => entries.push(e.path()),
+            Err(_) => *failed += 1,
+        }
+    }
     entries.sort();
     for path in entries {
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            *failed += 1;
             continue;
         };
         if !plain(&meta) {
             continue;
         }
         if meta.is_dir() {
-            walk(&path, depth + 1, out);
+            walk(&path, depth + 1, out, failed);
         } else if meta.is_file() && supported(&path) {
             out.push(path);
         }
@@ -393,11 +405,16 @@ impl Library {
         plain_lyrics(&decode::tags(&entry.path).ok()?.lyrics)
     }
 
-    fn import(&self, files: Vec<PathBuf>, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Report {
-        let tracks = self.lock().tracks.clone();
+    fn import(
+        &self,
+        tracks: &[Entry],
+        files: Vec<PathBuf>,
+        on_progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Report {
         let known: HashMap<String, &Entry> =
             tracks.iter().map(|t| (path_key(&t.path), t)).collect();
         let mut taken: HashSet<String> = tracks.iter().map(|t| t.id.clone()).collect();
+        let known_ids: HashSet<&str> = tracks.iter().map(|t| t.id.as_str()).collect();
         let mut seen = HashSet::new();
         let mut todo = Vec::new();
         let mut arrived = Vec::new();
@@ -494,6 +511,8 @@ impl Library {
                             report.updated += 1;
                         }
                         index.tracks[at] = e;
+                    } else if known_ids.contains(e.id.as_str()) {
+                        let _ = std::fs::remove_file(self.cover_path(&e.id));
                     } else if index.tracks.len() < MAX_TRACKS {
                         index.tracks.push(e);
                         report.added += 1;
@@ -515,14 +534,17 @@ impl Library {
         paths: &[PathBuf],
         on_progress: &(dyn Fn(usize, usize) + Sync),
     ) -> Result<Report, String> {
+        let tracks = self.lock().tracks.clone();
+        let mut failed = 0;
         let mut files = Vec::new();
         let mut folders = Vec::new();
         for path in paths {
             let Ok(meta) = std::fs::symlink_metadata(path) else {
+                failed += 1;
                 continue;
             };
             if meta.is_dir() && plain(&meta) {
-                walk(path, 0, &mut files);
+                walk(path, 0, &mut files, &mut failed);
                 folders.extend(std::fs::canonicalize(path));
             } else if meta.is_file() && plain(&meta) && supported(path) {
                 files.push(path.clone());
@@ -533,7 +555,8 @@ impl Library {
             .filter_map(|p| std::fs::canonicalize(p).ok())
             .map(|p| path_key(&p))
             .collect();
-        let report = self.import(files, on_progress);
+        let mut report = self.import(&tracks, files, on_progress);
+        report.failed += failed;
         let mut index = self.lock();
         index
             .hidden
@@ -548,16 +571,28 @@ impl Library {
     }
 
     pub fn refresh(&self, on_progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Report, String> {
-        let (folders, hidden) = {
+        let (tracks, folders, hidden) = {
             let index = self.lock();
-            (index.folders.clone(), index.hidden.clone())
+            (
+                index.tracks.clone(),
+                index.folders.clone(),
+                index.hidden.clone(),
+            )
         };
+        let mut failed = 0;
         let mut files = Vec::new();
         for f in folders.iter().filter(|f| f.is_dir()) {
-            walk(f, 0, &mut files);
+            walk(f, 0, &mut files, &mut failed);
         }
         files.retain(|p| !hidden.iter().any(|h| h.covers(p)));
-        let mut report = self.import(files, on_progress);
+        files.extend(
+            tracks
+                .iter()
+                .filter(|t| !folders.iter().any(|f| t.path.starts_with(f)))
+                .map(|t| t.path.clone()),
+        );
+        let mut report = self.import(&tracks, files, on_progress);
+        report.failed += failed;
         let mut index = self.lock();
         let gone: HashSet<String> = index
             .tracks
@@ -572,6 +607,19 @@ impl Library {
         }
         self.save(&mut index)?;
         Ok(report)
+    }
+
+    pub fn wipe(&self) -> bool {
+        let mut index = self.lock();
+        *index = Index::default();
+        match std::fs::remove_dir_all(&self.dir) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(e) => {
+                tracing::warn!("biblioteca local não apagada: {e}");
+                false
+            }
+        }
     }
 
     pub fn remove(&self, ids: &[String]) -> Result<usize, String> {
@@ -766,6 +814,56 @@ mod tests {
         assert_eq!(lib.add(&[music], &quiet).unwrap().added, 1);
         assert_eq!(lib.refresh(&quiet).unwrap().removed, 0);
         assert_eq!(lib.tracks().len(), 2);
+    }
+
+    #[test]
+    fn removing_during_a_refresh_sticks() {
+        let (_tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        let track = lib.tracks().into_iter().find(|t| t.title == "Outra");
+        let id = track.unwrap().id;
+        std::fs::copy(fixture("tone.ogg"), music.join("disco/Outra.webm")).unwrap();
+        lib.refresh(&|done, total| {
+            if done == total {
+                assert_eq!(lib.remove(std::slice::from_ref(&id)).unwrap(), 1);
+            }
+        })
+        .unwrap();
+        assert!(lib.get(&id).is_none());
+        lib.refresh(&quiet).unwrap();
+        assert!(lib.get(&id).is_none());
+    }
+
+    #[test]
+    fn refresh_rereads_single_files_but_not_their_neighbours() {
+        let (_tmp, music, lib) = setup();
+        let file = music.join("disco/Outra.webm");
+        lib.add(std::slice::from_ref(&file), &quiet).unwrap();
+        std::fs::copy(fixture("tone.ogg"), music.join("disco/Vizinha.ogg")).unwrap();
+        assert_eq!(lib.refresh(&quiet).unwrap(), Report::default());
+        std::fs::copy(fixture("tone.ogg"), &file).unwrap();
+        let report = lib.refresh(&quiet).unwrap();
+        assert_eq!((report.updated, report.added), (1, 0));
+    }
+
+    #[test]
+    fn unreadable_folders_are_counted() {
+        let (_tmp, music, lib) = setup();
+        let (mut files, mut failed) = (Vec::new(), 0);
+        walk(&music.join("texto.txt"), 0, &mut files, &mut failed);
+        assert_eq!((files.len(), failed), (0, 1));
+        let report = lib.add(&[music.join("sumiu")], &quiet).unwrap();
+        assert_eq!(report.failed, 1);
+    }
+
+    #[test]
+    fn wipe_forgets_the_index_but_not_the_music() {
+        let (tmp, music, lib) = setup();
+        lib.add(std::slice::from_ref(&music), &quiet).unwrap();
+        assert!(lib.wipe());
+        assert!(lib.tracks().is_empty() && !tmp.path().join("local").exists());
+        assert!(music.join("disco/Outra.webm").exists());
+        assert_eq!(lib.add(&[music], &quiet).unwrap().added, 2);
     }
 
     #[test]

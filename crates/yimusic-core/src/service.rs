@@ -245,7 +245,12 @@ impl Ytm {
                 None
             }
             Ok(VaultKind::Legacy) => match vault.load() {
-                Ok(s) => s,
+                Ok(s) => {
+                    if let Err(e) = vault.clear_paused() {
+                        tracing::warn!("cofre: sessão pausada não apagada: {e}");
+                    }
+                    s
+                }
                 Err(e) => {
                     vault_unreadable = true;
                     tracing::warn!("cofre: {e}");
@@ -765,8 +770,18 @@ impl Ytm {
         Ok(())
     }
 
+    pub fn sessions(&self) -> Vec<Session> {
+        let inner = self.lock();
+        let paused = self.vault.load_paused().ok().flatten().map(|p| p.session);
+        let mut all: Vec<Session> = inner.session.iter().cloned().collect();
+        all.extend(paused.filter(|p| inner.session.as_ref() != Some(p)));
+        all
+    }
+
     pub fn paused(&self) -> Option<PausedSession> {
-        let _inner = self.lock();
+        if self.lock().session.is_some() {
+            return None;
+        }
         self.vault.load_paused().unwrap_or_else(|e| {
             tracing::warn!("cofre: sessão pausada: {e}");
             None
@@ -774,7 +789,10 @@ impl Ytm {
     }
 
     pub fn forget_paused(&self) -> Result<(), AppError> {
-        let _inner = self.lock();
+        let mut inner = self.lock();
+        if inner.session.is_none() {
+            inner.generation = inner.generation.wrapping_add(1);
+        }
         self.vault
             .clear_paused()
             .map_err(|e| AppError::new("vault", e.to_string()))
@@ -1006,6 +1024,44 @@ mod tests {
         ytm.logout().unwrap();
         assert!(ytm.paused().is_none());
         assert_eq!(ytm.vault_kind(), Some(VaultKind::Missing));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn forgetting_cancels_a_resume_in_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        let cookie = || Zeroizing::new("SAPISID=abc; SID=1".to_owned());
+        ytm.save_cookie(cookie(), ytm.session_generation()).unwrap();
+        ytm.pause(&Account::default()).unwrap();
+        let resuming = ytm.session_generation();
+        ytm.forget_paused().unwrap();
+        assert!(ytm.save_cookie(cookie(), resuming).is_err());
+        assert!(!ytm.has_cookie());
+
+        ytm.save_cookie(cookie(), ytm.session_generation()).unwrap();
+        let active = ytm.session_generation();
+        ytm.forget_paused().unwrap();
+        assert_eq!(ytm.session_generation(), active);
+        assert!(ytm.has_cookie());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_leftover_paused_session_is_retired() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::new(dir.path());
+        let old = Session::from_cookie("SAPISID=antigo; SID=1");
+        let new = Session::from_cookie("SAPISID=novo; SID=2");
+        vault.save(&new).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        vault.pause(&old, &Account::default()).unwrap();
+        assert!(ytm.paused().is_none());
+        assert_eq!(ytm.sessions().len(), 2);
+        vault.save(&new).unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(ytm.has_cookie() && !vault.has_paused());
+        assert_eq!(ytm.sessions().len(), 1);
     }
 
     #[cfg(windows)]

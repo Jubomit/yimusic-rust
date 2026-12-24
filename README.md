@@ -99,7 +99,7 @@ Mini player, espectro e velocidade ficam no botão **…** da tela **Tocando ago
 |---|---|
 | **Suas músicas** | O app só lê os arquivos. Tirar uma música da biblioteca não apaga o arquivo. |
 | **Onde ficam os dados** | Preferências, playlists, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
-| **Sessão do Google** | Fica neste computador, criptografada pelo Windows. Sair da conta apaga a sessão, o histórico e as curtidas que vieram dela; o que é das suas músicas fica. |
+| **Sessão do Google** | Fica neste computador, criptografada pelo Windows. **Desconectar** guarda a sessão para você voltar com um clique; **Sair e esquecer** apaga a sessão. Nos dois casos, o histórico e as curtidas da conta saem do app, e o que é das suas músicas fica. |
 | **Downloads antigos** | Tocam em **Downloads**, sem internet e sem conta. |
 | **Como apagar** | Em **Ajustes**, na parte **Privacidade**, clique em **Ver dados**. A ação não pode ser desfeita. |
 
