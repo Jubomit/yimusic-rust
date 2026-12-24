@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auth-paused-account"
+description = "Enables the auth_paused_account command without any pre-configured scope."
+commands.allow = ["auth_paused_account"]
+
+[[permission]]
+identifier = "deny-auth-paused-account"
+description = "Denies the auth_paused_account command without any pre-configured scope."
+commands.deny = ["auth_paused_account"]

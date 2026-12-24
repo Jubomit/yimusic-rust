@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub mod containment;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExistingTrack {
@@ -239,8 +241,10 @@ pub mod store_keys {
     pub const DOWNLOADS_QUOTA_GB: &str = "downloads_quota_gb";
     pub const AUTO_DOWNLOAD: &str = "auto_download";
     pub const DEV_ERROR_SOUND: &str = "dev_error_sound";
+    pub const YOUTUBE_LINKS: &str = "youtube_links";
+    pub const LOCAL_PLAYLISTS: &str = "local_playlists";
 
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 16] = [
         PREFS,
         SESSION,
         LIKED,
@@ -255,11 +259,19 @@ pub mod store_keys {
         DOWNLOADS_QUOTA_GB,
         AUTO_DOWNLOAD,
         DEV_ERROR_SOUND,
+        YOUTUBE_LINKS,
+        LOCAL_PLAYLISTS,
     ];
 }
 
 pub mod events {
     pub const WINDOW_MAXIMIZED: &str = "window:maximized";
+    pub const WINDOW_HIDDEN: &str = "window:hidden";
+    pub const LOCAL_CHANGED: &str = "local:changed";
+    pub const LOCAL_PROGRESS: &str = "local:progress";
+    pub const PLAYER_ADVANCED: &str = "player:advanced";
+    pub const PLAYER_SLEPT: &str = "player:slept";
+    pub const PLAYER_ACCOUNT: &str = "player:account";
     /// O sync em segundo plano aplicou um bundle no store; a UI deve reler.
     pub const SYNC_CHANGED: &str = "sync:changed";
 }
@@ -270,12 +282,22 @@ pub struct StoreSetArgs<V> {
     pub value: V,
 }
 
-/// Valida um ID de vídeo de 11 caracteres ASCII URL-safe do YouTube.
 pub fn is_video_id(id: &str) -> bool {
     id.len() == 11
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+pub const LOCAL_PREFIX: &str = "local-";
+
+pub fn is_local_id(id: &str) -> bool {
+    id.strip_prefix(LOCAL_PREFIX)
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+pub fn is_track_id(id: &str) -> bool {
+    is_video_id(id) || is_local_id(id)
 }
 
 /// Valida um ID de canal do YouTube (`UC` + 22 caracteres URL-safe).
@@ -287,7 +309,6 @@ pub fn is_channel_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Nome de cookie RFC 6265 (token ASCII, 1 a 128 bytes).
 pub fn is_cookie_name(name: &str) -> bool {
     (1..=128).contains(&name.len())
         && name
@@ -295,7 +316,6 @@ pub fn is_cookie_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.!#$%&'*+^`|~-".contains(&b))
 }
 
-/// Verifica se um valor de cookie contém apenas octetos permitidos pela RFC 6265 (até 4096 bytes).
 pub fn is_cookie_value(value: &str) -> bool {
     value.len() <= 4096
         && value
@@ -303,7 +323,6 @@ pub fn is_cookie_value(value: &str) -> bool {
             .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
 }
 
-/// Faz o parsing de um cabeçalho `Cookie` em pares `(nome, valor)` válidos, até 80 entradas.
 pub fn parse_cookie_string(cookie: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for part in cookie.split(';').map(str::trim_start) {
@@ -339,12 +358,8 @@ pub struct SyncStatus {
     pub server_url: String,
     pub user: Option<SyncUser>,
     pub last_sync_at: Option<f64>,
-    /// A última tentativa (sucesso ou falha) e o erro dela; o status
-    /// não pode dizer "sincronizado" quando o sync está falhando.
     pub last_attempt_at: Option<f64>,
     pub last_error: Option<String>,
-    /// Maior que zero quando há mutação local não confirmada. É a diferença
-    /// de gerações, não uma contagem exata de itens: use só como indicador.
     pub pending_changes: u64,
 }
 
@@ -367,8 +382,6 @@ pub const SYNC_STATE_KEYS: [&str; 8] = [
     store_keys::THEME,
 ];
 
-/// Regra única de "cor hex válida" para core, app e UI: `#RGB`,
-/// `#RRGGBB` ou `#RRGGBBAA`, só dígitos hexadecimais (seguro em CSS inline).
 pub fn is_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
     matches!(bytes.len(), 4 | 7 | 9)
@@ -376,7 +389,6 @@ pub fn is_hex_color(value: &str) -> bool {
         && bytes[1..].iter().all(u8::is_ascii_hexdigit)
 }
 
-/// Nome de arquivo seguro para exportação no Windows (também usado no WASM).
 pub fn safe_file_stem(title: &str, fallback: &str) -> String {
     fn reserved(stem: &str) -> bool {
         let base = stem.split('.').next().unwrap_or("").trim_end_matches(' ');
@@ -405,8 +417,6 @@ pub fn safe_file_stem(title: &str, fallback: &str) -> String {
         let stem = stem.trim_end_matches([' ', '.']).to_owned();
         (!stem.is_empty() && !reserved(&stem)).then_some(stem)
     };
-    // O fallback passa pela mesma limpeza; se nem ele servir, um
-    // nome fixo seguro.
     sanitize(title)
         .or_else(|| sanitize(fallback))
         .unwrap_or_else(|| "yimusic".to_owned())
@@ -447,7 +457,6 @@ mod tests {
         assert_eq!(safe_file_stem("aux.txt", "id"), "id");
         assert_eq!(safe_file_stem("COM9.lrc", "id"), "id");
         assert_eq!(safe_file_stem("lpt10", "id"), "lpt10");
-        // Fallback também é limpo; sem nada aproveitável, nome fixo.
         assert_eq!(safe_file_stem("", "a/b:c"), "a b c");
         assert_eq!(safe_file_stem("CON", "NUL"), "yimusic");
         assert_eq!(safe_file_stem("", ""), "yimusic");

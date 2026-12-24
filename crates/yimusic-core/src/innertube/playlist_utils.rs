@@ -18,10 +18,6 @@ pub struct RemoveAction {
     pub removed_video_id: Option<String>,
 }
 
-/// Procura a ação de remoção da faixa `video_id` dentro do menu da entrada.
-/// A ação só é aceita quando o `playlistId` do payload confere com a playlist
-/// aberta (quando conhecido) e o `removedVideoId` é exatamente a faixa lida:
-/// menus com "remover de outra playlist" não podem vazar `setVideoId` alheio.
 pub fn find_remove_action(
     v: &Value,
     playlist_id: Option<&str>,

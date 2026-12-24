@@ -1,9 +1,3 @@
-"""Gera fixtures pequenas e sem rastreamento a partir de respostas cruas do Innertube.
-Uso: python -I tests/fixtures/sanitize.py <entrada.json> <saida.json> [max_itens]
-Só use respostas PÚBLICAS (busca, álbum, artista, "A seguir", playlist pública): nada da biblioteca/conta.
-Remove campos de rastreamento/contexto e corta listas longas (mantém o último item se for continuação).
-Depois rode anonymize.py na pasta: troca nomes, títulos, IDs e miniaturas por valores fictícios.
-"""
 import json
 import sys
 

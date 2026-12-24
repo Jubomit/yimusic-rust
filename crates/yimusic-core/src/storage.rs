@@ -29,8 +29,6 @@ pub struct Store {
     path: PathBuf,
     session_path: PathBuf,
     inner: Mutex<Inner>,
-    /// Serializa snapshot + gravação contra wipe/logout. Sem isto, um `flush`
-    /// em voo pode regravar o estado que a purga acabou de apagar.
     write: Mutex<()>,
 }
 
@@ -41,8 +39,6 @@ struct Inner {
     read_only: bool,
 }
 
-/// Debug/test builds gravam JSON puro para os E2E e ferramentas de diagnóstico;
-/// o release cifra. A leitura entende os dois formatos em qualquer build.
 fn encode_file(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     if cfg!(debug_assertions) {
         Ok(bytes.to_vec())
@@ -67,8 +63,6 @@ fn seal_file(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// `Some((mapa, veio_cifrado))`; `None` é arquivo ilegível. JSON puro é
-/// aceito para migrar instalações antigas; o próximo flush cifra.
 fn decode_file(bytes: &[u8]) -> Option<(Map<String, Value>, bool)> {
     #[cfg(windows)]
     {
@@ -136,7 +130,6 @@ impl Store {
             Err(e) => tracing::warn!("session.json não pôde ser lido: {e}"),
         }
         if state_had_session {
-            // A chave saiu do state.json; reescreve o arquivo sem ela.
             dirty = true;
         }
         if data.contains_key(store_keys::SESSION) && !session_dirty {
@@ -258,15 +251,10 @@ impl Store {
                 removed = false;
             }
         }
-        // Purga: a memória sai sempre, mesmo que algum arquivo não
-        // tenha sido apagado, para o app desbloqueado não ver os dados antigos.
-        // Se sobrou arquivo, `dirty` faz o próximo flush sobrescrevê-lo vazio.
         inner.data.clear();
         inner.dirty = !removed;
         inner.session_dirty = !removed;
         if removed {
-            // Purga completa: nenhuma escrita atrasada da UI pode recriar o
-            // estado antes do próximo boot.
             inner.read_only = true;
         }
         removed
@@ -360,7 +348,9 @@ pub fn validate(key: &str, value: &Value) -> Result<(), StoreError> {
         | store_keys::HISTORY
         | store_keys::SEARCH_HISTORY
         | store_keys::PRIVATE_PLAYLISTS
-        | store_keys::SAVED_PLAYLISTS => value.is_array(),
+        | store_keys::SAVED_PLAYLISTS
+        | store_keys::YOUTUBE_LINKS
+        | store_keys::LOCAL_PLAYLISTS => value.is_array(),
         _ => value.is_object(),
     };
     if ok {
@@ -523,8 +513,6 @@ mod tests {
         let s = Store::open(dir.path());
         s.set("theme", json!("light")).unwrap();
         assert!(!s.wipe());
-        // Purga parcial: nada antigo fica visível em memória depois do
-        // desbloqueio, e o flush seguinte regrava o arquivo vazio.
         assert!(s.is_dirty());
         assert_eq!(s.get("theme"), None);
         assert!(dir.path().join("state.json.blocked").is_dir());

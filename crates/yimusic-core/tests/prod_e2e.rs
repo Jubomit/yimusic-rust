@@ -1,16 +1,3 @@
-//! E2E real do cliente Rust contra o servidor de sincronização.
-//!
-//! Usa uma conta descartável criada na hora e apagada ao final. Não roda na
-//! suíte normal: é `#[ignore]` e só deve ser executado de propósito:
-//!
-//! ```text
-//! cargo test -p yimusic-core --test prod_e2e -- --ignored --nocapture
-//! ```
-//!
-//! `YIMUSIC_E2E_URL` (obrigatória) é a URL do servidor. Nenhum segredo é
-//! gravado: e-mail e senha são gerados neste processo e vivem só no diretório
-//! temporário do teste, apagado ao final.
-
 #![cfg(windows)]
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -80,7 +67,6 @@ async fn session_cookie(
         .await
         .map_err(|e| e.to_string())?;
     if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-        // Conta já apagada (limpeza repetida) não é erro.
         return Ok(None);
     }
     if !res.status().is_success() {
@@ -148,7 +134,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         .set_server_url(base)
         .map_err(|e| format!("set_server_url: {e:?}"))?;
 
-    // Cadastro + sessão do app.
     let status = client1
         .register(email, password, "E2E Descartável")
         .await
@@ -157,7 +142,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err("cadastro não conectou a sessão".into());
     }
 
-    // Escrita de estado local: tema, curtida e histórico.
     client1.mark_local_key_updated(store_keys::THEME, now_ms());
     store1
         .set(store_keys::THEME, json!("oled"))
@@ -194,7 +178,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         store1.get(store_keys::HISTORY).as_ref(),
     );
 
-    // Playlist completa (a v2 só envia snapshot completo).
     let playlist_id = format!("PLe2e{}", unique("pl"));
     let playlist = PlaylistData {
         id: playlist_id.clone(),
@@ -209,7 +192,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
     };
     client1.record_playlist_snapshot(&playlist, "saved");
 
-    // Primeiro push: servidor vazio recebe o estado inteiro (bootstrap).
     let outcome = client1
         .sync_now(&store1)
         .await
@@ -218,7 +200,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err("sync inicial não sincronizou".into());
     }
 
-    // Segundo aparelho: login por senha e pull.
     let dir2 = tempfile::tempdir().map_err(|e| e.to_string())?;
     let store2 = Store::open(dir2.path());
     let client2 = SyncClient::open(dir2.path());
@@ -257,7 +238,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err(format!("pull não trouxe o histórico: {pulled_history:?}"));
     }
 
-    // Aparelho 2 adiciona uma curtida (push só da diferença).
     let before_add = store2.get(store_keys::LIKED);
     store2
         .set(store_keys::LIKED, json!([liked_a, liked_b]))
@@ -284,7 +264,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err(format!("aparelho 1 não recebeu a curtida B: {liked1:?}"));
     }
 
-    // Aparelho 1 remove A: tombstone com data própria precisa vencer no servidor.
     let before_remove = store1.get(store_keys::LIKED);
     store1
         .set(store_keys::LIKED, json!([liked_b]))
@@ -314,8 +293,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err(format!("aparelho 2 perdeu a curtida B: {liked2:?}"));
     }
 
-    // Exportação: prova que o servidor guardou tema, curtidas (com tombstone),
-    // histórico e playlist.
     let token = app_token(&http, base, email, password).await?;
     let exported = export(&http, base, &token).await?;
     if exported.get("theme").and_then(Value::as_str) != Some("oled") {
@@ -366,7 +343,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         ));
     }
 
-    // Limpar histórico pela rota dedicada e conferir no export.
     let res = http
         .delete(format!("{base}/v2/history"))
         .bearer_auth(&token)
@@ -389,7 +365,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         return Err(format!("histórico ativo após limpar: {active_history}"));
     }
 
-    // logout-all: o token usado até aqui precisa ser revogado.
     client1
         .logout_all()
         .await
@@ -407,7 +382,6 @@ async fn run(scenario: &Scenario) -> Result<(), String> {
         ));
     }
 
-    // Login de novo (cliente) e exclusão da conta pela API web (senha).
     client1
         .login_password(email, password)
         .await
@@ -447,7 +421,6 @@ async fn production_sync_e2e() {
     };
 
     let outcome = run(&scenario).await;
-    // A conta é descartável: apaga mesmo se o cenário falhar.
     let cleanup = delete_account(
         &reqwest::Client::new(),
         &scenario.base,

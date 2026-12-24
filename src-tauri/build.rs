@@ -1,5 +1,3 @@
-// `include!` nao registra dependencia para o Cargo. Sem esta linha,
-// editar so o manifest.rs deixa o manifesto de permissoes desatualizado.
 include!("src/manifest.rs");
 
 fn main() {

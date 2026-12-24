@@ -1,6 +1,3 @@
-//! Downloads offline: mesma biblioteca, escolha de stream e download do desktop
-//! (`yimusic_core::downloads`). A captura das URLs acontece no Kotlin, numa WebView.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -27,7 +24,6 @@ pub struct StreamPick {
 #[derive(uniffi::Record)]
 pub struct OfflineFile {
     pub path: String,
-    /// Loudness da faixa, para a normalização.
     pub lkfs: Option<f64>,
 }
 
@@ -36,7 +32,6 @@ pub trait Progress: Send + Sync {
     fn update(&self, received: u64, total: u64);
 }
 
-/// Escolhe o stream de áudio entre as URLs vistas pela página.
 #[uniffi::export]
 pub fn pick_stream(urls: Vec<String>, meta_json: String) -> Option<StreamPick> {
     let meta: StreamMeta = serde_json::from_str(&meta_json).ok()?;
@@ -146,7 +141,6 @@ impl Downloads {
             std::fs::create_dir_all(lib.audio_dir()).map_err(|e| failed(e.to_string()))?;
             (lib.part_path(&track.id), lib.audio_path(&track.id, ext))
         };
-        // Sem seguir redirecionamento: o host é validado antes (só googlevideo).
         let http = reqwest::Client::builder()
             .user_agent(user_agent)
             .connect_timeout(Duration::from_secs(15))

@@ -4,16 +4,12 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use yimusic_types::store_keys;
 
-/// Marcador de migração concluída. Impede que o cofre/preferências do app
-/// Electron sejam reimportados depois de logout ou purga.
 pub const DONE_FILE: &str = "migration.done";
 
 pub fn done(dir: &Path) -> bool {
     dir.join(DONE_FILE).is_file()
 }
 
-/// Só importa do app Electron quando ainda não existe nenhum artefato do app novo.
-/// Isso evita ressuscitar a sessão de quem já usou este app e deslogou antes do marcador existir.
 pub fn should_migrate(dir: &Path) -> bool {
     !done(dir)
         && !dir.join(crate::vault::VAULT_FILE).exists()
@@ -27,7 +23,6 @@ pub fn mark_done(dir: &Path) {
     }
 }
 
-/// Apaga as credenciais do app Electron que possam sobreviver a logout/purga.
 pub fn shred_legacy_credentials(dir: &Path) -> bool {
     let mut ok = true;
     for name in [
@@ -43,7 +38,6 @@ pub fn shred_legacy_credentials(dir: &Path) -> bool {
     ok
 }
 
-/// Purga completa: remove também o LevelDB do `localStorage` do app Electron.
 pub fn remove_legacy_storage(dir: &Path) -> bool {
     let mut ok = true;
     let storage = dir.join("Local Storage");

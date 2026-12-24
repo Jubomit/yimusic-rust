@@ -14,9 +14,6 @@ pub fn resolve_dir(base: &Path, override_dir: Option<PathBuf>, debug: bool) -> P
     base.join(RELEASE_DIR_NAME)
 }
 
-/// Escolhe uma base absoluta. `None` significa que a variável não serve
-/// (vazia ou relativa); nesse caso usa a pasta conhecida do Windows e, por
-/// último, o temporário — nunca o diretório de trabalho atual.
 fn choose_base(env: Option<PathBuf>, known: Option<PathBuf>, temp: PathBuf) -> PathBuf {
     let absolute = |p: PathBuf| (!p.as_os_str().is_empty() && p.is_absolute()).then_some(p);
     env.and_then(absolute)

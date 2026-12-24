@@ -6,6 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(windows)]
+const RENAME_RETRIES: u32 = 15;
+#[cfg(windows)]
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path
         .parent()
@@ -22,8 +27,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        // `create_new` nunca reaproveita um arquivo que já exista com
-        // esse nome (ataque de pré-criação/link no diretório).
         let mut f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -39,13 +42,6 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// Temporários que o `write_atomic` deixa ao lado de `path` quando o
-/// processo cai entre o `create` e o `rename` (`<nome>.<pid>.<nanos>.<seq>.tmp`).
-/// Guardam uma cópia completa do arquivo (cofre, segurança, estado).
-///
-/// Erro ao listar a pasta ou uma entrada volta como `Err`: quem
-/// limpa credenciais não pode declarar sucesso sem ter visto tudo. Pasta
-/// inexistente é lista vazia.
 pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return Ok(Vec::new());
@@ -69,8 +65,6 @@ pub fn temp_siblings(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     Ok(out)
 }
 
-/// Boot: apaga `*.tmp` de `write_atomic` com mais de `max_age` na pasta de
-/// dados (sobras de crash). Devolve quantos saíram.
 pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
     let Ok(rd) = fs::read_dir(dir) else {
         return 0;
@@ -95,31 +89,39 @@ pub fn sweep_stale_temps(dir: &Path, max_age: std::time::Duration) -> usize {
     removed
 }
 
-/// `rename` que já está no disco quando retorna. No Windows usa
-/// `MoveFileExW` com `MOVEFILE_WRITE_THROUGH` (`File::open` em pasta falha sem
-/// `FILE_FLAG_BACKUP_SEMANTICS`, então não há fsync de diretório no estilo
-/// POSIX); nos outros sistemas, `rename` + fsync da pasta de destino.
 pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
         use windows_sys::Win32::Storage::FileSystem::{
             MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
         };
         let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
         let (src, dst) = (wide(from), wide(to));
-        // SAFETY: UTF-16 terminado em zero, vivo durante toda a chamada.
-        let ok = unsafe {
-            MoveFileExW(
-                src.as_ptr(),
-                dst.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
+        let mut retries = RENAME_RETRIES;
+        loop {
+            // SAFETY: UTF-16 terminado em zero, vivo durante toda a chamada.
+            let ok = unsafe {
+                MoveFileExW(
+                    src.as_ptr(),
+                    dst.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            };
+            if ok != 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            let busy = error.raw_os_error().is_some_and(|c| {
+                c as u32 == ERROR_ACCESS_DENIED || c as u32 == ERROR_SHARING_VIOLATION
+            });
+            if !busy || retries == 0 {
+                return Err(error);
+            }
+            retries -= 1;
+            std::thread::sleep(RENAME_PAUSE);
         }
-        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -151,7 +153,6 @@ mod tests {
         let found = temp_siblings(&vault).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("vault.rs.enc.123.abc.0.tmp"));
-        // Só arquivos velhos saem na varredura do boot.
         assert_eq!(
             sweep_stale_temps(dir.path(), std::time::Duration::from_secs(3600)),
             0
@@ -170,6 +171,28 @@ mod tests {
         assert!(!a.exists());
         assert_eq!(fs::read(&b).unwrap(), b"novo");
         assert!(rename_durable(&a, &b).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rename_durable_waits_for_a_busy_destination() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.tmp"), dir.path().join("b.enc"));
+        fs::write(&a, b"novo").unwrap();
+        fs::write(&b, b"velho").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&b)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(RENAME_PAUSE * 2);
+            drop(held);
+        });
+        rename_durable(&a, &b).unwrap();
+        release.join().unwrap();
+        assert_eq!(fs::read(&b).unwrap(), b"novo");
     }
 
     #[test]

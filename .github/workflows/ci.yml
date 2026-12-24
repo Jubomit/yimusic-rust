@@ -11,7 +11,6 @@ on:
       - "**.md"
       - "docs/**"
 
-# Tudo que o CI precisa: ler o repositorio. Nenhum job tem escrita.
 permissions:
   contents: read
 
@@ -19,12 +18,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# O smoke E2E de UI (WebView2/CDP) ainda e manual; nao ha job de interface
-# neste workflow.
 jobs:
   check:
     name: check
-    # Imagem fixa; windows-latest muda SDK/NSIS/WebView2 sem aviso.
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -35,8 +31,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Instala o canal, os componentes e o alvo wasm32 do
-      # rust-toolchain.toml (rustup show so consulta).
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install
 
@@ -47,16 +41,12 @@ jobs:
           cache-on-failure: true
           cache-bin: false
 
-      # CLIs num diretorio proprio, com chave pela versao exata. So o
-      # CI (token de leitura) usa este cache; o release.yml continua
-      # compilando os CLIs do zero porque roda com token de escrita.
       - name: Cache dos CLIs (versao exata)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo-cli
           key: cli-${{ runner.os }}-rust-1.99.1-dioxus-cli-0.7.10-v1
 
-      # Sem --force: com a mesma versao no cache, o cargo install nao recompila.
       - name: Instalar dx (versao exata)
         run: |
           cargo install --root "$HOME/.cargo-cli" dioxus-cli --version =0.7.10 --locked
@@ -65,7 +55,6 @@ jobs:
       - name: fmt
         run: cargo fmt --all --check
 
-      # O build do src-tauri exige a UI já gerada (frontendDist)
       - name: UI (WASM)
         run: dx build --platform web --package yimusic-ui --release
 
@@ -73,7 +62,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       # Mesma spec do `cargo tauri build` (release + custom-protocol,
-      # panic = "abort"); pega codigo que so compila no bundle.
+      # panic = "unwind"); pega codigo que so compila no bundle.
       - name: clippy (spec do cargo tauri build)
         run: cargo clippy -p yimusic --release --locked --features tauri/custom-protocol -- -D warnings
 
@@ -86,10 +75,11 @@ jobs:
       - name: testes JS (preload do player)
         run: node tests/unit/preload-settings.mjs
 
-      # Budget de literais do CSS: falha se algum literal com token voltar.
-      # (scripts/css-equiv.mjs precisa de uma ref de base; não roda aqui.)
       - name: css-audit (literais do design system)
         run: node scripts/css-audit.mjs
+
+      - name: compliance-guard (contenção Google/YouTube)
+        run: node scripts/compliance-guard.mjs
 
       - name: security-check
         shell: pwsh
@@ -117,7 +107,6 @@ jobs:
           cache-on-failure: true
           cache-bin: false
 
-      # Ver o job check. Token de leitura; chave pela versao exata.
       - name: Cache dos CLIs (versao exata)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -130,15 +119,10 @@ jobs:
           cargo install --root "$HOME/.cargo-cli" cargo-deny --version =0.22.1 --locked
           echo "$HOME/.cargo-cli/bin" >> "$GITHUB_PATH"
 
-      # O cargo audit le o lock inteiro (sem filtro de alvo). Os 6
-      # ignores so valem enquanto o crate estiver fora do grafo Windows/WASM
-      # e dentro da data de revisao; o script falha nos dois casos.
       - name: cargo audit (ignores condicionais)
         shell: pwsh
         run: ./scripts/audit-ignores.ps1
 
-      # Gate principal de advisories: grafo filtrado pelos alvos do deny.toml,
-      # sem nenhum ignore.
       - name: cargo deny
         run: cargo deny check advisories licenses bans sources
 
@@ -162,8 +146,6 @@ jobs:
         with:
           workspaces: .
           cache-on-failure: true
-          # Nao restaurar ~/.cargo/bin: cargo install com versao exata
-          # precisa compilar o binario, nao reutilizar um cache sem hash.
           cache-bin: false
 
       - name: check 1.90 (--locked)
