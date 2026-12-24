@@ -1,10 +1,11 @@
 use dioxus::prelude::*;
 use serde_json::json;
-use yimusic_types::LibraryData;
+use yimusic_types::{containment, LibraryData};
 
 use crate::cache::use_ytm;
 use crate::components::shared::CoverImage;
 use crate::dom;
+use crate::downloads::Downloads;
 use crate::icons::{self, Icon};
 use crate::playlists::Playlists;
 use crate::state::{Nav, Tab};
@@ -20,7 +21,8 @@ fn NavItem(
     children: Element,
 ) -> Element {
     let mut nav = use_context::<Nav>();
-    let active = *nav.tab.read() == tab;
+    let current = *nav.tab.read();
+    let active = current == tab || (tab == Tab::Library && current == Tab::Local);
     rsx! {
         button {
             class: if active { "nav-item active" } else { "nav-item" },
@@ -38,6 +40,9 @@ pub fn Sidebar() -> Element {
     let mut nav = use_context::<Nav>();
     let data = use_context::<UserData>();
     let connected = *data.connected.read();
+    let downloads = use_context::<Downloads>();
+    let has_downloads = connected
+        && (containment::YOUTUBE_DOWNLOADS_ENABLED || *downloads.downloaded_count.read() > 0);
     let collapsed = *nav.sidebar_collapsed.read();
     let likes_badge = if connected && *data.likes_loading.read() {
         "–".to_owned()
@@ -84,15 +89,13 @@ pub fn Sidebar() -> Element {
                     }
                 }
                 NavItem { tab: Tab::History, label: "Histórico", title: "Histórico", svg: icons::HISTORY }
-                if connected {
+                if has_downloads {
                     NavItem { tab: Tab::Downloads, label: "Downloads", title: "Downloads Offline", svg: icons::DOWNLOAD_CLOUD }
                 }
             }
-            if !connected {
-                LocalPlaylists {}
-            }
+            LocalPlaylists {}
             if connected {
-            div { class: "sidebar-section-header", span { "Playlists" } }
+            div { class: "sidebar-section-header", span { "YouTube Music" } }
             div { class: "playlists-list custom-scrollbar",
                 if q.data.is_some() && playlists.is_empty() {
                     p { class: "sidebar-empty-hint", "Nenhuma playlist ainda" }
@@ -145,6 +148,7 @@ pub fn Sidebar() -> Element {
 fn LocalPlaylists() -> Element {
     let mut nav = use_context::<Nav>();
     let playlists = use_context::<Playlists>();
+    let connected = *use_context::<UserData>().connected.read();
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
     let open = (*nav.tab.read() == Tab::LocalPlaylist).then(|| nav.local_playlist.read().clone());
@@ -166,7 +170,7 @@ fn LocalPlaylists() -> Element {
                 Icon { svg: icons::PLUS, size: 18 }
             }
         }
-        div { class: "playlists-list custom-scrollbar",
+        div { class: if connected { "playlists-list is-own custom-scrollbar" } else { "playlists-list custom-scrollbar" },
             if creating() {
                 form {
                     class: "sidebar-new",

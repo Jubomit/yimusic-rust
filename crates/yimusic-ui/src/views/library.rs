@@ -6,7 +6,9 @@ use yimusic_types::{LibraryData, PlaylistData, Track};
 
 use crate::bridge;
 use crate::cache::use_ytm;
-use crate::components::shared::{play_all, AsyncState, EmptyState, PlaylistCardView, TrackCard};
+use crate::components::shared::{
+    play_all, AsyncState, EmptyState, LibrarySwitch, PlaylistCardView, TrackCard,
+};
 use crate::dom::{self, sleep_ms};
 use crate::downloads::{offline_summary, Downloads};
 use crate::icons::{self, Icon};
@@ -75,6 +77,8 @@ pub fn LibraryView() -> Element {
     let liked_count = data.liked.read().len();
     let likes_loading = *data.likes_loading.read();
     let downloads = use_context::<Downloads>();
+    let show_downloads = yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED
+        || *downloads.downloaded_count.read() > 0;
     let downloads_label = offline_summary(
         *downloads.downloaded_count.read(),
         *downloads.total_bytes.read(),
@@ -123,6 +127,7 @@ pub fn LibraryView() -> Element {
 
     rsx! {
         div { class: "library-view",
+            LibrarySwitch {}
             div { class: "section-header",
                 div {
                     h1 { class: "section-title", "Biblioteca" }
@@ -207,6 +212,7 @@ pub fn LibraryView() -> Element {
                         }
                     }
                 }
+                if show_downloads {
                 div {
                     class: "lib-card downloads-gradient",
                     button {
@@ -234,6 +240,7 @@ pub fn LibraryView() -> Element {
                         },
                         Icon { svg: icons::PLAY, size: 20, fill: "currentColor" }
                     }
+                }
                 }
             }
             if !history.is_empty() {

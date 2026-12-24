@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 use yimusic_types::Track;
 
 use crate::components::shared::{
-    play_all, use_menu_close, AsyncState, EmptyState, MosaicCover, RowCtx, TrackToolbar,
-    VirtualTrackList,
+    play_all, use_menu_close, AsyncState, EmptyState, LibrarySwitch, MosaicCover, RowCtx,
+    TrackToolbar, VirtualTrackList,
 };
 use crate::icons::{self, Icon};
 use crate::local::Local;
@@ -117,6 +117,7 @@ pub fn LocalView() -> Element {
 
     rsx! {
         div { class: "local-view",
+            LibrarySwitch {}
             div { class: "playlist-detail-hero",
                 Cover { tracks: tracks.clone(), alt: "Capas da sua biblioteca" }
                 div { class: "detail-meta",

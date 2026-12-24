@@ -310,7 +310,7 @@ pub fn LocalHome() -> Element {
 
 #[component]
 pub fn HomeView() -> Element {
-    let nav = use_context::<Nav>();
+    let mut nav = use_context::<Nav>();
     let mood = nav.mood.read().clone();
     let mood_q = mood_query(&mood);
     let feed = use_ytm::<HomeData>(
@@ -353,10 +353,17 @@ pub fn HomeView() -> Element {
         sections.iter().flat_map(|s| s.tracks.iter().cloned()),
     ));
     let show_empty = !loading && error.is_none() && sections.is_empty();
+    let library = use_context::<Local>().tracks.read().clone();
+    let on_disk: Vec<Track> = library
+        .iter()
+        .take(LISTEN_AGAIN_COLLAPSED)
+        .cloned()
+        .collect();
+    let lead = if all.is_empty() { library.clone() } else { all };
 
     rsx! {
         div { class: "home-view",
-            HomeHero { all: all.clone() }
+            HomeHero { all: lead }
             AsyncState { loading, error, on_retry: move |_| reload.run() }
             if show_empty {
                 EmptyState {
@@ -409,6 +416,19 @@ pub fn HomeView() -> Element {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if !on_disk.is_empty() && mood_q.is_none() {
+                section { class: "content-section",
+                    div { class: "section-header",
+                        h2 { class: "section-title", "No seu computador" }
+                        button { r#type: "button", class: "btn section-more-btn", onclick: move |_| nav.tab.set(Tab::Local), "Ver tudo" }
+                    }
+                    div { class: "quick-picks-grid as-covers",
+                        for t in on_disk {
+                            TrackCard { key: "{t.id}", track: t, queue: library.clone() }
                         }
                     }
                 }

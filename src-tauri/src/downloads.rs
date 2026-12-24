@@ -927,7 +927,7 @@ impl Downloads {
                 });
             }
         }
-        if yimusic_types::containment::YOUTUBE_PRIVATE_ENABLED {
+        if yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
             let d = app.state::<Downloads>();
             let restored = d.restore_queue();
             if restored > 0 {
@@ -1133,7 +1133,7 @@ impl Downloads {
     }
 
     async fn ensure_worker(&self, app: &AppHandle) -> Result<WebviewWindow, DlError> {
-        yimusic_types::containment::youtube().map_err(|e| failed(e.message))?;
+        yimusic_types::containment::downloads().map_err(|e| failed(e.message))?;
         let w = match app.get_webview_window(WORKER_LABEL) {
             Some(w) => w,
             None => {
@@ -1564,7 +1564,7 @@ pub fn downloads_add(
     tracks: Value,
 ) -> CmdResult<AddResult> {
     guard(&window, &state, "downloads_add")?;
-    yimusic_types::containment::youtube()?;
+    yimusic_types::containment::downloads()?;
     let _write = d.begin_write()?;
     let list = track_list(tracks)?;
     Ok(d.enqueue(&app, &list))

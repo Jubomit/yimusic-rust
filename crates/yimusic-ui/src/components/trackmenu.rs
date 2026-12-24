@@ -442,7 +442,7 @@ fn TrackMenu(state: MenuState) -> Element {
                     Icon { svg: icons::X, size: 16 }
                     span { "Cancelar download" }
                 }
-            } else if connected && !on_disk {
+            } else if yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED && connected && !on_disk {
                 button { r#type: "button", role: "menuitem",
                     onclick: move |_| {
                         close();
@@ -552,6 +552,9 @@ fn AddToPlaylistModal(track: Track) -> Element {
     let mut filter = use_signal(String::new);
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let q = use_ytm::<LibraryData>(Some("library".into()), "ytm_library", json!({}));
+    let playlists = use_context::<Playlists>();
+    let own = playlists.list.read().clone();
+    let own_track = track.clone();
     let mut close = move || ctx.add_to.set(None);
 
     let all: Vec<yimusic_types::PlaylistCard> = q
@@ -775,6 +778,24 @@ fn AddToPlaylistModal(track: Track) -> Element {
                         }
                     }
                     div { class: "atp-list custom-scrollbar",
+                        for p in own.into_iter().filter(|p| fq.is_empty() || normalize(&p.name).contains(&fq)) {
+                            {
+                                let (id, song) = (p.id.clone(), own_track.clone());
+                                rsx! {
+                                    button { key: "{p.id}", r#type: "button", class: "atp-item", disabled: is_busy,
+                                        onclick: move |_| {
+                                            playlists.add(&id, &song);
+                                            ctx.add_to.set(None);
+                                        },
+                                        span { class: "atp-item-cover atp-new-icon", Icon { svg: icons::MONITOR, size: 18 } }
+                                        span { class: "atp-item-text",
+                                            span { class: "atp-item-title", "{p.name}" }
+                                            span { class: "atp-track-artist", "Neste computador" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if q.loading || q.error.is_some() {
                             AsyncState { loading: q.loading, error: q.error.clone(), on_retry: move |_| q.reload.run(), list: true }
                         } else if shown.is_empty() {

@@ -56,7 +56,7 @@ for (const [file, found] of Object.entries(counts)) {
 }
 
 const switches = read("crates/yimusic-types/src/containment.rs");
-for (const [key, value] of [["YOUTUBE_PRIVATE_ENABLED", true], ["SYNC_ENABLED", false]]) {
+for (const [key, value] of [["YOUTUBE_PRIVATE_ENABLED", true], ["YOUTUBE_DOWNLOADS_ENABLED", false], ["SYNC_ENABLED", false]]) {
   if (!switches.includes(`pub const ${key}: bool = ${value};`)) problems.push(`${key} deve ser ${value}`);
 }
 
@@ -73,10 +73,10 @@ const GATES = [
   ["src-tauri/src/auth.rs", "auth_import_cookie", "containment::youtube()?"],
   ["src-tauri/src/auth.rs", "auth_browser_login", "containment::youtube()?"],
   ["src-tauri/src/player.rs", "song", "is_local_id("],
-  ["src-tauri/src/downloads.rs", "ensure_worker", "containment::youtube()"],
-  ["src-tauri/src/downloads.rs", "downloads_add", "containment::youtube()?"],
+  ["src-tauri/src/downloads.rs", "ensure_worker", "containment::downloads()"],
+  ["src-tauri/src/downloads.rs", "downloads_add", "containment::downloads()?"],
   ["src-tauri/src/downloads.rs", "downloads_export_lyrics", "containment::youtube()?"],
-  ["src-tauri/src/downloads.rs", "start", "containment::YOUTUBE_PRIVATE_ENABLED"],
+  ["src-tauri/src/downloads.rs", "start", "containment::YOUTUBE_DOWNLOADS_ENABLED"],
   ["src-tauri/src/sync_commands.rs", "sync_set_url", "containment::sync()?"],
   ["src-tauri/src/sync_commands.rs", "sync_login_google", "containment::sync()?"],
   ["src-tauri/src/sync_commands.rs", "sync_login_password", "containment::sync()?"],

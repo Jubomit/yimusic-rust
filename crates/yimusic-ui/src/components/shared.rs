@@ -8,7 +8,7 @@ use yimusic_types::{AppError, PlaylistCard, Track};
 use crate::bridge;
 use crate::dom::{self, sleep_ms, Listener};
 use crate::icons::{self, Icon};
-use crate::state::{is_hex_color, Nav, Player};
+use crate::state::{is_hex_color, Nav, Player, Tab};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::tracklist::{self, SORT_OPTIONS};
@@ -613,6 +613,9 @@ pub fn DownloadAllButton(
     done_word: &'static str,
 ) -> Element {
     let dl = use_context::<crate::downloads::Downloads>();
+    if !yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED {
+        return rsx! {};
+    }
     let all = !tracks.is_empty() && tracks.iter().all(|t| dl.is_downloaded(&t.id));
     let some_queued = tracks.iter().any(|t| dl.is_queued(&t.id));
     let list = tracks.clone();
@@ -630,6 +633,30 @@ pub fn DownloadAllButton(
                 Icon { svg: icons::DOWNLOAD_CLOUD, size: 18 }
             }
             span { if all { "{done_word}" } else if some_queued { "Baixando…" } else { "Baixar" } }
+        }
+    }
+}
+
+#[component]
+pub fn LibrarySwitch() -> Element {
+    let mut nav = use_context::<Nav>();
+    let player = use_context::<Player>();
+    if !*player.connected.read() {
+        return rsx! {};
+    }
+    let current = *nav.tab.read();
+    rsx! {
+        div { class: "search-tabs library-switch", role: "group", "aria-label": "Origem da biblioteca",
+            for (tab, label) in [(Tab::Library, "YouTube Music"), (Tab::Local, "No computador")] {
+                button {
+                    key: "{label}",
+                    r#type: "button",
+                    "aria-pressed": "{current == tab}",
+                    class: if current == tab { "search-tag-chip active" } else { "search-tag-chip" },
+                    onclick: move |_| nav.tab.set(tab),
+                    "{label}"
+                }
+            }
         }
     }
 }

@@ -186,3 +186,8 @@
 .sidebar-foot:hover .sidebar-collapse-btn,
 .sidebar-collapse-btn:focus-visible { opacity: 1; }
 .sidebar.collapsed .sidebar-foot .sidebar-collapse-btn { position: static; display: flex; margin: 0 auto; opacity: 1; }
+
+.playlists-list.is-own {
+  flex: 0 1 auto;
+  max-height: 40%;
+}

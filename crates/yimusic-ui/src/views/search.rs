@@ -7,6 +7,7 @@ use yimusic_types::{ArtistRef, SearchResult};
 use crate::cache::use_ytm;
 use crate::components::shared::{
     ArtistLink, AsyncState, CoverImage, EmptyState, PlaylistCardView, TrackListSection,
+    VirtualTrackList,
 };
 use crate::dom::sleep_ms;
 use crate::icons::{self, Icon};
@@ -22,8 +23,11 @@ const SUGGESTIONS: [&str; 6] = [
     "Hip-Hop",
 ];
 
-const TABS: [(&str, &str); 6] = [
+const LOCAL_PREVIEW: usize = 4;
+
+const TABS: [(&str, &str); 7] = [
     ("all", "Tudo"),
+    ("local", "No computador"),
     ("tracks", "Músicas"),
     ("videos", "Vídeos"),
     ("albums", "Álbuns"),
@@ -86,8 +90,19 @@ pub fn SearchView() -> Element {
         .cloned()
         .collect();
     let artists = res.artists.clone();
-    let has_results =
-        tracks.len() + videos.len() + artists.len() + albums.len() + playlists.len() > 0;
+    let library = use_context::<crate::local::Local>().tracks.read().clone();
+    let on_disk = Rc::new(if term.is_empty() {
+        Vec::new()
+    } else {
+        crate::tracklist::filter_tracks(&library, &term)
+    });
+    let has_results = on_disk.len()
+        + tracks.len()
+        + videos.len()
+        + artists.len()
+        + albums.len()
+        + playlists.len()
+        > 0;
 
     let remember_term = term.clone();
     use_effect(use_reactive!(|(remember_term, has_results)| {
@@ -103,6 +118,7 @@ pub fn SearchView() -> Element {
         "all"
     };
     let count = |k: &str| match k {
+        "local" => on_disk.len(),
         "tracks" => tracks.len(),
         "videos" => videos.len(),
         "albums" => albums.len(),
@@ -118,6 +134,11 @@ pub fn SearchView() -> Element {
         "Faixa do link".to_owned()
     } else {
         format!("Resultados para \"{term}\"")
+    };
+    let on_disk_shown = if tab == "all" && on_disk.len() > LOCAL_PREVIEW {
+        Rc::new(on_disk[..LOCAL_PREVIEW].to_vec())
+    } else {
+        on_disk.clone()
     };
     let top = tracks.first().cloned();
     let visible_tabs: Vec<(&str, &str)> = TABS.into_iter().filter(|(k, _)| count(k) > 0).collect();
@@ -204,6 +225,14 @@ pub fn SearchView() -> Element {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if show("local") && !on_disk.is_empty() {
+                    section { class: "content-section",
+                        h3 { class: "section-title", "No seu computador ({on_disk.len()})" }
+                        div { class: "top-tracks-table",
+                            VirtualTrackList { tracks: on_disk_shown.clone(), queue: on_disk.clone() }
                         }
                     }
                 }

@@ -660,7 +660,12 @@ pub fn DownloadsSync() -> Element {
     // baixa → cota apaga → baixa).
     let known = dl.is_downloaded(&id) || dl.is_queued(&id) || dl.evicted.read().contains(&id);
     use_effect(use_reactive!(|(auto, id, playing, known)| {
-        if !auto || !playing || id.is_empty() || known {
+        if !yimusic_types::containment::YOUTUBE_DOWNLOADS_ENABLED
+            || !auto
+            || !playing
+            || !yimusic_types::is_video_id(&id)
+            || known
+        {
             return;
         }
         spawn(async move {
