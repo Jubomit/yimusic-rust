@@ -271,6 +271,7 @@ pub mod events {
     pub const LOCAL_PROGRESS: &str = "local:progress";
     pub const PLAYER_ADVANCED: &str = "player:advanced";
     pub const PLAYER_SLEPT: &str = "player:slept";
+    pub const PLAYER_ACCOUNT: &str = "player:account";
     /// O sync em segundo plano aplicou um bundle no store; a UI deve reler.
     pub const SYNC_CHANGED: &str = "sync:changed";
 }

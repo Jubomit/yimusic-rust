@@ -20,9 +20,8 @@ pub fn limit_for(command: &str) -> (usize, Duration) {
         "downloads_add" | "downloads_set_quota" | "downloads_export_lyrics" => (10, s(10)),
         "downloads_remove" | "downloads_cancel" | "downloads_clear" => (30, s(10)),
         "auth_get_account" | "open_external" => (10, s(10)),
-        "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library" => {
-            (6, s(60))
-        }
+        "auth_import_cookie" | "auth_logout" | "auth_panic_purge" | "auth_sync_library"
+        | "auth_disconnect" | "auth_resume" | "auth_forget_paused" => (6, s(60)),
         "sync_set_url"
         | "sync_login_google"
         | "sync_login_password"

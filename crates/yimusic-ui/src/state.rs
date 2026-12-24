@@ -170,6 +170,7 @@ pub struct Player {
     pub index: Signal<usize>,
     pub spectrum: Signal<Vec<u8>>,
     pub connected: Signal<bool>,
+    pub check: Signal<SessionCheck>,
     pub offline: Signal<std::collections::HashSet<String>>,
     pub show_lyrics: Signal<bool>,
     pub show_visualizer: Signal<bool>,
@@ -182,6 +183,29 @@ pub struct Player {
     pub(crate) refs: Signal<crate::engine::Refs>,
     pub(crate) data: crate::userdata::UserData,
     pub(crate) toasts: crate::toast::Toasts,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SessionCheck {
+    #[default]
+    Pending,
+    Confirmed,
+    Expired,
+    Refused,
+}
+
+impl SessionCheck {
+    pub fn lost(self) -> bool {
+        matches!(self, Self::Expired | Self::Refused)
+    }
+
+    pub fn verified(self) -> Self {
+        if self == Self::Refused {
+            self
+        } else {
+            Self::Confirmed
+        }
+    }
 }
 
 impl Player {
@@ -222,6 +246,7 @@ impl Player {
             index: Signal::new(0),
             spectrum: Signal::new(Vec::new()),
             connected: data.connected,
+            check: Signal::new(SessionCheck::Pending),
             offline: Signal::new(std::collections::HashSet::new()),
             show_lyrics: Signal::new(false),
             show_visualizer: Signal::new(false),
@@ -271,6 +296,15 @@ pub fn format_time(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_login_or_player_clears_a_refused_session() {
+        assert_eq!(SessionCheck::Pending.verified(), SessionCheck::Confirmed);
+        assert_eq!(SessionCheck::Expired.verified(), SessionCheck::Confirmed);
+        assert_eq!(SessionCheck::Refused.verified(), SessionCheck::Refused);
+        assert!(SessionCheck::Expired.lost() && SessionCheck::Refused.lost());
+        assert!(!SessionCheck::Pending.lost() && !SessionCheck::Confirmed.lost());
+    }
 
     #[test]
     fn hex_colors_are_validated() {

@@ -16,7 +16,7 @@ use yimusic_player::{
     apply_rotated_cookies, command_js, is_player_url, is_rotating_cookie_name, is_video_id,
     parse_cookie_string, skip_js, PlayerState,
 };
-use yimusic_types::AppError;
+use yimusic_types::{events as shared_events, AppError};
 
 use crate::player::events;
 use crate::state::AppState;
@@ -78,6 +78,50 @@ struct Inner {
     resting: bool,
     now_playing: String,
     last_preload: Option<(String, Instant)>,
+    visitor: Visitor,
+}
+
+#[derive(Default)]
+struct Visitor {
+    generation: u64,
+    retried: Vec<String>,
+    refused: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Recognition {
+    Settled,
+    Retry,
+    Refused,
+    Restored,
+}
+
+impl Visitor {
+    fn observe(&mut self, label: &str, signed_in: bool, generation: u64) -> Recognition {
+        if self.generation != generation {
+            *self = Self {
+                generation,
+                ..Self::default()
+            };
+        }
+        if signed_in {
+            self.retried.clear();
+            return if std::mem::take(&mut self.refused) {
+                Recognition::Restored
+            } else {
+                Recognition::Settled
+            };
+        }
+        if self.refused {
+            return Recognition::Settled;
+        }
+        if self.retried.iter().any(|l| l == label) {
+            self.refused = true;
+            return Recognition::Refused;
+        }
+        self.retried.push(label.to_owned());
+        Recognition::Retry
+    }
 }
 
 pub struct WebPlayer {
@@ -96,6 +140,14 @@ pub(crate) fn sig(cookie: &str) -> u64 {
 
 fn err(e: impl std::fmt::Display) -> AppError {
     AppError::new("player", e.to_string())
+}
+
+impl Inner {
+    fn drop_stale_cookies(&mut self) {
+        if self.active.is_none() && self.warm.is_none() {
+            self.cookie_sig = None;
+        }
+    }
 }
 
 impl WebPlayer {
@@ -125,6 +177,7 @@ impl WebPlayer {
                 resting: false,
                 now_playing: String::new(),
                 last_preload: None,
+                visitor: Visitor::default(),
             }),
             cookie_lock: tauri::async_runtime::Mutex::new(()),
             load_lock: tokio::sync::Mutex::new(()),
@@ -262,12 +315,69 @@ impl WebPlayer {
         Ok(())
     }
 
+    fn recognize(&self, app: &AppHandle, w: &WebviewWindow, signed_in: bool) -> bool {
+        let session = app.state::<AppState>().ytm.session_cookie_with_generation();
+        let Some((_, generation)) = session else {
+            return true;
+        };
+        let seen = self
+            .lock()
+            .visitor
+            .observe(w.label(), signed_in, generation);
+        match seen {
+            Recognition::Settled => true,
+            Recognition::Retry => {
+                tracing::warn!("player abriu sem a conta; reenviando a sessão");
+                let (app, w) = (app.clone(), w.clone());
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = app.state::<Self>().reopen(&app, &w).await {
+                        tracing::warn!("sessão do player não reenviada: {}", e.message);
+                    }
+                });
+                false
+            }
+            Recognition::Refused | Recognition::Restored => {
+                let ok = seen == Recognition::Restored;
+                let _ = app.emit_to(MAIN_WINDOW, shared_events::PLAYER_ACCOUNT, ok);
+                true
+            }
+        }
+    }
+
+    async fn reopen(&self, app: &AppHandle, w: &WebviewWindow) -> CmdResult<()> {
+        let _load = self.load_lock.lock().await;
+        self.lock().cookie_sig = None;
+        self.sync_cookies(app, w).await?;
+        let video_id = {
+            let inner = self.lock();
+            if inner.active.as_deref() == Some(w.label()) {
+                Some(inner.now_playing.clone())
+            } else {
+                inner
+                    .warm
+                    .as_ref()
+                    .filter(|(l, _)| l == w.label())
+                    .map(|(_, id)| id.clone())
+            }
+        };
+        let Some(video_id) = video_id.filter(|id| is_video_id(id)) else {
+            return Ok(());
+        };
+        let url = Url::parse(&format!("{WATCH_URL}{video_id}")).map_err(err)?;
+        w.navigate(url).map_err(err)
+    }
+
     fn eval(&self, w: &WebviewWindow, cmd: &Value) {
         let _ = w.eval(command_js(&self.token, cmd));
     }
 
     pub fn destroy_warm(&self, app: &AppHandle) {
-        let warm = self.lock().warm.take();
+        let warm = {
+            let mut inner = self.lock();
+            let warm = inner.warm.take();
+            inner.drop_stale_cookies();
+            warm
+        };
         if let Some(label) = warm.map(|(l, _)| l) {
             if let Some(w) = Self::window(app, Some(label)) {
                 let _ = w.destroy();
@@ -284,6 +394,7 @@ impl WebPlayer {
         if inner.warm.as_ref().is_some_and(|(l, _)| l == label) {
             inner.warm = None;
         }
+        inner.drop_stale_cookies();
         was_active
     }
 
@@ -571,18 +682,21 @@ fn from_player(window: &WebviewWindow, state: &AppState, command: &'static str) 
 
 #[tauri::command]
 pub fn player_ready(
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
     player: State<'_, WebPlayer>,
+    signed_in: Option<bool>,
 ) -> Option<Value> {
     if !from_player(&window, &state, "player_ready") {
         return None;
     }
     let preloaded = player.role(window.label())?;
+    let reopening = signed_in.is_some_and(|ok| !player.recognize(&app, &window, ok));
     let inner = player.lock();
     serde_json::to_value(Ready {
         settings: inner.settings.clone(),
-        autoplay: !preloaded && inner.autoplay,
+        autoplay: !preloaded && !reopening && inner.autoplay,
         preloaded,
         at: if preloaded { 0.0 } else { inner.at },
     })
@@ -903,6 +1017,32 @@ mod tests {
         assert_eq!(p.lock().active.as_deref(), Some("player-1"));
         p.forget_window("player-1");
         assert!(p.lock().active.is_none());
+    }
+
+    #[test]
+    fn last_window_takes_the_cookies_with_it() {
+        let p = WebPlayer::new();
+        p.lock().active = Some("player-1".into());
+        p.lock().warm = Some(("player-2".into(), "dQw4w9WgXcQ".into()));
+        p.lock().cookie_sig = Some(42);
+        p.forget_window("player-2");
+        assert_eq!(p.lock().cookie_sig, Some(42));
+        p.forget_window("player-1");
+        assert!(p.lock().cookie_sig.is_none());
+    }
+
+    #[test]
+    fn visitor_page_retries_once_per_window_and_warns_once_per_session() {
+        let mut v = Visitor::default();
+        assert_eq!(v.observe("player-1", true, 1), Recognition::Settled);
+        assert_eq!(v.observe("player-1", false, 1), Recognition::Retry);
+        assert_eq!(v.observe("player-2", false, 1), Recognition::Retry);
+        assert_eq!(v.observe("player-1", false, 1), Recognition::Refused);
+        assert_eq!(v.observe("player-2", false, 1), Recognition::Settled);
+        assert_eq!(v.observe("player-3", false, 1), Recognition::Settled);
+        assert_eq!(v.observe("player-3", true, 1), Recognition::Restored);
+        assert_eq!(v.observe("player-3", false, 1), Recognition::Retry);
+        assert_eq!(v.observe("player-3", false, 2), Recognition::Retry);
     }
 
     #[test]

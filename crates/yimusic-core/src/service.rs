@@ -10,7 +10,7 @@ use yimusic_types::{
 use zeroize::Zeroizing;
 
 use crate::innertube::{account, pages, search, Client, InnertubeError};
-use crate::vault::{looks_authenticated, Session, Vault, VaultError, VaultKind};
+use crate::vault::{looks_authenticated, PausedSession, Session, Vault, VaultError, VaultKind};
 
 const SEARCH_CACHE_MAX: usize = 50;
 const SEARCH_CACHE_TTL: Duration = Duration::from_secs(3 * 60);
@@ -311,7 +311,10 @@ impl Ytm {
     }
 
     pub fn vault_kind(&self) -> Option<crate::vault::VaultKind> {
-        self.vault.kind().ok()
+        match self.vault.kind().ok()? {
+            VaultKind::Missing if self.vault.has_paused() => Some(VaultKind::Legacy),
+            kind => Some(kind),
+        }
     }
 
     pub fn reset_vault_state(&self) {
@@ -650,6 +653,9 @@ impl Ytm {
             )
         })?;
         self.install_session_locked(&mut inner, Some(session));
+        if let Err(e) = self.vault.clear_paused() {
+            tracing::warn!("cofre: sessão pausada não apagada: {e}");
+        }
         Ok(())
     }
 
@@ -735,12 +741,43 @@ impl Ytm {
     pub fn logout(&self) -> Result<(), AppError> {
         let mut inner = self.lock();
         self.clear_session_locked(&mut inner);
-        let result = self
-            .vault
-            .clear()
-            .map_err(|e| AppError::new("vault", e.to_string()));
+        let active = self.vault.clear();
+        let paused = self.vault.clear_paused();
         drop(inner);
-        result
+        active
+            .and(paused)
+            .map_err(|e| AppError::new("vault", e.to_string()))
+    }
+
+    pub fn pause(&self, account: &Account) -> Result<(), AppError> {
+        let mut inner = self.lock();
+        let session = inner
+            .session
+            .as_ref()
+            .ok_or_else(|| AppError::new("no-session", "Nenhuma conta conectada."))?;
+        self.vault.pause(session, account).map_err(|e| {
+            AppError::new(
+                "vault",
+                format!("Não foi possível guardar a sessão no cofre: {e}"),
+            )
+        })?;
+        self.clear_session_locked(&mut inner);
+        Ok(())
+    }
+
+    pub fn paused(&self) -> Option<PausedSession> {
+        let _inner = self.lock();
+        self.vault.load_paused().unwrap_or_else(|e| {
+            tracing::warn!("cofre: sessão pausada: {e}");
+            None
+        })
+    }
+
+    pub fn forget_paused(&self) -> Result<(), AppError> {
+        let _inner = self.lock();
+        self.vault
+            .clear_paused()
+            .map_err(|e| AppError::new("vault", e.to_string()))
     }
 
     pub async fn search(&self, query: &str) -> Result<SearchResult, InnertubeError> {
@@ -936,6 +973,39 @@ mod tests {
             .unwrap();
         assert!(ytm.has_cookie());
         assert!(vault.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn paused_session_survives_restart_until_login_or_logout() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = Account {
+            name: "Pessoa".into(),
+            ..Account::default()
+        };
+        let login = |ytm: &Ytm| {
+            let cookie = Zeroizing::new("SAPISID=abc; SID=1".to_owned());
+            ytm.save_cookie(cookie, ytm.session_generation()).unwrap();
+        };
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(ytm.pause(&account).is_err());
+        login(&ytm);
+        let (cookie, generation) = ytm.session_cookie_with_generation().unwrap();
+        ytm.pause(&account).unwrap();
+        assert!(!ytm.has_cookie());
+        assert!(!ytm.save_rotated_cookie(&cookie, generation, "SAPISID=rot; SID=2".into()));
+
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(!ytm.has_cookie());
+        assert_eq!(ytm.vault_kind(), Some(VaultKind::Legacy));
+        assert_eq!(ytm.paused().unwrap().account.name, "Pessoa");
+        login(&ytm);
+        assert!(ytm.paused().is_none());
+
+        ytm.pause(&account).unwrap();
+        ytm.logout().unwrap();
+        assert!(ytm.paused().is_none());
+        assert_eq!(ytm.vault_kind(), Some(VaultKind::Missing));
     }
 
     #[cfg(windows)]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auth-forget-paused"
+description = "Enables the auth_forget_paused command without any pre-configured scope."
+commands.allow = ["auth_forget_paused"]
+
+[[permission]]
+identifier = "deny-auth-forget-paused"
+description = "Denies the auth_forget_paused command without any pre-configured scope."
+commands.deny = ["auth_forget_paused"]

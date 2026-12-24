@@ -9,7 +9,7 @@ use yimusic_types::{
 
 use crate::bridge;
 use crate::cache;
-use crate::state::{Nav, Player, Tab};
+use crate::state::{Nav, Player, SessionCheck, Tab};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::userdata::UserData;
@@ -154,6 +154,40 @@ impl Session {
             .retain(|(id, _)| is_local_id(id));
     }
 
+    fn set_check(self, next: SessionCheck) {
+        let mut check = self.player.check;
+        if *check.peek() != next {
+            check.set(next);
+        }
+    }
+
+    fn confirm(self, acc: Account) {
+        let next = self.player.check.peek().verified();
+        if self.connect(acc) {
+            self.set_check(next);
+        }
+    }
+
+    fn on_player_account(self, recognized: bool) {
+        if recognized {
+            if *self.player.check.peek() == SessionCheck::Refused {
+                self.set_check(SessionCheck::Confirmed);
+            }
+            return;
+        }
+        if self.account.peek().is_none() {
+            return;
+        }
+        self.set_check(SessionCheck::Refused);
+        let mut modal = self.player.show_account_modal;
+        self.toasts.show_action(
+            "O YouTube Music não reconheceu sua conta, e podem tocar anúncios. Entre de novo.",
+            Kind::Error,
+            "Entrar",
+            move || modal.set(true),
+        );
+    }
+
     pub fn connect(mut self, acc: Account) -> bool {
         if !is_account_valid(&acc) {
             return false;
@@ -180,6 +214,7 @@ impl Session {
         }
         persist_account(&acc);
         self.account.set(Some(acc));
+        self.set_check(SessionCheck::Confirmed);
         self.notice.set(String::new());
         self.apply_connected();
         true
@@ -195,6 +230,7 @@ impl Session {
         *self.epoch.write() += 1;
         self.player.hold_online();
         self.account.set(None);
+        self.set_check(SessionCheck::Pending);
         let mut player = self.player;
         player.show_account_modal.set(false);
         self.apply_connected();
@@ -232,7 +268,7 @@ impl Session {
         match res.reason.as_str() {
             _ if res.is_connected => {
                 if let Some(acc) = res.account {
-                    self.connect(acc);
+                    self.confirm(acc);
                 }
             }
             "revoked" => {
@@ -242,8 +278,10 @@ impl Session {
                     &res.message
                 });
                 self.suspend();
+                self.set_check(SessionCheck::Expired);
             }
             "signed-out" => {
+                self.set_check(SessionCheck::Expired);
                 if self.notice.peek().is_empty() {
                     self.set_notice(if res.message.is_empty() {
                         "Sua conta Google foi desconectada. Entre de novo."
@@ -281,6 +319,12 @@ impl Session {
                     self.verify().await;
                 }
             }
+        });
+        spawn_forever(async move {
+            let _ = bridge::listen_forever(events::PLAYER_ACCOUNT, move |ok: bool| {
+                self.on_player_account(ok);
+            })
+            .await;
         });
         spawn_forever(async move {
             let _ = bridge::listen_forever(events::SYNC_CHANGED, move |keys: Vec<String>| {
@@ -329,13 +373,14 @@ impl Session {
             match res {
                 Ok(r) if r.is_connected => {
                     if let Some(acc) = r.account {
-                        s.connect(acc);
+                        s.confirm(acc);
                         s.last_sync.set("Agora mesmo".into());
                         cache::invalidate_all();
                         s.toasts.show("Biblioteca sincronizada", Kind::Success);
                     }
                 }
                 Ok(r) if r.reason == "revoked" || r.reason == "signed-out" => {
+                    s.set_check(SessionCheck::Expired);
                     s.set_notice(if r.message.is_empty() {
                         "Sua conta Google foi desconectada. Entre de novo."
                     } else {

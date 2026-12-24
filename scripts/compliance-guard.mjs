@@ -73,6 +73,7 @@ const GATES = [
   ["src-tauri/src/auth.rs", "auth_sync_library", "containment::youtube()?"],
   ["src-tauri/src/auth.rs", "auth_import_cookie", "containment::youtube()?"],
   ["src-tauri/src/auth.rs", "auth_browser_login", "containment::youtube()?"],
+  ["src-tauri/src/auth.rs", "auth_resume", "containment::youtube()?"],
   ["src-tauri/src/player.rs", "song", "is_local_id("],
   ["src-tauri/src/downloads.rs", "ensure_worker", "containment::downloads()"],
   ["src-tauri/src/downloads.rs", "downloads_add", "containment::downloads()?"],

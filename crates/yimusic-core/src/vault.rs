@@ -5,16 +5,20 @@ use std::path::{Path, PathBuf};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+use yimusic_types::Account;
 use zeroize::Zeroizing;
 
 use crate::util::write_atomic;
 
 pub const VAULT_FILE: &str = "vault.rs.enc";
+pub const PAUSED_FILE: &str = "vault.paused.enc";
 pub const ELECTRON_VAULT_FILE: &str = "vault.enc";
 pub const ELECTRON_LOCAL_STATE: &str = "Local State";
 const MAGIC_V1: &[u8; 4] = b"YMV1";
+const MAGIC_PAUSED: &[u8; 4] = b"YMP1";
 
 const AUTH_COOKIE_MARKERS: [&str; 5] = [
     "SAPISID",
@@ -230,14 +234,56 @@ fn dpapi_with_magic(magic: &[u8; 4], plain: &[u8]) -> Result<Vec<u8>, VaultError
     Ok(out)
 }
 
+#[derive(Serialize)]
+struct PausedRef<'a> {
+    cookie: &'a str,
+    account: &'a Account,
+}
+
+#[derive(Deserialize)]
+struct PausedData {
+    cookie: String,
+    account: Account,
+}
+
+pub struct PausedSession {
+    pub session: Session,
+    pub account: Account,
+}
+
+fn clear_sealed(path: &Path) -> Result<(), VaultError> {
+    let mut first_err = None;
+    match crate::util::temp_siblings(path) {
+        Ok(temps) => {
+            for tmp in temps {
+                if let Err(e) = shred_file(&tmp) {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        Err(e) => {
+            first_err.get_or_insert(e);
+        }
+    }
+    if let Err(e) = shred_file(path) {
+        first_err.get_or_insert(e);
+    }
+    match first_err {
+        Some(e) => Err(e.into()),
+        None => Ok(()),
+    }
+}
+
 pub struct Vault {
     path: PathBuf,
+    paused: PathBuf,
 }
 
 impl Vault {
     pub fn new(data_dir: &Path) -> Self {
         Self {
             path: data_dir.join(VAULT_FILE),
+            paused: data_dir.join(PAUSED_FILE),
         }
     }
 
@@ -283,26 +329,51 @@ impl Vault {
             crate::migration::mark_done(dir);
             let _ = shred_file(&dir.join(ELECTRON_VAULT_FILE));
         }
-        let mut first_err = None;
-        match crate::util::temp_siblings(&self.path) {
-            Ok(temps) => {
-                for tmp in temps {
-                    if let Err(e) = shred_file(&tmp) {
-                        first_err.get_or_insert(e);
-                    }
-                }
+        clear_sealed(&self.path)
+    }
+
+    pub fn has_paused(&self) -> bool {
+        self.paused.exists()
+    }
+
+    pub fn pause(&self, session: &Session, account: &Account) -> Result<(), VaultError> {
+        let plain = Zeroizing::new(
+            serde_json::to_vec(&PausedRef {
+                cookie: session.serialize(),
+                account,
+            })
+            .map_err(|_| VaultError::InvalidSession)?,
+        );
+        write_atomic(&self.paused, &dpapi_with_magic(MAGIC_PAUSED, &plain)?)?;
+        if let Err(e) = self.clear() {
+            if self.exists() {
+                let _ = self.clear_paused();
+                return Err(e);
             }
-            Err(e) => {
-                first_err.get_or_insert(e);
-            }
+            tracing::warn!("cofre: sobra da sessão ativa não apagada: {e}");
         }
-        if let Err(e) = shred_file(&self.path) {
-            first_err.get_or_insert(e);
-        }
-        match first_err {
-            Some(e) => Err(e.into()),
-            None => Ok(()),
-        }
+        Ok(())
+    }
+
+    pub fn load_paused(&self) -> Result<Option<PausedSession>, VaultError> {
+        let Some(bytes) = read_raw(&self.paused)? else {
+            return Ok(None);
+        };
+        let blob = bytes
+            .strip_prefix(MAGIC_PAUSED)
+            .ok_or(VaultError::Unreadable)?;
+        let plain = Zeroizing::new(dpapi::unprotect(blob).ok_or(VaultError::Unreadable)?);
+        let data: PausedData =
+            serde_json::from_slice(&plain).map_err(|_| VaultError::Unreadable)?;
+        let session = Session::parse(&Zeroizing::new(data.cookie)).ok_or(VaultError::Unreadable)?;
+        Ok(Some(PausedSession {
+            session,
+            account: data.account,
+        }))
+    }
+
+    pub fn clear_paused(&self) -> Result<(), VaultError> {
+        clear_sealed(&self.paused)
     }
 
     pub fn migrate_from_electron(&self, legacy_dir: &Path) -> Option<Session> {
@@ -436,6 +507,32 @@ mod tests {
         v.clear().unwrap();
         assert!(!v.exists());
         v.clear().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn paused_session_is_sealed_and_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::new(dir.path());
+        let session = cookie("SAPISID=abc; SID=1");
+        let account = Account {
+            name: "Pessoa".into(),
+            email: "pessoa@example.com".into(),
+            ..Account::default()
+        };
+        v.save(&session).unwrap();
+        v.pause(&session, &account).unwrap();
+        assert!(!v.exists() && v.has_paused());
+        let raw = fs::read(dir.path().join(PAUSED_FILE)).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(!text.contains("SAPISID") && !text.contains("Pessoa"));
+        let paused = v.load_paused().unwrap().unwrap();
+        assert_eq!(paused.session.cookie(), Some("SAPISID=abc; SID=1"));
+        assert_eq!(paused.account, account);
+        v.clear_paused().unwrap();
+        assert!(v.load_paused().unwrap().is_none());
+        fs::write(dir.path().join(PAUSED_FILE), b"YMP1lixo").unwrap();
+        assert!(matches!(v.load_paused(), Err(VaultError::Unreadable)));
     }
 
     #[cfg(windows)]

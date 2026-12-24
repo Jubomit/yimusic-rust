@@ -606,9 +606,18 @@
 
   Object.defineProperty(window, `__yimusic_skip_${TOKEN}`, { value: skipPoint, writable: false, configurable: false, enumerable: false });
 
+  function signedIn() {
+    try {
+      const value = window.ytcfg?.get?.("LOGGED_IN");
+      return typeof value === "boolean" ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function boot() {
     try {
-      const initial = await invoke("player_ready");
+      const initial = await invoke("player_ready", { signedIn: signedIn() });
       if (initial) {
         settings = sanitizeSettings(settings, initial);
         preloaded = initial.preloaded === true;

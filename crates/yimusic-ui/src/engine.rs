@@ -9,7 +9,7 @@ use yimusic_types::{
 };
 
 use crate::bridge;
-use crate::state::{format_time, Player, QueueResult, Repeat};
+use crate::state::{format_time, Player, QueueResult, Repeat, SessionCheck};
 use crate::toast::{Kind, RESUME_DURATION};
 use crate::youtube;
 
@@ -17,6 +17,7 @@ const MAX_SAVED_QUEUE: usize = 100;
 const MAX_CROSSFADE: f64 = 12.0;
 const STAGE_BEFORE: f64 = 30.0;
 const HIDDEN_VIDEO: &str = "O YouTube só toca com a janela aberta. Dê play para continuar.";
+const GUEST_VIDEO: &str = "Sua sessão expirou. O YouTube vai tocar sem sua conta, com anúncios.";
 const MAX_SKIPS: u32 = 3;
 const RECOVER_AGAIN_MS: f64 = 60_000.0;
 
@@ -654,6 +655,12 @@ impl Player {
             }
             self.close_overlays();
             self.video_open.set(true);
+            if *self.check.peek() == SessionCheck::Expired {
+                self.check.set(SessionCheck::Pending);
+                let mut modal = self.show_account_modal;
+                self.toasts
+                    .show_action(GUEST_VIDEO, Kind::Error, "Entrar", move || modal.set(true));
+            }
             youtube::load(&id, at, autoplay && !blocked, token);
             return;
         }

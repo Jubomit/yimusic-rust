@@ -5,7 +5,7 @@ use serde_json::json;
 use yimusic_types::Account;
 
 use crate::bridge;
-use crate::components::shared::open_external;
+use crate::components::shared::{open_external, Avatar};
 use crate::dom::sleep_ms;
 use crate::dom::ModalA11y;
 use crate::icons::{self, Icon};
@@ -155,8 +155,15 @@ pub fn LoginDialog() -> Element {
     let mut error = use_signal(String::new);
     let mut advanced = use_signal(|| false);
     let mut browser_active = use_signal(|| false);
+    let mut paused = use_signal(|| None::<Account>);
+    let mut resuming = use_signal(|| false);
 
     use_hook(move || {
+        spawn(async move {
+            if let Ok(found) = bridge::invoke0::<Option<Account>>("auth_paused_account").await {
+                paused.set(found);
+            }
+        });
         spawn(async move {
             let _ = bridge::listen_forever("auth:browser-login-progress", move |s: String| {
                 if browser_active.try_peek().is_ok_and(|a| *a) {
@@ -205,6 +212,47 @@ pub fn LoginDialog() -> Element {
         });
     };
 
+    let resume = move |_| {
+        loading.set(true);
+        resuming.set(true);
+        error.set(String::new());
+        session.notice.set(String::new());
+        spawn_forever(async move {
+            let failed = match bridge::invoke0::<LoginResult>("auth_resume").await {
+                Ok(r) if r.success => match r.account.filter(is_account_valid) {
+                    Some(acc) if session.connect(acc.clone()) => {
+                        player.show_account_modal.set(false);
+                        toasts.show("Conta conectada", Kind::Success);
+                        return;
+                    }
+                    _ => "O perfil recebido é inválido. Entre com o Google.".to_owned(),
+                },
+                Ok(r) => r.error,
+                Err(e) => e.message,
+            };
+            if let Ok(mut w) = error.try_write() {
+                *w = failed;
+            }
+            if let Ok(mut w) = loading.try_write() {
+                *w = false;
+            }
+            if let Ok(mut w) = resuming.try_write() {
+                *w = false;
+            }
+        });
+    };
+    let forget = move |_| {
+        spawn(async move {
+            match bridge::invoke0::<()>("auth_forget_paused").await {
+                Ok(()) => {
+                    paused.set(None);
+                    error.set(String::new());
+                }
+                Err(e) => error.set(format!("A sessão guardada não foi apagada: {}", e.message)),
+            }
+        });
+    };
+
     let mut close = move || {
         if *browser_active.peek() {
             spawn_forever(async {
@@ -215,7 +263,9 @@ pub fn LoginDialog() -> Element {
     };
     let notice = session.notice.read().clone();
     let is_loading = loading();
-    let main_label = if !is_loading {
+    let main_label = if (!is_loading || resuming()) && paused.read().is_some() {
+        "Usar outra conta do Google".to_owned()
+    } else if !is_loading {
         "Entrar com o Google".to_owned()
     } else if step().is_empty() {
         "Autenticando...".to_owned()
@@ -252,8 +302,42 @@ pub fn LoginDialog() -> Element {
                         span { "{error}" }
                     }
                 }
+                if let Some(acc) = paused() {
+                    div { class: "lg-paused",
+                        button { r#type: "button", class: "lg-resume", id: "btn-resume-account", disabled: is_loading, onclick: resume,
+                            Avatar { src: acc.avatar.clone(), class: "lg-resume-avatar", size: 20 }
+                            span { class: "lg-resume-text",
+                                strong {
+                                    if resuming() {
+                                        "Conectando..."
+                                    } else if acc.name.trim().is_empty() {
+                                        "Continuar com a conta anterior"
+                                    } else {
+                                        "Continuar como {acc.name}"
+                                    }
+                                }
+                                if !acc.email.is_empty() {
+                                    span { "{acc.email}" }
+                                }
+                            }
+                            if resuming() {
+                                Icon { svg: icons::REFRESH_CW, size: 18, class: "animate-spin" }
+                            }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "icon-btn",
+                            id: "btn-forget-account",
+                            title: "Esquecer esta conta",
+                            "aria-label": "Esquecer esta conta",
+                            disabled: is_loading,
+                            onclick: forget,
+                            Icon { svg: icons::TRASH2, size: 16 }
+                        }
+                    }
+                }
                 button { r#type: "button", class: "google-btn-official", id: "btn-google-login-native", disabled: is_loading, onclick: browser_login,
-                    if is_loading {
+                    if is_loading && !resuming() {
                         Icon { svg: icons::REFRESH_CW, size: 20, class: "animate-spin" }
                     } else {
                         GoogleLogo {}

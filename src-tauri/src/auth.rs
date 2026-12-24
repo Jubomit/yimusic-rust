@@ -2,13 +2,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use yimusic_core::browser_login::{self, LoginError};
 use yimusic_core::security::{Prefs, PrefsStore};
 use yimusic_core::service::Ytm;
-use yimusic_core::vault::VaultKind;
+use yimusic_core::vault::{Session, VaultKind};
 use yimusic_types::{containment, is_local_id, store_keys, Account, AppError};
 use zeroize::Zeroizing;
 
@@ -16,6 +16,8 @@ use crate::state::AppState;
 use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
+
+const RESUME_EXPIRED: &str = "A sessão guardada venceu. Entre com o Google para continuar.";
 
 pub mod events {
     pub const BROWSER_PROGRESS: &str = "auth:browser-login-progress";
@@ -326,6 +328,106 @@ async fn finish_browser_login(
     }
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SavedAccount {
+    name: String,
+    email: String,
+    avatar: String,
+    is_premium: Option<bool>,
+}
+
+fn saved_account(value: Option<Value>) -> Account {
+    let saved: SavedAccount = value
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    Account {
+        name: saved.name,
+        email: saved.email,
+        avatar: saved.avatar,
+        is_premium: saved.is_premium,
+        ..Account::default()
+    }
+}
+
+#[tauri::command]
+pub async fn auth_disconnect(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<PurgeReport> {
+    main_only(&window)?;
+    rate(&state, "auth_disconnect")?;
+    state
+        .ytm
+        .pause(&saved_account(state.store.get(store_keys::ACCOUNT)))?;
+    Ok(purge(&app, Purge::Pause).await)
+}
+
+#[tauri::command]
+pub fn auth_paused_account(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<Option<Account>> {
+    main_only(&window)?;
+    Ok(state.ytm.paused().map(|p| p.account))
+}
+
+#[tauri::command]
+pub async fn auth_resume(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<LoginResult> {
+    main_only(&window)?;
+    containment::youtube()?;
+    rate(&state, "auth_resume")?;
+    let generation = state.ytm.session_generation();
+    let Some(paused) = state.ytm.paused() else {
+        return Ok(login_fail(
+            "no-session",
+            "A sessão guardada não pôde ser aberta. Entre com o Google.",
+        ));
+    };
+    let Session::Cookie(cookie) = paused.session;
+    let account = match Ytm::verify_cookie(&cookie).await {
+        Ok(Some(account)) => account,
+        Err(e) if e.kind() == "offline" => {
+            return Ok(login_fail(
+                "offline",
+                "Sem conexão para confirmar a sessão. Verifique a internet e tente de novo.",
+            ))
+        }
+        Ok(None) => return Ok(login_fail("expired", RESUME_EXPIRED)),
+        Err(e) if e.kind() == "revoked" => return Ok(login_fail("expired", RESUME_EXPIRED)),
+        Err(e) => return Err(e.into()),
+    };
+    if let Err(e) = state.ytm.save_cookie(cookie, generation) {
+        return Ok(login_fail("vault-failed", e.message));
+    }
+    app.state::<crate::web_player::WebPlayer>().destroy(&app);
+    Ok(LoginResult {
+        success: true,
+        account: Some(account),
+        ..LoginResult::default()
+    })
+}
+
+#[tauri::command]
+pub async fn auth_forget_paused(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> CmdResult<()> {
+    main_only(&window)?;
+    rate(&state, "auth_forget_paused")?;
+    let paused = state.ytm.paused();
+    state.ytm.forget_paused()?;
+    if let Some(p) = paused.filter(|_| can_revoke()) {
+        Ytm::revoke_remote(&p.session).await;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn auth_cancel_browser_login(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
     main_only(&window)?;
@@ -386,13 +488,30 @@ fn own_part(key: &str, value: &Value) -> Option<Value> {
     }
 }
 
-pub async fn purge(app: &AppHandle, full: bool, revoke: bool) -> PurgeReport {
+fn can_revoke() -> bool {
+    !(cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_NO_REVOKE").is_some())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Purge {
+    Pause,
+    Logout,
+    Full,
+}
+
+pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
+    let full = mode == Purge::Full;
     let state = app.state::<AppState>();
     app.state::<AuthFlows>().cancel_all();
-    let revoke =
-        revoke && !(cfg!(debug_assertions) && std::env::var_os("YIMUSIC_TEST_NO_REVOKE").is_some());
-    let to_revoke = if revoke { state.ytm.session() } else { None };
-    let vault = state.ytm.logout().is_ok();
+    let to_revoke = if mode != Purge::Pause && can_revoke() {
+        state
+            .ytm
+            .session()
+            .or_else(|| state.ytm.paused().map(|p| p.session))
+    } else {
+        None
+    };
+    let vault = mode == Purge::Pause || state.ytm.logout().is_ok();
     app.state::<crate::player::Player>().stop();
     app.state::<crate::web_player::WebPlayer>().destroy(app);
     let downloads = app.state::<crate::downloads::Downloads>();
@@ -481,7 +600,7 @@ pub async fn auth_logout(
 ) -> CmdResult<PurgeReport> {
     main_only(&window)?;
     rate(&state, "auth_logout")?;
-    Ok(purge(&app, false, true).await)
+    Ok(purge(&app, Purge::Logout).await)
 }
 
 #[tauri::command]
@@ -492,7 +611,7 @@ pub async fn auth_panic_purge(
 ) -> CmdResult<PurgeReport> {
     main_only(&window)?;
     rate(&state, "auth_panic_purge")?;
-    Ok(purge(&app, true, true).await)
+    Ok(purge(&app, Purge::Full).await)
 }
 
 #[cfg(test)]
@@ -525,6 +644,21 @@ mod tests {
             own_part(store_keys::SESSION, &serde_json::json!({ "queue": mixed })),
             None
         );
+    }
+
+    #[test]
+    fn paused_account_reads_what_the_interface_saved() {
+        let account = saved_account(Some(serde_json::json!({
+            "isConnected": true,
+            "name": "Pessoa",
+            "email": "pessoa@example.com",
+            "avatar": "https://example.com/a.png",
+            "isPremium": true
+        })));
+        assert_eq!(account.name, "Pessoa");
+        assert_eq!(account.is_premium, Some(true));
+        assert!(!account.is_connected);
+        assert_eq!(saved_account(None), Account::default());
     }
 
     #[test]

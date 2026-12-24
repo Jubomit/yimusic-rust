@@ -6,6 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(windows)]
+const RENAME_RETRIES: u32 = 15;
+#[cfg(windows)]
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path
         .parent()
@@ -88,23 +93,35 @@ pub fn rename_durable(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
         use windows_sys::Win32::Storage::FileSystem::{
             MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
         };
         let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
         let (src, dst) = (wide(from), wide(to));
-        // SAFETY: UTF-16 terminado em zero, vivo durante toda a chamada.
-        let ok = unsafe {
-            MoveFileExW(
-                src.as_ptr(),
-                dst.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
+        let mut retries = RENAME_RETRIES;
+        loop {
+            // SAFETY: UTF-16 terminado em zero, vivo durante toda a chamada.
+            let ok = unsafe {
+                MoveFileExW(
+                    src.as_ptr(),
+                    dst.as_ptr(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                )
+            };
+            if ok != 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            let busy = error.raw_os_error().is_some_and(|c| {
+                c as u32 == ERROR_ACCESS_DENIED || c as u32 == ERROR_SHARING_VIOLATION
+            });
+            if !busy || retries == 0 {
+                return Err(error);
+            }
+            retries -= 1;
+            std::thread::sleep(RENAME_PAUSE);
         }
-        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -154,6 +171,28 @@ mod tests {
         assert!(!a.exists());
         assert_eq!(fs::read(&b).unwrap(), b"novo");
         assert!(rename_durable(&a, &b).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rename_durable_waits_for_a_busy_destination() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.tmp"), dir.path().join("b.enc"));
+        fs::write(&a, b"novo").unwrap();
+        fs::write(&b, b"velho").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&b)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(RENAME_PAUSE * 2);
+            drop(held);
+        });
+        rename_durable(&a, &b).unwrap();
+        release.join().unwrap();
+        assert_eq!(fs::read(&b).unwrap(), b"novo");
     }
 
     #[test]

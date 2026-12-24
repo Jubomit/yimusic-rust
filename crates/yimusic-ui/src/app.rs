@@ -22,7 +22,7 @@ use crate::components::trackmenu::{TrackMenuCtx, TrackMenuHost};
 use crate::components::visualizer::VisualizerOverlay;
 use crate::dom;
 use crate::session::Session;
-use crate::state::{sidebar_starts_collapsed, LibraryFilter, Nav, Player, Tab};
+use crate::state::{sidebar_starts_collapsed, LibraryFilter, Nav, Player, SessionCheck, Tab};
 use crate::theme;
 use crate::toast::{ToastHost, Toasts};
 use crate::userdata::UserData;
@@ -230,7 +230,7 @@ pub fn App() -> Element {
         connected: true,
         name: a.name.clone(),
         avatar: a.avatar.clone(),
-        premium: a.is_premium == Some(true),
+        premium: a.is_premium == Some(true) && *player.check.read() == SessionCheck::Confirmed,
     });
     let connected = *player.connected.read();
     let video = *player.video_open.read();
