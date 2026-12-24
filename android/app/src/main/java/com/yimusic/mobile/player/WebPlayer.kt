@@ -150,8 +150,11 @@ class WebPlayer(
         } else {
             if (active !== web) local.stop()
             active = web
-            web.load(entry.track.id, wantPlaying)
-            handler.postDelayed(stall, STALL_MS)
+            if (web.load(entry.track.id, wantPlaying)) {
+                handler.postDelayed(stall, STALL_MS)
+            } else {
+                handler.post { if (loadedKey == entry.key) fail(WEBVIEW_OUTDATED) }
+            }
         }
     }
 

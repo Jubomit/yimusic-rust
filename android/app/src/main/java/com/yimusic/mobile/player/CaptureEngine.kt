@@ -6,6 +6,7 @@ import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -94,7 +95,7 @@ class CaptureEngine(private val context: Context) {
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     suspend fun <T : Any> capture(videoId: String, pick: (Capture) -> T?): T = withContext(Dispatchers.Main) {
         require(isVideoId(videoId))
-        val view = WebView(context.applicationContext)
+        val view = openWebView(context, WebViewFeature.DOCUMENT_START_SCRIPT) ?: throw CaptureException(WEBVIEW_OUTDATED)
         try {
             view.settings.apply {
                 javaScriptEnabled = true
@@ -118,7 +119,7 @@ class CaptureEngine(private val context: Context) {
                 var found: T? = null
                 while (found == null) {
                     delay(300)
-                    val raw = suspendCancellableCoroutine { c -> view.evaluateJavascript(pollScript(videoId)) { c.resume(it) } }
+                    val raw = suspendCancellableCoroutine { c -> view.evaluateJavascript(pollScript(videoId)) { if (c.isActive) c.resume(it) } }
                     val seen = parsePoll(raw)
                     if (polls++ % 30 == 0) log.add("coleta ${describe(raw, seen)}")
                     found = seen?.let(pick)

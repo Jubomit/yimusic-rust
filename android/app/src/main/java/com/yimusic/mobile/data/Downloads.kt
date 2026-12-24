@@ -59,6 +59,7 @@ class Downloads private constructor(private val context: Context, private val sc
     var jobs by mutableStateOf(listOf<Job>())
         private set
     private var running = false
+    private var current: Pair<String, kotlinx.coroutines.Job>? = null
 
     init {
         refresh()
@@ -83,8 +84,12 @@ class Downloads private constructor(private val context: Context, private val sc
     }
 
     fun cancel(id: String) {
-        if (jobs.firstOrNull { it.track.id == id }?.status == JobStatus.DOWNLOADING) core.downloadCancel()
+        val status = jobs.firstOrNull { it.track.id == id }?.status
         jobs = jobs.filterNot { it.track.id == id }
+        if (status == JobStatus.DOWNLOADING) core.downloadCancel()
+        if (status == JobStatus.DOWNLOADING || status == JobStatus.CAPTURING) {
+            current?.takeIf { it.first == id }?.second?.cancel()
+        }
     }
 
     fun remove(id: String) {
@@ -103,7 +108,10 @@ class Downloads private constructor(private val context: Context, private val sc
             try {
                 while (true) {
                     val job = jobs.firstOrNull { it.status == JobStatus.QUEUED } ?: break
-                    run(job.track)
+                    val task = scope.launch { run(job.track) }
+                    current = job.track.id to task
+                    task.join()
+                    current = null
                 }
             } finally {
                 running = false
@@ -113,6 +121,7 @@ class Downloads private constructor(private val context: Context, private val sc
 
     private suspend fun run(track: Track) {
         val id = track.id
+        var downloading = false
         try {
             update(id) { it.copy(status = JobStatus.CAPTURING) }
             val pick = capture.capture(id) { pickStream(it.urls, it.metaJson) }
@@ -123,17 +132,22 @@ class Downloads private constructor(private val context: Context, private val sc
                 .put("duration", track.durationMs / 1000.0)
                 .toString()
             val progress = object : Progress {
+                private var shown = -1
+
                 override fun update(received: ULong, total: ULong) {
-                    if (total > 0uL) {
-                        val part = received.toFloat() / total.toFloat()
-                        scope.launch { update(id) { it.copy(progress = part.coerceAtMost(0.99f)) } }
-                    }
+                    if (total == 0uL) return
+                    val percent = (received.toDouble() / total.toDouble() * 100).toInt().coerceAtMost(99)
+                    if (percent == shown) return
+                    shown = percent
+                    scope.launch { update(id) { it.copy(progress = percent / 100f) } }
                 }
             }
+            downloading = true
             withContext(Dispatchers.IO) { core.download(json, pick, capture.userAgent, progress) }
             jobs = jobs.filterNot { it.track.id == id }
             refresh()
         } catch (e: CancellationException) {
+            if (downloading) remove(id)
             throw e
         } catch (e: Exception) {
             val message = (e as? com.yimusic.mobile.player.CaptureException)?.message ?: e.userMessage()
