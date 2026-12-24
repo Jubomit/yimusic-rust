@@ -330,7 +330,8 @@ html[data-kbd-instant] .pp-icon {
 
 .volume-slider-box .icon-btn { --icon-btn-size: 36px; color: var(--text-primary); }
 .player-tools-group .icon-btn,
-.player-buttons-row .icon-btn { color: var(--text-primary); }
+.player-buttons-row .icon-btn:not(.toggle-on) { color: var(--text-primary); }
+.player-buttons-row .icon-btn[aria-pressed="false"]:not(:hover) { color: var(--text-secondary); }
 
 .skip-ad-btn {
   flex-shrink: 0;

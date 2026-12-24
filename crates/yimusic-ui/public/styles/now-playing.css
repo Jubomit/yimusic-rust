@@ -170,6 +170,7 @@
   color: var(--text-primary);
 }
 
+.np-controls .np-btn[aria-pressed="false"] { color: var(--text-secondary); }
 .np-btn.active { background: var(--bg-surface-elevated); }
 
 .np-play {

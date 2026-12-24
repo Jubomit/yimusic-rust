@@ -112,7 +112,7 @@ pub fn PlayerBar() -> Element {
             div { class: "player-controls-container",
                 div { class: "player-buttons-row",
                     button {
-                        class: if shuffle { "icon-btn icon-btn--active ctrl-btn" } else { "icon-btn ctrl-btn" },
+                        class: if shuffle { "icon-btn ctrl-btn toggle-on" } else { "icon-btn ctrl-btn" },
                         title: if shuffle { "Ordem Aleatória: Ativa" } else { "Ativar Ordem Aleatória" },
                         "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" },
                         "aria-pressed": "{shuffle}",
@@ -136,7 +136,7 @@ pub fn PlayerBar() -> Element {
                         Icon { svg: icons::SKIP_FORWARD, size: 20 }
                     }
                     button {
-                        class: if repeat != Repeat::Off { "icon-btn icon-btn--active ctrl-btn" } else { "icon-btn ctrl-btn" },
+                        class: if repeat != Repeat::Off { "icon-btn ctrl-btn toggle-on" } else { "icon-btn ctrl-btn" },
                         title: match repeat { Repeat::One => "Repetir Faixa Atual", Repeat::All => "Repetir Todas", Repeat::Off => "Repetição Desativada" },
                         "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" },
                         "aria-pressed": "{repeat != Repeat::Off}",

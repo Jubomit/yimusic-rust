@@ -138,7 +138,7 @@ pub fn NowPlaying() -> Element {
                 }
                 }
                 div { class: "np-controls",
-                    button { class: if shuffle { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
+                    button { class: if shuffle { "icon-btn np-btn toggle-on" } else { "icon-btn np-btn" }, title: "Aleatório", "aria-label": if shuffle { "Desativar ordem aleatória" } else { "Ativar ordem aleatória" }, "aria-pressed": "{shuffle}", onclick: move |_| player.toggle_shuffle(),
                         Icon { svg: icons::SHUFFLE, size: 22 }
                     }
                     button { class: "icon-btn np-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(), Icon { svg: icons::SKIP_BACK, size: 26 } }
@@ -147,7 +147,7 @@ pub fn NowPlaying() -> Element {
                         Icon { svg: icons::PAUSE, size: 32, stroke_width: 3.0, class: "pp-icon pause-icon" }
                     }
                     button { class: "icon-btn np-btn", title: "Próxima", "aria-label": "Próxima faixa", onclick: move |_| player.next_track(false), Icon { svg: icons::SKIP_FORWARD, size: 26 } }
-                    button { class: if repeat != Repeat::Off { "icon-btn np-btn active" } else { "icon-btn np-btn" }, title: "Repetir", "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
+                    button { class: if repeat != Repeat::Off { "icon-btn np-btn toggle-on" } else { "icon-btn np-btn" }, title: match repeat { Repeat::One => "Repetir faixa atual", Repeat::All => "Repetir todas", Repeat::Off => "Repetição desativada" }, "aria-label": match repeat { Repeat::One => "Repetir a faixa atual", Repeat::All => "Repetir todas as faixas", Repeat::Off => "Ativar repetição" }, "aria-pressed": "{repeat != Repeat::Off}", onclick: move |_| player.set_repeat(repeat.next()),
                         Icon { svg: if repeat == Repeat::One { icons::REPEAT1 } else { icons::REPEAT }, size: 22 }
                     }
                 }

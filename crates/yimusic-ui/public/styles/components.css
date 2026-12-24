@@ -102,6 +102,23 @@
   background: var(--border-glass);
 }
 
+.icon-btn.toggle-on,
+.icon-btn.toggle-on:hover {
+  position: relative;
+  color: var(--accent-red);
+}
+.icon-btn.toggle-on::after {
+  content: "";
+  position: absolute;
+  bottom: var(--space-0_5);
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  translate: -50% 0;
+}
+
 /* Fechar de modal: começa mais apagado. */
 .icon-btn--close {
   color: var(--text-muted);
