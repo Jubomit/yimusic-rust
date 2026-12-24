@@ -125,18 +125,10 @@ const MAGIC: &[u8; 4] = b"YMS1";
 
 /// Preferências de privacidade. O arquivo pode trazer campos da antiga trava por
 /// PIN; eles são ignorados e somem na próxima gravação.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub lyrics_external: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            lyrics_external: true,
-        }
-    }
 }
 
 pub struct PrefsStore {
@@ -347,12 +339,12 @@ mod tests {
     fn prefs_persist_and_wipe() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = PrefsStore::open(dir.path(), None);
-        assert!(s.lyrics_external());
-        s.set_lyrics_external(false).unwrap();
-        assert!(!PrefsStore::open(dir.path(), None).lyrics_external());
+        assert!(!s.lyrics_external());
+        s.set_lyrics_external(true).unwrap();
+        assert!(PrefsStore::open(dir.path(), None).lyrics_external());
         assert!(s.wipe());
         assert!(!dir.path().join(SECURITY_FILE).exists());
-        assert!(s.lyrics_external());
+        assert!(!s.lyrics_external());
     }
 
     #[cfg(windows)]

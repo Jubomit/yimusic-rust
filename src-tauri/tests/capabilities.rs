@@ -18,7 +18,7 @@ fn capability_permissions(file: &str) -> HashSet<String> {
 #[test]
 fn every_command_has_a_capability() {
     let mut granted = capability_permissions("main.json");
-    granted.extend(capability_permissions("player.json"));
+    granted.extend(capability_permissions("player-offline.json"));
     let missing: Vec<&str> = yimusic_lib::manifest::COMMANDS
         .iter()
         .copied()

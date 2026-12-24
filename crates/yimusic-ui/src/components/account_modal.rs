@@ -107,7 +107,7 @@ pub fn AccountModal() -> Element {
                             div { class: "am-name-row",
                                 h2 { class: "am-name", "{acc.name}" }
                                 if acc.is_premium == Some(true) {
-                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "PREMIUM" }
+                                    span { class: "am-premium", Icon { svg: icons::CROWN, size: 11 } "Premium" }
                                 }
                             }
                             if !acc.email.is_empty() {
@@ -146,13 +146,13 @@ pub fn AccountModal() -> Element {
                         Icon { svg: icons::SHIELD_CHECK, size: 18 }
                         div {
                             strong { "Protegido por Windows DPAPI" }
-                            span { "Sessão em cofre selado (" code { "vault.rs.enc" } ") ligado a esta conta do Windows. A interface nunca acessa os cookies." }
+                            span { "Sessão em cofre selado (" code { "vault.rs.enc" } ") ligado a esta conta do Windows." }
                         }
                     }
                     if confirm_panic() {
                         div { class: "am-confirm animate-slide-down",
                             strong { Icon { svg: icons::ALERT_TRIANGLE, size: 16 } "Confirmar purga de emergência?" }
-                            p { "Sobrescreve o cofre e os dados locais antes de apagar, encerra a sessão no Google e desconecta você na hora." }
+                            p { "Sobrescreve o cofre e os dados locais antes de apagar e desconecta você deste app. A sessão no Google só termina pela página de dispositivos da sua conta." }
                             div { class: "am-confirm-actions",
                                 button { r#type: "button", class: "btn btn--secondary am-btn", onclick: move |_| confirm_panic.set(false), "Cancelar" }
                                 button { r#type: "button", class: "btn am-btn am-btn-danger-solid", disabled: purging(), onclick: panic,

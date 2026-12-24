@@ -6,7 +6,7 @@ use yimusic_types::{LibraryData, PlaylistData, Track};
 
 use crate::bridge;
 use crate::cache::use_ytm;
-use crate::components::shared::{AsyncState, EmptyState, PlaylistCardView, TrackCard};
+use crate::components::shared::{play_all, AsyncState, EmptyState, PlaylistCardView, TrackCard};
 use crate::dom::{self, sleep_ms};
 use crate::downloads::{offline_summary, Downloads};
 use crate::icons::{self, Icon};
@@ -122,10 +122,9 @@ pub fn LibraryView() -> Element {
     let q_text = query();
 
     rsx! {
-        div { class: "library-view animate-fade-in",
+        div { class: "library-view",
             div { class: "section-header",
                 div {
-                    span { class: "section-subtitle", "SUA COLEÇÃO PESSOAL" }
                     h1 { class: "section-title", "Biblioteca" }
                 }
             }
@@ -225,7 +224,14 @@ pub fn LibraryView() -> Element {
                         r#type: "button",
                         class: "lib-play-hover",
                         "aria-label": "Reproduzir downloads offline",
-                        onclick: move |_| nav.tab.set(Tab::Downloads),
+                        onclick: move |_| {
+                            let state = downloads.state.peek().clone();
+                            if state.tracks.is_empty() {
+                                nav.tab.set(Tab::Downloads);
+                            } else {
+                                play_all(player, data, &state.tracks, false);
+                            }
+                        },
                         Icon { svg: icons::PLAY, size: 20, fill: "currentColor" }
                     }
                 }
@@ -326,7 +332,6 @@ pub fn LibraryView() -> Element {
                         h2 { class: "section-title", "Playlists Salvas" }
                     }
                     if !saved.is_empty() {
-                        span { class: "section-subtitle", "{saved.len()}" }
                     }
                 }
                 if saved.is_empty() {

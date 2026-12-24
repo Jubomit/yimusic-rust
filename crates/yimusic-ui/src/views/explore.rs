@@ -83,10 +83,9 @@ pub fn ExploreView() -> Element {
     let reload = q.reload;
 
     rsx! {
-        div { class: "explore-view animate-fade-in",
+        div { class: "explore-view",
             div { class: "explore-header-row",
                 div {
-                    span { class: "section-subtitle", "DESCOBRIR O QUE HÁ DE NOVO" }
                     h1 { class: "section-title", "Explorar & Paradas" }
                 }
             }

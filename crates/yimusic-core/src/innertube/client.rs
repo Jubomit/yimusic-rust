@@ -154,7 +154,16 @@ impl Client {
         }
     }
 
+    fn ensure_allowed(url: &str) -> Result<(), InnertubeError> {
+        if crate::containment::url_allowed(url) {
+            Ok(())
+        } else {
+            Err(InnertubeError::Other("acesso contido".into()))
+        }
+    }
+
     pub async fn ytcfg(&self) -> Result<&Ytcfg, InnertubeError> {
+        Self::ensure_allowed(ORIGIN)?;
         self.cfg
             .get_or_try_init(|| async {
                 let mut attempt = 0;
@@ -224,6 +233,7 @@ impl Client {
         });
         let sep = if endpoint.contains('?') { '&' } else { '?' };
         let endpoint_url = format!("{}/youtubei/v1/{endpoint}{sep}prettyPrint=false", t.origin);
+        Self::ensure_allowed(&endpoint_url)?;
         let mut attempt = 0;
         loop {
             let mut req = self

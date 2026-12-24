@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use yimusic_types::{
-    events, store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus,
+    containment, events, store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus,
 };
 
 use crate::bridge;
@@ -50,18 +50,10 @@ struct StoredAccount {
     is_premium: Option<bool>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub lyrics_external: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            lyrics_external: true,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -267,8 +259,12 @@ impl Session {
             this.refresh_prefs().await;
             this.ready.set(true);
             this.apply_account_ok();
-            this.verify().await;
-            this.sync_cloud_silent().await;
+            if containment::YOUTUBE_PRIVATE_ENABLED {
+                this.verify().await;
+            }
+            if containment::SYNC_ENABLED {
+                this.sync_cloud_silent().await;
+            }
         });
         spawn_forever(async move {
             loop {

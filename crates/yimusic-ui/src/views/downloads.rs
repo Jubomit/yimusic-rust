@@ -103,7 +103,7 @@ pub fn DownloadsView() -> Element {
     let clear_state = clear();
 
     rsx! {
-        div { class: "downloads-view animate-fade-in",
+        div { class: "downloads-view",
             if !online() {
                 div { class: "downloads-offline-banner", role: "status",
                     Icon { svg: icons::WIFI_OFF, size: 15 }
@@ -129,7 +129,6 @@ pub fn DownloadsView() -> Element {
                     Icon { svg: icons::DOWNLOAD_CLOUD, size: 80, stroke_width: 1.8 }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "ARMAZENAMENTO OFFLINE DESKTOP" }
                     h1 { class: "detail-title", "Downloads Offline" }
                     p { class: "detail-desc",
                         "Músicas salvas no seu computador para ouvir sem internet, com equalizador, normalização e letras em cache."

@@ -613,11 +613,30 @@ impl Library {
             tracing::warn!("downloads: arquivos de {id} pertencem a outra entrada; mantidos");
             return;
         }
-        for ext in ["webm", "m4a", "part"] {
-            let _ = fs::remove_file(self.audio_path(id, ext));
+        self.delete_files(id);
+    }
+
+    fn delete_files(&self, id: &str) -> bool {
+        if !is_video_id(id) {
+            return true;
         }
-        let _ = fs::remove_file(self.cover_path(id));
-        let _ = fs::remove_file(self.lyrics_path(id));
+        let files = [
+            self.audio_path(id, "webm"),
+            self.audio_path(id, "m4a"),
+            self.audio_path(id, "part"),
+            self.cover_path(id),
+            self.lyrics_path(id),
+        ];
+        let mut gone = true;
+        for file in files {
+            if let Err(e) = fs::remove_file(&file) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!("downloads: arquivo de {id} não foi apagado: {e}");
+                    gone = false;
+                }
+            }
+        }
+        gone
     }
 
     pub fn remove(&mut self, id: &str) {
@@ -628,13 +647,16 @@ impl Library {
     }
 
     pub fn clear(&mut self) {
-        for id in self.entries.keys() {
-            self.remove_files(id);
-        }
-        if !self.entries.is_empty() {
+        let kept: HashSet<String> = self
+            .entries
+            .keys()
+            .filter(|id| !self.delete_files(id))
+            .cloned()
+            .collect();
+        if kept.len() != self.entries.len() {
             self.dirty = true;
         }
-        self.entries.clear();
+        self.entries.retain(|id, _| kept.contains(id));
     }
 
     pub fn wipe(&mut self) -> bool {
@@ -858,6 +880,9 @@ pub async fn download_audio(
         ));
     }
     let clean = clean_stream_url(url).ok_or_else(|| fail("Stream de áudio inválido."))?;
+    if !crate::containment::url_allowed(&clean) {
+        return Err(fail("Downloads do YouTube desativados nesta versão."));
+    }
     let result = stream_audio(http, &clean, clen, part, cancel, progress).await;
     match result {
         Ok(bytes) => {
@@ -1938,6 +1963,45 @@ mod tests {
         assert_eq!(raw.tracks.len(), 50);
         lib.flush().unwrap();
         assert_eq!(lib.write_count(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn clear_keeps_tracks_whose_file_is_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("downloads");
+        let mut lib = Library::open(&root);
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] {
+            fs::write(lib.audio_path(id, "webm"), b"x").unwrap();
+            lib.insert(entry(id, 1, 5)).unwrap();
+        }
+        let locked = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(lib.audio_path("aaaaaaaaaaa", "webm"))
+            .unwrap();
+        lib.clear();
+        assert!(lib.get("aaaaaaaaaaa").is_some());
+        assert!(lib.get("bbbbbbbbbbb").is_none());
+        drop(locked);
+        lib.clear();
+        assert!(lib.public_tracks().is_empty());
+        assert!(!lib.audio_path("aaaaaaaaaaa", "webm").exists());
+    }
+
+    #[test]
+    fn clear_deletes_files_of_ids_that_differ_only_in_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(&dir.path().join("downloads"));
+        fs::create_dir_all(lib.audio_dir()).unwrap();
+        fs::write(lib.audio_path("abcdefghijk", "webm"), b"x").unwrap();
+        lib.insert(entry("abcdefghijk", 1, 5)).unwrap();
+        lib.insert(entry("AbCdEfGhIjK", 1, 6)).unwrap();
+        lib.clear();
+        assert!(lib.public_tracks().is_empty());
+        assert!(!lib.audio_path("abcdefghijk", "webm").exists());
     }
 
     #[test]

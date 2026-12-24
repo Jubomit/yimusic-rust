@@ -123,10 +123,9 @@ pub fn SearchView() -> Element {
     let visible_tabs: Vec<(&str, &str)> = TABS.into_iter().filter(|(k, _)| count(k) > 0).collect();
 
     rsx! {
-        div { class: "search-view animate-fade-in",
+        div { class: "search-view",
             div { class: "section-header",
                 div {
-                    span { class: "section-subtitle", "RESULTADOS DE PESQUISA" }
                     h1 { class: "section-title", "{title}" }
                     if !res.corrected_query.is_empty() {
                         p { class: "search-corrected",
@@ -220,7 +219,7 @@ pub fn SearchView() -> Element {
                                     div { class: "top-result-card glass-panel", onclick: move |_| player.play_track(&t1, &q1),
                                         CoverImage { src: top.cover.clone(), alt: top.title.clone(), class: "top-result-img" }
                                         div { class: "top-result-info",
-                                            span { class: "top-result-type", if top.kind == "video" { "VÍDEO" } else { "MÚSICA" } }
+                                            span { class: "top-result-type", if top.kind == "video" { "Vídeo" } else { "Música" } }
                                             h2 { class: "top-result-title", "{top.title}" }
                                             p { class: "top-result-artist",
                                                 ArtistLink { track: top.clone() }

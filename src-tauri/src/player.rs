@@ -203,6 +203,7 @@ impl Player {
     }
 
     fn spawn_window(&self, app: &AppHandle) -> CmdResult<WebviewWindow> {
+        yimusic_types::containment::youtube()?;
         let label = {
             let mut inner = self.lock();
             inner.next_label += 1;
@@ -647,6 +648,7 @@ pub async fn player_load(
     autoplay: Option<bool>,
 ) -> CmdResult<()> {
     main_only(&window)?;
+    yimusic_types::containment::youtube()?;
     if !state.rate.allow("player_load") {
         return Err(AppError::new(
             "rate_limited",
@@ -668,6 +670,7 @@ pub async fn player_preload(
     video_id: String,
 ) -> CmdResult<()> {
     main_only(&window)?;
+    yimusic_types::containment::youtube()?;
     if !state.rate.allow("player_preload") {
         return Err(AppError::new(
             "rate_limited",

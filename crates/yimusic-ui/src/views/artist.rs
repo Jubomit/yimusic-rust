@@ -101,7 +101,7 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
     };
 
     rsx! {
-        div { class: "artist-view animate-fade-in",
+        div { class: "artist-view",
             button { r#type: "button", class: "btn btn--secondary artist-back-btn", onclick: move |_| go_back(nav),
                 Icon { svg: icons::ARROW_LEFT, size: 16 }
                 span { "Voltar" }
@@ -115,7 +115,6 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                     }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "ARTISTA" }
                     h1 { class: "detail-title", "{name}" }
                     if !description.is_empty() {
                         p { class: if open { "detail-desc artist-desc bio-open" } else { "detail-desc artist-desc" }, "{description}" }

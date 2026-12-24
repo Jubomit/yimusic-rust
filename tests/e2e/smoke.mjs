@@ -87,7 +87,7 @@ await sleep(1500);
 check("UI montou (TitleBar, Sidebar, PlayerBar)", (await evaluate(`!!(document.querySelector(".titlebar") && document.querySelector(".sidebar") && document.querySelector(".playerbar"))`)) === true);
 check("lang pt-BR", (await evaluate(`document.documentElement.lang`)) === "pt-BR");
 check("título", (await evaluate(`document.title`)) === "YiMusic", await evaluate(`document.title`));
-check("fonte carregada", await evaluate(`document.fonts.check('16px "Plus Jakarta Sans"')`));
+check("fonte carregada", await evaluate(`document.fonts.check('16px "Mona Sans"')`));
 check("versão vinda do backend", (await evaluate(`window.__TAURI__.core.invoke("app_get_version")`)) === "1.0.0");
 check("tema inicial", (await evaluate(`document.documentElement.dataset.theme`)) === "auto");
 

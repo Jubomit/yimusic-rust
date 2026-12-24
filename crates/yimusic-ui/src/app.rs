@@ -1,16 +1,18 @@
 use dioxus::prelude::*;
 use serde_json::Value;
 use wasm_bindgen::JsCast;
-use yimusic_types::{events, PlaylistData};
+use yimusic_types::{containment, events, PlaylistData};
 
 use crate::bridge;
 use crate::cache::use_ytm;
 use crate::components::account_modal::AccountModal;
+use crate::components::contained::ContainedScreen;
 use crate::components::equalizer::EqualizerModal;
 use crate::components::header::{Header, HeaderAccount};
 use crate::components::login::GoogleLoginScreen;
 use crate::components::lyrics_modal::LyricsModal;
 use crate::components::miniplayer::MiniPlayer;
+use crate::components::motion::Presence;
 use crate::components::nowplaying::NowPlaying;
 use crate::components::playerbar::PlayerBar;
 use crate::components::queue_drawer::QueueDrawer;
@@ -181,7 +183,9 @@ pub fn App() -> Element {
                 player.load_lyrics_prefs(&state);
                 downloads.load(&state);
                 desktop.load(&state);
-                session.load(&state);
+                if containment::YOUTUBE_PRIVATE_ENABLED {
+                    session.load(&state);
+                }
             }
             session.install();
             downloads.install();
@@ -196,11 +200,6 @@ pub fn App() -> Element {
     });
 
     let tab = *nav.tab.read();
-    let view_key = format!(
-        "{tab:?}:{}:{}",
-        nav.playlist.read().as_ref().map_or("", |p| p.id.as_str()),
-        nav.artist.read().as_ref().map_or("", |a| a.id.as_str())
-    );
     use_effect(move || {
         let _ = nav.tab.read();
         let _ = nav.playlist.read();
@@ -218,13 +217,17 @@ pub fn App() -> Element {
     let account_valid = session.valid();
     if !account_valid {
         return rsx! {
-            div { class: "app-container login-mode",
+            div { class: if containment::YOUTUBE_PRIVATE_ENABLED { "app-container login-mode" } else { "app-container login-mode contained-mode" },
                 div { class: "ambient-background",
                     div { class: "ambient-glow glow-1" }
                     div { class: "ambient-glow glow-2" }
                 }
                 TitleBar { is_login: true, maximized }
-                GoogleLoginScreen {}
+                if containment::YOUTUBE_PRIVATE_ENABLED {
+                    GoogleLoginScreen {}
+                } else {
+                    ContainedScreen {}
+                }
                 ToastHost {}
             }
         };
@@ -240,7 +243,7 @@ pub fn App() -> Element {
     let track = player.current.read();
     // Só as cores extraídas da capa vão inline; sem elas valem os padrões
     // de `.app-container` em views.css.
-    let mut theme_vars = String::new();
+    let mut theme_vars = format!("--swap-dir: {};", *player.direction.read());
     if !track.color.is_empty() {
         theme_vars.push_str(&format!("--theme-ambient: {};", track.color));
     }
@@ -273,19 +276,15 @@ pub fn App() -> Element {
                 },
                 "Pular para o conteúdo"
             }
-            div { class: "ambient-background",
-                div { class: "ambient-glow glow-1" }
-                div { class: "ambient-glow glow-2" }
-            }
-            TitleBar { maximized }
+            TitleBar { maximized, account: header_account }
             div { class: "app-workspace",
                 Sidebar {}
                 div { class: "main-scroll-area custom-scrollbar", id: "main-scroll-area", tabindex: "-1",
-                    Header { show_moods: tab == Tab::Home, account: header_account }
+                    if tab == Tab::Home {
+                        Header {}
+                    }
                     main { class: "content-container",
-                        div { key: "{view_key}", class: "tab-transition",
-                            ActiveView { tab }
-                        }
+                        ActiveView { tab }
                     }
                 }
             }
@@ -297,31 +296,16 @@ pub fn App() -> Element {
             crate::desktop::DesktopSync {}
             TrackMenuHost {}
             ToastHost {}
-            if !mini {
-                if *player.show_lyrics.read() {
-                    LyricsModal {}
-                }
-                if *player.show_now_playing.read() {
-                    NowPlaying {}
-                }
-                if *player.show_equalizer.read() {
-                    EqualizerModal {}
-                }
-                if *player.show_visualizer.read() {
-                    VisualizerOverlay {}
-                }
-                if *player.show_queue.read() {
-                    QueueDrawer {}
-                }
-            } else {
+            Presence { open: !mini && *player.show_lyrics.read(), LyricsModal {} }
+            Presence { open: !mini && *player.show_now_playing.read(), exit_ms: 260, NowPlaying {} }
+            Presence { open: !mini && *player.show_equalizer.read(), EqualizerModal {} }
+            Presence { open: !mini && *player.show_visualizer.read(), VisualizerOverlay {} }
+            Presence { open: !mini && *player.show_queue.read(), QueueDrawer {} }
+            if mini {
                 MiniPlayer {}
             }
-            if *nav.show_shortcuts.read() {
-                ShortcutsModal {}
-            }
-            if *player.show_account_modal.read() && !mini {
-                AccountModal {}
-            }
+            Presence { open: *nav.show_shortcuts.read(), ShortcutsModal {} }
+            Presence { open: !mini && *player.show_account_modal.read(), AccountModal {} }
         }
     }
 }
