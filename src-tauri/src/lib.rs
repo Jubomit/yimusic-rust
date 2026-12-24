@@ -456,7 +456,6 @@ pub fn run() {
         })
         .setup(move |app| {
             yimusic_core::browser_login::cleanup_abandoned_profiles();
-            std::thread::spawn(yimusic_core::browser_login::finish_interrupted_login);
             // Temporários de credencial/estado esquecidos por crash.
             let swept = yimusic_core::util::sweep_stale_temps(
                 &yimusic_core::paths::data_dir(),
