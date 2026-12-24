@@ -4,7 +4,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use yimusic_types::{is_video_id, store_keys, PlaylistCard, StoreSetArgs, Track};
+use yimusic_types::{is_local_id, is_track_id, store_keys, PlaylistCard, StoreSetArgs, Track};
 
 use crate::bridge;
 use crate::cache;
@@ -35,8 +35,6 @@ pub struct SavedPlaylist {
 #[derive(Clone, Copy)]
 pub struct UserData {
     pub liked: Signal<Vec<String>>,
-    /// Índice O(1) para o coração de cada linha; mantido em sincronia com
-    /// `liked`.
     liked_index: Signal<HashSet<String>>,
     pub liked_tracks: Signal<HashMap<String, Track>>,
     unliked: Signal<HashSet<String>>,
@@ -46,6 +44,7 @@ pub struct UserData {
     pub saved: Signal<Vec<SavedPlaylist>>,
     pub search_history: Signal<Vec<String>>,
     pub reconnect: Signal<bool>,
+    pub connected: Signal<bool>,
     toasts: Toasts,
 }
 
@@ -88,7 +87,7 @@ fn load_history(state: &Map<String, Value>) -> Vec<HistoryItem> {
         let Ok(mut item) = serde_json::from_value::<HistoryItem>(raw.clone()) else {
             continue;
         };
-        if !is_video_id(&item.track.id) || !seen.insert(item.track.id.clone()) {
+        if !is_track_id(&item.track.id) || !seen.insert(item.track.id.clone()) {
             continue;
         }
         if item.track.title.is_empty() {
@@ -126,6 +125,7 @@ impl UserData {
             saved: Signal::new(Vec::new()),
             search_history: Signal::new(Vec::new()),
             reconnect: Signal::new(false),
+            connected: Signal::new(false),
             toasts,
         }
     }
@@ -152,19 +152,28 @@ impl UserData {
         self.search_history.set(search);
     }
 
-    /// Limpa a memória sem gravar nada. Usado em logout/purga, quando o
-    /// backend já apagou (ou vai apagar) o estado; gravar aqui ressuscitava o
-    /// histórico antigo.
     pub fn reset(mut self) {
         HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
         self.clear_memory();
     }
 
-    /// Troca de conta: preserva o histórico local por compatibilidade.
-    pub fn reset_keep_history(mut self) {
+    pub fn leave_account(mut self, keep_history: bool) {
         HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
-        persist(store_keys::HISTORY, json!(*self.history.peek()));
+        let mut history = self.history.peek().clone();
+        if !keep_history {
+            history.retain(|h| is_local_id(&h.track.id));
+        }
+        let mut liked = self.liked.peek().clone();
+        liked.retain(|id| is_local_id(id));
+        let mut tracks = self.liked_tracks.peek().clone();
+        tracks.retain(|id, _| is_local_id(id));
         self.clear_memory();
+        self.history.set(history);
+        self.liked_index.set(liked.iter().cloned().collect());
+        self.liked.set(liked);
+        self.liked_tracks.set(tracks);
+        self.save_liked();
+        persist(store_keys::HISTORY, json!(*self.history.peek()));
     }
 
     fn clear_memory(&mut self) {
@@ -242,6 +251,9 @@ impl UserData {
             },
             Kind::Success,
         );
+        if is_local_id(&id) || !*self.connected.peek() {
+            return;
+        }
         spawn_forever(async move {
             let res =
                 bridge::invoke::<_, ()>("ytm_like", &json!({ "id": id, "like": will_like })).await;
@@ -272,7 +284,7 @@ impl UserData {
         });
     }
 
-    pub fn merge_account_likes(mut self, tracks: &[Track], complete: bool) {
+    pub fn merge_account_likes(mut self, tracks: &[Track], complete: bool, own: &HashSet<String>) {
         let unliked = self.unliked.peek().clone();
         let mut next: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
@@ -287,8 +299,8 @@ impl UserData {
         for id in self.liked_tracks.peek().keys() {
             add(id, &mut next);
         }
-        if !complete {
-            for id in self.liked.peek().iter() {
+        for id in self.liked.peek().iter() {
+            if !complete || is_local_id(id) || own.contains(id) {
                 add(id, &mut next);
             }
         }
@@ -336,7 +348,7 @@ impl UserData {
     }
 
     pub fn record_play(mut self, track: &Track, left: Option<(String, f64)>) {
-        if !is_video_id(&track.id) {
+        if !is_track_id(&track.id) {
             return;
         }
         {
@@ -361,8 +373,6 @@ impl UserData {
             );
             h.truncate(MAX_HISTORY);
         }
-        // Pulos seguidos geravam uma gravação do histórico inteiro
-        // por faixa; agora só a última, 2 s depois da última troca.
         let gen = HISTORY_SAVE_GEN.with(|g| {
             g.set(g.get().wrapping_add(1));
             g.get()
@@ -375,14 +385,25 @@ impl UserData {
         });
     }
 
+    pub fn describe(mut self, id: &str, title: &str, artist: &str) {
+        let stale =
+            |h: &HistoryItem| h.track.id == id && h.track.title == crate::youtube::PLACEHOLDER;
+        if !self.history.peek().iter().any(stale) {
+            return;
+        }
+        for h in self.history.write().iter_mut().filter(|h| stale(h)) {
+            h.track.title = title.to_owned();
+            h.track.artist = artist.to_owned();
+        }
+        persist(store_keys::HISTORY, json!(*self.history.peek()));
+    }
+
     pub fn remove_from_history(mut self, id: &str) {
         self.history.write().retain(|x| x.track.id != id);
         persist(store_keys::HISTORY, json!(*self.history.peek()));
     }
 
     pub fn clear_history(mut self) {
-        // Cancela qualquer save adiado antes de remover a chave; sem isto um
-        // timer em voo podia regravar o histórico logo depois do clear.
         HISTORY_SAVE_GEN.with(|g| g.set(g.get().wrapping_add(1)));
         self.history.set(Vec::new());
         let toasts = self.toasts;
@@ -451,7 +472,6 @@ impl UserData {
         persist(store_keys::SAVED_PLAYLISTS, json!(*self.saved.peek()));
     }
 
-    /// Remove e devolve o card com a posição original, para o toast “Desfazer”.
     pub fn take_saved(mut self, id: &str) -> Option<(usize, SavedPlaylist)> {
         let at = self.saved.peek().iter().position(|p| p.card.id == id)?;
         let removed = {

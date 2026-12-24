@@ -40,7 +40,6 @@ fn ListenChart(played: Rc<Vec<f64>>) -> Element {
                     }
                 }
             }
-            // Leitor de tela recebe a lista por dia; as barras são só visuais.
             ul { class: "sr-only", "aria-label": "Faixas ouvidas por dia nos últimos {range} dias, total de {total}",
                 for (i, d) in series.iter().enumerate() {
                     li { key: "sr-{i}", "{d.label}: {d.count}" }
@@ -57,7 +56,7 @@ fn ListenChart(played: Rc<Vec<f64>>) -> Element {
                                     div {
                                         class: "history-chart-bar",
                                         "data-empty": if d.count == 0 { "true" },
-                                        style: "height: {height}%;",
+                                        style: "transform: scaleY({height / 100.0});",
                                     }
                                 }
                                 if range == 7 || i % 5 == 0 || i == last {
@@ -128,13 +127,12 @@ pub fn HistoryView() -> Element {
     let streak_text = format!("{streak} {}", if streak == 1 { "dia" } else { "dias" });
 
     rsx! {
-        div { class: "history-view animate-fade-in",
+        div { class: "history-view",
             div { class: "playlist-detail-hero",
                 div { class: "detail-cover-box history-box",
                     Icon { svg: icons::HISTORY, size: 80, stroke_width: 1.8 }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "HISTÓRICO LOCAL DE REPRODUÇÃO" }
                     h1 { class: "detail-title", "Histórico" }
                     p { class: "detail-desc", "As últimas músicas que você ouviu neste computador (até 100 faixas, salvas só aqui)." }
                     div { class: "detail-stats",
@@ -181,14 +179,6 @@ pub fn HistoryView() -> Element {
                 } else {
                     ListenChart { played }
                     div { class: "top-tracks-table",
-                        div { class: "tracks-table-header",
-                            span { class: "th-num", "#" }
-                            span { class: "th-cover" }
-                            span { class: "th-title", "TÍTULO" }
-                            span { class: "th-album", "OUVIDA EM" }
-                            span { class: "th-time" }
-                            span { class: "th-action" }
-                        }
                         for (i, item) in ordered.into_iter().enumerate() {
                             HistoryRow { key: "{item.track.id}", item, index: i, queue: queue.clone() }
                         }

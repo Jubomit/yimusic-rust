@@ -222,9 +222,6 @@ mod tests {
     }
 }
 
-/// Desfazer "Limpar fila" volta à posição salva quando ela ainda é a
-/// faixa atual (com faixa repetida, a primeira ocorrência do id ficava no
-/// lugar errado); só procura pelo id se a atual mudou.
 fn restore_index(queue: &[Track], saved: usize, current_id: &str) -> usize {
     let saved = saved.min(queue.len().saturating_sub(1));
     if current_id.is_empty() || queue.get(saved).is_some_and(|t| t.id == current_id) {

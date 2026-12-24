@@ -1,29 +1,30 @@
 .track-menu {
   position: fixed;
   z-index: var(--z-menu);
-  min-width: 220px;
+  min-width: 280px;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
-  padding: var(--space-1_5);
+  padding: var(--space-2);
   border-radius: var(--radius-md);
-  background: var(--bg-modal);
-  border: 1px solid var(--border-glass);
+  background: var(--bg-surface-elevated);
   box-shadow: var(--shadow-3);
-  animation: popIn var(--duration-fast) var(--ease-out);
+  transition: opacity var(--duration-menu) var(--ease-out), transform var(--duration-menu) var(--ease-out);
 }
 
 .track-menu button {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-3_5);
   width: 100%;
-  padding: var(--space-2_5) var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-3_5);
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: none;
-  color: var(--c-white);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-regular);
   text-align: left;
   cursor: pointer;
   transition: var(--transition-ui);
@@ -31,12 +32,12 @@
 
 .track-menu button svg {
   flex-shrink: 0;
-  color: var(--text-muted);
+  color: var(--text-primary);
 }
 
 .track-menu button:hover,
 .track-menu button:focus-visible {
-  background: var(--ov-08);
+  background: var(--border-glass);
 }
 
 .track-menu button:hover svg,
@@ -54,19 +55,35 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: var(--space-3_5);
 }
 
 .track-more-btn {
-  color: var(--text-muted);
-  opacity: 0;
+  color: var(--text-primary);
 }
 
-.top-track-row:hover .track-more-btn,
+.quick-pick-item .track-more-btn { opacity: 0; }
 .quick-pick-item:hover .track-more-btn,
-.track-more-btn:focus-visible {
-  opacity: 1;
-}
+.quick-pick-item .track-more-btn:focus-visible { opacity: 1; }
 
 @media (hover: none) {
-  .track-more-btn { opacity: 1; }
+  .quick-pick-item .track-more-btn { opacity: 1; }
 }
+
+@starting-style {
+  .track-menu { opacity: 0; transform: scale(0.96); }
+}
+
+.leaving .track-menu {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: var(--duration-instant);
+}
+
+html[data-kbd-instant] .track-menu { transition: none; }
+
+.track-row-actions .icon-btn { --icon-btn-size: 44px; }
+
+.more-menu { position: relative; }
+.track-menu.more-list { position: absolute; top: calc(100% + 8px); left: 0; z-index: var(--z-dropdown); transform-origin: top left; }
+.track-menu button:disabled { opacity: 0.5; cursor: default; }

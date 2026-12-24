@@ -201,3 +201,40 @@
   color: var(--c-white);
   font-size: var(--text-md);
 }
+
+.new-playlist-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.new-playlist-form > input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-glass-hover);
+  border-radius: var(--radius-10);
+  background: var(--ov-05);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-lg);
+}
+
+.new-playlist-form > .btn { justify-self: end; }
+
+.new-playlist-where { display: grid; gap: var(--space-2); }
+
+.new-playlist-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3_5);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-10);
+  cursor: pointer;
+}
+
+.new-playlist-option > svg { flex-shrink: 0; }
+.new-playlist-option input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.new-playlist-option.active { border-color: var(--text-primary); background: var(--ov-06); }
+.new-playlist-option:focus-within { outline: 2px solid var(--text-primary); outline-offset: 2px; }

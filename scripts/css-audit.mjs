@@ -1,26 +1,3 @@
-// Orçamento de literais do design system: conta, por arquivo de
-// crates/yimusic-ui/public/styles/*.css, valores escritos à mão onde já existe
-// token. Comentários e definições de custom property (--x: ...) não contam.
-//
-// Uso: node scripts/css-audit.mjs           compara com scripts/css-budget.json;
-//                                           sai 1 se algum contador (arquivo+categoria) subiu
-//      node scripts/css-audit.mjs --write   grava o budget com a contagem atual
-//      node scripts/css-audit.mjs --list    lista cada literal contado (arquivo:linha)
-//
-// Categorias:
-//   hex         cor #rgb/#rrggbb/#rrggbbaa em qualquer valor
-//   rgb         rgb()/rgba() em qualquer valor
-//   font-size   font-size sem var() (inherit/keywords não contam)
-//   font-weight font-weight numérico
-//   radius      border-*radius sem var(), exceto 50%, 0 e inherit
-//   spacing     cada Npx em padding/margin/gap sem var(), exceto 0 e 1px
-//   duration    cada duração em transition/animation fora de var(), exceto 0,
-//               0.01ms (reduced-motion) e animações de laço com >= 1s
-//   z-index     z-index sem var() (auto não conta)
-//   box-shadow  box-shadow sem var(), exceto none
-//
-// Arquivo novo (fora do budget) conta tudo como subida. Arquivo do budget que
-// sumiu do disco é ignorado. Ao baixar contadores, rode --write para apertar.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +7,6 @@ const DIR = join(ROOT, "crates/yimusic-ui/public/styles");
 const BUDGET = join(ROOT, "scripts/css-budget.json");
 const CATS = ["hex", "rgb", "font-size", "font-weight", "radius", "spacing", "duration", "z-index", "box-shadow"];
 
-// Remove var(...) com parênteses aninhados (o fallback também é token).
 function stripVars(v) {
   let out = "";
   for (let i = 0; i < v.length; ) {
@@ -53,7 +29,6 @@ function toMs(n, unit) {
 }
 
 function audit(css) {
-  // Comentários viram espaços preservando as quebras de linha (para --list).
   css = css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
   const counts = Object.fromEntries(CATS.map((c) => [c, 0]));
   const hits = [];
@@ -61,7 +36,6 @@ function audit(css) {
     counts[cat]++;
     hits.push({ cat, line, text });
   };
-  // Declaração = prop: valor terminado em ; ou } (seletores terminam em {).
   const re = /([-\w]+)\s*:\s*([^;{}]+)(?=[;}])/g;
   let m;
   while ((m = re.exec(css))) {

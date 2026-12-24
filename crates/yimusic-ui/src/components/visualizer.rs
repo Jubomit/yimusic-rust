@@ -12,7 +12,6 @@ use crate::state::Player;
 const DIALOG_ID: &str = "visualizer-dialog";
 const CANVAS_ID: &str = "visualizer-canvas";
 
-/// Cores do espectro quando a faixa não traz paleta própria.
 const DEFAULT_PRIMARY: &str = "#ff0055";
 const DEFAULT_SECONDARY: &str = "#ffaa00";
 
@@ -88,8 +87,6 @@ pub fn VisualizerOverlay() -> Element {
     let mut player = use_context::<Player>();
     let mut a11y = use_signal(|| None::<ModalA11y>);
     let mut full = use_signal(fullscreen_element);
-    // Sair da tela cheia por Esc/F11 não passa por `toggle_full`; sem ouvir
-    // `fullscreenchange` o ícone ficava preso em "sair da tela cheia".
     let fs_listener = use_hook(|| {
         Rc::new(RefCell::new(dom::Listener::document(
             "fullscreenchange",
@@ -176,7 +173,6 @@ pub fn VisualizerOverlay() -> Element {
                 }
                 div { class: "visualizer-canvas-wrap",
                     if !track.cover.is_empty() {
-                        img { class: "visualizer-bg-cover", src: "{track.cover}", alt: "", "aria-hidden": "true" }
                     }
                     canvas { id: CANVAS_ID, class: "visualizer-canvas" }
                 }
@@ -185,7 +181,7 @@ pub fn VisualizerOverlay() -> Element {
                         span { class: "pill-dot" }
                         span { "{track.title} — {track.artist}" }
                     }
-                    span { class: "visualizer-hint", "Processamento FFT Web Audio a 30 FPS" }
+                    span { class: "visualizer-hint", "32 faixas de frequência, de 40 Hz a 16 kHz" }
                 }
             }
         }

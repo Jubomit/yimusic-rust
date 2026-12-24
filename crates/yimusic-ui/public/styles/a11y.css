@@ -1,22 +1,14 @@
 :focus-visible {
-  outline: 2px solid var(--accent-red) !important;
+  outline: 2px solid var(--focus-ring, var(--text-primary)) !important;
   outline-offset: 2px;
 }
 
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent-red) !important;
+  outline: 2px solid var(--focus-ring, var(--text-primary)) !important;
   outline-offset: 1px;
   box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-.lyrics-line.past-line {
-  color: var(--ov-55);
-}
-
-.lyrics-line.upcoming-line {
-  color: var(--ov-70);
 }
 
 /* Região viva / rótulos que só o leitor de tela deve ouvir. */
@@ -39,17 +31,17 @@ select:focus-visible {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity, color, background-color, border-color, outline-color !important;
+    transition-duration: var(--duration-instant) !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
 
 .mood-chip:active,
-.nav-item:active,
 .top-result-play-btn:active,
-.explore-btn-card:active,
-.search-tag-chip:active {
-  transform: scale(0.96);
+.explore-btn-card:active {
+  scale: var(--press-scale);
 }
 
 .tracks-sort-menu {
@@ -86,9 +78,6 @@ select:focus-visible {
   outline: none !important;
 }
 
-/* Utilitarios usados nos componentes (spinner, alerta que entra,
-   pulso de carregamento). Sem eles os ~20 indicadores de progresso ficavam
-   estaticos. */
 @keyframes yimusic-spin {
   to {
     transform: rotate(360deg);
@@ -119,9 +108,6 @@ select:focus-visible {
   cursor: progress;
 }
 
-/* Com movimento reduzido o spinner continua girando (e o unico sinal de
-   progresso), mais devagar; os demais efeitos ficam desligados pela regra
-   global acima. */
 @media (prefers-reduced-motion: reduce) {
   .animate-spin {
     animation-duration: 2.4s !important;

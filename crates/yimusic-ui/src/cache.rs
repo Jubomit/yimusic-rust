@@ -54,12 +54,6 @@ fn store(key: &str, value: Rc<dyn Any>) {
     });
 }
 
-/// Apaga as entradas com o prefixo. Prefixo vazio é recusado: limpar tudo é
-/// `clear_all`, explícito.
-///
-/// Não mexe em `INFLIGHT`: a requisição em voo termina, mas o `EPOCH` novo
-/// impede que o resultado antigo entre no cache. Remover a chave em voo fazia
-/// todos os que esperavam por ela dispararem a mesma requisição de uma vez.
 pub fn drop_cache(prefix: &str) {
     if prefix.is_empty() {
         debug_assert!(false, "drop_cache(\"\"): use clear_all()");
@@ -69,7 +63,6 @@ pub fn drop_cache(prefix: &str) {
     CACHE.with_borrow_mut(|c| c.retain(|k, _| !k.starts_with(prefix)));
 }
 
-/// Esvazia o cache inteiro (troca de conta, sync da biblioteca).
 pub fn clear_all() {
     EPOCH.set(EPOCH.get() + 1);
     CACHE.with_borrow_mut(|c| c.clear());
@@ -84,7 +77,6 @@ pub fn invalidate(prefix: &str) {
     *INVALIDATIONS.write() += 1;
 }
 
-/// `clear_all` + recarrega as telas que usam `use_ytm`.
 pub fn invalidate_all() {
     clear_all();
     *INVALIDATIONS.write() += 1;
@@ -230,7 +222,6 @@ mod tests {
         let before = EPOCH.get();
         drop_cache("playlist:");
         assert_eq!(keys(), vec!["library".to_owned()]);
-        // Quem espera a requisição em voo continua esperando por ela.
         assert!(INFLIGHT.with_borrow(|s| s.contains("playlist:PL1")));
         assert_eq!(EPOCH.get(), before + 1);
     }

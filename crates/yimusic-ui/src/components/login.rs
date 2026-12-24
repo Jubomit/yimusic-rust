@@ -1,13 +1,17 @@
+use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 use yimusic_types::Account;
 
 use crate::bridge;
-use crate::components::shared::{open_external, ThemeToggle};
+use crate::components::shared::{open_external, Avatar};
 use crate::dom::sleep_ms;
+use crate::dom::ModalA11y;
 use crate::icons::{self, Icon};
 use crate::session::{is_account_valid, Session};
+use crate::state::Player;
+use crate::toast::{Kind, Toasts};
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -19,6 +23,7 @@ struct LoginResult {
     account: Option<Account>,
 }
 
+const LOGIN_DIALOG: &str = "login-dialog";
 const GOOGLE_LOGO: &str = r##"<path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.3l3.7 2.9C6.5 7.4 9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.6h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.9z"/><path fill="#FBBC05" d="M5.6 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.9 7.3C.7 9.7 0 12.3 0 15.1c0 2.8.7 5.4 1.9 7.8l3.7-2.9z"/><path fill="#34A853" d="M12 23.5c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.4-6.4-5.2L1.9 16.5C3.7 20.2 7.5 23.5 12 23.5z"/>"##;
 
 #[component]
@@ -31,6 +36,8 @@ pub fn GoogleLogo(#[props(default = 22)] size: u32) -> Element {
 #[component]
 fn CookieImportForm(loading: Signal<bool>, step: Signal<String>, error: Signal<String>) -> Element {
     let session = use_context::<Session>();
+    let mut player = use_context::<Player>();
+    let toasts = use_context::<Toasts>();
     let mut cookie = use_signal(String::new);
     let (mut loading, mut step, mut error) = (loading, step, error);
     let text = cookie();
@@ -78,7 +85,10 @@ fn CookieImportForm(loading: Signal<bool>, step: Signal<String>, error: Signal<S
                             Ok(acc) if is_account_valid(&acc) => {
                                 step.set("Autenticado! Sincronizando...".into());
                                 sleep_ms(500).await;
-                                session.connect(acc);
+                                if session.connect(acc) {
+                                    player.show_account_modal.set(false);
+                                    toasts.show("Conta conectada", Kind::Success);
+                                }
                             }
                             Ok(_) => error.set("O Google não confirmou este cookie (sessão expirada ou inválida).".into()),
                             Err(e) => error.set(e.message),
@@ -135,15 +145,25 @@ fn CookieImportForm(loading: Signal<bool>, step: Signal<String>, error: Signal<S
 }
 
 #[component]
-pub fn GoogleLoginScreen() -> Element {
+pub fn LoginDialog() -> Element {
+    let mut player = use_context::<Player>();
+    let toasts = use_context::<Toasts>();
+    let mut a11y = use_signal(|| None::<ModalA11y>);
     let mut session = use_context::<Session>();
     let mut loading = use_signal(|| false);
     let mut step = use_signal(String::new);
     let mut error = use_signal(String::new);
     let mut advanced = use_signal(|| false);
     let mut browser_active = use_signal(|| false);
+    let mut paused = use_signal(|| None::<Account>);
+    let mut resuming = use_signal(|| false);
 
     use_hook(move || {
+        spawn(async move {
+            if let Ok(found) = bridge::invoke0::<Option<Account>>("auth_paused_account").await {
+                paused.set(found);
+            }
+        });
         spawn(async move {
             let _ = bridge::listen_forever("auth:browser-login-progress", move |s: String| {
                 if browser_active.try_peek().is_ok_and(|a| *a) {
@@ -169,7 +189,10 @@ pub fn GoogleLoginScreen() -> Element {
                     Some(acc) => {
                         step.set("Sessão autenticada! Sincronizando biblioteca...".into());
                         sleep_ms(400).await;
-                        session.connect(acc);
+                        if session.connect(acc) {
+                            player.show_account_modal.set(false);
+                            toasts.show("Conta conectada", Kind::Success);
+                        }
                     }
                     None => error.set("O Google confirmou o login, mas o perfil recebido é inválido. Tente de novo.".into()),
                 },
@@ -189,9 +212,60 @@ pub fn GoogleLoginScreen() -> Element {
         });
     };
 
+    let resume = move |_| {
+        loading.set(true);
+        resuming.set(true);
+        error.set(String::new());
+        session.notice.set(String::new());
+        spawn_forever(async move {
+            let failed = match bridge::invoke0::<LoginResult>("auth_resume").await {
+                Ok(r) if r.success => match r.account.filter(is_account_valid) {
+                    Some(acc) if session.connect(acc.clone()) => {
+                        player.show_account_modal.set(false);
+                        toasts.show("Conta conectada", Kind::Success);
+                        return;
+                    }
+                    _ => "O perfil recebido é inválido. Entre com o Google.".to_owned(),
+                },
+                Ok(r) => r.error,
+                Err(e) => e.message,
+            };
+            if let Ok(mut w) = error.try_write() {
+                *w = failed;
+            }
+            if let Ok(mut w) = loading.try_write() {
+                *w = false;
+            }
+            if let Ok(mut w) = resuming.try_write() {
+                *w = false;
+            }
+        });
+    };
+    let forget = move |_| {
+        spawn(async move {
+            match bridge::invoke0::<()>("auth_forget_paused").await {
+                Ok(()) => {
+                    paused.set(None);
+                    error.set(String::new());
+                }
+                Err(e) => error.set(format!("A sessão guardada não foi apagada: {}", e.message)),
+            }
+        });
+    };
+
+    let mut close = move || {
+        if *browser_active.peek() {
+            spawn_forever(async {
+                let _ = bridge::invoke0::<()>("auth_cancel_browser_login").await;
+            });
+        }
+        player.show_account_modal.set(false);
+    };
     let notice = session.notice.read().clone();
     let is_loading = loading();
-    let main_label = if !is_loading {
+    let main_label = if (!is_loading || resuming()) && paused.read().is_some() {
+        "Usar outra conta do Google".to_owned()
+    } else if !is_loading {
         "Entrar com o Google".to_owned()
     } else if step().is_empty() {
         "Autenticando...".to_owned()
@@ -199,17 +273,22 @@ pub fn GoogleLoginScreen() -> Element {
         step()
     };
     rsx! {
-        div { class: "google-login-viewport",
-            ThemeToggle { class: "theme-toggle-corner" }
-            div { class: "lg-bg", "aria-hidden": "true",
-                div { class: "lg-orb lg-orb-a" }
-                div { class: "lg-orb lg-orb-b" }
-            }
-            main { class: "lg-card animate-fade-in",
+        div { class: "modal-backdrop account-modal-backdrop", onclick: move |_| close(),
+            div {
+                id: LOGIN_DIALOG,
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-label": "Entrar no YouTube Music",
+                "data-no-media-keys": "true",
+                class: "modal-card lg-card",
+                onclick: move |e| e.stop_propagation(),
+                onmounted: move |_| a11y.set(Some(ModalA11y::open(LOGIN_DIALOG, move || player.show_account_modal.set(false)))),
+                button { r#type: "button", class: "icon-btn am-close lg-close", title: "Fechar", "aria-label": "Fechar", onclick: move |_| close(),
+                    Icon { svg: icons::X, size: 18 }
+                }
                 div { class: "lg-brand",
-                    div { class: "lg-logo", svg { xmlns: "http://www.w3.org/2000/svg", view_box: "0 0 64 64", width: "60", height: "60", "aria-hidden": "true", dangerous_inner_html: r##"<defs><linearGradient id="yi_lg_bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff3b5c"/><stop offset="55%" stop-color="#e60032"/><stop offset="100%" stop-color="#9e0022"/></linearGradient><radialGradient id="yi_lg_glow" cx="28%" cy="18%" r="70%"><stop offset="0%" stop-color="#ff8fa3" stop-opacity="0.38"/><stop offset="100%" stop-color="#ff0033" stop-opacity="0"/></radialGradient><mask id="yi_lg_cut"><rect width="64" height="64" fill="#fff"/><path d="M18.5 14.5L32.8 31.8V49" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M41.5 21.5L32.8 31.8" fill="none" stroke="#000" stroke-width="4.8" stroke-linecap="round"/></mask></defs><rect width="64" height="64" rx="14" fill="url(#yi_lg_bg)"/><rect width="64" height="64" rx="14" fill="url(#yi_lg_glow)"/><path d="M20.5 16c0-2.3 2.5-3.7 4.4-2.5l24.5 15.8c1.8 1.2 1.8 3.8 0 5L24.9 50.1c-1.9 1.2-4.4-.2-4.4-2.5V16z" fill="#fff" mask="url(#yi_lg_cut)"/>"## } }
-                    h1 { "YiMusic" }
-                    p { "Seu YouTube Music, no desktop." }
+                    h2 { "Conectar o YouTube Music" }
+                    p { "Traga sua biblioteca, busca e recomendações. Suas músicas locais continuam funcionando sem conta." }
                 }
                 if !notice.is_empty() {
                     div { class: "lg-alert warn animate-slide-down", role: "status",
@@ -223,8 +302,42 @@ pub fn GoogleLoginScreen() -> Element {
                         span { "{error}" }
                     }
                 }
+                if let Some(acc) = paused() {
+                    div { class: "lg-paused",
+                        button { r#type: "button", class: "lg-resume", id: "btn-resume-account", disabled: is_loading, onclick: resume,
+                            Avatar { src: acc.avatar.clone(), class: "lg-resume-avatar", size: 20 }
+                            span { class: "lg-resume-text",
+                                strong {
+                                    if resuming() {
+                                        "Conectando..."
+                                    } else if acc.name.trim().is_empty() {
+                                        "Continuar com a conta anterior"
+                                    } else {
+                                        "Continuar como {acc.name}"
+                                    }
+                                }
+                                if !acc.email.is_empty() {
+                                    span { "{acc.email}" }
+                                }
+                            }
+                            if resuming() {
+                                Icon { svg: icons::REFRESH_CW, size: 18, class: "animate-spin" }
+                            }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "icon-btn",
+                            id: "btn-forget-account",
+                            title: "Esquecer esta conta",
+                            "aria-label": "Esquecer esta conta",
+                            disabled: is_loading,
+                            onclick: forget,
+                            Icon { svg: icons::TRASH2, size: 16 }
+                        }
+                    }
+                }
                 button { r#type: "button", class: "google-btn-official", id: "btn-google-login-native", disabled: is_loading, onclick: browser_login,
-                    if is_loading {
+                    if is_loading && !resuming() {
                         Icon { svg: icons::REFRESH_CW, size: 20, class: "animate-spin" }
                     } else {
                         GoogleLogo {}
@@ -267,7 +380,6 @@ pub fn GoogleLoginScreen() -> Element {
                     }
                 }
             }
-            footer { class: "lg-footer", "YiMusic • por Jubo" }
         }
     }
 }

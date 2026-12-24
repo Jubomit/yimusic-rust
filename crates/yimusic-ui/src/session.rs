@@ -3,12 +3,13 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use yimusic_types::{
-    events, store_keys, Account, AccountStatus, StoreSetArgs, SyncOutcome, SyncStatus,
+    containment, events, is_local_id, store_keys, Account, AccountStatus, StoreSetArgs,
+    SyncOutcome, SyncStatus,
 };
 
 use crate::bridge;
 use crate::cache;
-use crate::state::{Nav, Player, Tab};
+use crate::state::{Nav, Player, SessionCheck, Tab};
 use crate::theme::{self, ThemeCtx};
 use crate::toast::{Kind, Toasts};
 use crate::userdata::UserData;
@@ -21,7 +22,6 @@ pub fn is_account_valid(a: &Account) -> bool {
             || (a.email.contains('@') && a.email.contains('.') && a.email.len() >= 5))
 }
 
-/// Identidade estável da conta: o canal, ou o e-mail quando não há canal.
 fn account_key(a: &Account) -> String {
     let channel = a.channel_id.trim();
     if channel.is_empty() {
@@ -31,11 +31,6 @@ fn account_key(a: &Account) -> String {
     }
 }
 
-/// `connect` com outra conta (sem "Sair" no meio) não pode herdar
-/// curtidas, histórico, busca nem a fila da conta anterior. Identidade
-/// conhecida de um lado só conta como troca, para nunca vazar dados; sem
-/// identidade nos dois lados não há como distinguir e nada é limpo (senão
-/// cada `verify` do boot apagaria os dados da própria conta).
 fn is_account_switch(prev: Option<&Account>, next: &Account) -> bool {
     prev.is_some_and(|p| account_key(p) != account_key(next))
 }
@@ -50,18 +45,10 @@ struct StoredAccount {
     is_premium: Option<bool>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
     pub lyrics_external: bool,
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self {
-            lyrics_external: true,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -121,10 +108,6 @@ impl Session {
         }
     }
 
-    pub fn valid(&self) -> bool {
-        self.account.read().as_ref().is_some_and(is_account_valid)
-    }
-
     pub fn load(mut self, state: &Map<String, Value>) {
         let stored = state
             .get(store_keys::ACCOUNT)
@@ -144,14 +127,65 @@ impl Session {
             };
             if is_account_valid(&acc) {
                 self.account.set(Some(acc));
-                self.apply_account_ok();
+                self.apply_connected();
             }
         }
     }
 
-    fn apply_account_ok(&self) {
-        let mut p = self.player;
-        p.account_ok.set(self.valid());
+    fn apply_connected(&self) {
+        let mut connected = self.player.connected;
+        let valid = self.account.peek().as_ref().is_some_and(is_account_valid);
+        if *connected.peek() != valid {
+            connected.set(valid);
+        }
+    }
+
+    fn drop_account_playback(&self) {
+        let mut player = self.player;
+        let foreign = |id: &str| !id.is_empty() && !is_local_id(id);
+        let mixed = foreign(&player.current.peek().id)
+            || player.queue.peek().iter().any(|t| foreign(&t.id));
+        if mixed {
+            player.reset_playback();
+        }
+        player
+            .lyric_offsets
+            .write()
+            .retain(|(id, _)| is_local_id(id));
+    }
+
+    fn set_check(self, next: SessionCheck) {
+        let mut check = self.player.check;
+        if *check.peek() != next {
+            check.set(next);
+        }
+    }
+
+    fn confirm(self, acc: Account) {
+        let next = self.player.check.peek().verified();
+        if self.connect(acc) {
+            self.set_check(next);
+        }
+    }
+
+    fn on_player_account(self, recognized: bool) {
+        if recognized {
+            if *self.player.check.peek() == SessionCheck::Refused {
+                self.set_check(SessionCheck::Confirmed);
+            }
+            return;
+        }
+        if self.account.peek().is_none() {
+            return;
+        }
+        self.set_check(SessionCheck::Refused);
+        let mut modal = self.player.show_account_modal;
+        self.toasts.show_action(
+            "O YouTube Music não reconheceu sua conta, e podem tocar anúncios. Entre de novo.",
+            Kind::Error,
+            "Entrar",
+            move || modal.set(true),
+        );
     }
 
     pub fn connect(mut self, acc: Account) -> bool {
@@ -167,11 +201,9 @@ impl Session {
             ..acc
         };
         if is_account_switch(self.account.peek().as_ref(), &acc) {
-            let mut player = self.player;
-            player.reset_playback();
-            self.data.reset_keep_history();
+            self.drop_account_playback();
+            self.data.leave_account(true);
             cache::invalidate_all();
-            // A navegação (busca, aba, playlist, artista) também é da conta.
             let mut nav = self.nav;
             nav.tab.set(Tab::Home);
             nav.mood.set("all".into());
@@ -182,19 +214,26 @@ impl Session {
         }
         persist_account(&acc);
         self.account.set(Some(acc));
+        self.set_check(SessionCheck::Confirmed);
         self.notice.set(String::new());
-        self.apply_account_ok();
+        self.apply_connected();
         true
     }
 
-    pub fn disconnect(mut self) {
+    pub fn disconnect(self) {
+        self.drop_account_playback();
+        self.data.leave_account(false);
+        self.suspend();
+    }
+
+    pub fn suspend(mut self) {
         *self.epoch.write() += 1;
-        let mut player = self.player;
-        player.reset_playback();
-        self.data.reset();
+        self.player.hold_online();
         self.account.set(None);
+        self.set_check(SessionCheck::Pending);
+        let mut player = self.player;
         player.show_account_modal.set(false);
-        player.account_ok.set(false);
+        self.apply_connected();
         cache::invalidate_all();
         let mut nav = self.nav;
         nav.tab.set(Tab::Home);
@@ -203,14 +242,11 @@ impl Session {
         nav.playlist.set(None);
         nav.artist.set(None);
         nav.artist_return.set(None);
-        // O status e o "última sincronização" da conta anterior
-        // não podem aparecer para a próxima.
         self.cloud_sync.set(SyncStatus::default());
         self.last_sync.set(String::new());
         spawn_forever(async {
-            for key in [store_keys::ACCOUNT, store_keys::SESSION] {
-                let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": key })).await;
-            }
+            let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::ACCOUNT }))
+                .await;
         });
     }
 
@@ -232,7 +268,7 @@ impl Session {
         match res.reason.as_str() {
             _ if res.is_connected => {
                 if let Some(acc) = res.account {
-                    self.connect(acc);
+                    self.confirm(acc);
                 }
             }
             "revoked" => {
@@ -241,9 +277,11 @@ impl Session {
                 } else {
                     &res.message
                 });
-                self.disconnect();
+                self.suspend();
+                self.set_check(SessionCheck::Expired);
             }
             "signed-out" => {
+                self.set_check(SessionCheck::Expired);
                 if self.notice.peek().is_empty() {
                     self.set_notice(if res.message.is_empty() {
                         "Sua conta Google foi desconectada. Entre de novo."
@@ -256,7 +294,7 @@ impl Session {
                 "Não foi possível abrir a sessão salva. Tente reiniciar o app ou entre de novo.",
                 Kind::Error,
             ),
-            "no-session" if self.account.peek().is_some() => self.disconnect(),
+            "no-session" if self.account.peek().is_some() => self.suspend(),
             _ => {}
         }
     }
@@ -266,17 +304,27 @@ impl Session {
             let mut this = self;
             this.refresh_prefs().await;
             this.ready.set(true);
-            this.apply_account_ok();
-            this.verify().await;
-            this.sync_cloud_silent().await;
+            this.apply_connected();
+            if containment::YOUTUBE_PRIVATE_ENABLED {
+                this.verify().await;
+            }
+            if containment::SYNC_ENABLED {
+                this.sync_cloud_silent().await;
+            }
         });
         spawn_forever(async move {
             loop {
                 crate::dom::sleep_ms(RECHECK_MS).await;
-                if self.account.peek().is_some() {
+                if containment::YOUTUBE_PRIVATE_ENABLED && self.account.peek().is_some() {
                     self.verify().await;
                 }
             }
+        });
+        spawn_forever(async move {
+            let _ = bridge::listen_forever(events::PLAYER_ACCOUNT, move |ok: bool| {
+                self.on_player_account(ok);
+            })
+            .await;
         });
         spawn_forever(async move {
             let _ = bridge::listen_forever(events::SYNC_CHANGED, move |keys: Vec<String>| {
@@ -325,13 +373,14 @@ impl Session {
             match res {
                 Ok(r) if r.is_connected => {
                     if let Some(acc) = r.account {
-                        s.connect(acc);
+                        s.confirm(acc);
                         s.last_sync.set("Agora mesmo".into());
                         cache::invalidate_all();
                         s.toasts.show("Biblioteca sincronizada", Kind::Success);
                     }
                 }
                 Ok(r) if r.reason == "revoked" || r.reason == "signed-out" => {
+                    s.set_check(SessionCheck::Expired);
                     s.set_notice(if r.message.is_empty() {
                         "Sua conta Google foi desconectada. Entre de novo."
                     } else {
@@ -354,7 +403,6 @@ impl Session {
     }
 
     pub async fn refresh_cloud_sync(mut self) {
-        // Resposta que chega depois de um `disconnect` é da conta anterior.
         let epoch = *self.epoch.peek();
         if let Ok(st) = bridge::invoke0::<SyncStatus>("sync_get_status").await {
             if *self.epoch.peek() == epoch {
@@ -441,22 +489,18 @@ mod tests {
             email: "a@b.co".into(),
             ..Account::default()
         };
-        // Primeira conexão e reconexão da mesma conta não limpam nada.
         assert!(!is_account_switch(None, &a));
         assert!(!is_account_switch(Some(&a), &a));
-        // Mesmo canal com nome/avatar atualizados continua a mesma conta.
         let renamed = Account {
             name: "Outro nome".into(),
             ..a.clone()
         };
         assert!(!is_account_switch(Some(&a), &renamed));
-        // Canal diferente é outra conta.
         let b = Account {
             channel_id: "UCbbb".into(),
             ..a.clone()
         };
         assert!(is_account_switch(Some(&a), &b));
-        // Sem canal, o e-mail decide (sem diferenciar caixa).
         let mail = |e: &str| Account {
             is_connected: true,
             email: e.into(),
@@ -464,7 +508,6 @@ mod tests {
         };
         assert!(!is_account_switch(Some(&mail("A@b.co")), &mail("a@B.co")));
         assert!(is_account_switch(Some(&mail("a@b.co")), &mail("c@d.co")));
-        // Identidade desconhecida de um lado conta como troca.
         assert!(is_account_switch(Some(&mail("")), &a));
         assert!(is_account_switch(Some(&a), &mail("")));
     }

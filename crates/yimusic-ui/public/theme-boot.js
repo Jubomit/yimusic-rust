@@ -1,5 +1,3 @@
-// Cópia local do tema (só conveniência visual): o state.json no Rust é a fonte de verdade e a UI
-// atualiza esta cópia a cada troca. Sem ela o app abriria um quadro no tema do sistema.
 (function () {
   var valid = ["dark", "light", "auto", "oled", "sunset"];
   var theme = "auto";

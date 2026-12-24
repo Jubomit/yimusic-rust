@@ -7,7 +7,7 @@ use yimusic_types::{ArtistData, ArtistRef, Track};
 use crate::cache::use_ytm;
 use crate::components::shared::{
     play_all, use_hero_accent, AsyncState, CoverImage, EmptyState, PlaylistCardView, TrackCard,
-    TrackToolbar, TracksHeader, VirtualTrackList,
+    TrackToolbar, VirtualTrackList,
 };
 use crate::dom;
 use crate::icons::{self, Icon};
@@ -48,8 +48,6 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
     let mut bio_open = use_signal(|| false);
 
     let ad = q.data.clone();
-    // Mesmo esquema da PlaylistDetailView: clonar faixas, filtrar e ordenar
-    // só quando os dados, a busca ou a ordenação mudam, não a cada render.
     let ad_for_tracks = ad.clone();
     let tracks_memo = use_memo(use_reactive!(|ad_for_tracks| {
         Rc::new(
@@ -101,7 +99,7 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
     };
 
     rsx! {
-        div { class: "artist-view animate-fade-in",
+        div { class: "artist-view",
             button { r#type: "button", class: "btn btn--secondary artist-back-btn", onclick: move |_| go_back(nav),
                 Icon { svg: icons::ARROW_LEFT, size: 16 }
                 span { "Voltar" }
@@ -115,7 +113,6 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                     }
                 }
                 div { class: "detail-meta",
-                    span { class: "detail-type", "ARTISTA" }
                     h1 { class: "detail-title", "{name}" }
                     if !description.is_empty() {
                         p { class: if open { "detail-desc artist-desc bio-open" } else { "detail-desc artist-desc" }, "{description}" }
@@ -183,7 +180,6 @@ pub fn ArtistView(artist: ArtistRef) -> Element {
                         }
                     } else {
                         div { class: "top-tracks-table",
-                            TracksHeader {}
                             VirtualTrackList { tracks: visible.clone(), queue: visible.clone() }
                         }
                     }

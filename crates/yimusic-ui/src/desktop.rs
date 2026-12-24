@@ -131,7 +131,7 @@ pub fn DesktopSync() -> Element {
     let t = player.current.read().clone();
     let playing = *player.playing.read();
     let duration = *player.duration.read();
-    let account_ok = *player.account_ok.read();
+    let step = (*player.current_time.read() / 5.0) as u64;
     let n = tick();
     let (id, title, artist) = (t.id.clone(), t.title.clone(), t.artist.clone());
     let id2 = id.clone();
@@ -141,10 +141,10 @@ pub fn DesktopSync() -> Element {
         artist,
         playing,
         duration,
-        account_ok,
+        step,
         n,
     )| {
-        let _ = n;
+        let _ = (n, step);
         let time = *player.current_time.peek();
         let dur = if duration > 0.0 {
             duration
@@ -156,11 +156,12 @@ pub fn DesktopSync() -> Element {
         } else {
             -1.0
         };
-        let has = !id.is_empty() && account_ok;
+        let has = !id.is_empty();
+        let media = json!({ "id": id, "album": player.current.peek().album, "cover": player.current.peek().cover, "position": time, "duration": dur });
         spawn(async move {
             let _ = bridge::invoke::<_, ()>(
                 "desktop_playback",
-                &json!({ "playing": playing, "hasTrack": has, "title": if has { title } else { String::new() }, "artist": if has { artist } else { String::new() }, "progress": progress }),
+                &json!({ "playing": playing, "hasTrack": has, "title": if has { title } else { String::new() }, "artist": if has { artist } else { String::new() }, "progress": progress, "media": media }),
             )
             .await;
             if playing {
