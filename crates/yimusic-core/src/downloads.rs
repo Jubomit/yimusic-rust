@@ -884,6 +884,15 @@ pub async fn download_audio(
     }
 }
 
+pub const AUDIO_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const PROGRESS_RESETS_ATTEMPTS: u64 = 256 * 1024;
+
+async fn cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 async fn stream_audio(
     http: &reqwest::Client,
     url: &str,
@@ -918,7 +927,10 @@ async fn stream_audio(
         if offset > 0 {
             req = req.header("Range", format!("bytes={offset}-"));
         }
-        let res = req.send().await;
+        let res = tokio::select! {
+            res = req.send() => res,
+            () = cancelled(cancel) => return Err(DlError::Cancelled),
+        };
         let mut res = match res {
             Ok(r) if r.status().is_success() => r,
             Ok(r) => {
@@ -980,13 +992,21 @@ async fn stream_audio(
             }
         }
         let mut got: u64 = 0;
+        let mut ended = false;
         loop {
             if cancel.load(Ordering::Relaxed) {
                 return Err(DlError::Cancelled);
             }
-            let chunk = match res.chunk().await {
+            let chunk = tokio::select! {
+                chunk = res.chunk() => chunk,
+                () = cancelled(cancel) => return Err(DlError::Cancelled),
+            };
+            let chunk = match chunk {
                 Ok(Some(chunk)) => chunk,
-                Ok(None) => break,
+                Ok(None) => {
+                    ended = true;
+                    break;
+                }
                 Err(e) => {
                     last = e.to_string();
                     break;
@@ -1017,14 +1037,17 @@ async fn stream_audio(
             .flush()
             .await
             .map_err(|e| DlError::Failed(e.to_string()))?;
-        if clen == 0 {
-            if got == 0 {
+        if clen == 0 && ended {
+            if offset == 0 {
                 return Err(fail("Download de áudio incompleto."));
             }
             break;
         }
-        if offset >= clen {
+        if clen > 0 && offset >= clen {
             break;
+        }
+        if got >= PROGRESS_RESETS_ATTEMPTS {
+            attempts = 0;
         }
         attempts += 1;
         if attempts > 3 {
@@ -1919,6 +1942,96 @@ mod tests {
         assert_eq!(bytes, body.len() as u64);
         assert_eq!(fs::read(&part).unwrap(), body);
         assert!(requests.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+    }
+
+    fn spawn_unsized_server(body: Vec<u8>, step: usize, pause: std::time::Duration) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 8192];
+                let read = stream.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..read]).to_ascii_lowercase();
+                let start = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("range: bytes="))
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let end = (start + step).min(body.len());
+                let status = if start == 0 {
+                    "200 OK".to_owned()
+                } else {
+                    format!(
+                        "206 Partial Content\r\nContent-Range: bytes {start}-{}/{}",
+                        body.len() - 1,
+                        body.len()
+                    )
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n",
+                    end - start
+                );
+                let _ = stream.write_all(&body[start..end]);
+                let _ = stream.write_all(b"\r\n");
+                let _ = stream.flush();
+                std::thread::sleep(pause);
+                if end == body.len() {
+                    let _ = stream.write_all(b"0\r\n\r\n");
+                }
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+            }
+        });
+        format!("http://{addr}/audio")
+    }
+
+    #[tokio::test]
+    async fn unknown_length_resumes_after_every_cut() {
+        let mut body = vec![5u8; 2_000_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let url = spawn_unsized_server(body.clone(), 300_000, std::time::Duration::ZERO);
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("d.part");
+        let cancel = AtomicBool::new(false);
+        let bytes = stream_audio(&reqwest::Client::new(), &url, 0, &part, &cancel, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.len() as u64);
+        assert_eq!(fs::read(&part).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn unknown_length_without_progress_fails() {
+        let mut body = vec![5u8; 200_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let url = spawn_unsized_server(body, 10_000, std::time::Duration::ZERO);
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("e.part");
+        let cancel = AtomicBool::new(false);
+        let result = stream_audio(&reqwest::Client::new(), &url, 0, &part, &cancel, |_| {}).await;
+        assert!(matches!(result, Err(DlError::Failed(_))));
+    }
+
+    #[tokio::test]
+    async fn cancel_interrupts_a_stalled_stream() {
+        let mut body = vec![5u8; 200_000];
+        body[..4].copy_from_slice(&[0x1a, 0x45, 0xdf, 0xa3]);
+        let url = spawn_unsized_server(body, 50_000, std::time::Duration::from_secs(20));
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("f.part");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            flag.store(true, Ordering::Relaxed);
+        });
+        let started = std::time::Instant::now();
+        let result = stream_audio(&reqwest::Client::new(), &url, 0, &part, &cancel, |_| {}).await;
+        assert_eq!(result, Err(DlError::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

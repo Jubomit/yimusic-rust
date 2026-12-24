@@ -7,7 +7,7 @@ use serde_json::Value;
 use yimusic_core::cover::{fetch_cover, offline_cover_jpeg};
 use yimusic_core::downloads::{
     candidate_from_url, choose_candidate, download_audio, sanitize_track, DlError, DownloadTrack,
-    Entry, Library, StreamMeta, DEFAULT_QUOTA_GB, GB_BYTES,
+    Entry, Library, StreamMeta, AUDIO_READ_TIMEOUT, DEFAULT_QUOTA_GB, GB_BYTES,
 };
 use yimusic_core::util::write_atomic;
 use yimusic_types::{AppError, LyricsData};
@@ -67,6 +67,28 @@ fn failed(message: impl Into<String>) -> AppError {
     AppError::new("download", message.into())
 }
 
+fn cancelled() -> AppError {
+    AppError::new("cancelled", "Download cancelado.")
+}
+
+struct Unfinished<'a> {
+    downloads: &'a Downloads,
+    id: String,
+    done: bool,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        let mut lib = self.downloads.lib();
+        if lib.get(&self.id).is_none() {
+            lib.remove(&self.id);
+        }
+    }
+}
+
 impl Downloads {
     pub fn open(data_dir: &Path) -> Self {
         Self {
@@ -77,6 +99,10 @@ impl Downloads {
 
     fn lib(&self) -> MutexGuard<'_, Library> {
         self.library.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn begin(&self) {
+        self.cancel.store(false, Ordering::Relaxed);
     }
 
     pub fn cancel(&self) {
@@ -130,7 +156,14 @@ impl Downloads {
     ) -> Result<(), AppError> {
         let raw: Value = serde_json::from_str(track_json).map_err(|_| AppError::invalid())?;
         let track: DownloadTrack = sanitize_track(&raw).ok_or_else(AppError::invalid)?;
-        self.cancel.store(false, Ordering::Relaxed);
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+        let mut unfinished = Unfinished {
+            downloads: self,
+            id: track.id.clone(),
+            done: false,
+        };
         let ext = if pick.mime.contains("mp4") {
             "m4a"
         } else {
@@ -141,11 +174,18 @@ impl Downloads {
             std::fs::create_dir_all(lib.audio_dir()).map_err(|e| failed(e.to_string()))?;
             (lib.part_path(&track.id), lib.audio_path(&track.id, ext))
         };
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent)
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(60))
-            .redirect(reqwest::redirect::Policy::none())
+        let client = || {
+            reqwest::Client::builder()
+                .user_agent(user_agent)
+                .connect_timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+        };
+        let http = client()
+            .read_timeout(AUDIO_READ_TIMEOUT)
+            .build()
+            .map_err(|e| failed(e.to_string()))?;
+        let cover_http = client()
+            .timeout(Duration::from_secs(8))
             .build()
             .map_err(|e| failed(e.to_string()))?;
         let total = pick.clen;
@@ -154,14 +194,14 @@ impl Downloads {
         })
         .await
         .map_err(|e| match e {
-            DlError::Cancelled => AppError::new("cancelled", "Download cancelado."),
+            DlError::Cancelled => cancelled(),
             DlError::Failed(m) => failed(m),
         })?;
 
         let mut color = track.color.clone();
         let mut secondary = track.secondary_color.clone();
         let mut has_cover = false;
-        if let Ok(data) = fetch_cover(&http, &track.cover).await {
+        if let Ok(data) = fetch_cover(&cover_http, &track.cover).await {
             if let Ok((jpeg, (c1, c2))) = offline_cover_jpeg(&data) {
                 let path = self.lib().cover_path(&track.id);
                 if let Some(dir) = path.parent() {
@@ -172,6 +212,9 @@ impl Downloads {
                     (color, secondary) = (c1, c2);
                 }
             }
+        }
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
         }
         let mut lib = self.lib();
         let has_lyrics = lyrics
@@ -201,9 +244,62 @@ impl Downloads {
             downloaded_at: now_ms(),
         })
         .map_err(|_| failed("Não foi possível gravar a biblioteca de downloads."))?;
+        unfinished.done = true;
         let quota = quota_gb.unwrap_or(DEFAULT_QUOTA_GB) * GB_BYTES;
         lib.apply_quota(quota, &[&track.id]);
         lib.flush()
             .map_err(|_| failed("Não foi possível gravar a biblioteca de downloads."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Quiet;
+
+    impl Progress for Quiet {
+        fn update(&self, _: u64, _: u64) {}
+    }
+
+    fn pick() -> StreamPick {
+        StreamPick {
+            url: String::new(),
+            clen: 0,
+            mime: "audio/webm".into(),
+            lkfs: None,
+            duration: 10.0,
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_before_the_audio_starts_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = Downloads::open(dir.path());
+        downloads.begin();
+        downloads.cancel();
+        let track = r#"{"id":"dQw4w9WgXcQ","title":"Teste"}"#;
+        let result = downloads
+            .download(track, pick(), "teste", None, None, Box::new(Quiet))
+            .await;
+        assert_eq!(result.unwrap_err().code, "cancelled");
+        assert!(downloads.file("dQw4w9WgXcQ").is_none());
+        assert_eq!(downloads.list()["tracks"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn interrupted_download_leaves_no_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = Downloads::open(dir.path());
+        let id = "dQw4w9WgXcQ";
+        let audio = downloads.lib().audio_path(id, "webm");
+        std::fs::create_dir_all(audio.parent().unwrap()).unwrap();
+        std::fs::write(&audio, b"x").unwrap();
+        drop(Unfinished {
+            downloads: &downloads,
+            id: id.into(),
+            done: false,
+        });
+        assert!(!audio.exists());
     }
 }

@@ -245,6 +245,7 @@ impl Core {
         };
         let (id, title, artist, album) = (text("id"), text("title"), text("artist"), text("album"));
         check(is_video_id(&id))?;
+        self.downloads.begin();
         let lyrics = self
             .ytm
             .lyrics(&id, &title, &artist, &album, pick.duration, true)
