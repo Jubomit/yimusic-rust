@@ -45,6 +45,7 @@ pub const COMMANDS: &[&str] = &[
     "player_preload",
     "player_cmd",
     "player_devices",
+    "player_skip_ad",
     "player_ready",
     "player_state",
     "player_spectrum",

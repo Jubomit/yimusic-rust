@@ -45,6 +45,7 @@ pub fn PlayerBar() -> Element {
     );
     let video = *player.video_open.read();
     let ad = *player.ad.read();
+    let skippable = *player.skippable.read();
     let thumb_class = if playing {
         "player-thumb playing"
     } else {
@@ -80,6 +81,17 @@ pub fn PlayerBar() -> Element {
                     div { class: "track-artist-row",
                         if ad {
                             span { class: "player-artist", role: "status", "Anúncio do YouTube" }
+                            if skippable {
+                                button {
+                                    r#type: "button",
+                                    class: "btn btn--primary btn--sm skip-ad-btn",
+                                    onclick: move |e| {
+                                        e.stop_propagation();
+                                        player.skip_ad();
+                                    },
+                                    "Pular anúncio"
+                                }
+                            }
                         } else {
                             ArtistLink { track: track.clone(), class: "player-artist" }
                         }

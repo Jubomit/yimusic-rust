@@ -82,6 +82,10 @@ try {
     if (memory.length % 10 === 1) console.log(`${Math.round((Date.now() - start) / 60000)} min | ${s.title} ${s.time}s anuncio=${s.ad} | ${u.mb} MB ${u.count} proc | cpu ${((u.cpu - before.cpu) / 600).toFixed(1)}% de 1 núcleo`);
     before = u;
     last = s;
+    if (stuck >= 4) {
+      console.log("parado:", s);
+      break;
+    }
   }
   const mean = (l) => Math.round(l.reduce((a, b) => a + b, 0) / l.length);
   const third = Math.max(1, Math.floor(memory.length / 3));

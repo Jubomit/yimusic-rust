@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -52,6 +53,7 @@ const settle = async (test, ms) => {
   return false;
 };
 const song = `!document.querySelector(".player-artist")?.textContent.includes("Anúncio")`;
+const skipper = setInterval(() => app.js(`document.querySelector(".skip-ad-btn")?.click()`), 1000);
 const row = (n) => app.js(`document.querySelectorAll(".local-view .track-row-hit")[${n}].click()`);
 const mixed = async () => {
   await app.js(`document.querySelector(".playlist-link").click()`);
@@ -85,6 +87,34 @@ try {
   await sleep(1500);
   check("ajustes de som não interrompem", await app.js(playing));
 
+  check("janela oculta descansa enquanto toca", (await inside("document.visibilityState")) === "hidden");
+  await app.click(".main-play-btn");
+  check("pausa em descanso", await settle(() => inside(`document.querySelector("video").paused`), 5000));
+  await sleep(1500);
+  const held = await app.js(time);
+  await app.click(".main-play-btn");
+  check("e volta do mesmo ponto", await app.until(`${playing} && ${time} > ${held} && ${time} < ${held + 6}`, 8000), await app.js(time));
+  const kept = await app.js(time);
+  const profile = join(app.data, "local", "webview-player").replaceAll("'", "''");
+  execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*${profile}*' -and $_.CommandLine -like '*--type=renderer*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`]);
+  await sleep(2000);
+  check("depois de uma queda, retoma a mesma música", await app.until(`${title} === "Faixa ${VIDEO}" && ${playing} && ${song} && ${time} > ${kept} && ${time} < ${kept + 30}`, 200000), await app.js(`[${title}, ${time}]`));
+
+  const page = (await hidden()).find((p) => p.url.includes("music.youtube.com"));
+  const cut = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r) => (cut.onopen = r));
+  cut.send(JSON.stringify({ id: 1, method: "Network.enable" }));
+  cut.send(JSON.stringify({ id: 2, method: "Network.setBlockedURLs", params: { urls: ["*googlevideo.com*"] } }));
+  await sleep(500);
+  await app.invoke("player_cmd", { kind: "seek", value: 190 });
+  await sleep(12000);
+  const frozen = await inside(`document.querySelector("video").readyState < 3`);
+  check("rede cortada trava a música", frozen);
+  cut.send(JSON.stringify({ id: 3, method: "Network.setBlockedURLs", params: { urls: [] } }));
+  await sleep(200);
+  cut.close();
+  check("e ela volta sozinha", await app.until(`${title} === "Faixa ${VIDEO}" && ${playing} && ${song} && ${time} > 185`, 200000), await app.js(`[${title}, ${time}]`));
+
   await app.nav("Biblioteca");
   await app.js(`[...document.querySelectorAll(".library-switch button")].at(-1).click()`);
   await app.click("#btn-add-folder");
@@ -113,5 +143,6 @@ try {
 } catch (e) {
   check("execução", false, e.stack);
 } finally {
+  clearInterval(skipper);
   await app.finish();
 }

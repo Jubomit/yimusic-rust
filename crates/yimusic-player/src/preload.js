@@ -50,10 +50,37 @@
   let lastTime = 0;
   const expectedId = new URLSearchParams(location.search).get("v") || "";
 
+  const SKIP = ".ytp-ad-skip-button-modern, .ytp-ad-skip-button, .ytp-skip-ad-button";
+  function skipButton() {
+    if (!isAd()) return null;
+    const visible = [...document.querySelectorAll(SKIP)].find((b) => b.offsetParent !== null && b.offsetWidth > 0 && !b.disabled);
+    return visible ?? null;
+  }
+  function skipPoint() {
+    const button = skipButton();
+    if (!button) return null;
+    button.scrollIntoView({ block: "nearest" });
+    const r = button.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return hit && button.contains(hit) ? { x, y } : null;
+  }
+  let lowered = false;
+  function lowerVideo() {
+    if (lowered || !isSong()) return;
+    try {
+      document.querySelector("#movie_player").setPlaybackQualityRange("tiny", "tiny");
+      lowered = true;
+    } catch {}
+  }
+
   const isAd = () => !!document.querySelector("#movie_player.ad-showing");
   const currentId = () => new URLSearchParams(location.search).get("v") || "";
 
   let pendingAt = 0;
+  let pendingTries = 0;
+  let pendingSince = 0;
   function isSong() {
     if (!video || isAd() || currentId() !== expectedId) return false;
     if (songDuration) return Math.abs(video.duration - songDuration) < 2.5;
@@ -66,10 +93,19 @@
     }
   }
   function applyPendingAt() {
-    if (!pendingAt || !isSong()) return;
+    if (!pendingAt || !isSong() || video.currentTime <= 0) return;
     const at = Math.min(pendingAt, video.duration - 0.5);
-    pendingAt = 0;
-    video.currentTime = at;
+    if (Math.abs(video.currentTime - at) < 3 || pendingTries >= 8) {
+      pendingAt = 0;
+      pendingTries = 0;
+      return;
+    }
+    if (Date.now() - pendingSince < 700) return;
+    pendingSince = Date.now();
+    pendingTries += 1;
+    const mp = document.querySelector("#movie_player");
+    if (typeof mp?.seekTo === "function") mp.seekTo(at, true);
+    else video.currentTime = at;
   }
 
   function lockDuration() {
@@ -132,6 +168,7 @@
       duration: songDuration || (Number.isFinite(video.duration) ? video.duration : 0),
       buffering: !video.paused && video.readyState < 3,
       ad: isAd(),
+      skippable: !!skipButton(),
       ended: false,
       ...extra
     }, 4096);
@@ -345,6 +382,7 @@
     }
     on("timeupdate", () => {
       applyPendingAt();
+      lowerVideo();
       if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
       if (Number.isFinite(settings.rate) && settings.rate > 0 && el.playbackRate !== settings.rate) el.playbackRate = settings.rate;
       if ((songDuration && !preciseEnd) || trackLkfs === null) fetchPreciseEnd();
@@ -415,8 +453,25 @@
     stopHeartbeat();
   }
 
+  const STALL_MS = 20000;
+  let wantPlay = false;
+  let progressAt = Date.now();
+  let progressTime = -1;
+  function watchProgress() {
+    const at = Date.now();
+    if (!wantPlay || preloaded || endedSent || hijacked || video.currentTime !== progressTime) {
+      progressTime = video.currentTime;
+      progressAt = at;
+      return;
+    }
+    if (at - progressAt < STALL_MS) return;
+    progressAt = at;
+    emit({ playing: false, stalled: true, error: "A música parou de carregar." });
+  }
+
   let endTick = 0;
   setInterval(() => {
+    if (video) watchProgress();
     if (!video || preloaded) return;
     if (video.paused && endTick++ % 5) return;
     scanMedia();
@@ -461,20 +516,24 @@
     switch (cmd.type) {
       case "play":
         if (silenced) break;
+        wantPlay = true;
         if (!video || !firstPlayHandled) settings.autoplay = true;
         if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
         video?.play().catch(() => {});
         break;
       case "pause":
+        wantPlay = false;
         if (!video || !firstPlayHandled) settings.autoplay = false;
         for (const el of mediaElements()) el.pause();
         break;
       case "seek":
         if (Number.isFinite(cmd.value) && !isSong()) {
           pendingAt = Math.max(0, cmd.value);
+          pendingTries = 0;
           break;
         }
         if (video && Number.isFinite(cmd.value)) {
+          pendingAt = 0;
           video.currentTime = Math.max(0, Math.min(cmd.value, (songDuration || Infinity) - 0.5));
           endedSent = false;
           if (silenced && !hijacked && currentId() === expectedId) {
@@ -524,6 +583,7 @@
           firstPlayHandled = true;
           pendingAt = settings.at;
           if (!pendingAt && isSong() && video.currentTime > 0.35) video.currentTime = 0;
+          wantPlay = settings.autoplay;
           if (settings.autoplay) {
             if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
             video.play().catch(() => {});
@@ -540,13 +600,16 @@
   }
   Object.defineProperty(window, `__yimusic_${TOKEN}`, { value: onCommand, writable: false, configurable: false, enumerable: false });
 
+  Object.defineProperty(window, `__yimusic_skip_${TOKEN}`, { value: skipPoint, writable: false, configurable: false, enumerable: false });
+
   async function boot() {
     try {
       const initial = await invoke("player_ready");
       if (initial) {
         settings = sanitizeSettings(settings, initial);
         preloaded = initial.preloaded === true;
-        pendingAt = settings.at;
+        pendingAt ||= settings.at;
+        wantPlay ||= settings.autoplay && !preloaded;
       }
     } catch {
     }
@@ -559,7 +622,7 @@
       } else if (Date.now() - started > 30000) {
         clearInterval(timer);
         sendRaw("player_state", {
-          videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, error: "Player do YouTube Music não carregou."
+          videoId: currentId(), playing: false, currentTime: 0, duration: 0, buffering: false, ad: false, ended: false, stalled: true, error: "Player do YouTube Music não carregou."
         }, 4096);
       }
     }, 250);

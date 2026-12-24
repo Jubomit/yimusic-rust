@@ -368,8 +368,6 @@ fn poll_script(token: &str, id: &str) -> String {
         r##"(() => {{
   try {{
     const urls = (window.__ymdl_{token} || []).slice();
-    const skip = document.querySelector(".ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button");
-    if (skip) skip.click();
     const mp = document.querySelector("#movie_player");
     if (!mp || typeof mp.getPlayerResponse !== "function") return {{ urls }};
     const pr = mp.getPlayerResponse();

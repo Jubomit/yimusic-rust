@@ -1,12 +1,4 @@
 {
-  "crates/yimusic-player/src/preload.js": {
-    "captura-de-stream": 1,
-    "audio-injetado": 2
-  },
-  "src-tauri/src/web_player.rs": {
-    "cookies-em-webview": 1,
-    "janela-oculta": 1
-  },
   "crates/yimusic-core/src/browser_login.rs": {
     "leitura-de-cookies": 1
   },
@@ -23,9 +15,17 @@
   "crates/yimusic-core/src/sync.rs": {
     "codigo-oauth-a-terceiro": 1
   },
+  "crates/yimusic-player/src/preload.js": {
+    "captura-de-stream": 1,
+    "pular-anuncio": 3,
+    "audio-injetado": 2
+  },
   "src-tauri/src/downloads.rs": {
     "captura-de-stream": 2,
-    "pular-anuncio": 3,
+    "janela-oculta": 1
+  },
+  "src-tauri/src/web_player.rs": {
+    "cookies-em-webview": 1,
     "janela-oculta": 1
   }
 }

@@ -17,6 +17,13 @@ pub fn command_js(token: &str, cmd: &serde_json::Value) -> String {
     format!("window.__yimusic_{token}?.({json})")
 }
 
+pub fn skip_js(token: &str) -> String {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return String::new();
+    }
+    format!("window.__yimusic_skip_{token}?.()")
+}
+
 pub const PLAYER_HOSTS: [&str; 6] = [
     "music.youtube.com",
     "www.youtube.com",
@@ -41,6 +48,9 @@ pub struct PlayerState {
     pub duration: f64,
     pub buffering: bool,
     pub ad: bool,
+    pub skippable: bool,
+    #[serde(alias = "stalled")]
+    pub lost: bool,
     #[serde(skip_deserializing)]
     pub token: u64,
     pub ended: bool,

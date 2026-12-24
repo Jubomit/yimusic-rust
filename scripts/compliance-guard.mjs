@@ -14,6 +14,7 @@ const PATTERNS = {
   "cookies-em-webview": /CreateCookie\(/g,
   "captura-de-stream": /googlevideo\.com|streamingData/g,
   "pular-anuncio": /ytp-(?:skip-)?ad-skip|ytp-skip-ad/g,
+  "pular-anuncio-sozinho": /skipButton\(\)\??\.click|skip\.click\(/g,
   "audio-injetado": /createMediaElementSource|createBiquadFilter/g,
   "janela-oculta": /\.visible\(show\)|\.visible\(false\)/g,
   "codigo-oauth-a-terceiro": /"codeVerifier"/g,

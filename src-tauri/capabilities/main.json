@@ -53,6 +53,7 @@
     "allow-player-preload",
     "allow-player-cmd",
     "allow-player-devices",
+    "allow-player-skip-ad",
     "allow-local-list",
     "allow-local-add",
     "allow-local-refresh",

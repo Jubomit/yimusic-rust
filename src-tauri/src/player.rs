@@ -308,6 +308,18 @@ pub fn player_cmd(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn player_skip_ad(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    web: State<'_, WebPlayer>,
+) -> CmdResult<()> {
+    main_only(&window)?;
+    limited(&state, "player_skip_ad")?;
+    web.skip_ad(&app).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevice {

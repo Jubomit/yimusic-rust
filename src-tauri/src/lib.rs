@@ -406,6 +406,7 @@ pub fn run() {
             player::player_preload,
             player::player_cmd,
             player::player_devices,
+            player::player_skip_ad,
             web_player::player_ready,
             web_player::player_state,
             web_player::player_spectrum,

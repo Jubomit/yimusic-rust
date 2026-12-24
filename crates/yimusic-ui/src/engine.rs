@@ -18,6 +18,7 @@ const MAX_CROSSFADE: f64 = 12.0;
 const STAGE_BEFORE: f64 = 30.0;
 const HIDDEN_VIDEO: &str = "O YouTube só toca com a janela aberta. Dê play para continuar.";
 const MAX_SKIPS: u32 = 3;
+const RECOVER_AGAIN_MS: f64 = 60_000.0;
 
 #[derive(Default)]
 pub struct Refs {
@@ -26,6 +27,7 @@ pub struct Refs {
     staged: Option<(u64, String)>,
     shuffle_next: Option<String>,
     needs_reload: bool,
+    recovered: Option<(String, f64)>,
     media_error_token: u64,
     ended: bool,
     last_cmd: f64,
@@ -100,6 +102,8 @@ pub(crate) struct EngineState {
     ended: bool,
     unavailable: bool,
     ad: bool,
+    skippable: bool,
+    lost: bool,
     error: String,
 }
 
@@ -440,6 +444,7 @@ impl Player {
         self.lyrics.set(crate::lyrics::LyricsState::default());
         self.video_open.set(false);
         self.ad.set(false);
+        self.skippable.set(false);
         spawn_forever(async {
             let _ = bridge::invoke::<_, ()>("store_remove", &json!({ "key": store_keys::SESSION }))
                 .await;
@@ -643,6 +648,7 @@ impl Player {
         };
         self.buffering.set(autoplay);
         self.ad.set(false);
+        self.skippable.set(false);
         if self.uses_frame(&id) {
             cmd("stop", Value::Null);
             let blocked = autoplay && *self.hidden.peek();
@@ -680,6 +686,32 @@ impl Player {
     fn track_finished(&self) -> bool {
         let d = *self.duration.peek();
         self.refs.peek().ended || (d > 0.0 && *self.current_time.peek() >= d - 0.5)
+    }
+
+    fn recover(&mut self, id: &str) -> bool {
+        let t = now();
+        let again = self
+            .refs
+            .peek()
+            .recovered
+            .as_ref()
+            .is_some_and(|(last, at)| last == id && t - at < RECOVER_AGAIN_MS);
+        if again {
+            return false;
+        }
+        self.refs().recovered = Some((id.to_owned(), t));
+        if *self.playing.peek() {
+            self.reload_at_current_time();
+        } else {
+            self.refs().needs_reload = true;
+        }
+        true
+    }
+
+    pub fn skip_ad(&self) {
+        spawn_forever(async move {
+            let _ = bridge::invoke0::<()>("player_skip_ad").await;
+        });
     }
 
     fn on_failure(&mut self, reason: &str) {
@@ -790,6 +822,9 @@ impl Player {
                 return;
             }
             self.refs().media_error_token = s.token;
+            if s.lost && self.recover(&track_id) {
+                return;
+            }
             self.on_failure(&s.error);
             return;
         }
@@ -800,6 +835,10 @@ impl Player {
         }
         if *self.ad.peek() != s.ad {
             self.ad.set(s.ad);
+        }
+        let skippable = s.ad && s.skippable;
+        if *self.skippable.peek() != skippable {
+            self.skippable.set(skippable);
         }
         if s.ad {
             return;

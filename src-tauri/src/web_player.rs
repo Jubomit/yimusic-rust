@@ -14,7 +14,7 @@ use yimusic_audio::BANDS;
 use yimusic_core::paths;
 use yimusic_player::{
     apply_rotated_cookies, command_js, is_player_url, is_rotating_cookie_name, is_video_id,
-    parse_cookie_string, PlayerState,
+    parse_cookie_string, skip_js, PlayerState,
 };
 use yimusic_types::AppError;
 
@@ -30,6 +30,7 @@ const PLAYER_ARGS: &str =
     "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling \
     --disable-renderer-backgrounding \
     --disable-features=msWebOOUI,msPdfOOUI,HardwareMediaKeyHandling,MediaSessionService";
+const REST_AFTER_S: f64 = 4.0;
 const ROTATION_EVERY: Duration = Duration::from_secs(30);
 const PRELOAD_DEBOUNCE: Duration = Duration::from_millis(750);
 
@@ -58,6 +59,12 @@ struct Ready {
     at: f64,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct Point {
+    x: f64,
+    y: f64,
+}
+
 struct Inner {
     active: Option<String>,
     token: u64,
@@ -68,6 +75,7 @@ struct Inner {
     autoplay: bool,
     cookie_sig: Option<u64>,
     load_gen: u64,
+    resting: bool,
     now_playing: String,
     last_preload: Option<(String, Instant)>,
 }
@@ -114,6 +122,7 @@ impl WebPlayer {
                 autoplay: true,
                 cookie_sig: None,
                 load_gen: 0,
+                resting: false,
                 now_playing: String::new(),
                 last_preload: None,
             }),
@@ -192,6 +201,8 @@ impl WebPlayer {
     }
 
     fn navigate_active(&self, w: &WebviewWindow, url: Url) -> CmdResult<()> {
+        native::rest(w, false);
+        self.lock().resting = false;
         if let Err(e) = w.navigate(url) {
             self.forget_window(w.label());
             let _ = w.destroy();
@@ -214,6 +225,7 @@ impl WebPlayer {
             let state = PlayerState {
                 video_id: now_playing,
                 token,
+                lost: true,
                 error: "O processo de reprodução falhou. Tente retomar a faixa.".into(),
                 ..Default::default()
             };
@@ -311,6 +323,7 @@ impl WebPlayer {
                 let old = {
                     let mut inner = self.lock();
                     inner.warm = None;
+                    inner.resting = false;
                     inner.active.replace(label)
                 };
                 if let Some(o) = Self::window(app, old) {
@@ -377,6 +390,23 @@ impl WebPlayer {
         }
         let url = Url::parse(&format!("{WATCH_URL}{video_id}")).map_err(err)?;
         w.navigate(url).map_err(err)
+    }
+
+    pub async fn skip_ad(&self, app: &AppHandle) -> CmdResult<()> {
+        let Some(w) = self.active_window(app) else {
+            return Ok(());
+        };
+        let js = skip_js(&self.token);
+        tauri::async_runtime::spawn_blocking(move || {
+            let raw = webview::execute_script(&w, &js)?;
+            match serde_json::from_str::<Option<Point>>(&raw) {
+                Ok(Some(at)) => native::click(&w, at),
+                _ => Ok(()),
+            }
+        })
+        .await
+        .map_err(err)?
+        .map_err(err)
     }
 
     pub fn has_setting(kind: &str) -> bool {
@@ -632,6 +662,12 @@ pub fn player_state(
     {
         let mut state = state.sanitize();
         state.token = player.lock().token;
+        if state.playing && !state.ad && state.current_time > REST_AFTER_S {
+            let first = !std::mem::replace(&mut player.lock().resting, true);
+            if first {
+                native::rest(&window, true);
+            }
+        }
         let _ = app.emit_to(MAIN_WINDOW, events::STATE, state);
     }
 }
@@ -658,12 +694,13 @@ pub fn player_spectrum(
 pub(crate) mod native {
     use tauri::{AppHandle, Manager, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_2, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE, COREWEBVIEW2_PROCESS_FAILED_KIND,
-        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        ICoreWebView2_19, ICoreWebView2_2, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     };
-    use webview2_com::ProcessFailedEventHandler;
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, ProcessFailedEventHandler};
     use windows::core::{Interface, HSTRING};
     use yimusic_player::is_http_only_cookie_name;
 
@@ -695,6 +732,53 @@ pub(crate) mod native {
             }
             Ok(())
         })
+    }
+
+    pub fn rest(w: &WebviewWindow, resting: bool) {
+        // SAFETY: chamadas COM na thread da janela, com objetos do próprio WebView.
+        let result = w.with_webview(move |pw| {
+            let run = || unsafe {
+                let controller = pw.controller();
+                controller.SetIsVisible(!resting)?;
+                let core: ICoreWebView2_19 = controller.CoreWebView2()?.cast()?;
+                core.SetMemoryUsageTargetLevel(if resting {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                })
+            };
+            let done: windows::core::Result<()> = run();
+            if let Err(e) = done {
+                tracing::warn!("economia de memória do player: {e}");
+            }
+        });
+        if let Err(e) = result {
+            tracing::warn!("economia de memória do player: {e}");
+        }
+    }
+
+    pub fn click(w: &WebviewWindow, at: super::Point) -> Result<(), String> {
+        for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            let pressed = kind != "mouseMoved";
+            let params = serde_json::json!({
+                "type": kind, "x": at.x, "y": at.y,
+                "button": if pressed { "left" } else { "none" },
+                "clickCount": i32::from(pressed),
+            })
+            .to_string();
+            // SAFETY: chamadas COM na thread da janela, com objetos do próprio WebView.
+            webview::on_webview(w, move |pw| unsafe {
+                let core = pw.controller().CoreWebView2()?;
+                let done =
+                    CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+                core.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Input.dispatchMouseEvent"),
+                    &HSTRING::from(params),
+                    &done,
+                )
+            })?;
+        }
+        Ok(())
     }
 
     pub(crate) fn is_fatal_process_failure(kind: Option<COREWEBVIEW2_PROCESS_FAILED_KIND>) -> bool {
@@ -742,6 +826,12 @@ pub(crate) mod native {
     use tauri::{AppHandle, WebviewWindow};
 
     pub fn on_process_failed(_: &WebviewWindow, _: &AppHandle) {}
+
+    pub fn rest(_: &WebviewWindow, _: bool) {}
+
+    pub fn click(_: &WebviewWindow, _: super::Point) -> Result<(), String> {
+        Err("player só no Windows".into())
+    }
 
     pub fn replace_cookies(_: &WebviewWindow, _: &[(String, String)]) -> Result<(), String> {
         Err("player só no Windows".into())
