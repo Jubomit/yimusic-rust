@@ -499,7 +499,7 @@ pub fn SettingsView() -> Element {
                 div { class: "st-row",
                     div { class: "st-row-text",
                         strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
-                        span { "Player desktop para YouTube Music • por Junior" }
+                        span { "Player desktop para YouTube Music • por Jubo" }
                     }
                 }
             }
