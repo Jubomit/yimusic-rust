@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager};
 use windows::core::{factory, HSTRING};
-use windows::Foundation::{TimeSpan, TypedEventHandler};
+use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
 use windows::Media::{
     MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls,
     SystemMediaTransportControlsButton as Button, SystemMediaTransportControlsTimelineProperties,
@@ -23,6 +23,7 @@ pub struct Shown {
     pub title: String,
     pub artist: String,
     pub album: String,
+    pub cover_url: String,
     pub playing: bool,
     pub position: f64,
     pub duration: f64,
@@ -103,8 +104,19 @@ impl Controls {
         if *shown == next {
             return;
         }
-        let same_song = (&shown.id, &shown.title, &shown.artist, &shown.album)
-            == (&next.id, &next.title, &next.artist, &next.album);
+        let same_song = (
+            &shown.id,
+            &shown.title,
+            &shown.artist,
+            &shown.album,
+            &shown.cover_url,
+        ) == (
+            &next.id,
+            &next.title,
+            &next.artist,
+            &next.album,
+            &next.cover_url,
+        );
         if let Err(e) = apply(controls, &next, same_song, cover) {
             tracing::warn!("controles de mídia do Windows: {e}");
         }
@@ -143,6 +155,9 @@ fn apply(
             writer.DetachStream()?;
             stream.Seek(0)?;
             display.SetThumbnail(&RandomAccessStreamReference::CreateFromStream(&stream)?)?;
+        } else if !next.cover_url.is_empty() {
+            let uri = Uri::CreateUri(&HSTRING::from(&next.cover_url))?;
+            display.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&uri)?)?;
         }
         display.Update()?;
     }

@@ -2,6 +2,7 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 
 use crate::bridge;
+use crate::components::playerbar::AdNotice;
 use crate::components::shared::{ArtistLink, CoverImage};
 use crate::dom::sleep_ms;
 use crate::icons::{self, Icon};
@@ -36,6 +37,7 @@ pub fn MiniPlayer() -> Element {
     let playing = *player.playing.read();
     let liked = data.is_liked(&track.id);
     let has = !track.id.is_empty();
+    let ad = *player.ad.read();
     let heart_fill = if liked { "currentColor" } else { "none" };
     let t1 = track.clone();
 
@@ -75,7 +77,11 @@ pub fn MiniPlayer() -> Element {
                 div { class: "mini-body",
                     div { class: "mini-details",
                         h4 { class: "mini-title", title: "{track.title}", "{track.title}" }
-                        MiniLyric { track: track.clone() }
+                        if ad {
+                            div { class: "mini-artist mini-ad", AdNotice {} }
+                        } else {
+                            MiniLyric { track: track.clone() }
+                        }
                         div { class: "mini-controls-row",
                             button { r#type: "button", class: "mini-ctrl-btn", title: "Anterior", "aria-label": "Faixa anterior", onclick: move |_| player.prev_track(),
                                 Icon { svg: icons::SKIP_BACK, size: 19 }

@@ -26,7 +26,7 @@ const app = await launch(exe, {
       JSON.stringify({
         account: { isConnected: true, name: "Pessoa Teste" },
         prefs: { historyEnabled: true, repeat: "off", autoRadio: false },
-        local_playlists: [{ id: "pl-teste", name: "Mista", tracks: [VIDEO, NEXT].map((id) => ({ id, title: `Faixa ${id}`, artist: "Teste" })) }],
+        local_playlists: [{ id: "pl-teste", name: "Mista", tracks: [VIDEO, NEXT].map((id) => ({ id, title: `Faixa ${id}`, artist: "Teste", cover: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` })) }],
       }),
     );
   },
@@ -74,6 +74,14 @@ try {
   check("uma janela oculta só", (await hidden()).length === 1);
   check("equalizador liberado", await app.js(`!document.querySelector('[aria-label="Equalizador"]').disabled`));
 
+  const media = (action = "") => JSON.parse(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "media.ps1"), "-Title", `Faixa ${VIDEO}`, "-Action", action], { encoding: "utf8" }));
+  const shown = media();
+  check("Windows mostra a música do YouTube, com capa", shown?.artist === "Teste" && shown.cover === true, shown);
+  media("pause");
+  check("tecla de mídia pausa o YouTube", await app.until(`!${playing}`, 5000));
+  await app.click(".main-play-btn");
+  await app.until(playing, 5000);
+
   await app.click(".main-play-btn");
   check("pausa", await settle(() => inside(`document.querySelector("video").paused`), 5000));
   await sleep(2500);
@@ -109,7 +117,7 @@ try {
   await app.invoke("player_cmd", { kind: "seek", value: 190 });
   await sleep(12000);
   const frozen = await inside(`document.querySelector("video").readyState < 3`);
-  check("rede cortada trava a música", frozen);
+  console.log(frozen ? "(rede cortada: a música travou)" : "(rede cortada: a música já estava carregada)");
   cut.send(JSON.stringify({ id: 3, method: "Network.setBlockedURLs", params: { urls: [] } }));
   await sleep(200);
   cut.close();

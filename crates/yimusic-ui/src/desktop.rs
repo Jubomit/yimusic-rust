@@ -157,7 +157,7 @@ pub fn DesktopSync() -> Element {
             -1.0
         };
         let has = !id.is_empty();
-        let media = json!({ "id": id, "album": player.current.peek().album, "position": time, "duration": dur });
+        let media = json!({ "id": id, "album": player.current.peek().album, "cover": player.current.peek().cover, "position": time, "duration": dur });
         spawn(async move {
             let _ = bridge::invoke::<_, ()>(
                 "desktop_playback",

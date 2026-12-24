@@ -29,6 +29,7 @@ struct Playback {
 pub struct Media {
     id: String,
     album: String,
+    cover: String,
     position: f64,
     duration: f64,
 }
@@ -227,9 +228,27 @@ pub fn desktop_playback(
 }
 
 #[cfg(windows)]
+fn remote_cover(raw: &str) -> String {
+    let known = tauri::Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str().is_some_and(|h| {
+                ["ytimg.com", "googleusercontent.com", "ggpht.com"]
+                    .iter()
+                    .any(|d| h.strip_suffix(d).is_some_and(|rest| rest.ends_with('.')))
+            })
+    });
+    if known {
+        raw.to_owned()
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(windows)]
 fn show_media(app: &AppHandle, p: &Playback, media: Media) {
-    let local = p.has_track && yimusic_types::is_local_id(&media.id);
-    let shown = if local {
+    let ours = yimusic_types::is_local_id(&media.id)
+        || app.state::<crate::player::Player>().now_playing() == media.id;
+    let shown = if p.has_track && ours {
         crate::smtc::Shown {
             title: p.title.clone(),
             artist: p.artist.clone(),
@@ -238,6 +257,7 @@ fn show_media(app: &AppHandle, p: &Playback, media: Media) {
             position: media.position,
             duration: media.duration,
             id: media.id.clone(),
+            cover_url: remote_cover(&media.cover),
         }
     } else {
         crate::smtc::Shown::default()

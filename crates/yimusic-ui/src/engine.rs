@@ -1338,6 +1338,7 @@ impl Player {
             "toggle" => self.toggle_play(),
             "play" if !playing => self.toggle_play(),
             "pause" if playing => self.toggle_play(),
+            "next" if *self.skippable.peek() => self.skip_ad(),
             "next" => self.next_track(false),
             "previous" => self.prev_track(),
             _ => {}
