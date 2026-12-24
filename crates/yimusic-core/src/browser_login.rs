@@ -779,9 +779,13 @@ impl CdpPipe {
     }
 
     fn send(&mut self, method: &str) -> Option<Value> {
+        self.send_with(method, json!({}))
+    }
+
+    fn send_with(&mut self, method: &str, params: Value) -> Option<Value> {
         let id = self.next;
         self.next += 1;
-        let mut message = json!({ "id": id, "method": method })
+        let mut message = json!({ "id": id, "method": method, "params": params })
             .to_string()
             .into_bytes();
         message.push(0);
@@ -813,6 +817,11 @@ impl CdpPipe {
         let cookies = result.get_mut("cookies")?.take();
         serde_json::from_value(cookies).ok()
     }
+
+    fn forget_session(&mut self) -> bool {
+        self.send("Storage.clearCookies").is_some()
+            && self.cookies().is_some_and(|left| left.is_empty())
+    }
 }
 
 #[cfg(windows)]
@@ -837,6 +846,10 @@ impl CdpPipe {
 
     fn cookies(&mut self) -> Option<Vec<CdpCookie>> {
         None
+    }
+
+    fn forget_session(&mut self) -> bool {
+        false
     }
 }
 
@@ -872,11 +885,15 @@ pub fn capture_cookies(
     let cleaned = guard.cleanup();
     match (result, cleaned) {
         (Err(e), _) => Err(e),
+        (Ok((cookie, true)), false) => {
+            tracing::warn!("login: perfil temporário ficou no disco, já sem a sessão");
+            Ok(cookie)
+        }
         (Ok(_), false) => Err(fail(
             "cleanup-failed",
             "Não foi possível apagar o perfil temporário do navegador. Feche o navegador e tente de novo.",
         )),
-        (Ok(cookie), true) => Ok(cookie),
+        (Ok((cookie, _)), true) => Ok(cookie),
     }
 }
 
@@ -887,7 +904,7 @@ fn run_capture(
     timeout: Duration,
     cancel: &AtomicBool,
     progress: &dyn Fn(&str),
-) -> Result<Zeroizing<String>, LoginError> {
+) -> Result<(Zeroizing<String>, bool), LoginError> {
     let mut child = launch(&browser.executable, profile, login_url)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let outcome = watch_login_window(&mut child, timeout, cancel);
@@ -917,14 +934,21 @@ fn run_capture(
     let (mut child, mut cdp) = launch_pipe(&browser.executable, profile)
         .map_err(|e| fail("launch-failed", format!("Falha ao abrir o navegador: {e}")))?;
     let out = read_cookies(&mut cdp, cancel);
+    let forgotten = cdp.forget_session();
+    let closed = close_browser(&mut child, cdp);
+    out.map(|cookie| (cookie, forgotten && closed))
+}
+
+fn close_browser(child: &mut Child, mut cdp: CdpPipe) -> bool {
     // Sem esperar resposta: um `Browser.close` pode travar até 10 s.
     cdp.send_nowait("Browser.close");
     drop(cdp);
-    if !wait_exit(&mut child, Duration::from_secs(3)) {
-        kill_tree(&mut child);
-        wait_exit(&mut child, Duration::from_secs(3));
+    if wait_exit(child, Duration::from_secs(8)) {
+        return true;
     }
-    out
+    kill_tree(child);
+    wait_exit(child, Duration::from_secs(3));
+    false
 }
 
 fn read_cookies(cdp: &mut CdpPipe, cancel: &AtomicBool) -> Result<Zeroizing<String>, LoginError> {
@@ -1045,6 +1069,30 @@ mod tests {
         assert!(take_message(&mut pending).is_none());
         pending.push(0);
         assert_eq!(take_message(&mut pending).unwrap()["id"], 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "abre um navegador real"]
+    fn browser_forgets_the_session_before_closing() {
+        let browser = find_chromium_browser().expect("navegador Chromium");
+        let base = tempfile::tempdir().unwrap();
+        let profile = base.path().join("perfil");
+        std::fs::create_dir_all(&profile).unwrap();
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        let expires = now_s() + 86_400.0;
+        let cookie = json!({ "name": "SAPISID", "value": "falso", "domain": ".youtube.com", "path": "/", "secure": true, "expires": expires });
+        cdp.send_with("Storage.setCookies", json!({ "cookies": [cookie] }))
+            .unwrap();
+        assert!(has_strong_cookies(&cdp.cookies().unwrap(), now_s()));
+        assert!(close_browser(&mut child, cdp));
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        assert!(has_strong_cookies(&cdp.cookies().unwrap(), now_s()));
+        assert!(cdp.forget_session());
+        assert!(close_browser(&mut child, cdp));
+        let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile).unwrap();
+        assert!(cdp.cookies().unwrap().is_empty());
+        assert!(close_browser(&mut child, cdp));
     }
 
     #[test]
