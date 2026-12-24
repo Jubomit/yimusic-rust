@@ -1270,6 +1270,8 @@ mod tests {
     #[test]
     #[ignore = "abre um navegador real"]
     fn interrupted_login_is_wiped_and_the_folder_is_reused() {
+        use std::os::windows::fs::OpenOptionsExt;
+
         let browser = find_chromium_browser().expect("navegador Chromium");
         let base = tempfile::tempdir().unwrap();
         let profile = LoginProfile::new(base.path(), &browser);
@@ -1277,7 +1279,13 @@ mod tests {
         for _ in 0..2 {
             profile.begin(&browser.executable).unwrap();
             let held = profile.path.join("preso");
-            let lock = File::create(&held).unwrap();
+            let lock = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .share_mode(0)
+                .open(&held)
+                .unwrap();
             let (mut child, mut cdp) = launch_pipe(&browser.executable, &profile.path).unwrap();
             assert!(cdp.cookies().unwrap().is_empty());
             cdp.send_with("Storage.setCookies", json!({ "cookies": [cookie] }))
@@ -1286,6 +1294,7 @@ mod tests {
             assert!(profile.marker.exists());
             assert!(finish_interrupted(base.path()));
             assert!(!profile.marker.exists());
+            assert!(held.exists());
             drop(lock);
         }
         profile.begin(&browser.executable).unwrap();

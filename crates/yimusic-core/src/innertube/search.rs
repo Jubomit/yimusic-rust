@@ -366,6 +366,20 @@ fn tracks_from_filter(res: &Value, hint: &str) -> Vec<Track> {
     tracks_of(Some(res), Some(hint))
 }
 
+fn merge_songs(
+    query: &str,
+    songs: Vec<Track>,
+    found: Vec<Track>,
+    videos: &[Track],
+    corrected: &str,
+) -> Vec<Track> {
+    let known = songs.len() + found.len();
+    let mut list = songs;
+    list.extend(found);
+    let extra = if known == 0 { videos } else { &[] };
+    rank_search_tracks(query, &list, extra, None, corrected)
+}
+
 pub async fn search(client: &Client, query: &str) -> Result<SearchResult, InnertubeError> {
     let q: String = query.trim().chars().take(200).collect();
     if q.is_empty() {
@@ -382,61 +396,57 @@ pub async fn search(client: &Client, query: &str) -> Result<SearchResult, Innert
             ..SearchResult::default()
         });
     }
-    let mut result = result_from_all(&q, &client.post("search", json!({ "query": q })).await?);
-    let mut song_tracks = Vec::new();
-    if result.tracks.is_empty() {
-        if let Ok(res) = client
-            .post("search", json!({ "query": q, "params": FILTER_SONG }))
-            .await
-        {
-            song_tracks = tracks_from_filter(&res, "song");
+    client.ytcfg().await?;
+    let filtered = |wanted: bool, params: &'static str| {
+        let q = q.as_str();
+        async move {
+            if !wanted {
+                return None;
+            }
+            client
+                .post("search", json!({ "query": q, "params": params }))
+                .await
+                .ok()
         }
+    };
+    let (all, songs) = tokio::join!(
+        client.post("search", json!({ "query": q })),
+        filtered(true, FILTER_SONG)
+    );
+    let all = all?;
+    let mut result = result_from_all(&q, &all);
+    let songs = songs.map(|r| tracks_from_filter(&r, "song"));
+    let (videos, playlists, artists) = tokio::join!(
+        filtered(result.videos.is_empty(), FILTER_VIDEO),
+        filtered(result.playlists.is_empty(), FILTER_PLAYLIST),
+        filtered(result.artists.is_empty(), FILTER_ARTIST)
+    );
+    if let Some(res) = videos {
+        result.videos = dedupe_tracks(tracks_from_filter(&res, "video"));
     }
-    if result.videos.is_empty() {
-        if let Ok(res) = client
-            .post("search", json!({ "query": q, "params": FILTER_VIDEO }))
-            .await
-        {
-            result.videos = dedupe_tracks(tracks_from_filter(&res, "video"));
-        }
-    }
-    if result.playlists.is_empty() {
-        if let Ok(res) = client
-            .post("search", json!({ "query": q, "params": FILTER_PLAYLIST }))
-            .await
-        {
-            result.playlists = dedupe_cards(
-                shelf_items(&res)
-                    .into_iter()
-                    .filter_map(playlist_card)
-                    .collect(),
-            );
-        }
-    }
-    if result.artists.is_empty() {
-        if let Ok(res) = client
-            .post("search", json!({ "query": q, "params": FILTER_ARTIST }))
-            .await
-        {
-            result.artists = shelf_items(&res)
+    if let Some(res) = playlists {
+        result.playlists = dedupe_cards(
+            shelf_items(&res)
                 .into_iter()
-                .filter_map(artist_card)
-                .take(12)
-                .collect();
-        }
+                .filter_map(playlist_card)
+                .collect(),
+        );
     }
-    if result.tracks.is_empty() && !song_tracks.is_empty() {
-        result.tracks = rank_search_tracks(&q, &song_tracks, &result.videos, None, "");
-    } else if result.tracks.is_empty() {
-        let songs = if song_tracks.is_empty() {
-            result.videos.clone()
-        } else {
-            song_tracks
-        };
-        if !songs.is_empty() {
-            result.tracks = rank_search_tracks(&q, &songs, &result.videos, None, "");
-        }
+    if let Some(res) = artists {
+        result.artists = shelf_items(&res)
+            .into_iter()
+            .filter_map(artist_card)
+            .take(12)
+            .collect();
     }
+    let found = std::mem::take(&mut result.tracks);
+    result.tracks = merge_songs(
+        &q,
+        songs.unwrap_or_default(),
+        found,
+        &result.videos,
+        &result.corrected_query,
+    );
     if result.tracks.is_empty()
         && result.videos.is_empty()
         && result.playlists.is_empty()
@@ -458,6 +468,19 @@ mod tests {
             artist: artist.into(),
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn the_original_song_beats_the_top_card() {
+        let songs = vec![
+            track("aaaaaaaaaaa", "Get Lucky (feat. Pharrell)", "Daft Punk"),
+            track("bbbbbbbbbbb", "Instant Crush", "Daft Punk"),
+        ];
+        let card = vec![track("ccccccccccc", "Got Lucky", "Outro Artista")];
+        let out = merge_songs("daft punk get lucky", songs, card.clone(), &[], "");
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]);
+        assert_eq!(merge_songs("x", Vec::new(), card, &[], "").len(), 1);
     }
 
     #[test]
