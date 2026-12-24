@@ -53,8 +53,27 @@
   const isAd = () => !!document.querySelector("#movie_player.ad-showing");
   const currentId = () => new URLSearchParams(location.search).get("v") || "";
 
+  let pendingAt = 0;
+  function isSong() {
+    if (!video || isAd() || currentId() !== expectedId) return false;
+    if (songDuration) return Math.abs(video.duration - songDuration) < 2.5;
+    try {
+      const mp = document.querySelector("#movie_player");
+      const length = Number(mp.getPlayerResponse()?.videoDetails?.lengthSeconds);
+      return length > 0 && Math.abs(video.duration - length) < 2.5;
+    } catch {
+      return false;
+    }
+  }
+  function applyPendingAt() {
+    if (!pendingAt || !isSong()) return;
+    const at = Math.min(pendingAt, video.duration - 0.5);
+    pendingAt = 0;
+    video.currentTime = at;
+  }
+
   function lockDuration() {
-    if (songDuration || !video || currentId() !== expectedId || isAd()) return;
+    if (songDuration || !isSong()) return;
     if (Number.isFinite(video.duration) && video.duration > 0) {
       songDuration = video.duration;
       fetchPreciseEnd();
@@ -313,7 +332,6 @@
       if (!firstPlayHandled && !isAd()) {
         firstPlayHandled = true;
         pendingFadeIn = true;
-        if (settings.at > 0) el.currentTime = settings.at;
         if (!settings.autoplay) el.pause();
       }
       emit();
@@ -326,6 +344,7 @@
       });
     }
     on("timeupdate", () => {
+      applyPendingAt();
       if (Number.isFinite(el.currentTime) && el.currentTime > 0) lastTime = el.currentTime;
       if (Number.isFinite(settings.rate) && settings.rate > 0 && el.playbackRate !== settings.rate) el.playbackRate = settings.rate;
       if ((songDuration && !preciseEnd) || trackLkfs === null) fetchPreciseEnd();
@@ -451,6 +470,10 @@
         for (const el of mediaElements()) el.pause();
         break;
       case "seek":
+        if (Number.isFinite(cmd.value) && !isSong()) {
+          pendingAt = Math.max(0, cmd.value);
+          break;
+        }
         if (video && Number.isFinite(cmd.value)) {
           video.currentTime = Math.max(0, Math.min(cmd.value, (songDuration || Infinity) - 0.5));
           endedSent = false;
@@ -499,7 +522,8 @@
         applySettings();
         if (video) {
           firstPlayHandled = true;
-          if (!isAd() && Math.abs(video.currentTime - settings.at) > 0.35) video.currentTime = settings.at;
+          pendingAt = settings.at;
+          if (!pendingAt && isSong() && video.currentTime > 0.35) video.currentTime = 0;
           if (settings.autoplay) {
             if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
             video.play().catch(() => {});
@@ -522,6 +546,7 @@
       if (initial) {
         settings = sanitizeSettings(settings, initial);
         preloaded = initial.preloaded === true;
+        pendingAt = settings.at;
       }
     } catch {
     }

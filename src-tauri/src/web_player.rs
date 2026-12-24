@@ -443,10 +443,14 @@ impl WebPlayer {
                 self.lock().autoplay = false;
                 Value::Null
             }
-            "seek" => json!(value
-                .as_f64()
-                .filter(|v| v.is_finite() && *v >= 0.0)
-                .ok_or_else(AppError::invalid)?),
+            "seek" => {
+                let at = value
+                    .as_f64()
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .ok_or_else(AppError::invalid)?;
+                self.lock().at = at.min(86_400.0);
+                json!(at)
+            }
             _ => sent.unwrap_or(Value::Null),
         };
         if let Some(w) = self.active_window(app) {

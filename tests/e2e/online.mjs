@@ -63,8 +63,11 @@ try {
   await mixed();
   const start = Date.now();
   await row(0);
-  check("YouTube toca pela janela oculta", await app.until(`${playing} && ${song} && ${time} >= 2`, 90000), await inside(`document.body.innerText.slice(0, 200)`));
+  await sleep(300);
+  await app.invoke("player_cmd", { kind: "seek", value: 40 });
+  check("YouTube toca pela janela oculta", await app.until(`${playing} && ${song} && ${time} >= 2`, 150000), await inside(`document.body.innerText.slice(0, 200)`));
   console.log(`(som em ${((Date.now() - start) / 1000).toFixed(1)} s, com anúncios)`);
+  check("seek pedido antes da música vale quando ela começa", await app.until(`${time} >= 40 && ${time} < 60`, 5000), await app.js(time));
   check("sem o quadro do player oficial", !(await app.js(`!!document.querySelector(".youtube-dock")`)));
   check("uma janela oculta só", (await hidden()).length === 1);
   check("equalizador liberado", await app.js(`!document.querySelector('[aria-label="Equalizador"]').disabled`));
