@@ -645,7 +645,7 @@ pub fn SettingsView() -> Element {
                 div { class: "st-row",
                     div { class: "st-row-text",
                         strong { if version().is_empty() { "YiMusic" } else { "YiMusic v{version}" } }
-                        span { "Player de música para Windows • por Junior" }
+                        span { "Player de música para Windows • por Jubo" }
                     }
                 }
             }
