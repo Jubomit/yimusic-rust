@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Suas músicas e links do <strong>YouTube</strong> em um só player, em português.
+  Suas músicas e o <strong>YouTube Music</strong> em um só player, em português.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 </p>
 
 > [!IMPORTANT]
-> O app está migrando para as APIs oficiais do YouTube. **Login, playlists da conta, downloads e sincronização estão desativados.** As músicas do seu computador e os links do YouTube já tocam.
+> Projeto não oficial e em testes. O login é opcional: sem ele, tocam as músicas do seu computador e os links do YouTube. **Baixar músicas novas e sincronizar na nuvem estão desativados.**
 
 ## Recursos
 
@@ -52,8 +52,8 @@
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-descobrir.svg" alt="" width="44" height="44"><br>
-      <strong>Tocar links do YouTube</strong><br>
-      Cole um link e ele toca no player oficial, dentro do app.
+      <strong>Ouvir o YouTube Music</strong><br>
+      Com a conta conectada: busca, recomendações, playlists e curtidas, na mesma fila das suas músicas. Sem conta, cole um link.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/icon-windows.svg" alt="" width="44" height="44"><br>
@@ -63,7 +63,7 @@
   </tr>
 </table>
 
-No YouTube, valem as regras do player oficial: anúncios aparecem para quem não tem Premium, o vídeo pausa quando a janela é minimizada e alguns vídeos não tocam fora do site. Equalizador, crossfade e volume nivelado só funcionam nas suas músicas.
+No YouTube Music, anúncios tocam para quem não tem Premium. Equalizador e volume nivelado funcionam; crossfade e troca sem pausa, só nas suas músicas. Links abertos sem conta usam o player oficial, que pausa quando a janela é minimizada.
 
 ## Como abrir
 
@@ -98,8 +98,8 @@ Mini player, espectro e velocidade ficam no botão **…** da tela **Tocando ago
 |---|---|
 | **Suas músicas** | O app só lê os arquivos. Tirar uma música da biblioteca não apaga o arquivo. |
 | **Onde ficam os dados** | Preferências, playlists, curtidas e histórico em `%APPDATA%\YiMusic`. Lista de músicas e capas em `%LOCALAPPDATA%\YiMusic-rust\library`. |
-| **Sessão do Google** | Se uma versão anterior deixou uma sessão guardada, ela está criptografada pelo Windows e o app não a usa mais. |
-| **Downloads antigos** | Continuam no disco, mas não tocam mais no app. |
+| **Sessão do Google** | Fica neste computador, criptografada pelo Windows. Sair da conta apaga a sessão, o histórico e as curtidas que vieram dela; o que é das suas músicas fica. |
+| **Downloads antigos** | Tocam em **Downloads**, sem internet e sem conta. |
 | **Como apagar** | Em **Ajustes**, na parte **Privacidade**, clique em **Ver dados**. A ação não pode ser desfeita. |
 
 > [!NOTE]
@@ -129,6 +129,7 @@ O app usa [Tauri 2](https://tauri.app) no backend e [Dioxus](https://dioxuslabs.
 | `crates/yimusic-ui` | Interface |
 | `crates/yimusic-core` | Biblioteca local, armazenamento, rede e migração |
 | `crates/yimusic-audio` | Motor de áudio |
+| `crates/yimusic-player` | Script da janela que toca o YouTube Music |
 | `crates/yimusic-types` | Tipos compartilhados entre interface e backend |
 | `src-tauri` | Janelas, comandos e instalador |
 | `tests` | Testes de ponta a ponta, visuais e de desempenho |
