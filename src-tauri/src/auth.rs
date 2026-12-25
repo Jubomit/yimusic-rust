@@ -202,7 +202,10 @@ pub async fn auth_get_account(
         return Ok(status);
     }
     tracing::warn!("conta: sessão renovada pelo navegador de login");
-    Ok(state.ytm.account_status().await)
+    Ok(yimusic_types::AccountStatus {
+        renewed: true,
+        ..state.ytm.account_status().await
+    })
 }
 
 fn browser_may_help(reason: &str, ytm: &Ytm) -> bool {

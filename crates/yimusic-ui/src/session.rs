@@ -16,6 +16,7 @@ use crate::userdata::UserData;
 
 const RECHECK_MS: i32 = 10 * 60 * 1000;
 const RETRY_MS: i32 = 60 * 1000;
+const HOLD_MS: i32 = 20 * 1000;
 
 fn keeps_session(status: &AccountStatus) -> bool {
     status.is_connected || !matches!(status.reason.as_str(), "no-session" | "vault-unreadable")
@@ -134,6 +135,7 @@ impl Session {
             };
             if is_account_valid(&acc) {
                 self.account.set(Some(acc));
+                cache::hold();
                 self.apply_connected();
             }
         }
@@ -169,9 +171,12 @@ impl Session {
     }
 
     fn confirm(self, acc: Account) {
-        let next = self.player.check.peek().verified();
-        if self.connect(acc) {
-            self.set_check(next);
+        let previous = *self.player.check.peek();
+        if self.adopt(acc) {
+            if previous == SessionCheck::Expired {
+                cache::invalidate_all();
+            }
+            self.set_check(previous.verified());
         }
     }
 
@@ -195,7 +200,16 @@ impl Session {
         );
     }
 
-    pub fn connect(mut self, acc: Account) -> bool {
+    pub fn connect(self, acc: Account) -> bool {
+        if !self.adopt(acc) {
+            return false;
+        }
+        cache::invalidate_all();
+        cache::release();
+        true
+    }
+
+    fn adopt(mut self, acc: Account) -> bool {
         if !is_account_valid(&acc) {
             return false;
         }
@@ -273,6 +287,9 @@ impl Session {
             return;
         }
         self.kept.set(keeps_session(&res));
+        if res.renewed {
+            cache::invalidate_all();
+        }
         match res.reason.as_str() {
             _ if res.is_connected => {
                 if let Some(acc) = res.account {
@@ -311,6 +328,10 @@ impl Session {
     }
 
     pub fn install(self) {
+        spawn_forever(async {
+            crate::dom::sleep_ms(HOLD_MS).await;
+            cache::release();
+        });
         spawn_forever(async move {
             let mut this = self;
             this.refresh_prefs().await;
@@ -319,6 +340,7 @@ impl Session {
             if containment::YOUTUBE_PRIVATE_ENABLED {
                 this.verify().await;
             }
+            cache::release();
             if containment::SYNC_ENABLED {
                 this.sync_cloud_silent().await;
             }

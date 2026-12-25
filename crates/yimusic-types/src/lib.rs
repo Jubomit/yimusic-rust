@@ -221,6 +221,7 @@ pub struct AccountStatus {
     pub reason: String,
     pub message: String,
     pub account: Option<Account>,
+    pub renewed: bool,
 }
 
 pub const THEMES: [&str; 5] = ["dark", "light", "auto", "oled", "sunset"];
