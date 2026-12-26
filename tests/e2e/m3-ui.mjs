@@ -1,6 +1,3 @@
-// E2E das telas do M3 pela interface (CDP do WebView2). Só leitura na conta: nada é escrito no YouTube Music.
-// Ações locais (privar no app, salvar da comunidade, histórico, buscas recentes) ficam no dataDir temporário.
-// Uso: node tests/e2e/m3-ui.mjs <exe-debug> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -150,7 +147,7 @@ try {
   await typeSearch("");
   await nav("Biblioteca");
   check("Biblioteca: playlists da conta", !!(await waitFor(`document.querySelectorAll(".library-view .playlist-card").length > 0`)), `${await count(".library-view .playlist-card")} cartões`);
-  check("Biblioteca: atalhos e tocadas recentemente", (await count(".lib-card")) === 3 && (await count(".library-view .quick-pick-item")) > 0);
+  check("Biblioteca: curtidas na grade", (await count("#library-liked")) === 1);
 
   await click(".playlists-list .playlist-item");
   check("Playlist: abre com faixas", !!(await waitFor(`document.querySelectorAll(".playlist-detail-view .top-track-row").length > 0`)), await text(".detail-title"));
@@ -210,9 +207,9 @@ try {
   await sleep(500);
   check("Salvas no store", JSON.stringify(store().saved_playlists || []).includes(plTitle.slice(0, 10)), plTitle);
   await nav("Biblioteca");
-  check("Biblioteca: Playlists Salvas mostra a salva", !!(await waitFor(`document.querySelectorAll("#saved-playlists-section .playlist-card").length === 1`)));
-  await click("#saved-playlists-section .card-remove-btn");
-  check("Remover das salvas", !!(await waitFor(`document.querySelectorAll("#saved-playlists-section .playlist-card").length === 0`)));
+  check("Biblioteca: mostra a playlist salva", !!(await waitFor(`document.querySelectorAll(".library-view .card-remove-btn").length === 1`)));
+  await click(".library-view .card-remove-btn");
+  check("Remover das salvas", !!(await waitFor(`document.querySelectorAll(".library-view .card-remove-btn").length === 0`)));
 
   await nav("Músicas Curtidas");
   check("Curtidas: lista da conta", !!(await waitFor(`document.querySelectorAll(".liked-view .top-track-row").length > 0`)), await text(".detail-stats"));

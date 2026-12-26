@@ -1,6 +1,3 @@
-// E2E real da correção de adição. Cria apenas playlists PRIVADAS com prefixo
-// único e apaga somente os IDs criados pelo processo.
-// Uso: YIMUSIC_E2E_LIVE=1 node tests/e2e/playlist-fix-live.mjs <exe> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
 
 if (process.env.YIMUSIC_E2E_LIVE !== "1") {

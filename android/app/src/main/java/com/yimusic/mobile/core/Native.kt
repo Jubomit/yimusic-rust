@@ -11,7 +11,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Inicializa o TLS do Rust, que precisa do `Context` antes da primeira conexão. */
 object Tls {
     init {
         System.loadLibrary("yimusic_android")
@@ -20,7 +19,6 @@ object Tls {
     external fun init(context: Context)
 }
 
-/** AES-256-GCM com chave que não sai do Android Keystore. Formato: iv (12) + cifra. */
 class KeystoreCipher(private val alias: String = "yimusic_vault") : Keystore {
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -48,7 +46,6 @@ class KeystoreCipher(private val alias: String = "yimusic_vault") : Keystore {
     }.getOrNull()
 }
 
-/** Uma instância do núcleo por processo. */
 object CoreProvider {
     @Volatile
     private var core: Core? = null

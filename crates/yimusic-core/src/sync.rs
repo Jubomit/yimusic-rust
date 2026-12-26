@@ -101,6 +101,22 @@ struct StoredSyncSecret {
     token: String,
     user: Option<SyncUser>,
     last_sync_at: Option<f64>,
+    owner: Option<String>,
+}
+
+impl StoredSyncSecret {
+    fn account(&self) -> Option<String> {
+        match &self.user {
+            Some(user) => Some(account_key(&self.server_url, user)),
+            None => self.owner.clone(),
+        }
+    }
+
+    fn sign_out(&mut self) {
+        self.owner = self.account();
+        self.token.clear();
+        self.user = None;
+    }
 }
 
 impl std::fmt::Debug for StoredSyncSecret {
@@ -138,6 +154,20 @@ pub struct SyncClient {
     clock_skew_ms: AtomicI64,
     sync_gate: tokio::sync::Mutex<()>,
     oauth_cancel: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+const STALE_SESSION: &str = "sync_stale";
+
+fn account_key(server_url: &str, user: &SyncUser) -> String {
+    let digest = Sha256::digest(format!("{server_url}|{}|{}", user.id, user.email));
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn session_changed() -> AppError {
+    AppError::new(
+        STALE_SESSION,
+        "A conta de sincronização mudou durante o envio.",
+    )
 }
 
 pub fn now_ms() -> i64 {
@@ -524,6 +554,60 @@ impl SyncClient {
         !self.effective_url(&guard).is_empty() && !guard.token.is_empty()
     }
 
+    fn tracks_likes(&self) -> bool {
+        self.is_connected()
+            || self
+                .secret
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .owner
+                .is_some()
+    }
+
+    fn is_session(&self, server_url: &str, token: &str) -> bool {
+        let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        guard.token == token && self.effective_url(&guard) == server_url
+    }
+
+    fn same_session(&self, server_url: &str, token: &str) -> Result<(), AppError> {
+        self.is_session(server_url, token)
+            .then_some(())
+            .ok_or_else(session_changed)
+    }
+
+    fn start_session(
+        &self,
+        server_url: String,
+        token: String,
+        user: Option<SyncUser>,
+    ) -> Result<SyncStatus, AppError> {
+        self.set_history_clear_pending(false);
+        let next = user.as_ref().map(|u| account_key(&server_url, u));
+        let previous = {
+            let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+            let previous = guard.account();
+            guard.sign_out();
+            previous
+        };
+        if previous.is_some() && previous != next {
+            self.forget_pending_likes();
+            self.needs_snapshot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
+        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
+        guard.server_url = server_url;
+        guard.token = token;
+        guard.user = user;
+        guard.owner = next;
+        guard.last_sync_at = None;
+        self.persist_secret(&guard)?;
+        drop(guard);
+        self.mark_mutated();
+        Ok(self.status())
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.mutations.load(Ordering::Relaxed) != self.synced.load(Ordering::Relaxed)
     }
@@ -582,9 +666,8 @@ impl SyncClient {
         let normalized = normalize_sync_url(raw)?;
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
         if guard.server_url != normalized {
+            guard.sign_out();
             guard.server_url = normalized;
-            guard.token.clear();
-            guard.user = None;
             guard.last_sync_at = None;
             self.persist_secret(&guard)?;
         }
@@ -653,7 +736,7 @@ impl SyncClient {
             self.set_history_clear_pending(true);
         }
         let now = self.server_now();
-        if key == store_keys::LIKED && self.is_connected() {
+        if key == store_keys::LIKED && self.tracks_likes() {
             let before = liked_ids(old);
             let after = liked_ids(new);
             let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
@@ -738,7 +821,7 @@ impl SyncClient {
     }
 
     pub fn record_like_toggle(&self, id: &str, like: bool) {
-        if !self.is_connected() || id.is_empty() {
+        if !self.tracks_likes() || id.is_empty() {
             return;
         }
         let now = self.server_now();
@@ -1111,6 +1194,10 @@ impl SyncClient {
                 playlist_ids_sent.insert(id.clone());
                 continue;
             }
+            let emptied = item
+                .get("tracks")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
             let track_ids: Vec<String> = item
                 .get("tracks")
                 .and_then(Value::as_array)
@@ -1125,7 +1212,7 @@ impl SyncClient {
                 })
                 .unwrap_or_default();
             playlist_ids_sent.insert(id.clone());
-            if track_ids.is_empty() {
+            if track_ids.is_empty() && !emptied {
                 continue;
             }
             playlists.push(json!({
@@ -1439,15 +1526,7 @@ impl SyncClient {
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
 
-        self.set_history_clear_pending(false);
-        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        guard.server_url = server_url;
-        guard.token = token;
-        guard.user = user;
-        self.persist_secret(&guard)?;
-        drop(guard);
-        self.mark_mutated();
-        Ok(self.status())
+        self.start_session(server_url, token, user)
     }
 
     pub async fn login_password(
@@ -1524,16 +1603,7 @@ impl SyncClient {
         let user: Option<SyncUser> = body
             .get("user")
             .and_then(|u| serde_json::from_value(u.clone()).ok());
-        self.set_history_clear_pending(false);
-        let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        guard.server_url = server_url;
-        guard.token = token;
-        guard.user = user;
-        guard.last_sync_at = None;
-        self.persist_secret(&guard)?;
-        drop(guard);
-        self.mark_mutated();
-        Ok(self.status())
+        self.start_session(server_url, token, user)
     }
 
     pub async fn logout_all(&self) -> Result<SyncStatus, AppError> {
@@ -1560,7 +1630,16 @@ impl SyncClient {
     }
 
     pub async fn sync_now(&self, store: &Store) -> Result<SyncOutcome, AppError> {
-        let result = self.sync_once(store).await;
+        let result = match self.sync_once(store).await {
+            Err(e) if e.code == STALE_SESSION => {
+                return Ok(SyncOutcome {
+                    synced: false,
+                    changed_keys: Vec::new(),
+                    status: self.status(),
+                })
+            }
+            result => result,
+        };
         let mut attempt = self.attempt.lock().unwrap_or_else(|e| e.into_inner());
         attempt.0 = Some(now_ms() as f64);
         attempt.1 = result.as_ref().err().map(|e| e.message.clone());
@@ -1575,6 +1654,7 @@ impl SyncClient {
     }
 
     async fn sync_once(&self, store: &Store) -> Result<SyncOutcome, AppError> {
+        let _gate = self.sync_gate.lock().await;
         let (server_url, token, first) = {
             let guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -1590,7 +1670,6 @@ impl SyncClient {
                 status: self.status(),
             });
         }
-        let _gate = self.sync_gate.lock().await;
         let generation = self.generation();
 
         if let Some(marker) = self.history_clear_marker() {
@@ -1601,8 +1680,9 @@ impl SyncClient {
                 .send()
                 .await
                 .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
+            self.same_session(&server_url, &token)?;
             if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-                self.clear_token();
+                self.clear_token(&token);
                 return Err(AppError::new(
                     "sync_auth",
                     "Sessão de sincronização expirada. Conecte novamente.",
@@ -1617,6 +1697,7 @@ impl SyncClient {
                     ),
                 ));
             }
+            self.same_session(&server_url, &token)?;
             self.ack_history_clear(marker);
         }
 
@@ -1628,8 +1709,9 @@ impl SyncClient {
                 .send()
                 .await
                 .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
+            self.same_session(&server_url, &token)?;
             if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-                self.clear_token();
+                self.clear_token(&token);
                 return Err(AppError::new(
                     "sync_auth",
                     "Sessão de sincronização expirada. Conecte novamente.",
@@ -1642,6 +1724,7 @@ impl SyncClient {
                 ));
             }
             let bundle = limited_json(res).await?;
+            self.same_session(&server_url, &token)?;
             self.note_server_time(&bundle);
             if bundle_has_data(&bundle) {
                 let changed_keys = self.apply_bundle_to_store(store, &bundle);
@@ -1667,9 +1750,10 @@ impl SyncClient {
             .send()
             .await
             .map_err(|e| AppError::new("network", format!("Erro de sincronização: {e}")))?;
+        self.same_session(&server_url, &token)?;
 
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
-            self.clear_token();
+            self.clear_token(&token);
             return Err(AppError::new(
                 "sync_auth",
                 "Sessão de sincronização expirada. Conecte novamente.",
@@ -1698,6 +1782,7 @@ impl SyncClient {
         }
 
         let bundle = limited_json(res).await?;
+        self.same_session(&server_url, &token)?;
         self.note_server_time(&bundle);
         let changed_keys = self.apply_bundle_to_store(store, &bundle);
         self.ack_pending(&sent);
@@ -1722,10 +1807,12 @@ impl SyncClient {
         }
     }
 
-    fn clear_token(&self) {
+    fn clear_token(&self, expired: &str) {
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        guard.token.clear();
-        guard.user = None;
+        if guard.token != expired {
+            return;
+        }
+        guard.sign_out();
         if let Err(e) = self.persist_secret(&guard) {
             tracing::warn!("sync: token não pôde ser regravado; apagando cofre: {e}");
             if let Err(e) = shred_file(&self.vault_path) {
@@ -1738,8 +1825,7 @@ impl SyncClient {
         self.cancel_login();
         self.set_history_clear_pending(false);
         let mut guard = self.secret.lock().unwrap_or_else(|e| e.into_inner());
-        guard.token.clear();
-        guard.user = None;
+        guard.sign_out();
         guard.last_sync_at = None;
         if guard.server_url.is_empty() {
             let _ = shred_file(&self.vault_path);
@@ -2192,6 +2278,197 @@ mod tests {
             secret.token = "token".into();
         }
         client
+    }
+
+    fn user(id: i64) -> SyncUser {
+        SyncUser {
+            id,
+            email: format!("user{id}@example.com"),
+            ..SyncUser::default()
+        }
+    }
+
+    fn login(client: &SyncClient, id: i64) {
+        client
+            .start_session(
+                "https://sync.example.com".into(),
+                format!("token-{id}"),
+                Some(user(id)),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn likes_made_after_expiry_reach_the_same_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        login(&client, 1);
+        client.save_last_sync();
+        client.clear_token("token-1");
+        assert!(!client.is_connected());
+        client.record_local_change(
+            store_keys::LIKED,
+            Some(&json!(["dQw4w9WgXcQ"])),
+            Some(&json!(["9bZkp7q19f0"])),
+        );
+        login(&client, 1);
+        assert!(client.secret.lock().unwrap().last_sync_at.is_none());
+        assert!(client.is_dirty());
+        let pending = client.pending.lock().unwrap();
+        assert_eq!(pending.liked_tracks["dQw4w9WgXcQ"]["deleted"], true);
+        assert_eq!(pending.liked_tracks["9bZkp7q19f0"]["deleted"], false);
+    }
+
+    #[test]
+    fn likes_made_after_logout_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let client = SyncClient::open(dir.path());
+            login(&client, 1);
+            client.logout().unwrap();
+            client.record_local_change(
+                store_keys::LIKED,
+                Some(&json!(["dQw4w9WgXcQ"])),
+                Some(&json!([])),
+            );
+        }
+        let client = SyncClient::open(dir.path());
+        login(&client, 1);
+        let pending = client.pending.lock().unwrap();
+        assert_eq!(pending.liked_tracks["dQw4w9WgXcQ"]["deleted"], true);
+    }
+
+    #[test]
+    fn another_account_never_receives_old_pending_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        login(&client, 1);
+        client.record_like_toggle("dQw4w9WgXcQ", false);
+        client.record_playlist_deleted("PL123");
+        client.clear_token("token-1");
+        login(&client, 2);
+        assert!(!client.has_pending());
+        assert!(client.is_connected());
+    }
+
+    #[test]
+    fn device_that_never_connected_queues_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        client.record_local_change(
+            store_keys::LIKED,
+            Some(&json!(["dQw4w9WgXcQ"])),
+            Some(&json!([])),
+        );
+        assert!(!client.has_pending());
+    }
+
+    #[test]
+    fn late_unauthorized_keeps_the_new_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = SyncClient::open(dir.path());
+        login(&client, 1);
+        login(&client, 2);
+        client.clear_token("token-1");
+        assert!(client.is_connected());
+    }
+
+    fn spawn_sync_server(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 16384];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                std::thread::sleep(Duration::from_millis(300));
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (url, seen)
+    }
+
+    #[tokio::test]
+    async fn sync_waiting_at_the_gate_uses_the_new_account() {
+        let (url, seen) = spawn_sync_server("200 OK", "{}");
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let client = SyncClient::open(dir.path());
+        client
+            .start_session(url.clone(), "antigo".into(), Some(user(1)))
+            .unwrap();
+        let gate = client.sync_gate.lock().await;
+        let change = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            client
+                .start_session(url.clone(), "novo".into(), Some(user(2)))
+                .unwrap();
+            drop(gate);
+        };
+        let (out, ()) = tokio::join!(client.sync_now(&store), change);
+        assert!(out.unwrap().synced);
+        let seen = seen.lock().unwrap();
+        assert!(!seen.is_empty());
+        assert!(seen.iter().all(|r| r.contains("Bearer novo")));
+    }
+
+    #[tokio::test]
+    async fn answer_for_the_previous_account_is_discarded() {
+        for (status, body) in [
+            (
+                "200 OK",
+                r#"{"liked":[{"id":"dQw4w9WgXcQ","updatedAt":5}]}"#,
+            ),
+            ("401 Unauthorized", "{}"),
+        ] {
+            let (url, _) = spawn_sync_server(status, body);
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(dir.path());
+            let client = SyncClient::open(dir.path());
+            client
+                .start_session(url.clone(), "antigo".into(), Some(user(1)))
+                .unwrap();
+            let change = async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                client
+                    .start_session(url.clone(), "novo".into(), Some(user(2)))
+                    .unwrap();
+            };
+            let (out, ()) = tokio::join!(client.sync_now(&store), change);
+            assert!(!out.unwrap().synced);
+            assert!(client.is_connected());
+            assert!(client.is_dirty());
+            assert!(store.get(store_keys::LIKED).is_none());
+            assert!(client.secret.lock().unwrap().last_sync_at.is_none());
+        }
+    }
+
+    #[test]
+    fn emptied_playlist_is_sent_without_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path());
+        let client = connected_client(dir.path());
+        let playlist = PlaylistData {
+            id: "PL12345678901234567890123456789012".into(),
+            complete: true,
+            ..PlaylistData::default()
+        };
+        client.record_playlist_snapshot_mutated(&playlist, "playlist");
+        let (payload, _) = client.build_push_payload(&store, true, false);
+        assert_eq!(payload["playlists"][0]["trackIds"], json!([]));
+        assert!(payload["playlists"][0]["updatedAt"].as_i64().unwrap() > 1);
     }
 
     #[test]
@@ -2703,6 +2980,7 @@ mod tests {
                 avatar: String::new(),
             }),
             last_sync_at: Some(1234.0),
+            owner: None,
         };
         save_secret(&path, &secret).unwrap();
         let raw = fs::read(&path).unwrap();

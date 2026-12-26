@@ -1,10 +1,3 @@
-// Compara duas capturas de tests/visual/style-snapshot.mjs.
-// Uso: node tests/visual/style-diff.mjs <dirA> <dirB> [--html saida.html] [--max N] [--json]
-//   Agrupa as diferenças por tela/tema/propriedade e imprime um resumo.
-//   --html  gera uma página com as PNGs lado a lado das telas com diferença
-//   --max   exemplos por grupo (padrão 3)
-//   --json  imprime o resultado completo em JSON
-// Sai 0 se não há diferença de estilo, 1 se há.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -90,7 +83,6 @@ if (asJson) {
     for (const p of e.removed.slice(0, max)) console.log(`  - ${short(p)}`);
     for (const p of e.added.slice(0, max)) console.log(`  + ${short(p)}`);
   }
-  // Resumo por propriedade somando todas as telas e temas.
   const byProp = {};
   for (const e of changed) for (const [k, l] of Object.entries(e.props)) byProp[k] = (byProp[k] || 0) + l.length;
   const top = Object.entries(byProp).sort((x, y) => y[1] - x[1]);

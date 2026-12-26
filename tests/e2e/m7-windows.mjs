@@ -1,7 +1,3 @@
-// M7 no app Rust: cartão Windows nas Configurações, "Iniciar com o Windows" (registro, valor do debug), fechar a janela
-// (encerra o processo), notificação só fora de foco, instância única
-// (a 2ª abertura mostra a 1ª e sai), iniciar minimizado, bandeja/miniatura/progresso alimentados e recusados bloqueado.
-// Uso: node tests/e2e/m7-windows.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -103,7 +99,7 @@ try {
   ps(`Remove-ItemProperty -Path '${RUN}' -Name 'YiMusic-rust-dev' -ErrorAction SilentlyContinue`);
   app = await launch(dir, PORT);
   check("app aberto com a conta", !!(await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000)));
-  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Configurações").click()`);
+  await app.js(`[...document.querySelectorAll(".nav-item")].find(x => x.title === "Ajustes").click()`);
   check("cartão Windows nas Configurações", !!(await app.waitFor(`[...document.querySelectorAll(".st-card-title")].some(h => h.textContent.includes("Windows"))`)));
   check("Sobre mostra a versão", !!(await app.waitFor(`[...document.querySelectorAll(".st-row-text strong")].some(s => /^YiMusic v1\\.0\\.0$/.test(s.textContent))`)));
   check("padrões: progresso ligado e notificação desligada", (await app.swState("Progresso na barra de tarefas")) === true && (await app.swState("Notificar faixas novas")) === false);
@@ -120,7 +116,7 @@ try {
   await sleep(800);
   check("desligar remove do registro", runValue() === "" && (await app.swState("Iniciar minimizado")) === false);
 
-  const pb = await app.call("desktop_playback", { playing: true, hasTrack: true, title: "Faixa\u0007 teste", artist: "Artista", progress: 0.4 });
+  const pb = await app.call("desktop_playback", { playing: true, hasTrack: true, title: "Faixa\u0007 teste", artist: "Artista", progress: 0.4, media: { id: "dQw4w9WgXcQ", album: "", cover: "", position: 4, duration: 10 } });
   check("estado da reprodução aceito (bandeja/miniatura/progresso)", pb.ok);
   const noPref = await app.call("desktop_notify_track", { title: "Teste", artist: "A" });
   check("notificação desligada por padrão", noPref.ok && noPref.v === false);

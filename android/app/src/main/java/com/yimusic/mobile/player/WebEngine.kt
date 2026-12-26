@@ -52,19 +52,20 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
     private class Spare(val view: WebView, val videoId: String, var ready: Boolean = false)
     private var spare: Spare? = null
 
-    fun load(videoId: String, play: Boolean) {
-        if (!isVideoId(videoId)) return
+    fun load(videoId: String, play: Boolean): Boolean {
+        if (!isVideoId(videoId)) return true
         autoplay = play
-        if (promote(videoId)) return
+        if (promote(videoId)) return true
         dropPreload()
-        val view = web ?: create().also { web = it }
+        val view = web ?: create()?.also { web = it } ?: return false
         view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
+        return true
     }
 
     fun preload(videoId: String) {
         if (!isVideoId(videoId) || spare?.videoId == videoId) return
         dropPreload()
-        val view = create()
+        val view = create() ?: return
         spare = Spare(view, videoId)
         view.loadUrl("$PLAYER_ORIGIN/watch?v=$videoId")
     }
@@ -122,13 +123,9 @@ class WebEngine(private val context: Context, private val listener: Listener) : 
     }
 
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
-    private fun create(): WebView {
-        check(
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-                WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
-        ) { "Atualize o Android System WebView" }
+    private fun create(): WebView? {
+        val view = openWebView(context, WebViewFeature.WEB_MESSAGE_LISTENER, WebViewFeature.DOCUMENT_START_SCRIPT) ?: return null
         if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
-        val view = WebView(context.applicationContext)
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -206,4 +203,12 @@ internal fun desktopUserAgent(current: String): String {
     val chrome = Regex("Chrome/(\\d+)").find(current)?.groupValues?.get(1) ?: "140"
     return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/$chrome.0.0.0 Safari/537.36"
+}
+
+internal const val WEBVIEW_OUTDATED = "Atualize o Android System WebView para tocar e baixar músicas."
+
+internal fun openWebView(context: Context, vararg features: String): WebView? = try {
+    if (features.all(WebViewFeature::isFeatureSupported)) WebView(context.applicationContext) else null
+} catch (_: RuntimeException) {
+    null
 }

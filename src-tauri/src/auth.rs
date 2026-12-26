@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +18,7 @@ use crate::{main_only, MAIN_WINDOW};
 
 type CmdResult<T> = Result<T, AppError>;
 
+const RENEW_EVERY: Duration = Duration::from_secs(9 * 60);
 const RESUME_EXPIRED: &str = "A sessão guardada venceu. Entre com o Google para continuar.";
 
 pub mod events {
@@ -27,6 +28,7 @@ pub mod events {
 #[derive(Default)]
 pub struct AuthFlows {
     browser: Mutex<Option<Arc<AtomicBool>>>,
+    renewed_at: Mutex<Option<Instant>>,
 }
 
 impl AuthFlows {
@@ -50,6 +52,29 @@ impl AuthFlows {
     fn cancel(slot: &Mutex<Option<Arc<AtomicBool>>>) {
         if let Some(f) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
             f.store(true, Ordering::Relaxed);
+        }
+    }
+
+    async fn renew_from_browser(&self) -> Option<(Zeroizing<String>, Account)> {
+        if !browser_login::has_interrupted_login() && !browser_login::has_kept_session() {
+            return None;
+        }
+        {
+            let mut tried = self.renewed_at.lock().unwrap_or_else(|e| e.into_inner());
+            if tried.is_some_and(|at| at.elapsed() < RENEW_EVERY) {
+                return None;
+            }
+            *tried = Some(Instant::now());
+        }
+        let cookie = tauri::async_runtime::spawn_blocking(browser_login::renew_session)
+            .await
+            .ok()??;
+        match Ytm::verify_cookie(&cookie).await {
+            Ok(Some(account)) => Some((cookie, account)),
+            _ => {
+                tracing::warn!("conta: o Google recusou a sessão do navegador de login");
+                None
+            }
         }
     }
 
@@ -138,7 +163,7 @@ pub fn auth_security_status(
         vault_present: !matches!(kind, Some(VaultKind::Missing)),
         backend,
         cipher,
-        auth_partition: "Perfil temporário apagado após o login",
+        auth_partition: "Perfil próprio do app, mantido para renovar a sessão",
         renderer_has_cookies: containment::YOUTUBE_PRIVATE_ENABLED,
         dev_tools_enabled: cfg!(debug_assertions),
     })
@@ -159,7 +184,38 @@ pub async fn auth_get_account(
             ..Default::default()
         });
     }
-    Ok(state.ytm.account_status().await)
+    let status = state.ytm.account_status().await;
+    if status.is_connected {
+        if browser_login::has_interrupted_login() {
+            tauri::async_runtime::spawn_blocking(browser_login::discard_interrupted_login);
+        }
+        return Ok(status);
+    }
+    if !browser_may_help(&status.reason, &state.ytm) {
+        return Ok(status);
+    }
+    let generation = state.ytm.session_generation();
+    let Some((cookie, _)) = flows.renew_from_browser().await else {
+        return Ok(status);
+    };
+    if state.ytm.save_cookie(cookie, generation).is_err() {
+        return Ok(status);
+    }
+    tracing::warn!("conta: sessão renovada pelo navegador de login");
+    Ok(yimusic_types::AccountStatus {
+        renewed: true,
+        ..state.ytm.account_status().await
+    })
+}
+
+fn browser_may_help(reason: &str, ytm: &Ytm) -> bool {
+    match reason {
+        "signed-out" | "revoked" => true,
+        "no-session" | "vault-unreadable" => {
+            browser_login::has_interrupted_login() && ytm.paused().is_none()
+        }
+        _ => false,
+    }
 }
 
 #[tauri::command]
@@ -183,7 +239,9 @@ pub async fn auth_import_cookie(
     containment::youtube()?;
     rate(&state, "auth_import_cookie")?;
     let generation = state.ytm.session_generation();
-    state.ytm.import_cookie(&cookie, generation).await
+    let account = state.ytm.import_cookie(&cookie, generation).await?;
+    tauri::async_runtime::spawn_blocking(browser_login::finish_interrupted_login);
+    Ok(account)
 }
 
 #[derive(Serialize, Default)]
@@ -252,6 +310,9 @@ pub async fn auth_browser_login(
     .await
     .map_err(|e| AppError::new("auth", e.to_string()));
     let result = finish_browser_login(&app, &flag, captured, &browser.name, generation).await;
+    if !result.success {
+        let _ = tauri::async_runtime::spawn_blocking(browser_login::finish_interrupted_login).await;
+    }
     AuthFlows::finish(&flows.browser, &flag);
     Ok(result)
 }
@@ -390,8 +451,15 @@ pub async fn auth_resume(
             "A sessão guardada não pôde ser aberta. Entre com o Google.",
         ));
     };
-    let Session::Cookie(cookie) = paused.session;
-    let account = match Ytm::verify_cookie(&cookie).await {
+    let Session::Cookie(mut cookie) = paused.session;
+    let mut verified = Ytm::verify_cookie(&cookie).await;
+    if matches!(&verified, Ok(None)) || matches!(&verified, Err(e) if e.kind() == "revoked") {
+        if let Some((renewed, account)) = app.state::<AuthFlows>().renew_from_browser().await {
+            cookie = renewed;
+            verified = Ok(Some(account));
+        }
+    }
+    let account = match verified {
         Ok(Some(account)) => account,
         Err(e) if e.kind() == "offline" => {
             return Ok(login_fail(
@@ -423,6 +491,9 @@ pub async fn auth_forget_paused(
     rate(&state, "auth_forget_paused")?;
     let paused = state.ytm.paused();
     state.ytm.forget_paused()?;
+    tauri::async_runtime::spawn_blocking(browser_login::finish_interrupted_login)
+        .await
+        .map_err(|e| AppError::new("auth", e.to_string()))?;
     if let Some(p) = paused.filter(|_| can_revoke()) {
         Ytm::revoke_remote(&p.session).await;
     }
@@ -516,7 +587,7 @@ pub async fn purge(app: &AppHandle, mode: Purge) -> PurgeReport {
     let downloads = app.state::<crate::downloads::Downloads>();
     let mut report = PurgeReport {
         vault,
-        browser_profiles: browser_login::purge_profiles(),
+        browser_profiles: mode == Purge::Pause || browser_login::purge_profiles(),
         ..PurgeReport::default()
     };
     if full {

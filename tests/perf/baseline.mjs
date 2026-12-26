@@ -1,6 +1,3 @@
-// Linha de base de desempenho do app Rust: tempo até a UI com a conta, memória (yimusic.exe + processos do
-// WebView2 dos perfis dele) parada, depois de 25 trocas de faixa e ao fim de uma sessão tocando.
-// Uso: node tests/perf/baseline.mjs <exe> <tmpBase> <legacyDir> [minutos da sessão, padrão 20]
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";

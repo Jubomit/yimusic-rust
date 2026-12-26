@@ -1,7 +1,3 @@
-// M4 parte 3 (app Rust): fila (mover, remover/desfazer, limpar/desfazer, embaralhar), "Tocando agora",
-// letras (sincronizada, linha ativa, ajuste salvo, fonte), visualizador (canvas desenhado) e mini-player
-// (janela 368×166 sempre por cima e volta ao tamanho). Só leitura na conta.
-// Uso: node tests/e2e/m4-ui.mjs <exe-debug> <dataDir> <legacyDir>
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -105,8 +101,8 @@ try {
   await esc();
   check("Esc fecha a fila", !!(await waitFor(`!document.querySelector(".queue-drawer")`)));
 
-  await click('button[title="Letras Sincronizadas (Karaokê)"]');
-  const synced = await waitFor(`document.querySelectorAll(".lyrics-line").length > 5 && document.querySelector(".karaoke-badge")?.textContent.includes("SINCRONIZAÇÃO") ? document.querySelectorAll(".lyrics-line").length : null`, 20000);
+  await click('button[title="Letras"]');
+  const synced = await waitFor(`document.querySelectorAll(".lyrics-line").length > 5 && !!document.querySelector(".lyrics-offset") ? document.querySelectorAll(".lyrics-line").length : null`, 20000);
   check("letra sincronizada carregada", !!synced, `${synced} linhas`);
   const target = await js(`document.querySelectorAll(".lyrics-line")[5].textContent`);
   await js(`document.querySelectorAll(".lyrics-line")[5].click()`);
@@ -125,6 +121,33 @@ try {
 
   await click(".thumb-expand-btn");
   check("Tocando agora abre com capa e letra", !!(await waitFor(`!!document.querySelector(".np-backdrop img.np-cover") && document.querySelectorAll(".np-line").length > 5`)));
+  const cover = () => js(`(() => { const e = document.querySelector(".np-cover-wrap .disc-label"); if (!e) return null; const s = getComputedStyle(e); return { anim: s.animationName, state: s.animationPlayState, transform: s.transform, pressed: document.querySelector(".np-spin")?.getAttribute("aria-pressed") }; })()`);
+  const savedSpin = () => JSON.parse(readFileSync(join(dataDir, "state.json"), "utf8")).prefs.coverSpin;
+  await sleep(600);
+  const square = await cover();
+  check("disco parado por padrão", square?.anim === "none" && square.pressed === "false", JSON.stringify(square));
+  await click(".np-spin");
+  await sleep(900);
+  const round = await cover();
+  await sleep(300);
+  check("botão liga o giro e salva", round?.anim === "disc-turn" && round.state === "running" && round.pressed === "true" && (await cover()).transform !== round.transform && savedSpin() === true, JSON.stringify(round));
+  const title0 = await js(`document.querySelector(".np-title").textContent`);
+  await click('.np-controls button[title="Próxima"]');
+  await waitFor(`document.querySelector(".np-title").textContent !== ${JSON.stringify(title0)} && window.__st?.playing && !!document.querySelector("img.np-cover")`, 40000);
+  const next = await cover();
+  check("giro continua na próxima faixa", (await js(`document.querySelector(".np-title").textContent`)) !== title0 && next?.anim === "disc-turn" && next.state === "running", JSON.stringify(next));
+  await click(".np-play");
+  await waitFor(`window.__st && !window.__st.playing && !document.querySelector(".np-cover-wrap.playing")`, 6000);
+  await sleep(900);
+  const held = await cover();
+  await sleep(300);
+  check("pausar segura o ângulo do disco", held && held.transform !== "none" && (await cover()).transform === held.transform, JSON.stringify(held));
+  await click(".np-play");
+  await waitFor(`window.__st && window.__st.playing`, 8000);
+  await click(".np-spin");
+  await sleep(900);
+  const back = await cover();
+  check("desligar para o disco e salva", back?.anim === "none" && savedSpin() === false, JSON.stringify(back));
   const rate0 = await js(`document.querySelector(".np-rate").textContent`);
   await click(".np-rate");
   check("velocidade avança", (await js(`document.querySelector(".np-rate").textContent`)) === "1.25×", `${rate0} → ${await js(`document.querySelector(".np-rate").textContent`)}`);
@@ -150,7 +173,7 @@ try {
   await waitFor(`!!document.querySelector(".mini-player-card")`);
   await sleep(800);
   const mini = winInfo();
-  check("mini: janela 368×166 sempre por cima", /^3\d\dx1\d\d top=True$/.test(mini), `${normal} → ${mini}`);
+  check("mini: janela 420×176 sempre por cima", /^4\d\dx1\d\d top=True$/.test(mini), `${normal} → ${mini}`);
   check("mini: só o cartão visível", await js(`getComputedStyle(document.querySelector(".playerbar")).display === "none"`));
   await click(".mini-play-btn");
   check("mini: pausar", !!(await waitFor(`window.__st && !window.__st.playing`, 6000)));

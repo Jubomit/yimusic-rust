@@ -1,4 +1,3 @@
-# Gate de validação + instalador NSIS em target\release\bundle\nsis.
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 

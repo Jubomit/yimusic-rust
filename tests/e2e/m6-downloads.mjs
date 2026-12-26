@@ -1,8 +1,3 @@
-// M6 no app Rust: baixa 10 faixas (lote, menu da faixa e "Baixar ao ouvir"), confere os arquivos (cabeçalho de
-// áudio, tamanho coerente com a duração: nada de anúncio), capa e letra; cancelar, erro com retry, cota (remove a
-// mais antiga e preserva a tocando), reabrir, tocar offline com EQ/espectro e seek, protocolo local, bloqueio,
-// exportar letra, limpar tudo e pânico. Dados em pasta temporária; a sessão vem da cópia do app antigo (só leitura).
-// Uso: node tests/e2e/m6-downloads.mjs <exe-debug> <tmpBase> <legacyDir>
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -93,7 +88,7 @@ try {
   let app = await launch(dir, 9381, 9391);
   check("app aberto com a conta", !!(await app.waitFor(`!!document.querySelector(".user-profile-avatar-btn")`, 40000)));
 
-  await app.nav("Configurações");
+  await app.nav("Ajustes");
   check("cota salva aparece (Ilimitado)", !!(await app.waitFor(`document.querySelector('select[aria-label="Limite de espaço dos downloads em GB"]')?.selectedOptions[0]?.textContent === "Ilimitado"`)));
   await app.call("player_load", { videoId: FAKE_OLD, autoplay: false });
   await sleep(1500);

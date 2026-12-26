@@ -25,7 +25,6 @@ class EngineStateTest {
         assertNull(EngineState.parse("nao e json"))
     }
 
-    /** O Media3 só aceita erro com o player parado; fora disso `getState` lança e o app fecha. */
     @Test
     fun comErroOPlayerFicaParado() {
         for (ended in listOf(false, true)) {

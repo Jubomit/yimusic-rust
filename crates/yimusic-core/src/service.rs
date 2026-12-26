@@ -415,12 +415,16 @@ impl Ytm {
                     ..AccountStatus::default()
                 }
             }
-            Ok(None) => AccountStatus {
-                reason: "signed-out".into(),
-                message: SIGNED_OUT_MESSAGE.into(),
-                ..AccountStatus::default()
-            },
+            Ok(None) => {
+                tracing::warn!("conta: o Google respondeu sem conta conectada");
+                AccountStatus {
+                    reason: "signed-out".into(),
+                    message: SIGNED_OUT_MESSAGE.into(),
+                    ..AccountStatus::default()
+                }
+            }
             Err(e) if e.kind() == "revoked" => {
+                tracing::warn!("conta: o Google recusou a sessão");
                 let marked = self.mark_revoked(generation);
                 AccountStatus {
                     reason: "revoked".into(),
@@ -432,10 +436,13 @@ impl Ytm {
                     ..AccountStatus::default()
                 }
             }
-            Err(e) => AccountStatus {
-                reason: e.kind().into(),
-                ..AccountStatus::default()
-            },
+            Err(e) => {
+                tracing::warn!("conta: verificação falhou ({})", e.kind());
+                AccountStatus {
+                    reason: e.kind().into(),
+                    ..AccountStatus::default()
+                }
+            }
         }
     }
 
@@ -738,8 +745,28 @@ impl Ytm {
             tracing::warn!("cofre: rotação de cookies não gravada: {e}");
             return false;
         }
+        if let (Some(client), Some(cookie)) = (&inner.client, session.cookie()) {
+            client.set_cookie(cookie);
+        }
         inner.session = Some(session);
-        inner.client = None;
+        true
+    }
+
+    pub fn save_renewed_session(&self) -> bool {
+        let mut inner = self.lock();
+        let Some(renewed) = inner.client.as_ref().and_then(|c| c.cookie()) else {
+            return false;
+        };
+        match inner.session.as_ref().and_then(Session::cookie) {
+            Some(current) if current != renewed.as_str() => {}
+            _ => return false,
+        }
+        let session = Session::Cookie(renewed);
+        if let Err(e) = self.save_session(&session) {
+            tracing::warn!("cofre: sessão renovada não gravada: {e}");
+            return false;
+        }
+        inner.session = Some(session);
         true
     }
 
@@ -1024,6 +1051,35 @@ mod tests {
         ytm.logout().unwrap();
         assert!(ytm.paused().is_none());
         assert_eq!(ytm.vault_kind(), Some(VaultKind::Missing));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn renewed_session_survives_reopening_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytm = Ytm::open(dir.path(), None).unwrap();
+        assert!(!ytm.save_renewed_session());
+        ytm.save_cookie(
+            Zeroizing::new("SAPISID=abc; SID=1; SIDCC=velho".to_owned()),
+            ytm.session_generation(),
+        )
+        .unwrap();
+        let client = ytm.client().unwrap();
+        assert!(!ytm.save_renewed_session());
+        client.renew(&[("SIDCC".into(), "novo".into())]);
+        assert!(ytm.save_renewed_session());
+        assert!(Arc::ptr_eq(&client, &ytm.client().unwrap()));
+
+        let reopened = Ytm::open(dir.path(), None).unwrap();
+        assert_eq!(
+            reopened.session_cookie().as_deref(),
+            Some("SAPISID=abc; SID=1; SIDCC=novo")
+        );
+
+        ytm.logout().unwrap();
+        client.renew(&[("SIDCC".into(), "tarde".into())]);
+        assert!(!ytm.save_renewed_session());
+        assert!(!ytm.vault_present());
     }
 
     #[cfg(windows)]

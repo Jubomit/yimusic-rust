@@ -1,6 +1,3 @@
-// Edição de playlist PELA INTERFACE, com escritas reais na conta (opt-in, autorizado pelo usuário).
-// Playlists PRIVADAS temporárias "YiMusic teste *" criadas e apagadas no fim (e sobras); curtida desfeita no fim.
-// Uso: node tests/e2e/m3-ui-live.mjs <exe-debug> <dataDir> <legacyDir>
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

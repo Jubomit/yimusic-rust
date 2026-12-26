@@ -80,7 +80,6 @@ class PlayQueueTest {
         assertEquals(3, q.index)
     }
 
-    /** O núcleo apaga `session.json` ao gravar preferências; a fila não pode ir junto. */
     @Test
     fun filaNaoDependeDoArquivoDoNucleo() {
         val dir = java.nio.file.Files.createTempDirectory("fila").toFile()

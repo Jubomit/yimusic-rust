@@ -31,7 +31,7 @@ const PLAYER_ARGS: &str =
     --disable-renderer-backgrounding \
     --disable-features=msWebOOUI,msPdfOOUI,HardwareMediaKeyHandling,MediaSessionService";
 const REST_AFTER_S: f64 = 4.0;
-const ROTATION_EVERY: Duration = Duration::from_secs(30);
+const ROTATION_EVERY: Duration = Duration::from_secs(10);
 const PRELOAD_DEBOUNCE: Duration = Duration::from_millis(750);
 
 fn test_muted() -> bool {
@@ -74,6 +74,7 @@ struct Inner {
     settings: Settings,
     autoplay: bool,
     cookie_sig: Option<u64>,
+    seen_cookies: Vec<(String, String)>,
     load_gen: u64,
     resting: bool,
     now_playing: String,
@@ -173,6 +174,7 @@ impl WebPlayer {
                 },
                 autoplay: true,
                 cookie_sig: None,
+                seen_cookies: Vec::new(),
                 load_gen: 0,
                 resting: false,
                 now_playing: String::new(),
@@ -305,13 +307,20 @@ impl WebPlayer {
         }
         self.lock().cookie_sig = None;
         let w2 = w.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            native::replace_cookies(&w2, &parse_cookie_string(&cookie))
-        })
-        .await
-        .map_err(err)?
-        .map_err(err)?;
-        self.lock().cookie_sig = Some(want);
+        let pairs = parse_cookie_string(&cookie);
+        let seen = pairs
+            .iter()
+            .filter(|(name, _)| is_rotating_cookie_name(name))
+            .cloned()
+            .collect();
+        tauri::async_runtime::spawn_blocking(move || native::replace_cookies(&w2, &pairs))
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+        let mut inner = self.lock();
+        inner.cookie_sig = Some(want);
+        inner.seen_cookies = seen;
+        drop(inner);
         Ok(())
     }
 
@@ -472,6 +481,7 @@ impl WebPlayer {
     }
 
     pub async fn preload(&self, app: &AppHandle, video_id: &str) -> CmdResult<()> {
+        let _load = self.load_lock.lock().await;
         if !is_video_id(video_id) {
             self.destroy_warm(app);
             return Ok(());
@@ -489,12 +499,26 @@ impl WebPlayer {
         self.destroy_warm(app);
         let w = self.spawn_window(app)?;
         self.lock().warm = Some((w.label().to_owned(), video_id.to_owned()));
+        let prepared = self.prepare_warm(app, &w, video_id).await;
+        if prepared.is_err() {
+            self.forget_window(w.label());
+            let _ = w.destroy();
+        }
+        prepared
+    }
+
+    async fn prepare_warm(
+        &self,
+        app: &AppHandle,
+        w: &WebviewWindow,
+        video_id: &str,
+    ) -> CmdResult<()> {
         let w2 = w.clone();
         tauri::async_runtime::spawn_blocking(move || webview::set_muted(&w2, true))
             .await
             .map_err(err)?
             .map_err(err)?;
-        self.sync_cookies(app, &w).await?;
+        self.sync_cookies(app, w).await?;
         if self.lock().warm.as_ref().map(|(l, _)| l.as_str()) != Some(w.label()) {
             let _ = w.destroy();
             return Ok(());
@@ -633,23 +657,30 @@ impl WebPlayer {
         let Ok(live) = w.cookies_for_url(url) else {
             return;
         };
-        let rotated: Vec<(String, String)> = live
+        let live: Vec<(String, String)> = live
             .iter()
             .filter(|c| is_rotating_cookie_name(c.name()))
             .filter(|c| c.domain().is_some_and(is_youtube_cookie_domain))
             .map(|c| (c.name().to_owned(), c.value().to_owned()))
             .collect();
+        let rotated = changed_cookies(&self.lock().seen_cookies, &live);
         if let Some(merged) = apply_rotated_cookies(&vault, &rotated) {
             let new_sig = sig(&merged);
-            if ytm.save_rotated_cookie(&vault, generation, merged) {
-                self.lock().cookie_sig = Some(new_sig);
+            if !ytm.save_rotated_cookie(&vault, generation, merged) {
+                return;
+            }
+            let mut inner = self.lock();
+            if inner.cookie_sig == Some(sig(&vault)) {
+                inner.cookie_sig = Some(new_sig);
             }
         }
+        self.lock().seen_cookies = live;
     }
 
     pub fn start_rotation(app: AppHandle) {
         std::thread::spawn(move || loop {
             std::thread::sleep(ROTATION_EVERY);
+            app.state::<AppState>().ytm.save_renewed_session();
             app.state::<WebPlayer>().persist_rotated(&app);
         });
     }
@@ -664,6 +695,13 @@ impl WebPlayer {
             None
         }
     }
+}
+
+fn changed_cookies(seen: &[(String, String)], live: &[(String, String)]) -> Vec<(String, String)> {
+    live.iter()
+        .filter(|pair| !seen.contains(pair))
+        .cloned()
+        .collect()
 }
 
 fn preload_debounced(last: Option<&(String, Instant)>, video_id: &str, now: Instant) -> bool {
@@ -1017,6 +1055,15 @@ mod tests {
         assert_eq!(p.lock().active.as_deref(), Some("player-1"));
         p.forget_window("player-1");
         assert!(p.lock().active.is_none());
+    }
+
+    #[test]
+    fn only_cookies_the_player_renewed_go_to_the_vault() {
+        let pair = |n: &str, v: &str| (n.to_owned(), v.to_owned());
+        let seen = [pair("SIDCC", "a"), pair("__Secure-1PSIDTS", "a")];
+        assert!(changed_cookies(&seen, &seen).is_empty());
+        let live = [pair("SIDCC", "b"), pair("__Secure-1PSIDTS", "a")];
+        assert_eq!(changed_cookies(&seen, &live), [pair("SIDCC", "b")]);
     }
 
     #[test]

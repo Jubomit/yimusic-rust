@@ -1,5 +1,3 @@
-# Cria a chave que assina o APK de release. Rode você mesmo: a senha é digitada por você.
-# Guarde o arquivo .jks e a senha: sem eles não dá para atualizar o app sem reinstalar.
 $ErrorActionPreference = 'Stop'
 $android = Join-Path (Split-Path $PSScriptRoot) 'android'
 $props = Join-Path $android 'keystore.properties'

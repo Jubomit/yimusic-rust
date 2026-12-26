@@ -53,9 +53,7 @@ fun Track.Companion.parse(o: JSONObject): Track? {
     )
 }
 
-/** Fila salva no armazenamento privado do app. Gravação atômica. */
 class QueueStore(dir: File) {
-    // Não pode ser `session.json`: esse nome é do núcleo Rust, que o apaga ao gravar preferências.
     private val file = File(dir, "queue.json")
     private val old = File(dir, "session.json")
 

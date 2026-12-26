@@ -12,7 +12,6 @@ class PaletteTest {
         return (light + 0.05f) / (dark + 0.05f)
     }
 
-    /** Qualquer capa, em qualquer tema, deixa o texto legível (WCAG AA: 4,5). */
     @Test
     fun textoLegivelComQualquerCapa() {
         for (look in Look.entries) for (hue in 0 until 360 step 10) for (chroma in listOf(0.04f, 0.2f, 0.45f, 0.7f)) {

@@ -4,7 +4,6 @@ import com.yimusic.mobile.player.Track
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Leitura do JSON dos tipos do `yimusic-types` (mesmos nomes de campo do desktop). */
 data class Card(val id: String, val title: String, val subtitle: String, val cover: String, val kind: String)
 
 data class Section(val title: String, val tracks: List<Track>, val playlists: List<Card>)

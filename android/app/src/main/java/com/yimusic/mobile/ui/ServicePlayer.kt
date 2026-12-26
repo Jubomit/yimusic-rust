@@ -13,7 +13,6 @@ import com.yimusic.mobile.player.Track
 import com.yimusic.mobile.player.toMediaItem
 import com.yimusic.mobile.player.toTrack
 
-/** Controles da interface sobre o `MediaController` do [PlaybackService]. */
 class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) : PlayerControls {
     private var controller: MediaController? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
@@ -47,7 +46,6 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
         queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toTrack() }
     }
 
-    /** Também chamado a cada meio segundo, para a posição andar. */
     fun publish() {
         val c = controller ?: return
         onChange(
@@ -63,7 +61,6 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
                 error = c.playerError?.message,
                 ad = PlaybackService.current?.playingAd == true,
                 nextIndex = c.nextMediaItemIndex,
-                // Passados alguns segundos, "anterior" recomeça a própria faixa.
                 previousIndex = if (c.hasPreviousMediaItem() && c.currentPosition <= c.maxSeekToPreviousPosition) {
                     c.previousMediaItemIndex
                 } else {
@@ -82,7 +79,6 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
     override fun play(tracks: List<Track>, start: Int, shuffle: Boolean) = run { c ->
         if (tracks.isEmpty()) return@run
         val first = if (shuffle) tracks.indices.random() else start
-        // Antes da lista: assim a fila inteira é embaralhada, não só o que vem depois da sorteada.
         c.shuffleModeEnabled = shuffle
         c.setMediaItems(tracks.map { it.toMediaItem() }, first, 0)
         c.prepare()
@@ -130,7 +126,6 @@ class ServicePlayer(context: Context, private val onChange: (PlayerUi) -> Unit) 
 
     override fun toggleShuffle() = run { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
-    // Normalização e volume interno não fazem parte do `Player`: vão direto ao motor, no mesmo processo.
     private fun applyAudio(settings: AudioSettings) {
         val player = PlaybackService.current ?: return
         player.apply(settings.copy(volume = player.settings.volume))

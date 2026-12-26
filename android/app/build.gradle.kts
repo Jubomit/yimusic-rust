@@ -5,7 +5,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Assinatura do release: `android/keystore.properties` (fora do git), criado por scripts/criar-chave.ps1.
 val signing = rootProject.file("keystore.properties").takeIf { it.isFile }?.let { file ->
     Properties().apply { file.reader().use { load(it) } }
 }
@@ -41,7 +40,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // `-PdebugSigned` assina com a chave de debug, só para testar o APK otimizado.
             signingConfig = if (project.hasProperty("debugSigned")) {
                 signingConfigs.getByName("debug")
             } else {
@@ -59,11 +57,9 @@ android {
         compose = true
     }
 
-    // Os falsos dos testes unitários servem também aos testes de tela.
     sourceSets["androidTest"].kotlin.srcDir("src/fakes/kotlin")
     sourceSets["test"].kotlin.srcDir("src/fakes/kotlin")
 
-    // O script do player é o mesmo do desktop: uma fonte só.
     sourceSets["main"].assets.srcDir("../../crates/yimusic-player/src")
     androidResources {
         ignoreAssetsPatterns += "!*.rs"
@@ -85,7 +81,6 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    // Mesma versão do crate rustls-platform-verifier-android no Cargo.lock
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
 
     testImplementation("junit:junit:4.13.2")

@@ -13,7 +13,7 @@ use tauri::{
 use yimusic_core::downloads::{
     candidate_from_url, choose_candidate, download_audio, migration_complete, safe_file_stem,
     sanitize_track, stage_library_copy, DlError, DownloadTrack, Entry, Library, StreamMeta,
-    DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
+    AUDIO_READ_TIMEOUT, DEFAULT_QUOTA_GB, GB_BYTES, MAX_ENQUEUE,
 };
 use yimusic_core::innertube::parse::is_video_id;
 use yimusic_core::lyrics::serialize_lrc;
@@ -381,12 +381,14 @@ struct Poll {
 impl Downloads {
     pub fn new() -> Result<Self, AppError> {
         let ua = webview::chrome_user_agent();
-        let build = |timeout: u64| -> CmdResult<reqwest::Client> {
+        let base = || {
             reqwest::Client::builder()
                 .user_agent(ua.clone())
                 .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(timeout))
                 .redirect(reqwest::redirect::Policy::none())
+        };
+        let build = |builder: reqwest::ClientBuilder| -> CmdResult<reqwest::Client> {
+            builder
                 .build()
                 .map_err(|e| AppError::new("network", format!("cliente HTTP: {e}")))
         };
@@ -412,8 +414,8 @@ impl Downloads {
             queue_frozen: AtomicBool::new(false),
             queue_owned: AtomicBool::new(false),
             wake: tokio::sync::Notify::new(),
-            http: build(60)?,
-            cover_http: build(8)?,
+            http: build(base().read_timeout(AUDIO_READ_TIMEOUT))?,
+            cover_http: build(base().timeout(Duration::from_secs(8)))?,
             epoch: AtomicU64::new(0),
             token: webview::random_token(),
             last_progress: Mutex::new(None),

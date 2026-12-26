@@ -1,5 +1,3 @@
-# Abre um app, posiciona a janela principal em 1380x880 e captura com PrintWindow (inclui conteúdo do Chromium).
-# Uso: capture-window.ps1 -Exe <caminho> -Out <png> [-Wait 10] [-Env "K=V;K2=V2"] [-Close]
 param([string]$Exe, [string]$Out, [int]$Wait = 10, [string]$Env = "", [switch]$Close, [int]$W = 1380, [int]$H = 880)
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

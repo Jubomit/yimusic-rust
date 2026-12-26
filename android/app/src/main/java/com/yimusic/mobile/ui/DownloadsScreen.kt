@@ -90,7 +90,6 @@ fun DownloadsScreen(model: AppModel, downloads: Downloads) {
     }
 }
 
-/** Entrada do menu da faixa. */
 @Composable
 fun DownloadAction(downloads: Downloads, track: Track, close: () -> Unit) {
     val saved = downloads.has(track.id)

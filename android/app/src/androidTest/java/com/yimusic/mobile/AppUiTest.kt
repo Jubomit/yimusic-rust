@@ -38,7 +38,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Navegação e estados das telas, com catálogo e player falsos (sem rede). */
 class AppUiTest {
     @get:Rule
     val compose = createComposeRule()
@@ -109,7 +108,6 @@ class AppUiTest {
     @Test
     fun arrastarACapaTrocaDeFaixa() {
         show()
-        // Fora do início, que também mostra o nome da faixa atual.
         compose.runOnUiThread { model.select(Tab.LIBRARY) }
         tocar()
         compose.onNodeWithTag("mini").performTouchInput { swipeLeft() }

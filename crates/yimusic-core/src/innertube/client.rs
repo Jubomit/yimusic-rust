@@ -1,8 +1,11 @@
+use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use tokio::sync::OnceCell;
+use yimusic_types::{apply_rotated_cookies, is_rotating_cookie_name};
+use zeroize::Zeroizing;
 
 use super::InnertubeError;
 
@@ -116,9 +119,34 @@ pub fn sapisid_hash(sapisid: &str, ts: u64, origin: &str) -> String {
     format!("SAPISIDHASH {ts}_{hex}")
 }
 
+fn renewed_cookies(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
+    headers
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .filter_map(|line| {
+            let mut parts = line.split(';');
+            let (name, value) = parts.next()?.trim().split_once('=')?;
+            let removed = value.is_empty()
+                || value.eq_ignore_ascii_case("EXPIRED")
+                || parts
+                    .filter_map(|a| a.trim().split_once('='))
+                    .any(|(k, v)| {
+                        k.eq_ignore_ascii_case("max-age")
+                            && v.trim().parse::<i64>().is_ok_and(|age| age <= 0)
+                    });
+            (!removed && is_rotating_cookie_name(name)).then(|| (name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
+fn is_youtube_host(host: &str) -> bool {
+    host == "youtube.com" || host.ends_with(".youtube.com")
+}
+
 pub struct Client {
     http: reqwest::Client,
-    cookie: Option<String>,
+    cookie: RwLock<Option<Zeroizing<String>>>,
     user_agent: String,
     cfg: OnceCell<Ytcfg>,
 }
@@ -131,22 +159,54 @@ impl Client {
             .map_err(|e| InnertubeError::Other(e.to_string()))?;
         Ok(Self {
             http,
-            cookie: cookie.filter(|c| !c.is_empty()),
+            cookie: RwLock::new(cookie.filter(|c| !c.is_empty()).map(Zeroizing::new)),
             user_agent: user_agent.unwrap_or_else(|| FALLBACK_USER_AGENT.into()),
             cfg: OnceCell::new(),
         })
     }
 
     pub fn has_cookie(&self) -> bool {
-        self.cookie.is_some()
+        self.cookie().is_some()
+    }
+
+    pub(crate) fn cookie(&self) -> Option<Zeroizing<String>> {
+        self.cookie
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn set_cookie(&self, cookie: &str) {
+        *self.cookie.write().unwrap_or_else(PoisonError::into_inner) =
+            Some(Zeroizing::new(cookie.to_owned()));
+    }
+
+    fn absorb(&self, res: &reqwest::Response) {
+        if !res.status().is_success() || !res.url().host_str().is_some_and(is_youtube_host) {
+            return;
+        }
+        self.renew(&renewed_cookies(res.headers()));
+    }
+
+    pub(crate) fn renew(&self, renewed: &[(String, String)]) {
+        if renewed.is_empty() {
+            return;
+        }
+        let mut cookie = self.cookie.write().unwrap_or_else(PoisonError::into_inner);
+        if let Some(merged) = cookie
+            .as_ref()
+            .and_then(|c| apply_rotated_cookies(c, renewed))
+        {
+            *cookie = Some(Zeroizing::new(merged));
+        }
     }
 
     fn base(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let req = req
             .header("User-Agent", &self.user_agent)
             .header("Accept-Language", "pt-BR,pt;q=0.9");
-        match &self.cookie {
-            Some(c) => req.header("Cookie", c),
+        match self.cookie() {
+            Some(c) => req.header("Cookie", c.as_str()),
             None => req,
         }
     }
@@ -180,6 +240,7 @@ impl Client {
                     if !(200..300).contains(&status) {
                         return Err(InnertubeError::Status(status));
                     }
+                    self.absorb(&res);
                     let bytes = read_limited(res, MAX_HTML_BYTES).await?;
                     let html = String::from_utf8_lossy(&bytes);
                     return Ok(parse_ytcfg(&html));
@@ -242,9 +303,9 @@ impl Client {
                 .header("X-Goog-Visitor-Id", t.visitor_data)
                 .header("X-Youtube-Client-Name", t.client_name_id)
                 .header("X-Youtube-Client-Version", t.client_version);
-            if let Some(cookie) = &self.cookie {
-                let sapisid = cookie_value(cookie, "SAPISID")
-                    .or_else(|| cookie_value(cookie, "__Secure-3PAPISID"));
+            if let Some(cookie) = self.cookie() {
+                let sapisid = cookie_value(&cookie, "SAPISID")
+                    .or_else(|| cookie_value(&cookie, "__Secure-3PAPISID"));
                 if let Some(sapisid) = sapisid {
                     let ts = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
@@ -268,6 +329,7 @@ impl Client {
                     if !(200..300).contains(&status) {
                         return Err(InnertubeError::Status(status));
                     }
+                    self.absorb(&r);
                     let bytes = read_limited(r, MAX_JSON_BYTES).await?;
                     return serde_json::from_slice(&bytes).map_err(|_| InnertubeError::Parse);
                 }
@@ -315,6 +377,26 @@ mod tests {
         let h = sapisid_hash("abc", 1_700_000_000, ORIGIN);
         assert!(h.starts_with("SAPISIDHASH 1700000000_"));
         assert_eq!(h.len(), "SAPISIDHASH 1700000000_".len() + 40);
+    }
+
+    #[test]
+    fn renewed_cookies_reach_the_session_and_removals_do_not() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        for line in [
+            "__Secure-1PSIDTS=novo; Domain=.youtube.com; Path=/; Secure; HttpOnly",
+            "__Secure-3PSIDTS=x; Max-Age=0",
+            "SIDCC=EXPIRED; Domain=.youtube.com",
+            "SID=outro; Domain=.youtube.com",
+        ] {
+            headers.append(reqwest::header::SET_COOKIE, line.parse().unwrap());
+        }
+        let c = Client::new(Some("SID=a; __Secure-1PSIDTS=velho; SIDCC=c".into()), None).unwrap();
+        c.renew(&renewed_cookies(&headers));
+        assert_eq!(
+            c.cookie().unwrap().as_str(),
+            "SID=a; __Secure-1PSIDTS=novo; SIDCC=c"
+        );
+        assert!(is_youtube_host("music.youtube.com") && !is_youtube_host("notyoutube.com"));
     }
 
     #[test]

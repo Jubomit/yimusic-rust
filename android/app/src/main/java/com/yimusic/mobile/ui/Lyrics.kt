@@ -43,13 +43,10 @@ import androidx.core.graphics.scale
 import com.yimusic.mobile.core.LyricLine
 import kotlinx.coroutines.delay
 
-/** Índice da linha cantada em `positionMs` (-1 antes da primeira). */
 fun activeLine(lines: List<LyricLine>, positionMs: Long): Int = lines.indexOfLast { it.timeMs <= positionMs }
 
-/** Tempo sem tocar na letra até ela voltar a acompanhar a música. */
 private const val READING_MS = 3_000L
 
-/** A posição chega a cada meio segundo; entre uma e outra, a troca de linha é marcada para a hora certa. */
 @Composable
 private fun rememberActiveLine(lines: List<LyricLine>, model: AppModel): Int {
     val state = model.playerUi
@@ -78,7 +75,6 @@ fun LyricsScreen(model: AppModel) {
                     return@Loaded
                 }
                 val active = if (lyrics.synced) rememberActiveLine(lyrics.lines, model) else -1
-                // Já abre na linha cantada, sem atravessar a letra inteira.
                 val list = rememberLazyListState(active.coerceAtLeast(0))
                 val touched by list.interactionSource.collectIsDraggedAsState()
                 var follow by remember { mutableStateOf(true) }
@@ -86,7 +82,6 @@ fun LyricsScreen(model: AppModel) {
                     if (touched) {
                         follow = false
                     } else if (!follow) {
-                        // Quem está lendo outro trecho não é puxado de volta na linha seguinte.
                         delay(READING_MS)
                         follow = true
                     }
@@ -102,7 +97,6 @@ fun LyricsScreen(model: AppModel) {
                             tween(Motion.ENTER),
                             label = "cor",
                         )
-                        // O peso é fixo e a escala não mede de novo: nenhuma linha quebra ao ser cantada.
                         val scale = animateFloatAsState(if (sung) 1f else 0.92f, Motion.settle(), label = "tamanho")
                         BasicText(
                             line.text.ifEmpty { "♪" },
@@ -128,7 +122,6 @@ fun LyricsScreen(model: AppModel) {
     }
 }
 
-/** A faixa que está tocando, com o botão de pausa à mão. */
 @Composable
 private fun LyricsHeader(model: AppModel) {
     val state = model.playerUi

@@ -54,6 +54,7 @@ pub fn Sidebar() -> Element {
         "ytm_library",
         json!({}),
     );
+    let reload = q.reload;
     let playlists: Vec<_> = q
         .data
         .as_ref()
@@ -120,6 +121,20 @@ pub fn Sidebar() -> Element {
                 }
             }
             div { class: "playlists-list",
+                if q.loading {
+                    p { class: "sidebar-empty-hint", role: "status", "Carregando playlists..." }
+                }
+                if q.error.is_some() {
+                    p { class: "sidebar-empty-hint", role: "alert", "Não foi possível carregar suas playlists." }
+                    button {
+                        r#type: "button",
+                        class: "btn section-more-btn",
+                        id: "btn-retry-account-playlists",
+                        title: "Carregar as playlists de novo",
+                        onclick: move |_| reload.run(),
+                        "Tentar de novo"
+                    }
+                }
                 if q.data.is_some() && playlists.is_empty() {
                     p { class: "sidebar-empty-hint", "Nenhuma playlist ainda" }
                 }

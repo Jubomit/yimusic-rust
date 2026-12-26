@@ -16,30 +16,25 @@ data class Track(
     companion object
 }
 
-/** Entrada da fila: `key` distingue a mesma faixa repetida. */
 data class Entry(val key: Long, val track: Track)
 
 enum class Repeat { OFF, ONE, ALL }
 
-/** Fila de reprodução. Só ids válidos entram (o id vai para a URL do player). */
 class PlayQueue {
     private var nextKey = 0L
     private val list = mutableListOf<Entry>()
 
     val entries: List<Entry> get() = list
 
-    /** Muda sempre que o conteúdo ou a ordem da fila muda. */
     var version = 0
         private set
     var index = 0
         private set
     val current: Entry? get() = list.getOrNull(index)
 
-    /** Ordem original enquanto o aleatório está ligado. */
     private var ordered: MutableList<Long>? = null
     val shuffled: Boolean get() = ordered != null
 
-    /** Liga: embaralha o que vem depois da atual. Desliga: volta à ordem original. */
     fun setShuffle(on: Boolean, random: kotlin.random.Random = kotlin.random.Random.Default) {
         if (on == shuffled) return
         version++
@@ -55,7 +50,6 @@ class PlayQueue {
         }
     }
 
-    /** Com o aleatório ligado, a escolhida vai para o começo e todas as outras são embaralhadas. */
     fun set(tracks: List<Track>, start: Int, random: kotlin.random.Random = kotlin.random.Random.Default) {
         version++
         val shuffle = shuffled
@@ -80,7 +74,6 @@ class PlayQueue {
         ordered?.addAll(added.map { it.key })
     }
 
-    /** Remove `[from, to)`. Devolve true se a faixa atual saiu. */
     fun remove(from: Int, to: Int): Boolean {
         version++
         val a = from.coerceIn(0, list.size)
@@ -95,7 +88,6 @@ class PlayQueue {
         return lostCurrent
     }
 
-    /** Move `[from, to)` para que o bloco comece em `newFrom`. */
     fun move(from: Int, to: Int, newFrom: Int) {
         version++
         val a = from.coerceIn(0, list.size)
@@ -111,7 +103,6 @@ class PlayQueue {
         if (i in list.indices) index = i
     }
 
-    /** Próxima posição quando a faixa termina sozinha; null = fim da fila. */
     fun indexAfterEnd(repeat: Repeat): Int? = when {
         list.isEmpty() -> null
         repeat == Repeat.ONE -> index

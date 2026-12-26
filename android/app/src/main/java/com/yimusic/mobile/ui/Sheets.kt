@@ -133,7 +133,6 @@ fun QueueSheet(model: AppModel, snackbar: SnackbarHostState) {
                         modifier = Modifier
                             .height(ROW_HEIGHT)
                             .zIndex(if (moving) 1f else 0f)
-                            // A arrastada segue o dedo; as outras deslizam para abrir espaço.
                             .then(if (moving) Modifier.animateItem(placementSpec = null) else Modifier.animateItem(placementSpec = Motion.settle()))
                             .graphicsLayer {
                                 translationY = if (moving) reorder.offset.value else 0f
@@ -143,7 +142,6 @@ fun QueueSheet(model: AppModel, snackbar: SnackbarHostState) {
                     )
                 }
             }
-            // No alto: com o painel pela metade, o rodapé fica fora da tela.
             SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
         }
     }
@@ -155,10 +153,8 @@ fun QueueSheet(model: AppModel, snackbar: SnackbarHostState) {
     }
 }
 
-/** Uma linha da fila. `key` distingue a mesma faixa repetida; `index` é a posição no player. */
 private data class QueueRow(val key: String, val index: Int, val track: Track)
 
-/** Ordem mostrada enquanto se arrasta. O player só recebe a mudança quando o dedo solta. */
 private class Reorder(
     queue: List<Track>,
     private val list: LazyListState,
@@ -176,7 +172,6 @@ private class Reorder(
     private var dropping = false
     val offset = Animatable(0f)
 
-    /** As posições da tela ainda não são as do player. */
     val busy: Boolean get() = dragged != null || order !== original
 
     private var distance = 0f
@@ -189,7 +184,6 @@ private class Reorder(
         scope.launch { scrollAtEdges(row, rowPx) }
     }
 
-    /** Perto da borda a lista rola sozinha, tanto mais depressa quanto mais fundo o dedo entra nela. */
     private suspend fun scrollAtEdges(row: QueueRow, rowPx: Float) {
         while (dragged == row.key && !dropping) {
             withFrameNanos {}
@@ -200,7 +194,6 @@ private class Reorder(
             val below = top + item.size - (layout.viewportEndOffset - rowPx / 2)
             val push = if (above > 0) -above else if (below > 0) below else continue
             val moved = list.scrollBy(push.coerceIn(-rowPx, rowPx) * 0.12f)
-            // A linha fica sob o dedo enquanto as outras passam por ela.
             if (moved != 0f && !dropping) drag(row, moved, rowPx)
         }
     }
@@ -211,12 +204,10 @@ private class Reorder(
         distance = (distance + amount).coerceIn(-at * rowPx, (order.lastIndex - at) * rowPx)
         val to = (at + (distance / rowPx).roundToInt()).coerceIn(0, order.lastIndex)
         if (to != at) {
-            // Sem isto a lista rola junto quando a primeira linha visível muda de lugar.
             list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
             order = order.toMutableList().apply { add(to, removeAt(at)) }
             distance -= (to - at) * rowPx
         }
-        // Na mesma passada da troca, senão a linha pisca fora do dedo.
         val now = distance
         scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(now) }
     }
@@ -234,7 +225,6 @@ private class Reorder(
                 return@launch
             }
             player.move(row.index, to)
-            // A fila nova traz outro `Reorder`. Se ela não vier, volta ao que o player tem.
             delay(1500)
             order = original
         }
@@ -261,7 +251,6 @@ fun TrackMenu(model: AppModel, track: Track, extra: @Composable (() -> Unit) -> 
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
 
-    /** Desce o painel e só então sai da tela. */
     fun closeThen(after: () -> Unit) {
         if (closing) return
         closing = true
@@ -279,7 +268,6 @@ fun TrackMenu(model: AppModel, track: Track, extra: @Composable (() -> Unit) -> 
     @Composable
     fun action(label: String, onClick: () -> Unit) = LineItem(label, onClick = onClick)
 
-    // Aberto por inteiro e rolável: pela metade, "Baixar" ficava fora da tela.
     ModalBottomSheet(onDismissRequest = { model.menuTrack = null }, sheetState = sheet, shape = SHEET, containerColor = Yi.colors.slab, contentColor = Yi.colors.ink) {
         val scroll = if (choosing) Modifier else Modifier.verticalScroll(rememberScrollState())
         Column(Modifier.fillMaxWidth().testTag("trackMenu").ignoreTouches(closing).then(scroll).padding(bottom = 16.dp)) {
@@ -339,7 +327,6 @@ fun TrackMenu(model: AppModel, track: Track, extra: @Composable (() -> Unit) -> 
     }
 }
 
-/** Enquanto o menu desce, um segundo toque não repete a ação. */
 private fun Modifier.ignoreTouches(on: Boolean) = if (!on) this else pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

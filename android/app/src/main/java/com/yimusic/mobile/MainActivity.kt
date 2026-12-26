@@ -58,11 +58,6 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /**
-     * Só em build de debug, para os testes pelo adb: `--es ids a,b,c` monta a fila;
-     * `--es volume 0.02` ajusta o volume interno;
-     * `--ei left 10` pula para 10 s antes do fim.
-     */
     private fun handle(intent: Intent) {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val player = viewModel.player

@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
 import com.yimusic.mobile.player.Repeat
 
-/** Ícones do app: traço único, pontas redondas. */
 object YiIcons {
     val Home = icon("M4 11.2 12 4.5l8 6.7V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z")
     val Search = icon("M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M16 16l4.5 4.5")
@@ -59,7 +58,6 @@ object YiIcons {
     val Grip = icon("M5 9.500h14M5 14.500h14")
     val History = icon("M4.500 12a7.500 7.500 0 1 0 15 0a7.500 7.500 0 1 0-15 0M12 7.500V12l3 2")
     val Queue = icon("M4 6.500h16M4 12h16M4 17.500h9")
-    /** Aspas: a letra da música. */
     val Quote = icon("M10 7c-3 .9-4.700 3-4.700 6v3.500H10V12H7.600M18.700 7c-3 .9-4.700 3-4.700 6v3.500h4.700V12h-2.400")
     val Moon = icon("M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z")
     val Retry = icon("M19 12a7 7 0 1 1-2.300-5.200M19 4v4h-4")
@@ -74,7 +72,6 @@ private fun icon(path: String, filled: Boolean = false, width: Float = 1.9f): Im
     ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(
             addPathNodes(path),
-            // A cor vem do `tint` de quem usa.
             fill = if (filled) SolidColor(Color.Black) else null,
             stroke = SolidColor(Color.Black),
             strokeLineWidth = width,
@@ -88,7 +85,6 @@ private val TRIANGLE = PathParser().parsePathString(
 ).toPath()
 private val LETTER = PathParser().parsePathString("M18.500 14.500 32.800 31.800V49M41.500 21.500 32.800 31.800").toPath()
 
-/** O play da marca: triângulo cortado pelo Y. `cut` é a cor do que está atrás. */
 @Composable
 fun PlayGlyph(size: Dp, color: Color, cut: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {

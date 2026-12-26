@@ -23,6 +23,17 @@ thread_local! {
 }
 
 static INVALIDATIONS: GlobalSignal<u64> = Signal::global(|| 0);
+static HELD: GlobalSignal<bool> = Signal::global(|| false);
+
+pub fn hold() {
+    *HELD.write() = true;
+}
+
+pub fn release() {
+    if *HELD.peek() {
+        *HELD.write() = false;
+    }
+}
 
 fn now() -> f64 {
     js_sys::Date::now()
@@ -140,9 +151,13 @@ pub fn use_ytm<T: DeserializeOwned + 'static>(
     let res = use_resource(use_reactive!(|(dep_key, args)| {
         let n = nonce();
         let _ = INVALIDATIONS.read();
+        let held = *HELD.read();
         let seen = seen.clone();
         async move {
             let key = dep_key?;
+            if held {
+                std::future::pending::<()>().await;
+            }
             if seen.replace(n) != n {
                 CACHE.with_borrow_mut(|c| c.remove(&key));
             }

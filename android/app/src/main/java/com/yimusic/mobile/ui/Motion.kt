@@ -18,22 +18,15 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.tanh
 
-/**
- * Tempos e molas do app inteiro. A saída é sempre mais curta que a entrada.
- * "Remover animações" do Android já zera tudo isto: o Compose respeita a escala do sistema.
- */
 object Motion {
     const val ENTER = 280
     const val EXIT = 180
     const val FADE = 160
 
-    /** Voltar uma tela: um pouco mais curto que entrar. */
     const val BACK = 240
 
-    /** O app inteiro muda de cor quando a capa muda. */
     const val COLOR = 500
 
-    /** Para o que segue o dedo: aceita a velocidade do gesto e não passa do ponto. */
     fun <T> settle(): FiniteAnimationSpec<T> = spring(Spring.DampingRatioNoBouncy, 420f)
     fun glide(): FiniteAnimationSpec<Float> = spring(Spring.DampingRatioNoBouncy, 380f, FINE)
     fun toss(): FiniteAnimationSpec<Float> = spring(0.82f, 380f, FINE)
@@ -43,10 +36,8 @@ object Motion {
     fun <T> press(): FiniteAnimationSpec<T> = spring(0.6f, Spring.StiffnessMedium)
     fun <T> fade(): FiniteAnimationSpec<T> = tween(FADE)
 
-    /** Telas que deslizam: saem do lugar depressa e pousam devagar. */
     fun <T> slide(millis: Int): FiniteAnimationSpec<T> = tween(millis, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
-    /** Gesto curto e rápido vale tanto quanto um longo e lento. */
     val SWIPE_DISTANCE = 96.dp
     val PULL_DISTANCE = 140.dp
     val FLING_VELOCITY = 600.dp
@@ -73,11 +64,9 @@ fun completesGesture(distance: Float, velocity: Float, minDistance: Float, minVe
     else -> abs(distance) >= minDistance
 }
 
-/** Abertura do player: 0 = só o mini player, 1 = tela cheia. */
 class PlayerMotion(open: Boolean) {
     val progress = Animatable(if (open) 1f else 0f)
 
-    /** O mini player e a capa dele, na janela; capa grande, dentro do painel. */
     var miniCover by mutableStateOf(Rect.Zero)
     var mini by mutableStateOf(Rect.Zero)
     var cover by mutableStateOf(Rect.Zero)

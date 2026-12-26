@@ -1,7 +1,3 @@
-"""Monta Electron | Rust | diferença para cada par de capturas de tests/visual/compare.mjs.
-Uso: python -I tests/visual/sidebyside.py <pasta>
-Imprime, por cena, a fração de pixels diferentes (limiar 24 de 255 por canal) em cada região do app.
-"""
 import sys
 from pathlib import Path
 

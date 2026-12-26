@@ -14,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Chama o Rust pelo Kotlin no aparelho. A busca precisa de internet. */
 @RunWith(AndroidJUnit4::class)
 class CoreTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext

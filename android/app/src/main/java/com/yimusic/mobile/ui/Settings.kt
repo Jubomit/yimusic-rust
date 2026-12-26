@@ -90,7 +90,6 @@ fun SettingsScreen(model: AppModel, onSignIn: () -> Unit, version: String, extra
     }
 }
 
-/** Miniatura do app com as cores de cada tema, tiradas da capa atual. */
 @Composable
 private fun ThemeTile(model: AppModel, id: String, name: String) {
     val cover = model.playerUi.track?.artworkUrl
